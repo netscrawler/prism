@@ -67,7 +67,7 @@ for (const trusted of [true, false]) {
   });
 }
 
-test('@R20 @E01 № 133 макет изолирует график и показывает результат остальных блоков', async ({
+test('@E02 № 028 @R20 @E01 № 133 макет изолирует график и показывает результат остальных блоков', async ({
   page,
 }) => {
   const leaks: string[] = [];
@@ -104,7 +104,9 @@ test('@R20 @E01 № 133 макет изолирует график и показ
   await mock(page, {
     tables: [],
     script_hashes: hashes,
-    html: html.replace('<body>', '<style>' + css + '</style><body>' + sections.join('')),
+    html: html
+      .replace('</section>', '<details><summary>Значения графика</summary>125</details></section>')
+      .replace('<body>', '<style>' + css + '</style><body>' + sections.join('')),
   });
   await open(page, {
     uses_period: false,
@@ -128,6 +130,9 @@ test('@R20 @E01 № 133 макет изолирует график и показ
   const graph = inner('trend').contentFrame();
   await expect(graph.locator('[data-chart-canvas] svg')).toBeVisible();
   await expect(graph.getByText('Ссылка')).toBeVisible();
+  await page.getByRole('button', { name: /^Блок trend ·/ }).click();
+  await graph.getByText('Значения графика').click();
+  await expect(graph.locator('details')).toHaveAttribute('open', '');
   await expect(graph.locator('[data-clickable], a[href], [data-untrusted]')).toHaveCount(0);
   await expect(inner('heading').contentFrame().getByRole('heading')).toHaveText('Отделы');
   await expect(inner('metric').contentFrame().getByText('1 203 ₽')).toBeVisible();

@@ -46,8 +46,7 @@ export function free(row: Row) {
 function fits(w: number, available: number) {
   if (!Number.isInteger(w) || w < 1 || w > 12)
     throw new Error('Ширина должна быть целым числом от 1 до 12.');
-  if (w > available)
-    throw new Error('Недостаточно места в строке. Свободно колонок: ' + available + '.');
+  if (w > available) throw new Error('Максимум колонок для этого блока — ' + available + '.');
 }
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Проверьте структуру макета в JSON.');
@@ -197,6 +196,58 @@ export function layout(text: string, index: number) {
     items.splice(i, 0, item);
     return applyEdits(text, [replace(list, array(items))]);
   }
+  function place(target: Place, source?: Place | 'copy') {
+    const { tab } = target;
+    const list = tabs ? tabs[tab]?.rows : rows;
+    check(list && (tabs || tab === 0));
+    const row = target.row ?? Math.max(0, list.length - 1);
+    check(Number.isInteger(row) && row >= 0 && row <= list.length);
+    const line = list[row];
+    const from = source === 'copy' ? undefined : source;
+    const origin = source === 'copy' ? target : from;
+    const item = origin && rowAt(origin).blocks[origin.block!];
+    check(!source || item);
+    const same = from?.tab === tab && from.row === row;
+    const available = line ? free(line) + (same ? item!.w : 0) : 12;
+    const below = (item?.w ?? 1) > available;
+    const length = (line?.blocks.length ?? 0) - Number(same);
+    const position = target.block === undefined ? length : target.block + Number(!from);
+    const shift = from?.tab === tab && from.row! < row && rowAt(from).blocks.length === 1;
+    const next = {
+      tab,
+      row: row + Number(below) - Number(shift),
+      block: below ? 0 : Math.min(position, length),
+    };
+    return { next, available, below, row, same, newRow: below || !line };
+  }
+  function putBlock(plan: ReturnType<typeof place>, item: string, from?: Place) {
+    const { next, row, same, newRow } = plan;
+    const destination = collection({ tab: next.tab, row: 0 });
+    const blocks = newRow ? [] : collection({ tab: next.tab, row, block: 0 }).items;
+    const edits = [];
+    const line = (items: string[]) => '{"blocks":' + array(items) + '}';
+    if (from) {
+      if (same) {
+        if (from.block === next.block) return text;
+        blocks.splice(from.block!, 1);
+      } else {
+        const origin = from.tab === next.tab ? destination : collection({ tab: from.tab, row: 0 });
+        const { items, i } = collection(from);
+        items.splice(i, 1);
+        if (!items.length && newRow && origin === destination && from.row === next.row) return text;
+        if (items.length) origin.items[from.row!] = line(items);
+        else origin.items.splice(from.row!, 1);
+        if (origin !== destination) edits.push(replace(origin.list, array(origin.items)));
+      }
+    }
+    blocks.splice(next.block, 0, item);
+    destination.items.splice(next.row, newRow ? 0 : 1, line(blocks));
+    edits.push(replace(destination.list, array(destination.items)));
+    return applyEdits(text, edits);
+  }
+  function initialText(type: string) {
+    return type === 'text' || type === 'heading' ? blockTypes[type] : undefined;
+  }
   function structure(key: 'rows' | 'tabs', content: string) {
     const page = raw(at(source, ['page'])!);
     return applyEdits(text, [replace(source, `{"page":${page},"${key}":${content}}`)]);
@@ -239,23 +290,34 @@ export function layout(text: string, index: number) {
       check(tabs);
       return insert({ tab: tabs.length }, tabSource('[]'));
     },
-    addRow(tab: number) {
-      const list = tabs ? tabs[tab]?.rows : rows;
-      check(list);
-      return insert({ tab, row: list.length }, '{"blocks":[]}');
-    },
+    place,
     addBlock(p: Place, type: string) {
       check(Object.hasOwn(blockTypes, type));
-      const row = rowAt(p);
-      const space = free(row);
+      const plan = place(p);
       const initial = type === 'heading' || type === 'divider' ? 12 : 6;
-      const w = Math.max(1, Math.min(initial, space));
-      fits(w, space);
-      const text = type === 'text' || type === 'heading' ? blockTypes[type] : undefined;
-      return insert(
-        { ...p, block: row.blocks.length },
-        JSON.stringify({ id: fresh(type), type, w, text }),
-      );
+      const w = Math.min(initial, plan.available || 12);
+      return putBlock(plan, JSON.stringify({ id: fresh(type), type, w, text: initialText(type) }));
+    },
+    changeType(p: Place, type: string) {
+      check(Object.hasOwn(blockTypes, type));
+      const block = rowAt(p).blocks[p.block!];
+      check(block);
+      const lost: string[] = [];
+      if (block.type === type) return { text, lost };
+      const keep = ['id', 'type', 'w'];
+      if ((block.height_px ?? 0) >= minHeight(type)) keep.push('height_px');
+      if (['chart', 'table', 'metric'].includes(type)) keep.push('table');
+      if (type === 'chart' || type === 'table') keep.push('title', 'on_click');
+      if (type === 'heading' || type === 'text') keep.push('text');
+      const changes: Record<string, unknown> = Object.create(null);
+      changes.type = type;
+      for (const key of Object.keys(block)) {
+        if (keep.includes(key)) continue;
+        lost.push(key);
+        changes[key] = undefined;
+      }
+      if (initialText(type) && block.text === undefined) changes.text = initialText(type);
+      return { text: this.editBlock(p).patch([], changes), lost };
     },
     editBlock(p: Place) {
       const { list, i } = collection(p);
@@ -301,6 +363,11 @@ export function layout(text: string, index: number) {
       return this.editBlock(p).patch([], { w, height_px });
     },
     move(from: Place, to: Place) {
+      if (from.block !== undefined) {
+        const { items, i } = collection(from);
+        check(items[i]);
+        return putBlock(place(to, from), items[i], from);
+      }
       check(
         (from.row === undefined) === (to.row === undefined) &&
           (from.block === undefined) === (to.block === undefined),
@@ -311,10 +378,6 @@ export function layout(text: string, index: number) {
       check(item);
       const same = a.list === b.list;
       if (same && a.i === Math.min(b.i, a.items.length)) return text;
-      if (!same && from.block !== undefined) {
-        const block = rowAt(from).blocks[from.block]!;
-        fits(block.w, free(rowAt(to)));
-      }
       const target = same ? a.items : b.items;
       target.splice(b.i, 0, item);
       const edits = [replace(a.list, array(a.items))];
@@ -325,12 +388,17 @@ export function layout(text: string, index: number) {
       const { list, i, items } = collection(p);
       const original = list.children?.[i];
       check(original);
-      if (p.block !== undefined) {
-        const row = rowAt(p),
-          b = row.blocks[i]!;
-        fits(b.w, free(row));
-      }
       const edits = [];
+      if (p.row === undefined) {
+        const title = at(original, ['title'])!;
+        const base = title.value + ' (копия';
+        let name = base + ')';
+        for (let n = 2; tabs!.some((t) => t.title === name); n++) name = base + ' ' + n + ')';
+        edits.push({
+          ...replace(title, JSON.stringify(name)),
+          offset: title.offset - original.offset,
+        });
+      }
       const copies = new Set<string>();
       for (const n of [original, ...(at(original, ['rows'])?.children ?? [])]) {
         for (const item of [n, ...(at(n, ['blocks'])?.children ?? [])]) {
@@ -342,12 +410,15 @@ export function layout(text: string, index: number) {
             });
         }
       }
-      items.splice(i + 1, 0, applyEdits(raw(original), edits));
+      const copy = applyEdits(raw(original), edits);
+      if (p.block !== undefined) return putBlock(place(p, 'copy'), copy);
+      items.splice(i + 1, 0, copy);
       return applyEdits(text, [replace(list, array(items))]);
     },
-    remove(p: Place) {
+    remove(p: Place): string {
       const { list, i, items } = collection(p);
       check(items.splice(i, 1).length);
+      if (p.block !== undefined && !items.length) return this.remove({ tab: p.tab, row: p.row });
       if (p.row === undefined && !items.length) return structure('rows', '[]');
       return applyEdits(text, [replace(list, array(items))]);
     },

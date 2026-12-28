@@ -32,21 +32,19 @@ async function documentText(page: Page) {
   return text;
 }
 
-test('@F23 перенос 7+6 отклоняется без правки, 7+5 разрешён', async ({ page }) => {
+test('@E02 № 029, 141 @F23 перенос 7+6 отклоняется без правки, 7+5 разрешён', async ({ page }) => {
   await open(page);
   const before = await documentText(page);
-  await button(page, /^Блок note ·/).dragTo(button(page, 'Строка 1'));
-  await expect(page.getByRole('alert')).toContainText('5');
+  await button(page, /^Блок note ·/).dragTo(button(page, /^Блок sales ·/));
+  await expect(page.getByRole('dialog')).toContainText('5');
+  await button(page, 'Отмена').click();
   expect(await documentText(page)).toBe(before);
   await button(page, /^Блок note ·/).press('Enter');
   await page.getByLabel('Ширина блока').fill('5');
   await page.getByLabel('Ширина блока').press('Tab');
-  await page.getByLabel('Перенести в строку').selectOption('0:0');
+  await page.getByLabel('Разместить после').selectOption('sales');
   const moved = JSON.parse(await documentText(page)).nodes[0].properties.layout.rows;
-  expect(moved).toEqual([
-    { blocks: [rows[0]!.blocks[0], { ...rows[1]!.blocks[0], w: 5 }] },
-    { blocks: [] },
-  ]);
+  expect(moved).toEqual([{ blocks: [rows[0]!.blocks[0], { ...rows[1]!.blocks[0], w: 5 }] }]);
 });
 
 test('@F23 отдельная страница выхода и колонтитулы CEL', async ({ page }) => {
@@ -76,22 +74,31 @@ test('@F23 отдельная страница выхода и колонтит�
 
 test('@R21 заголовок и разделитель можно сузить', async ({ page }) => {
   await open(page);
-  await button(page, 'Добавить строку').press('Enter');
-  const kind = page.getByLabel('Тип блока');
-  await kind.selectOption('heading');
-  await button(page, 'Добавить блок').press('Enter');
+  await button(page, /^Блок note ·/).press('Enter');
+  await page.getByLabel('Ширина блока').fill('12');
+  await page.getByLabel('Ширина блока').press('Tab');
+  await button(page, 'Добавить · Заголовок').press('Enter');
+  await button(page, 'Разместить ниже').press('Enter');
   const width = page.getByLabel('Ширина блока');
   await expect(width).toHaveValue('12');
   await width.fill('5');
   await width.press('Tab');
-  await kind.selectOption('divider');
-  await button(page, 'Добавить блок').press('Enter');
+  await button(page, 'Добавить · Разделитель').press('Enter');
   await expect(width).toHaveValue('7');
   await expect(width).toBeEditable();
+  const height = page.getByLabel('Высота блока, пикс.');
+  for (const id of ['heading', 'divider']) {
+    const target = button(page, new RegExp('^Блок ' + id + ' ·'));
+    await target.press('Enter');
+    await height.fill('24');
+    await height.press('Enter');
+    await expect(target).toHaveAttribute('aria-pressed', 'true');
+    await expect(target).toBeVisible();
+  }
   const result = JSON.parse(await documentText(page)).nodes[0].properties.layout.rows;
   expect(result[2].blocks).toMatchObject([
-    { type: 'heading', w: 5 },
-    { type: 'divider', w: 7 },
+    { type: 'heading', w: 5, height_px: 24 },
+    { type: 'divider', w: 7, height_px: 24 },
   ]);
 });
 
@@ -106,7 +113,10 @@ test('@F23 копия, отмена удаления вкладки, объед�
     .getByRole('button', { name: /^Вкладка / })
     .first()
     .click();
-  await press('Строка 2');
+  await press(/^Блок note ·/);
+  await page.getByLabel('Перенести на вкладку').selectOption('1');
+  await press(/^Вкладка tab ·/);
+  await press(/^Блок note_2 ·/);
   await page.getByLabel('Перенести на вкладку').selectOption('1');
   const before = await documentText(page);
   const original = JSON.parse(before).nodes[0].properties.layout;
@@ -127,10 +137,10 @@ test('@F23 копия, отмена удаления вкладки, объед�
   await press('Удалить');
   await press('Отменить');
   expect(await documentText(page)).toBe(before);
-  await press('Объединить в строки');
+  await press('Объединить вкладки');
   await press('Отмена');
   expect(await documentText(page)).toBe(before);
-  await press('Объединить в строки');
+  await press('Объединить вкладки');
   await press('Объединить');
   const merged = await documentText(page);
   const layout = JSON.parse(merged).nodes[0].properties.layout;
@@ -150,25 +160,22 @@ test('@F23 просмотр архивного отчёта', async ({ page }) =
   await expect(page.getByTitle(/^Изменить (ширину|высоту)/)).toHaveCount(0);
   await expect(page.getByLabel('Ориентация A4')).toBeDisabled();
   await expect(button(page, 'Получить выборку')).toHaveCount(0);
-  await expect(button(page, 'Добавить строку')).toHaveCount(0);
+  await expect(button(page, /^Добавить · /)).toHaveCount(0);
+  await expect(page.getByLabel('Изменить тип выбранного')).toHaveCount(0);
 });
 
 test('@F23 ошибка ширины и перенос между вкладками с одинаковым названием', async ({ page }) => {
   await open(page);
   await button(page, /^Блок sales ·/).click();
   await page.getByLabel('Ширина блока').fill('13');
-  await button(page, 'Строка 1').click();
-  await expect(page.getByRole('alert')).toContainText('от 1 до 12');
+  await page.getByLabel('Ширина блока').press('Tab');
+  await expect(page.getByRole('alert').filter({ hasText: 'Ширина' })).toContainText('от 1 до 12');
   await expect(button(page, 'Отменить')).toBeDisabled();
   await button(page, 'Разбить на вкладки').click();
   await button(page, 'Дублировать вкладку').click();
+  await page.getByLabel('Название вкладки').fill('Вкладка 1');
   await button(page, /^Вкладка tab ·/).click();
   await button(page, /^Блок note ·/).dragTo(button(page, /^Вкладка tab_2 ·/));
-  await expect(page.getByRole('alert')).toContainText('Перенести в строку');
-  const targets = page.getByLabel('Перенести в строку').getByRole('option');
-  await expect(targets.nth(0)).toContainText('tab ·');
-  await expect(targets.nth(2)).toContainText('tab_2 ·');
-  await page.getByLabel('Перенести в строку').selectOption('1:1');
   await expect(button(page, /^Вкладка tab_2 ·/)).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, /^Блок note ·/)).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -285,8 +292,7 @@ test('@R21 в полной строке граница не сдвигает с�
   await page.setViewportSize({ width: 1440, height: 960 });
   await open(page);
   await button(page, /^Блок sales ·/).press('Enter');
-  await page.getByLabel('Тип блока').selectOption('divider');
-  await button(page, 'Добавить блок').press('Enter');
+  await button(page, 'Добавить · Разделитель').press('Enter');
   const neighbor = button(page, /^Блок divider ·/);
   const selected = button(page, /^Блок sales ·/);
   await selected.press('Enter');
@@ -333,7 +339,7 @@ test('@D05 № 131 второй выход без макета', async ({ page }
   await validationError(page, ['/dsl/nodes/1/properties/layout', '/title']);
   await button(page, /Узел second · Макет/).press('Enter');
   await expect(page.getByLabel('Выход отчёта')).toHaveValue('second');
-  const add = button(page, 'Добавить строку');
+  const add = button(page, 'Добавить · Таблица');
   await expect(add).toBeFocused();
   await expect(add).toHaveAccessibleDescription('Заполните обязательное поле.');
   await expect(button(page, 'Отменить')).toBeDisabled();
@@ -389,4 +395,105 @@ test('@D05 № 131 ответ о макете после перестановк�
   await expect(button(page, 'Проверить')).toBeEnabled();
   await expect(page.locator('ol li button')).toHaveCount(0);
   await expect(page.getByLabel('Выход отчёта')).toHaveValue('result');
+});
+
+test('@E02 № 028, 029 добавление на пустой макет и перетаскивание из палитры', async ({ page }) => {
+  await contracts(page);
+  await openEditor(page, [noLayout]);
+  await button(page, 'Макет').click();
+  await expect(button(page, 'Добавить строку')).toHaveCount(0);
+  await button(page, 'Добавить · Текст').press('Enter');
+  const note = button(page, /^Блок text ·/);
+  await expect(note).toHaveAttribute('aria-pressed', 'true');
+  await expect(note).toHaveText('Текст');
+  await button(page, 'Добавить · Метрика').dragTo(note);
+  await expect(button(page, /^Блок metric ·/)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText(/Свободно .* из 12|Строка 1/)).toHaveCount(0);
+  expect(JSON.parse(await documentText(page)).nodes[0].properties.layout.rows).toMatchObject([
+    {
+      blocks: [
+        { type: 'text', w: 6 },
+        { type: 'metric', w: 6 },
+      ],
+    },
+  ]);
+});
+
+test('@E02 № 139 одинаковые подписи не скрывают удаляемую вкладку', async ({ page }) => {
+  await open(page);
+  await button(page, 'Разбить на вкладки').click();
+  await page.getByLabel('ID вкладки').fill('totals');
+  await page.getByLabel('ID вкладки').press('Tab');
+  await page.getByLabel('Название вкладки').fill('Итоги');
+  await button(page, 'Дублировать вкладку').click();
+  await expect(page.getByLabel('ID вкладки')).toHaveValue('totals_2');
+  await expect(page.getByLabel('Название вкладки')).not.toHaveValue('Итоги');
+  await page.getByLabel('Название вкладки').fill('Итоги');
+  const before = await documentText(page);
+  await button(page, 'Удалить вкладку').click();
+  await expect(page.getByRole('dialog')).toContainText('totals_2');
+  await expect(page.getByRole('dialog')).toContainText('sales_2');
+  await button(page, 'Отмена').click();
+  expect(await documentText(page)).toBe(before);
+  await button(page, 'Удалить вкладку').click();
+  await button(page, 'Удалить').click();
+  await expect(button(page, /^Вкладка totals_2 ·/)).toHaveCount(0);
+  await button(page, 'Отменить').click();
+  expect(await documentText(page)).toBe(before);
+});
+
+test('@E02 № 141 три блока по четыре колонки, ввод, граница, копия и добавление', async ({
+  page,
+}) => {
+  const blocks = ['paid', 'total', 'sales'].map((id) => ({
+    id,
+    type: 'metric',
+    table: 'data',
+    field: id,
+    w: 4,
+  }));
+  await contracts(page);
+  await openEditor(page, [
+    {
+      ...output,
+      properties: {
+        ...output.properties,
+        layout: { ...output.properties.layout, rows: [{ blocks }] },
+      },
+    },
+  ]);
+  await button(page, 'Макет').click();
+  const paid = button(page, /^Блок paid ·/);
+  await paid.click();
+  const width = page.getByLabel('Ширина блока');
+  await expect(width).toHaveAttribute('max', '4');
+  await width.fill('8');
+  await width.press('Tab');
+  await expect(page.getByRole('alert').filter({ hasText: 'Максимум' })).toContainText(
+    'Максимум колонок для этого блока — 4',
+  );
+  const edge = page.getByTitle('Изменить ширину', { exact: true });
+  await edge.hover();
+  await page.mouse.down();
+  const rect = (await edge.boundingBox())!;
+  await page.mouse.move(rect.x + 120, rect.y + 10, { steps: 4 });
+  await page.mouse.up();
+  await expect(width).toHaveValue('4');
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  for (const [command, id] of [
+    ['Дублировать блок', 'paid_2'],
+    ['Добавить · Текст', 'text'],
+  ] as const) {
+    await paid.click();
+    await button(page, command).click();
+    await expect(page.getByRole('dialog')).toContainText('0');
+    await button(page, 'Разместить ниже').click();
+    await expect(button(page, new RegExp('^Блок ' + id + ' ·'))).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const result = JSON.parse(await documentText(page)).nodes[0].properties.layout.rows;
+    expect(result).toMatchObject([{ blocks }, { blocks: [{ id }] }]);
+    await button(page, 'Отменить').click();
+  }
 });

@@ -8,10 +8,7 @@ export function blockHeight(block: Block) {
 }
 
 export function frameHeight(block: Block) {
-  // В preview.html столько же места оставлено заголовку и легенде графика.
-  const short = block.type === 'heading' || block.type === 'divider';
-  const height = blockHeight(block) ?? (short ? 80 : 300);
-  return block.type === 'chart' ? height + 100 : Math.max(short ? 80 : 160, height);
+  return blockHeight(block) ?? minHeight(block.type);
 }
 
 type Drag = {
@@ -24,7 +21,7 @@ type Drag = {
   preview: Block;
 };
 
-export function useResize(block: Block | undefined, available: number, sampled: boolean) {
+export function useResize(block: Block | undefined, available: number) {
   const [drag, setDrag] = useState<Drag>();
   if (drag && drag.block !== block) setDrag(undefined);
   const resizing = !!drag;
@@ -74,8 +71,7 @@ export function useResize(block: Block | undefined, available: number, sampled: 
               x: e.clientX,
               y: e.clientY,
               step: (cell.getBoundingClientRect().width + gap) / selected.w,
-              startHeight:
-                blockHeight(selected) ?? (sampled ? frameHeight(selected) : cell.offsetHeight),
+              startHeight: blockHeight(selected) ?? cell.offsetHeight,
               preview: selected,
             });
           }}

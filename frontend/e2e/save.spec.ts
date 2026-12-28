@@ -158,9 +158,7 @@ test('@F27 @R03 создание без JSON, комментарий и повт
   await field(page, 'Заголовок').fill(output.properties.title);
   await field(page, 'HTML').check();
   await button(page, 'Макет').click();
-  await button(page, 'Добавить строку').click();
-  await field(page, 'Тип блока').selectOption('text');
-  await button(page, 'Добавить блок').click();
+  await button(page, 'Добавить · Текст').click();
   await field(page, 'Текст блока').fill('Всего заказов');
   await button(page, 'Сохранить').click();
   await field(page, 'Комментарий').fill('Первая версия');

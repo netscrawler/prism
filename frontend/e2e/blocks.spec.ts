@@ -202,9 +202,11 @@ test('@F24 отсутствующий вход и архив', async ({ page }) 
 test('@F24 заголовок и разделитель по умолчанию занимают пустую строку', async ({ page }) => {
   await open(page);
   for (const type of ['heading', 'divider']) {
-    await button(page, 'Добавить строку').press('Enter');
-    await page.getByLabel('Тип блока').selectOption(type);
-    await button(page, 'Добавить блок').press('Enter');
+    await button(
+      page,
+      type === 'heading' ? 'Добавить · Заголовок' : 'Добавить · Разделитель',
+    ).press('Enter');
+    await button(page, 'Разместить ниже').click();
     if (type === 'heading')
       await page.getByLabel('Заголовок раздела', { exact: true }).fill('Итоги ${report.title}');
     await expect(page.getByLabel('Ширина блока')).toBeEditable();
@@ -242,4 +244,42 @@ test('@D06 № 115 перестановка столбца таблицы с к�
   await expect(button(page, 'Удалить столбец 1')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(button(page, 'Добавить столбец')).toBeFocused();
+});
+
+test('@E02 № 033 замена графика сохраняет размеры, отказ и отмена возвращают серии', async ({
+  page,
+}) => {
+  await open(page, false, {
+    type: 'chart',
+    field: undefined,
+    kind: 'bar',
+    x: 'date',
+    series: [{ field: 'rate' }],
+    height_px: 220,
+  });
+  const first = (await blocks(page))[0];
+  const chart = button(page, /^Блок value ·/);
+  await chart.click();
+  const type = page.getByLabel('Изменить тип выбранного');
+  await type.selectOption('text');
+  await expect(page.getByRole('dialog')).toContainText('График');
+  await expect(button(page, 'Отмена')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(type).toHaveValue('chart');
+  expect((await blocks(page))[0]).toEqual(first);
+  await type.selectOption('text');
+  await button(page, 'Изменить тип').click();
+  await expect(chart).toHaveText('Текст');
+  await expect(page.getByLabel('Текст блока', { exact: true })).toBeVisible();
+  expect((await blocks(page))[0]).toEqual({
+    id: 'value',
+    type: 'text',
+    text: 'Текст',
+    w: 6,
+    height_px: 220,
+  });
+  await button(page, 'Отменить').click();
+  expect((await blocks(page))[0]).toEqual(first);
+  await button(page, 'Повторить').click();
+  await expect(type).toHaveValue('text');
 });

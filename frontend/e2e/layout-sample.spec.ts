@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { contracts, openEditor } from './contracts';
 import { button, captureSample, mock } from './graph-fixture';
@@ -26,6 +27,12 @@ const orders = [
   { id: 'count', type: 'metric', w: 4, table: 'data', field: 'amount' },
   { id: 'region', type: 'metric', w: 4, table: 'data', field: 'region' },
 ];
+const css = readFileSync(
+  new URL('../../internal/export/render/html/report.css', import.meta.url),
+  'utf8',
+);
+const metric = (id: string) =>
+  section(id, '<div class="metric-label">Оплачено</div><div class="metric-value">125</div>');
 const section = (id: string, content: string) =>
   `<section class="blk" data-block-id="${id}">${content}</section>`;
 function report(title: string, reversed = false, empty = false) {
@@ -33,6 +40,7 @@ function report(title: string, reversed = false, empty = false) {
   const cells = empty ? '' : '<tr><td>' + values.join('</td><td>') + '</td></tr>';
   return {
     html:
+      `<style>${css}</style>` +
       section(
         'sales',
         `<h2>${title}</h2><table><tr><th scope="col">Продажи</th></tr>${cells}</table>`,
@@ -54,7 +62,7 @@ async function open(
 ) {
   const rows = withOrders ? [{ blocks: orders }, ...baseRows] : baseRows;
   const initial = report(table.title, false, empty);
-  if (withOrders) initial.html += orders.map(({ id }) => section(id, '125')).join('');
+  if (withOrders) initial.html += orders.map(({ id }) => metric(id)).join('');
   const requests = await mock(page, {
     ...(sampled && { sampled }),
     tables: [
@@ -160,10 +168,8 @@ for (const tabs of [false, true]) {
         .poll(() => rendered.at(-1))
         .toEqual([{ blocks: [changed] }, { blocks: [chart] }]);
       await page.getByRole('button', { name: /^Блок trend ·/ }).click();
-      await page.getByLabel('Перенести в строку').selectOption('0:0');
-      await expect
-        .poll(() => rendered.at(-1))
-        .toEqual([{ blocks: [changed, chart] }, { blocks: [] }]);
+      await page.getByLabel('Разместить после').selectOption('sales');
+      await expect.poll(() => rendered.at(-1)).toEqual([{ blocks: [changed, chart] }]);
       await expect(frame(page, 'trend').getByRole('heading')).toHaveText('По регионам');
       await expect(sales.getByRole('cell')).toHaveText(['125', 'Север']);
       await button(page, 'Отменить').click();
@@ -298,9 +304,16 @@ test('@R21 выборка меняет размер до отпускания, �
     await page.mouse.move(x + dx, y + dy, { steps: 5 });
   }
   const sales = page.locator('iframe[title="Блок отчёта sales"]');
+  await expect(sales).toHaveJSProperty(
+    'offsetHeight',
+    await frame(page)
+      .locator('[data-block-id]')
+      .evaluate((el) => Math.round(el.getBoundingClientRect().height)),
+  );
   const full = (await sales.boundingBox())!.width;
+  const resized = (await sales.boundingBox())!.height + 50;
   await drag('ширину и высоту', -full / 2, 50);
-  await expect(sales).toHaveJSProperty('offsetHeight', 350);
+  await expect(sales).toHaveJSProperty('offsetHeight', resized);
   await expect.poll(async () => (await sales.boundingBox())!.width).toBeLessThan(full * 0.55);
   await expect(frame(page).getByRole('cell')).toHaveText(['Север', '125']);
   await page.keyboard.press('Escape');
@@ -310,13 +323,13 @@ test('@R21 выборка меняет размер до отпускания, �
   await drag('ширину и высоту', -full / 2, 50);
   await page.mouse.up();
   await expect(width).toHaveValue('6');
-  await expect(height).toHaveValue('350');
+  await expect(height).toHaveValue(String(resized));
   await button(page, 'Отменить').click();
   await expect(width).toHaveValue('12');
   await expect(height).toHaveValue('');
   await button(page, 'Повторить').click();
   await expect(width).toHaveValue('6');
-  await expect(height).toHaveValue('350');
+  await expect(height).toHaveValue(String(resized));
   await page.getByRole('button', { name: /^Блок trend ·/ }).click();
   const canvas = frame(page, 'trend').locator('[data-chart-canvas]');
   await expect(canvas).toBeVisible();
@@ -343,9 +356,9 @@ test('@R21 минимальная высота не скрывает содер�
   await height.press('Tab');
   await expect(frame(page).getByRole('heading')).toHaveText('После изменения');
   const cell = frame(page).getByRole('cell').first();
-  expect(await cell.evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight)).toBe(
-    true,
-  );
+  await expect
+    .poll(() => cell.evaluate((el) => el.getBoundingClientRect().bottom <= window.innerHeight))
+    .toBe(true);
   await expect(height).toHaveValue('24');
 });
 
@@ -455,7 +468,7 @@ async function mockOrders(page: Page) {
     const blocks = current.map(({ id, field }) => {
       if (field === 'incorrect')
         return { id, status: 'error', error: { code: 'render_failed', path: '/field', message } };
-      result.html += section(id, '125');
+      result.html += metric(id);
       return { id, status: 'ok' };
     });
     return route.fulfill({ json: { ...result, blocks: [...blocks, ...result.blocks] } });
@@ -491,4 +504,53 @@ test('@E01 № 133 перестановка и удаление блока до 
   await expect(frame(page, 'region').getByText('125')).toBeVisible();
   await expect(page.getByText('В таблице нет выбранного поля')).toHaveCount(0);
   await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(4);
+});
+
+test('@E02 № 135, 141 Orders · высота HTML и максимум ширины', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const requests = await open(page, { withOrders: true });
+  await mockOrders(page);
+  const width = page.getByLabel('Ширина блока');
+  await width.fill('8');
+  await width.press('Tab');
+  await expect(width).toHaveValue('4');
+  await expect(page.getByRole('alert')).toContainText(/максимум.*4/i);
+  const height = page.getByLabel('Высота блока, пикс.');
+  await height.fill('48');
+  await height.press('Tab');
+  await expect(height).toHaveValue('48');
+  for (const id of ['value', 'region', 'count', 'trend']) {
+    const block = frame(page, id).locator('[data-block-id]');
+    await expect(block).toBeVisible();
+    const actual = await block.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    if (id !== 'trend') expect(actual).toBeLessThan(160);
+    await expect(page.locator(`iframe[title="Блок отчёта ${id}"]`)).toHaveJSProperty(
+      'offsetHeight',
+      actual,
+    );
+  }
+  await height.fill('200');
+  await height.press('Tab');
+  await expect(frame(page, 'value').locator('[data-block-id]')).toHaveCSS('height', '200px');
+  await height.fill('48');
+  await height.press('Tab');
+  await expect(page.locator('iframe[title="Блок отчёта value"]')).toHaveJSProperty(
+    'offsetHeight',
+    96,
+  );
+  expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(1);
+});
+
+test('@E02 № 029 перенос из палитры в центр выбранного блока выборки', async ({ page }) => {
+  await open(page, { withOrders: true });
+  await mockOrders(page);
+  const target = page.locator('iframe[title="Блок отчёта value"]');
+  await expect(target).toHaveJSProperty('offsetHeight', 96);
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  await button(page, 'Добавить · Текст').hover();
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect(button(page, 'Разместить ниже')).toBeVisible();
 });

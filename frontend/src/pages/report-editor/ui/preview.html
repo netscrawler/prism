@@ -18,7 +18,14 @@
   <body>
     <iframe title="Содержимое отчёта" sandbox="allow-scripts"></iframe>
     <script>
+      const frame = document.querySelector('iframe');
+      let current;
       window.addEventListener('message', (event) => {
+        if (event.source === frame.contentWindow && current && event.data?.key === current.key) {
+          const { pixels, chart } = event.data;
+          parent.postMessage({ blockId: current.blockId, pixels, chart }, location.origin);
+          return;
+        }
         if (parent === window || event.source !== parent || event.origin !== location.origin)
           return;
         const { html, hashes, blockId } = event.data;
@@ -27,6 +34,8 @@
               (hash) => typeof hash === 'string' && /^sha256-[A-Za-z0-9+/]{43}=$/.test(hash),
             )
           : [];
+        current = blockId === undefined ? null : { blockId, key: crypto.randomUUID() };
+        if (current) scripts.push('nonce-' + current.key);
         const policy = [
           "default-src 'none'",
           "base-uri 'none'",
@@ -58,8 +67,6 @@
           const page = document.createElement('main');
           page.className = 'report-page';
           page.style.cssText = 'width:auto;padding:0;min-height:100vh';
-          const canvas = block?.querySelector('[data-chart-canvas]');
-          if (canvas) canvas.style.height = 'calc(100vh - 100px)';
           if (block) page.append(block);
           report.content.replaceChildren(
             ...report.content.querySelectorAll('style'),
@@ -67,11 +74,27 @@
             ...scripts,
           );
         }
-        document.querySelector('iframe').srcdoc =
+        // Из двух изолированных документов только внутренний видит размеры блока.
+        const measurement = current
+          ? `<script nonce="${current.key}">
+          const block = document.querySelector('[data-block-id]');
+          const canvas = block?.querySelector('[data-chart-canvas]');
+          if (block) new ResizeObserver(() => {
+            // Минимум фрейма не должен мешать следующему уменьшению блока.
+            if (!canvas) block.style.minHeight = '';
+            const pixels = block.offsetHeight - (canvas?.offsetHeight ?? 0);
+            if (canvas) canvas.style.height = 'calc(100vh - ' + pixels + 'px)';
+            else block.style.minHeight = '100vh';
+            parent.postMessage({ key: '${current.key}', pixels, chart: !!canvas }, '*');
+          }).observe(block);
+        <\/script>`
+          : '';
+        frame.srcdoc =
           '<!doctype html><html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="' +
           policy +
           '"></head><body>' +
           report.innerHTML +
+          measurement +
           '</body></html>';
       });
     </script>

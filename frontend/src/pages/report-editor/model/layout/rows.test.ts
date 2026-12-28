@@ -13,30 +13,36 @@ const report = (body: string) =>
 const original = report('"rows":[{"blocks":[' + table + ']},{"blocks":[' + other + ']}]');
 const read = (text: string) => layout(text, 0);
 
-it('проверяет вместимость до переноса и учитывает освобождённое место при перестановке', () => {
+it('@E02 № 029 проверяет вместимость до переноса и учитывает освобождённое место при перестановке', () => {
   const model = read(original);
-  expect(() => model.move(second, first)).toThrow(/5/);
+  expect(model.place(first, second)).toMatchObject({ available: 5, below: true, next: second });
+  expect(model.move(second, first)).toBe(original);
+  const formatted = original.replaceAll('{"blocks":', '{ "blocks": ');
+  expect(read(formatted).move(second, first)).toBe(formatted);
   expect(model.rows![1]!.blocks[0]!.w).toBe(6);
   const full = read(read(model.resize(second, 5)).move(second, first));
   expect(free(full.rows![0]!)).toBe(0);
-  expect(full.rows![1]!.blocks).toHaveLength(0);
+  expect(full.rows).toHaveLength(1);
   for (const w of [0, 6, 13, 1.2, NaN]) expect(() => full.resize(first, w)).toThrow();
-  expect(() => full.duplicate(first)).toThrow();
+  expect(read(full.duplicate(first)).rows![1]!.blocks[0]!.w).toBe(5);
   const next = full.move(first, { ...first, block: 1 });
   expect(read(next).rows![0]!.blocks.map((b) => b.id)).toEqual(['table', 'metric']);
   expect(next).toContain(table);
   expect(next).toContain('1e200000');
 });
-it.each(['heading', 'divider'])('%s можно сузить и поставить рядом с другим блоком', (type) => {
-  const source = '{"nodes":[{"component":"snk.report"}]}';
-  const empty = read(read(source).addRow(0));
-  const full = read(empty.addBlock({ tab: 0, row: 0 }, type));
-  expect(full.rows![0]!.blocks[0]!.w).toBe(12);
-  expect(read(full.resize(first, 11)).rows![0]!.blocks[0]!.w).toBe(11);
-  expect(() => full.addBlock(first, 'text')).toThrow();
-  const alongside = read(read(original).addBlock(first, type));
-  expect(alongside.rows![0]!.blocks.map((b) => b.w)).toEqual([7, 5]);
-});
+it.each(['heading', 'divider'])(
+  '@E02 № 029 %s можно сузить и поставить рядом с другим блоком',
+  (type) => {
+    const source = '{"nodes":[{"component":"snk.report"}]}';
+    const empty = read(source);
+    const full = read(empty.addBlock({ tab: 0 }, type));
+    expect(full.rows![0]!.blocks[0]!.w).toBe(12);
+    expect(read(full.resize(first, 11)).rows![0]!.blocks[0]!.w).toBe(11);
+    expect(read(full.addBlock(first, 'text')).rows).toHaveLength(2);
+    const alongside = read(read(original).addBlock(first, type));
+    expect(alongside.rows![0]!.blocks.map((b) => b.w)).toEqual([7, 5]);
+  },
+);
 it.each(['table', 'chart', 'metric', 'text', 'heading', 'divider'])(
   '%s меняет оба размера, сохраняя исходные поля, пресет и соседей',
   (type) => {
@@ -120,14 +126,14 @@ it('допускает одинаковый ID вкладки и блока, н�
 });
 it('переносит блок между вкладками и позволяет удалить его независимо от строки', () => {
   const tabs = read(read(original).convert());
-  const two = read(read(tabs.addTab()).addRow(1));
+  const two = read(tabs.addTab());
   const target = { tab: 1, row: 0, block: 0 };
   const next = two.move(first, target);
   expect(next).toContain(table);
   const moved = read(next);
-  expect(moved.tabs![0]!.rows[0]!.blocks).toHaveLength(0);
+  expect(moved.tabs![0]!.rows).toHaveLength(1);
   expect(moved.tabs![1]!.rows[0]!.blocks[0]!.id).toBe('table');
-  expect(read(moved.remove(target)).tabs![1]!.rows[0]!.blocks).toHaveLength(0);
+  expect(read(moved.remove(target)).tabs![1]!.rows).toHaveLength(0);
   expect(read(moved.remove({ tab: 1, row: 0 })).tabs![1]!.rows).toHaveLength(0);
 });
 
@@ -198,4 +204,64 @@ it('при переименовании отчёта сохраняет выбо
   expect(read(renamed).sample).toMatchObject({ key, title: 'Продажи' });
   expect(read(ownTitle).sample).toMatchObject({ key, title: 'Регионы' });
   expect(read(original).sample.title).toBe('Предпросмотр');
+});
+
+it('@E02 № 141 при 4 + 4 + 4 максимум равен 4, соседям остаётся 0', () => {
+  const blocks = ['a', 'b', 'c'].map((id) => ({ id, type: 'metric', w: 4 }));
+  const model = read(report('"rows":[{"blocks":' + JSON.stringify(blocks) + '}]'));
+  expect(() => model.resize(first, 8)).toThrow(/Максимум.*4/);
+  expect(model.place(first)).toMatchObject({ available: 0, below: true, next: second });
+  expect(model.place(first, 'copy')).toMatchObject({ available: 0, below: true, next: second });
+  for (const changed of [model.addBlock(first, 'text'), model.duplicate(first)]) {
+    expect(read(changed).rows![0]!.blocks).toEqual(blocks);
+    expect(read(changed).rows![1]!.blocks).toHaveLength(1);
+  }
+  expect(model.place({ ...first, block: 2 }, first)).toMatchObject({ available: 4, below: false });
+});
+
+it('@E02 № 029 перенос последнего блока выше цели сохраняет выбор и точные числа', () => {
+  const model = read(read(original).resize(first, 6));
+  expect(model.place(second, first).next).toEqual(first);
+  const moved = model.move(first, second);
+  expect(moved).toContain('9007199254740993');
+  expect(moved).toContain('1e200000');
+  expect(read(moved).rows![0]!.blocks.map((b) => b.id)).toEqual(['table', 'metric']);
+  const below = read(original).move(first, second);
+  expect(read(below).rows!.map((r) => r.blocks[0]!.id)).toEqual(['metric', 'table']);
+});
+
+it('@E02 № 033 смена типа сохраняет общие поля и сообщает о потерях', () => {
+  const model = read(
+    report(
+      '"rows":[{"blocks":[{"id":"a","type":"chart","w":6,"height_px":200,"table":"data","kind":"bar","title":"A","series":[],"on_click":{"type":"url"}}]}]',
+    ),
+  );
+  const next = model.changeType(first, 'text');
+  expect(next.lost).toEqual(['table', 'kind', 'title', 'series', 'on_click']);
+  expect(read(next.text).rows![0]!.blocks[0]).toEqual({
+    id: 'a',
+    type: 'text',
+    w: 6,
+    height_px: 200,
+    text: 'Текст',
+  });
+  expect(read(model.changeType(first, 'table').text).rows![0]!.blocks[0]).toMatchObject({
+    table: 'data',
+    title: 'A',
+    on_click: { type: 'url' },
+  });
+  const short = read(read(next.text).resize(first, 6, 48));
+  expect(short.changeType(first, 'chart').lost).toEqual(['height_px', 'text']);
+  expect(read(short.changeType(first, 'heading').text).rows![0]!.blocks[0]).toMatchObject({
+    height_px: 48,
+    text: 'Текст',
+  });
+});
+
+it('@E02 № 139 названия копий вкладок различимы', () => {
+  const model = read(report('"tabs":[{"id":"totals","title":"Итоги","rows":[]}]'));
+  const copy = read(model.duplicate({ tab: 0 }));
+  expect(copy.tabs![1]!.id).toBe('totals_2');
+  const more = read(copy.duplicate({ tab: 0 }));
+  expect(new Set(more.tabs!.map((t) => t.title)).size).toBe(3);
 });

@@ -1,11 +1,16 @@
 import {
   CircleAlert,
-  ArrowDown,
+  ChartColumn,
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
-  Copy,
   GripVertical,
+  Heading,
+  Copy,
+  Minus,
+  Table2,
+  Hash,
+  Type,
+  type LucideIcon,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -38,6 +43,15 @@ import { Text } from './Text';
 import styles from './Layout.module.css';
 import { useRevealField, type NodeTarget } from '../reveal';
 
+const icons: Record<string, LucideIcon> = {
+  table: Table2,
+  chart: ChartColumn,
+  metric: Hash,
+  heading: Heading,
+  text: Type,
+  divider: Minus,
+};
+
 type Props = Pick<
   BlockProps,
   'report' | 'fieldTypes' | 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'
@@ -65,6 +79,23 @@ function columnTitles(block: BlockProps['block'], fields: BlockProps['fieldsByTa
       .join(' · ');
   }
   return typeof block.table === 'string' ? fields.get(block.table)?.join(' · ') : undefined;
+}
+
+function blockContent(block: Block, fields: BlockProps['fieldsByTable']) {
+  if (block.type === 'divider') return <span className={styles.divider} />;
+  if (block.type === 'heading') return <strong>{block.text}</strong>;
+  if (block.type === 'text') return block.text;
+  const Icon = icons[block.type]!;
+  return (
+    <>
+      <strong>
+        <Icon size={15} />
+        {block.title || block.label || block.table || types[block.type]}
+      </strong>
+      {block.table && (block.title || block.label) && <code>{block.table}</code>}
+      {block.type === 'table' && <span>{columnTitles(block, fields)}</span>}
+    </>
+  );
 }
 
 function layoutField(pointer: string, model: ReturnType<typeof layout>) {
@@ -166,7 +197,8 @@ export default function Layout({
     }
   }, [text, index]);
   const { layoutSelection, selectLayout } = useDraft();
-  const [selection, setSelection] = useState<Place>(() => {
+  const [local, setLocal] = useState<{ text: string; place: Place }>();
+  function restore(): Place {
     if (!('page' in result) || layoutSelection.output !== output) return { tab: 0 };
     const tabs = result.tabs ?? [{ id: undefined, rows: result.rows ?? [] }];
     if (layoutSelection.block) {
@@ -179,12 +211,18 @@ export default function Layout({
       return { tab: 0 };
     }
     const tab = tabs.findIndex((t) => t.id === layoutSelection.tab);
-    return tab < 0 ? { tab: 0 } : { tab, row: layoutSelection.row };
-  });
-  const [kind, setKind] = useState('table');
+    return { tab: Math.max(0, tab) };
+  }
+  const selection = local?.text === text ? local.place : restore();
   const [failure, setFailure] = useState<{ text: string; message: string }>();
-  const [confirm, setConfirm] = useState<{ text: string; action: 'merge' | 'remove' }>();
-  const drag = useRef<{ text: string; from: Place }>(null);
+  const [confirm, setConfirm] = useState<{
+    text: string;
+    title: string;
+    action: string;
+    detail: string;
+    apply: () => void;
+  }>();
+  const [drag, setDrag] = useState<{ text: string; from: Place | string }>();
   const typing = useRef<string | undefined>(undefined);
   const parsed = 'page' in result ? result : undefined;
   const sample = useSample(preview, parsed?.sample);
@@ -196,24 +234,19 @@ export default function Layout({
   const block = selection.block === undefined ? undefined : row?.blocks[selection.block];
   const at: Place = { tab, row: row && selection.row, block: block && selection.block };
   const sampled = !!sample.page?.html || !!sample.pending;
-  const resize = useResize(
-    readOnly ? undefined : block,
-    block && row ? free(row) + block.w : 0,
-    sampled,
-  );
+  const maximum = block && row ? free(row) + block.w : 0;
+  const resize = useResize(readOnly ? undefined : block, maximum);
   const selected = resize.preview ?? block;
   const tabId = active?.id;
   const blockId = block?.id;
-  const rowIndex = block ? undefined : at.row;
   useLayoutEffect(() => {
     if (
       layoutSelection.output !== output ||
       layoutSelection.tab !== tabId ||
-      layoutSelection.row !== rowIndex ||
       layoutSelection.block !== blockId
     )
-      selectLayout({ output, tab: tabId, row: rowIndex, block: blockId });
-  }, [layoutSelection, output, tabId, rowIndex, blockId, selectLayout]);
+      selectLayout({ output, tab: tabId, block: blockId });
+  }, [layoutSelection, output, tabId, blockId, selectLayout]);
   const container = useRef<HTMLElement>(null);
   const revealField = useRevealField(target ?? (block && sample.errors?.get(block.id)));
   const handled = useRef<NodeTarget>(undefined);
@@ -223,93 +256,121 @@ export default function Layout({
     if (!jump) return onMissing();
     const { place, field } = jump;
     if (place && (place.tab !== tab || place.row !== at.row || place.block !== at.block)) {
-      setSelection(place);
+      setLocal({ text, place });
       return;
     }
     handled.current = target;
     const hint = field === 'kind' && !block?.kind ? 'Выберите вид графика' : target.message;
     if (!revealField(container.current, field, hint)) onMissing();
-  }, [target, parsed, tab, at.row, at.block, block, onMissing, revealField]);
+  }, [target, parsed, text, tab, at.row, at.block, block, onMissing, revealField]);
   if (!('page' in result)) return result;
   function select(next: Place) {
     if (target) onDismiss();
-    setSelection(next);
+    setLocal({ text, place: next });
   }
   const model = result;
   const { page } = model;
-  const noun = block ? 'блок' : row ? 'строку' : 'вкладку';
-  const position = at.block ?? at.row ?? tab;
-  const count = block ? row!.blocks.length : row ? rows.length : (tabs?.length ?? 0);
+  const noun = block ? 'блок' : 'вкладку';
+  const position = at.block ?? tab;
+  const count = block ? row!.blocks.length : (tabs?.length ?? 0);
   const title = block
     ? types[block.type] + ' · ' + block.id
-    : row
-      ? 'Строка ' + (at.row! + 1)
-      : 'Вкладка ' + active?.title;
-  function sibling(i: number) {
-    return block ? { ...at, block: i } : row ? { tab, row: i } : { tab: i };
-  }
+    : 'Вкладка ' + active?.title + ' · ' + active?.id;
+  const targets = rows
+    .flatMap((line, i) => line.blocks.map((b, j) => ({ id: b.id, row: i, block: j })))
+    .filter((b) => b.id !== blockId);
   function commit(change: () => string, next = at, group = false) {
     if (readOnly) return;
     try {
       if (group) typing.current ??= crypto.randomUUID();
-      onCommit(change(), group ? typing.current : undefined);
-      setSelection(next);
+      const changed = change();
+      onCommit(changed, group ? typing.current : undefined);
+      setLocal({ text: changed, place: next });
       setFailure(undefined);
     } catch (error) {
       setFailure({ text, message: (error as Error).message });
     }
   }
+  function place(target: Place, source: Place | 'copy' | undefined, change: () => string) {
+    const { next, available, below } = model.place(target, source);
+    const apply = () => commit(change, next);
+    if (!below) return apply();
+    setConfirm({
+      text,
+      title: 'Разместить блок ниже?',
+      action: 'Разместить ниже',
+      detail:
+        'Рядом доступно колонок — ' +
+        available +
+        '. Ниже блок поместится без изменения ширины соседей.',
+      apply,
+    });
+  }
+  function add(kind: string, target = at) {
+    place(target, undefined, () => model.addBlock(target, kind));
+  }
   function move(from: Place, to: Place) {
-    commit(() => model.move(from, to), to);
+    const change = () => model.move(from, to);
+    if (from.block === undefined) commit(change, to);
+    else place(to, from, change);
+  }
+  function duplicate() {
+    const change = () => model.duplicate(at);
+    if (block) place(at, 'copy', change);
+    else commit(change, { tab: tab + 1 });
+  }
+  function changeType(type: string) {
+    const changed = model.changeType(at, type);
+    const apply = () => commit(() => changed.text);
+    if (!changed.lost.length) return apply();
+    setConfirm({
+      text,
+      title: 'Изменить тип выбранного блока?',
+      action: 'Изменить тип',
+      detail:
+        title + ' → ' + types[type] + '. Будут удалены настройки ' + changed.lost.join(', ') + '.',
+      apply,
+    });
+  }
+  function remove() {
+    const ids = active?.rows.flatMap((line) => line.blocks.map((b) => b.id));
+    const affected =
+      !block && ids?.length ? ' Вместе с вкладкой будут удалены блоки ' + ids.join(', ') + '.' : '';
+    setConfirm({
+      text,
+      title: 'Удалить ' + noun + '?',
+      action: 'Удалить',
+      detail: title + '.' + affected,
+      apply: () => commit(() => model.remove(at), { tab: block ? tab : Math.max(0, tab - 1) }),
+    });
   }
   function drop(e: DragEvent, to: Place) {
     e.preventDefault();
     e.stopPropagation();
-    if (drag.current?.text !== text || readOnly) return;
-    const { from } = drag.current;
-    drag.current = null;
-    if (from.row === undefined) {
-      if (to.row === undefined) move(from, to);
-      else
-        setFailure({
-          text,
-          message: 'Перетащите вкладку на другую вкладку, чтобы поменять порядок.',
-        });
-    } else if (from.block === undefined) {
-      move(from, {
-        tab: to.tab,
-        row: to.row ?? tabs![to.tab]!.rows.length - Number(from.tab === to.tab),
-      });
-    } else if (to.row !== undefined) {
-      move(from, {
-        ...to,
-        block: to.block ?? rows[to.row]!.blocks.length - Number(from.row === to.row),
-      });
-    } else {
-      select(from);
-      setFailure({
-        text,
-        message:
-          'Выберите строку нужной вкладки в поле «Перенести в строку». Если строк ещё нет, сначала добавьте строку на вкладке.',
-      });
-    }
+    if (drag?.text !== text || readOnly) return;
+    const { from } = drag;
+    setDrag(undefined);
+    if (typeof from === 'string') add(from, to);
+    else if (from.block !== undefined || to.row === undefined) move(from, to);
   }
-  function draggable(place: Place) {
+  function draggable(from: Place | string) {
     return {
       draggable: !readOnly,
       onDragStart: (e: DragEvent) => {
-        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.effectAllowed = typeof from === 'string' ? 'copy' : 'move';
         e.dataTransfer.setData('text/plain', '');
-        drag.current = { text, from: place };
+        setDrag({ text, from });
       },
       onDragEnd: () => {
-        drag.current = null;
+        setDrag(undefined);
       },
       onDragOver: (e: DragEvent) => {
-        if (drag.current) e.preventDefault();
+        if (drag) e.preventDefault();
       },
-      onDrop: (e: DragEvent) => drop(e, place),
-      onClick: () => select(place),
+      onDrop: (e: DragEvent) => {
+        if (typeof from !== 'string') drop(e, from);
+      },
+      onClick: () => (typeof from === 'string' ? add(from) : select(from)),
     };
   }
   function previewBlock(item: Block, place: Place) {
@@ -349,16 +410,37 @@ export default function Layout({
   function convert() {
     commit(() => model.convert(), { tab: 0 });
   }
-  const merging = confirm?.action === 'merge';
+  const editable = !readOnly && (!tabs || !!active);
+  const empty = !rows.some((line) => line.blocks.length);
   return (
     <section
       className={styles.layout}
+      data-dragging={drag?.text === text || undefined}
       ref={container}
       aria-label="Структурный макет"
       onBlur={() => {
         typing.current = undefined;
       }}
     >
+      {editable && (
+        <aside className={styles.palette} aria-label="Добавить блок">
+          <h3>Добавить</h3>
+          {Object.entries(types).map(([type, label], i) => {
+            const Icon = icons[type]!;
+            return (
+              <button
+                key={type}
+                {...draggable(type)}
+                data-field={i === 0 ? '/properties/layout' : undefined}
+                aria-label={'Добавить · ' + label}
+              >
+                <Icon size={15} />
+                {label}
+              </button>
+            );
+          })}
+        </aside>
+      )}
       <div>
         <div className={styles.toolbar}>
           <h3>Структурный макет</h3>
@@ -371,10 +453,19 @@ export default function Layout({
           {!readOnly && (
             <button
               onClick={() =>
-                tabs && tabs.length > 1 ? setConfirm({ text, action: 'merge' }) : convert()
+                tabs && tabs.length > 1
+                  ? setConfirm({
+                      text,
+                      title: 'Объединить вкладки?',
+                      action: 'Объединить',
+                      detail:
+                        'Все блоки сохранятся в порядке вкладок. Названия и ID вкладок будут удалены.',
+                      apply: convert,
+                    })
+                  : convert()
               }
             >
-              {tabs ? 'Объединить в строки' : 'Разбить на вкладки'}
+              {tabs ? 'Объединить вкладки' : 'Разбить на вкладки'}
             </button>
           )}
         </div>
@@ -405,81 +496,64 @@ export default function Layout({
             )}
           </div>
         )}
-        {rows.map((item, i) => {
-          const place = { tab, row: i };
-          const blocks =
-            selected && item === row
-              ? item.blocks.map((b) => (b === block ? selected : b))
-              : item.blocks;
-          const remaining = free({ blocks });
-          return (
-            <div
-              key={i}
-              className={styles.row}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => drop(e, place)}
-            >
-              <div className={styles.bar}>
-                <button {...draggable(place)} aria-pressed={at.row === i && !block}>
-                  {!readOnly && <GripVertical size={15} />}Строка {i + 1}
-                </button>
-                <span>Свободно {remaining} из 12</span>
-              </div>
-              <div className={styles.grid}>
-                {blocks.map((b, j) => (
-                  <div key={b.id} className={styles.cell} style={{ gridColumn: 'span ' + b.w }}>
-                    <button
-                      className={styles.block}
-                      style={{ minHeight: sampled ? undefined : blockHeight(b) }}
-                      {...draggable({ ...place, block: j })}
-                      aria-pressed={at.row === i && at.block === j}
-                    >
-                      <span className={styles.srOnly}>Блок {b.id} · </span>
-                      <strong>{b.title || b.label || b.text?.slice(0, 100) || b.id}</strong>
-                      <span>
-                        {types[b.type]} · {b.w}/12
-                      </span>
-                      {b.table && <code>← {b.table}</code>}
-                      {!sample.page && !sample.pending && b.type === 'table' && (
-                        <span>{columnTitles(b, inputs.fieldsByTable)}</span>
-                      )}
-                    </button>
-                    {previewBlock(b, { ...place, block: j })}
-                    {b === selected &&
-                      resize.handles((size) =>
-                        commit(() => model.resize(at, size.w, size.height_px)),
-                      )}
-                  </div>
-                ))}
-                {remaining > 0 && (
-                  <button
-                    className={styles.space}
-                    style={{ gridColumn: 'span ' + remaining }}
-                    onClick={() => select(place)}
-                    aria-label={'Выбрать строку ' + (i + 1)}
-                  >
-                    {!item.blocks.length ? 'Пустая строка' : remaining}
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        {!rows.length && (
-          <p className={styles.empty}>
-            {tabs && !active ? 'Пока нет вкладок.' : 'Пока нет строк.'}
-          </p>
-        )}
-        {!readOnly && (!tabs || active) && (
-          <button
-            className={styles.add}
-            data-field="/properties/layout"
-            onClick={() => commit(() => model.addRow(tab), { tab, row: rows.length })}
-          >
-            <Plus size={15} />
-            Добавить строку
-          </button>
-        )}
+        <div
+          className={styles.canvas}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => drop(e, { tab })}
+        >
+          {rows.map(
+            (item, i) =>
+              item.blocks.length > 0 && (
+                <div
+                  key={i}
+                  className={styles.grid}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => drop(e, { tab, row: i })}
+                >
+                  {item.blocks.map((original, j) => {
+                    const b = original === block ? selected! : original;
+                    const place = { tab, row: i, block: j };
+                    return (
+                      <div key={b.id} className={styles.cell} style={{ gridColumn: 'span ' + b.w }}>
+                        <button
+                          className={styles.block}
+                          style={{ minHeight: sampled ? undefined : blockHeight(b) }}
+                          {...draggable(place)}
+                          aria-label={
+                            'Блок ' +
+                            b.id +
+                            ' · ' +
+                            types[b.type] +
+                            (b.title ? ' · ' + b.title : '')
+                          }
+                          aria-pressed={original === block}
+                        >
+                          {!sampled && blockContent(b, inputs.fieldsByTable)}
+                          {sampled && original === block && !sample.errors?.has(b.id) && (
+                            <GripVertical size={15} aria-hidden />
+                          )}
+                        </button>
+                        {previewBlock(b, place)}
+                        {original === block &&
+                          resize.handles((size) =>
+                            commit(() => model.resize(at, size.w, size.height_px)),
+                          )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ),
+          )}
+          {empty && (
+            <p className={styles.empty}>
+              {tabs && !active
+                ? 'Пока нет вкладок.'
+                : editable
+                  ? 'Выберите блок слева или перетащите его сюда.'
+                  : 'Нет блоков.'}
+            </p>
+          )}
+        </div>
         <Formats
           dictionaries={inputs.dictionaries}
           rows={tabs?.flatMap((t) => t.rows) ?? rows}
@@ -494,12 +568,12 @@ export default function Layout({
             {failure.message}
           </p>
         )}
-        {(active || row) && (
+        {(active || block) && (
           <section>
             <h3 aria-live="polite" tabIndex={-1} data-field="block">
-              {row && !block ? 'Строка' : title + ' ·'} {position + 1} из {count}
+              {title} · {position + 1} из {count}
             </h3>
-            {active && !row && (
+            {active && !block && (
               <>
                 <label>
                   ID вкладки
@@ -531,7 +605,7 @@ export default function Layout({
                     <EditValue
                       name="w"
                       min={1}
-                      max={12}
+                      max={maximum}
                       value={selected.w}
                       readOnly={readOnly}
                       save={(value) => commit(() => model.resize(at, Number(value)))}
@@ -556,11 +630,10 @@ export default function Layout({
                 <p>
                   {selected.type === 'chart' ? 'Высота области графика' : 'Минимальная высота'} от{' '}
                   {minHeight(selected.type)} до {maxHeight} пикс.
-                  {sampled &&
-                    selected.height_px &&
-                    selected.type !== 'chart' &&
-                    selected.height_px < frameHeight(selected) &&
-                    ` Для просмотра доступно ${frameHeight(selected)} пикс. с прокруткой.`}
+                  {selected.type !== 'chart' && ' Если содержимое выше, блок растянется.'}
+                  {resize.preview &&
+                    selected.w === maximum &&
+                    ' Максимум колонок — ' + maximum + '.'}
                 </p>
               </>
             )}
@@ -568,100 +641,77 @@ export default function Layout({
               <>
                 <div className={styles.bar}>
                   {[-1, 1].map((delta) => {
-                    const [earlier, later] =
-                      row && !block ? [ArrowUp, ArrowDown] : [ArrowLeft, ArrowRight];
-                    const Icon = delta < 0 ? earlier : later;
+                    const Icon = delta < 0 ? ArrowLeft : ArrowRight;
                     const next = position + delta;
                     return (
                       <button
                         key={delta}
                         aria-label={'Переместить ' + noun + (delta < 0 ? ' раньше' : ' позже')}
                         disabled={next < 0 || next >= count}
-                        onClick={() => move(at, sibling(next))}
+                        onClick={() => move(at, block ? { ...at, block: next } : { tab: next })}
                       >
                         <Icon size={15} />
                       </button>
                     );
                   })}
-                  <button onClick={() => commit(() => model.duplicate(at), sibling(position + 1))}>
+                  <button onClick={duplicate}>
                     <Copy size={15} />
                     Дублировать {noun}
                   </button>
-                  <button
-                    className={styles.error}
-                    aria-label={'Удалить ' + noun}
-                    onClick={() => setConfirm({ text, action: 'remove' })}
-                  >
+                  <button className={styles.error} aria-label={'Удалить ' + noun} onClick={remove}>
                     <Trash2 size={15} />
                   </button>
                 </div>
-                {block ? (
-                  <label>
-                    Перенести в строку
-                    <select
-                      value={tab + ':' + at.row}
-                      onChange={(e) => {
-                        const [t, r] = e.target.value.split(':').map(Number);
-                        const destination = (tabs?.[t!]?.rows ?? rows)[r!]!;
-                        move(at, { tab: t!, row: r!, block: destination.blocks.length });
-                      }}
-                    >
-                      {(tabs ?? [{ id: '', title: '', rows }]).flatMap((t, i) =>
-                        t.rows.map((_, j) => (
-                          <option key={i + ':' + j} value={i + ':' + j}>
-                            {tabs && t.title + ' · ' + t.id + ' · '}Строка {j + 1}
-                          </option>
-                        )),
-                      )}
-                    </select>
-                  </label>
-                ) : (
-                  row &&
-                  tabs &&
-                  tabs.length > 1 && (
+                {block && (
+                  <>
                     <label>
-                      Перенести на вкладку
-                      <select
-                        value={tab}
-                        onChange={(e) => {
-                          const t = Number(e.target.value);
-                          move(at, { tab: t, row: tabs[t]!.rows.length });
-                        }}
-                      >
-                        {tabs.map((item, i) => (
-                          <option key={i} value={i}>
-                            {item.title} · {item.id}
+                      Изменить тип выбранного
+                      <select value={block.type} onChange={(e) => changeType(e.target.value)}>
+                        {Object.entries(types).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
                           </option>
                         ))}
                       </select>
                     </label>
-                  )
-                )}
-                {row && (
-                  <div className={styles.bar}>
-                    <select
-                      aria-label="Тип блока"
-                      value={kind}
-                      onChange={(e) => setKind(e.target.value)}
-                    >
-                      {Object.entries(types).map(([v, label]) => (
-                        <option key={v} value={v}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() =>
-                        commit(() => model.addBlock({ tab, row: at.row }, kind), {
-                          ...at,
-                          block: row.blocks.length,
-                        })
-                      }
-                    >
-                      <Plus size={15} />
-                      Добавить блок
-                    </button>
-                  </div>
+                    {targets.length > 0 && (
+                      <label>
+                        Разместить после
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            const dest = targets.find((b) => b.id === e.target.value)!;
+                            const after = dest.row !== at.row || dest.block < at.block!;
+                            move(at, { tab, row: dest.row, block: dest.block + Number(after) });
+                          }}
+                        >
+                          <option value="" disabled>
+                            Выберите блок
+                          </option>
+                          {targets.map(({ id }) => (
+                            <option key={id} value={id}>
+                              {id}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {tabs && tabs.length > 1 && (
+                      <label>
+                        Перенести на вкладку
+                        <select
+                          value={tab}
+                          onChange={(e) => move(at, { tab: Number(e.target.value) })}
+                        >
+                          {tabs.map((item, i) => (
+                            <option key={item.id} value={i}>
+                              {item.title} · {item.id}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -725,28 +775,15 @@ export default function Layout({
       </aside>
       {confirm?.text === text && !readOnly && (
         <Confirm
-          title={merging ? 'Объединить вкладки?' : 'Удалить ' + noun + '?'}
-          action={merging ? 'Объединить' : 'Удалить'}
+          title={confirm.title}
+          action={confirm.action}
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => {
             setConfirm(undefined);
-            if (merging) convert();
-            else
-              commit(
-                () => model.remove(at),
-                block ? { tab, row: at.row } : row ? { tab } : { tab: Math.max(0, tab - 1) },
-              );
+            confirm.apply();
           }}
         >
-          {merging
-            ? 'Все строки сохранятся в порядке вкладок. Названия и ID вкладок будут удалены.'
-            : title +
-              '. ' +
-              (block
-                ? 'Блок и его настройки будут удалены.'
-                : row
-                  ? 'Строка и все её блоки будут удалены.'
-                  : 'Все строки и блоки вкладки будут удалены.')}
+          {confirm.detail}
         </Confirm>
       )}
     </section>

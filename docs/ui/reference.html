@@ -239,6 +239,13 @@ body { margin: 0 }
 #prism-demo .inspect strong { font-size:11.5px; font-weight:600; display:block; margin-bottom:3px }
 #prism-demo .inspect span { margin-left:auto; color:var(--fg) }
 #prism-demo .cursorLine { position:absolute; top:8px; bottom:26px; width:1px; background:var(--third); pointer-events:none }
+#prism-demo #sb-layout { display:grid; grid-template-columns:144px minmax(0,1fr) 320px; background:var(--bg1) }
+#prism-demo #sb-layout aside { padding:12px; display:grid; align-content:start; gap:10px }
+#prism-demo .layoutSample { background:var(--bg); padding:12px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; align-content:start }
+#prism-demo .layoutSample button { text-align:left; background:white; color:#4c5773; padding:16px; border-radius:4px; font-size:11px }
+#prism-demo .layoutSample strong { display:block; font-size:30px; color:#2e353b }
+#prism-demo .layoutSample [aria-pressed=true] { outline:2px solid var(--orange) }
+@media(max-width:1000px){ #prism-demo #sb-layout {grid-template-columns:1fr} #prism-demo .layoutSample {grid-template-columns:1fr} }
 #prism-demo .studio { display:grid; grid-template-columns:clamp(182px,19.5%,272px) minmax(0,1fr) clamp(238px,25%,352px); grid-template-areas:'layers canvas detail' 'preview preview preview' }
 #prism-demo .layers, #prism-demo .detail, #prism-demo .preview { min-width:0; background:var(--bg1); font-size:12px }
 #prism-demo .layers { grid-area:layers; border-right:1px solid var(--rule) }
@@ -863,6 +870,7 @@ SOFTWARE.
     <nav class="rail" aria-label="Представление отчёта">
       <button data-go="report" aria-current="page"><svg aria-hidden="true" class="ic"><use href="#sbi-layout-dashboard"></use></svg>Отчёт</button>
       <button data-go="graph"><svg aria-hidden="true" class="ic"><use href="#sbi-workflow"></use></svg>Схема</button>
+      <button data-go="layout"><svg aria-hidden="true" class="ic"><use href="#sbi-layout-dashboard"></use></svg>Макет</button>
       <button data-go="run"><svg aria-hidden="true" class="ic"><use href="#sbi-history"></use></svg>Запуск</button>
     </nav>
     <div class="toolbarFields push" id="sb-filters">
@@ -945,6 +953,16 @@ SOFTWARE.
       <div class="plot" id="sb-volume"></div>
       <div class="legend"><span class="key"><b style="background:var(--sky)"></b>В срок</span><span class="key"><b style="background:var(--bad)"></b>С опозданием</span></div>
     </section>
+  </main>
+<main id="sb-layout" hidden aria-label="Образец макета">
+    <aside><h2>Добавить</h2><span>Таблица</span><span>График</span><span>Метрика</span><span>Текст</span><span>Заголовок</span><span>Разделитель</span></aside>
+    <div class="layoutSample">
+      <h2 style="grid-column:1/-1">Структурный макет</h2>
+      <button data-block="total" aria-pressed="true">Обращения<strong>2 816</strong></button>
+      <button data-block="resolved" aria-pressed="false">Решено<strong>2 642</strong></button>
+      <button data-block="sla" aria-pressed="false">В срок<strong>95,3 %</strong></button>
+    </div>
+    <aside><h2 id="sb-selected" aria-live="polite">Метрика · total</h2><span>Изменить тип выбранного</span><span>Ширина блока · 4</span><span>Минимальная высота · 48 px</span></aside>
   </main>
 <main class="studio" id="sb-graph" hidden aria-label="Схема расчёта SLA">
     <aside class="layers" aria-label="Узлы схемы">
@@ -1192,7 +1210,7 @@ SOFTWARE.
   let busyTimer;
   const show = (name, yes) => { get(name).hidden = !yes };
   const announce = msg => { get('live').textContent = msg };
-  const nameOf = key => ({report:'Отчёт',graph:'Схема',run:'Запуск',profile:'Профиль',login:'Вход'})[key] ?? get(key).querySelector('h1').textContent;
+  const nameOf = key => ({report:'Отчёт',graph:'Схема',layout:'Макет',run:'Запуск',profile:'Профиль',login:'Вход'})[key] ?? get(key).querySelector('h1').textContent;
   const arrays = (len, getValue) => Array.from({length:len}, (_,i) => getValue(i));
   const totalOf = (arr,key) => arr.reduce((sum,row) => sum + row[key],0);
   const zip = (rows, label) => {
@@ -1536,7 +1554,7 @@ const sessions = [
   function status(){
     const msg={
       report:n.format(data.total.total)+' '+noun(data.total.total)+' за '+periods[day],
-      graph:'4 узла, 3 связи',run:'4 из 4 узлов выполнены',
+      graph:'4 узла, 3 связи',layout:'На выборке',run:'4 из 4 узлов выполнены',
       profile:'Сеансов: '+(sessions.length-closedSessions.length),password:'Локальная учётная запись',login:''
     }[page];
     get('state').textContent=msg??'Администрирование';
@@ -1620,8 +1638,8 @@ const sessions = [
     show('sections',settings&&!personal);
     setSidebar();
     show('versions',page==='versions');
-    show('editButton',page!=='graph');
-    show('saveActions',page==='graph');
+    show('editButton',page!=='graph' && page!=='layout');
+    show('saveActions',page==='graph' || page==='layout');
     get('edit').querySelector('[data-go=versions]').hidden=page==='versions';
     root.querySelector('.subbar').hidden=page==='versions';
     document.title=nameOf(page)+' — Prism';
@@ -1630,7 +1648,7 @@ const sessions = [
     show('graph-tools',page==='graph');
     show('run-tools',page==='run');
     all('.profileBody > section').forEach(section=>section.hidden=section!==get(page));
-    for (const id of ['report','graph','run']) show(id,id===page);
+    for (const id of ['report','graph','layout','run']) show(id,id===page);
     get('bar').classList.toggle('authBar',!logged);
     get('path').innerHTML=settings
       ? '<strong>'+nameOf(page)+'</strong>'
@@ -1724,6 +1742,9 @@ const sessions = [
         else if(page==='report')root.querySelector('[data-go=report][aria-current=page]').focus({preventScroll:true});
         else get('user').focus({preventScroll:true});
       }
+    } else if(d.block){
+      all('#sb-layout [data-block]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+      get('selected').textContent='Метрика · '+d.block;
     } else if(d.node){ node=d.node; drawNode(); announce(types[node].name) }
     else if(d.jump){ node=d.jump; info='params'; pane='log'; navigate('graph'); previewOpen(true) }
     else if(d.info){info=d.info; drawNode()}

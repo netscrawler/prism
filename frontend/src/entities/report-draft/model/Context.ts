@@ -4,7 +4,6 @@ import type { Action, Base, Draft } from './Document';
 export type LayoutSelection = {
   output: string;
   tab?: string;
-  row?: number;
   block?: string;
   input?: { name: string; value: string };
 };
