@@ -502,3 +502,20 @@ it('@D11.14.4 № 037 · ошибки групп зависят от выраж�
   expect(unchangedIssues(text, snapshot('(a)(b)'), errors)).toEqual([]);
   expect(unchangedIssues(text, snapshot('(a)', 'letter'), errors)).toEqual([errors[0]]);
 });
+
+it('@D11.14.5 № 037 · исправление выражения снимает ошибку ссылки на группу', () => {
+  const snapshot = (pattern: string) =>
+    JSON.stringify({
+      nodes: [{ id: 'code', component: 'xf.regex', properties: { pattern, replacement: '\\2' } }],
+    });
+  const errors = ['pattern', 'replacement'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  const text = snapshot('(a)');
+  expect(reportIssues(text, errors)).toMatchObject([
+    { label: 'Узел code · Регулярное выражение', message: expect.stringContaining('RE2') },
+    { label: 'Узел code · Чем заменить', message: expect.stringContaining('групп') },
+  ]);
+  expect(unchangedIssues(text, snapshot('(a)(b)'), errors)).toEqual([]);
+});

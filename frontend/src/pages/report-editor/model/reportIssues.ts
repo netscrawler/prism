@@ -23,12 +23,15 @@ export function reportIssues(
     const label = fieldLabel(field, nodes, parameters);
     let message = field.message ?? 'Проверьте значение.';
     const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
-    const pattern = /^\/nodes\/(\d+)\/properties\/pattern$/.exec(path);
+    const pattern = /^\/nodes\/(\d+)\/properties\/(pattern|replacement)$/.exec(path);
     if (pattern) {
       const component = nodes?.[Number(pattern[1])]?.component;
-      if (component === 'xf.regex.match' || component === 'xf.regex.extract')
+      if (pattern[2] === 'replacement' && component === 'xf.regex')
+        message =
+          'Введите до 1024 символов без нулевого символа. Используйте \\0 для совпадения, \\1–\\9 для существующих групп и \\\\ для обратной косой черты.';
+      if (pattern[2] === 'pattern' && component?.startsWith('xf.regex'))
         message = 'Проверьте синтаксис RE2. Введите от 1 до 1024 символов без нулевого символа.';
-      if (component === 'xf.format')
+      if (pattern[2] === 'pattern' && component === 'xf.format')
         message =
           'Укажите шаблон до 4096 байт без нулевого символа. Допустима одна подстановка с шириной и точностью до 1024.';
     }
@@ -147,7 +150,9 @@ export function unchangedIssues(original: string, current: string, issues: Field
     const props = owner[0] + '/properties/';
     if (pointer === props + 'group_index' && !unchanged(props + 'group_names')) return false;
     if (
-      (pointer === props + 'group_index' || pointer === props + 'group_names') &&
+      (pointer === props + 'group_index' ||
+        pointer === props + 'group_names' ||
+        pointer === props + 'replacement') &&
       !unchanged(props + 'pattern')
     )
       return false;

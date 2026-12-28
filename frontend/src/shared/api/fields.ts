@@ -157,7 +157,7 @@ export function fieldLabel(
   if (path.endsWith('/properties/pattern'))
     return (
       object +
-      (nodes?.[i]?.component?.startsWith('xf.regex.') ? ' · Регулярное выражение' : ' · Шаблон')
+      (nodes?.[i]?.component?.startsWith('xf.regex') ? ' · Регулярное выражение' : ' · Шаблон')
     );
   if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
   if (path.endsWith('/properties/value') && nodes?.[i]?.component === 'xf.fill_constant')

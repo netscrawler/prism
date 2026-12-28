@@ -141,6 +141,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.match',
         'xf.text.replace',
         'xf.regex.match',
+        'xf.regex',
         'xf.regex.extract',
       ].includes(node.component)
     ) {
@@ -152,6 +153,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.regex')
+            return 'Не удалось заменить текст. Проверьте поле, регулярное выражение и подстановки. Предел результата — 1 МиБ на ячейку.';
           if (node.component === 'xf.regex.extract')
             return 'Не удалось извлечь текст. Проверьте поле, регулярное выражение и группы.';
           if (node.component === 'xf.regex.match')

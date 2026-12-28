@@ -591,6 +591,15 @@ func TestFieldExpressions(t *testing.T) {
 		node     = `{"id":"pick","component":"xf.%s","inputs":["a"],"properties":{"table":"archived","column":"total","target_type":"decimal","rounding":"half_even","on_error":"fail",%s}}`
 	)
 
+	rewrite := strings.Replace(regex, "xf.regex.match", "xf.regex", 1)
+	withReplacement := func(replacement string) string {
+		return strings.Replace(
+			rewrite,
+			`"%"`,
+			`"(A)(B)","replacement":"`+replacement+`"`,
+			1,
+		)
+	}
 	extract := strings.NewReplacer("xf.regex.match", "xf.regex.extract", "%", "(A)(B)").
 		Replace(regex)
 	groups := func(settings string) string {
@@ -639,6 +648,27 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(fmtNode, "%04d", `\u0000`, 1), "pattern invalid_schema"},
 		{lua, strings.Replace(fmtNode, "pattern", "replacement", 1), "replacement unknown_field"},
 		{declared, strings.Replace(fmtNode, "archived", "orders", 1), "table unknown_table"},
+		// № 037 @D11.14.5.
+		{declared, rewrite, ""},
+		{check, rewrite, "table unknown_table"},
+		{lua, strings.Replace(rewrite, "archived", " ", 1), "table invalid_schema"},
+		{lua, strings.Replace(rewrite, "tags", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(rewrite, "found", `x\u0000`, 1), "output_column invalid_schema"},
+		{lua, strings.Replace(rewrite, "%", "", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(rewrite, "%", ` \n `, 1), ""},
+		{lua, strings.Replace(rewrite, "%", "[private-marker", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(rewrite, "%", `x\u0000`, 1), "pattern invalid_schema"},
+		{lua, strings.Replace(rewrite, "%", strings.Repeat("я", 1024), 1), ""},
+		{lua, strings.Replace(rewrite, "%", strings.Repeat("я", 1025), 1), "pattern invalid_schema"},
+		{lua, withReplacement(""), ""},
+		{lua, withReplacement(" "), ""},
+		{lua, withReplacement(` \n \\2/\\1 \\0 \\10 \\\\9 $3`), ""},
+		{lua, withReplacement(`private-marker\\3`), "replacement invalid_schema"},
+		{lua, withReplacement(`private-marker\\n`), "replacement invalid_schema"},
+		{lua, withReplacement(`private-marker\\`), "replacement invalid_schema"},
+		{lua, withReplacement(`x\u0000`), "replacement invalid_schema"},
+		{lua, withReplacement(strings.Repeat("я", 1024)), ""},
+		{lua, withReplacement(strings.Repeat("я", 1025)), "replacement invalid_schema"},
 		// № 037 @D11.14.4.
 		{declared, extract, ""},
 		{check, extract, "table unknown_table"},

@@ -181,6 +181,7 @@ const (
 	componentReplace   = "xf.text.replace"
 	componentMatchRE   = "xf.regex.match"
 	componentExtractRE = "xf.regex.extract"
+	componentReplaceRE = "xf.regex"
 	componentHash      = "xf.hash"
 	componentTrim      = "xf.trim"
 	componentCase      = "xf.case"
@@ -283,6 +284,7 @@ func New(
 		componentReplace:   executeColumns,
 		componentMatchRE:   executeColumns,
 		componentExtractRE: executeColumns,
+		componentReplaceRE: executeColumns,
 		componentHash:      executeColumns,
 		componentTrim:      executeColumns,
 		componentCase:      executeColumns,

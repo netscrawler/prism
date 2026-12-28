@@ -85,6 +85,9 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.regex":
+		return rule.regexReplace(value)
+
 	case "xf.regex.extract":
 		return rule.regexExtract(value)
 
@@ -94,19 +97,7 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 		}
 
 	case "xf.text.replace":
-		if rule.Search == "" {
-			return "", nil
-		}
-
-		// Удаление совпадений позволяет вычислить размер в байтах до расширения строки.
-		size := "strlen(" + value + ")"
-		count := "(" + size + " - strlen(replace(" + value + ", $1, ''))) // strlen($1)"
-		resultSize := size + " + (" + count + ") * (strlen($2) - strlen($1))"
-
-		return "CASE WHEN " + resultSize + " > 1048576 THEN error('text too long') ELSE replace(" + value + ", $1, $2) END", []driver.NamedValue{
-			{Ordinal: 1, Value: rule.Search},
-			{Ordinal: 2, Value: rule.Replacement},
-		}
+		return rule.textReplace(value)
 
 	case "xf.text.match":
 		switch mode := cmp.Or(rule.Mode, matchContains); mode {
@@ -192,6 +183,64 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	}
 
 	return "", nil
+}
+
+func limitReplacement(size, result string) string {
+	return "CASE WHEN " + size + " > 1048576 THEN error('text too long') ELSE " + result + " END"
+}
+
+func (rule StringRule) textReplace(value string) (string, []driver.NamedValue) {
+	if rule.Search == "" {
+		return "", nil
+	}
+
+	// Удаление совпадений позволяет вычислить размер в байтах до расширения строки.
+	size := "strlen(" + value + ")"
+	count := "(" + size + " - strlen(replace(" + value + ", $1, ''))) // strlen($1)"
+	resultSize := size + " + (" + count + ") * (strlen($2) - strlen($1))"
+
+	result := "replace(" + value + ", $1, $2)"
+
+	return limitReplacement(resultSize, result), []driver.NamedValue{
+		{Ordinal: 1, Value: rule.Search},
+		{Ordinal: 2, Value: rule.Replacement},
+	}
+}
+
+func (rule StringRule) regexReplace(
+	value string,
+) (string, []driver.NamedValue) {
+	literalBytes, groups, ok := component.ParseRegexReplacement(
+		rule.Replacement,
+	)
+	if !ok {
+		return "", nil
+	}
+
+	replace := func(token string) string {
+		return "regexp_replace(" + value + " COLLATE C, $1, " + token + ", 'g')"
+	}
+
+	// Разница с удалением даёт суммарный размер одного токена без повторов.
+	rest := "strlen(" + replace("''") + ")"
+	size := rest
+	add := func(token string, count int) {
+		if count > 0 {
+			delta := "(strlen(" + replace(token) + ") - " + rest + ")"
+
+			size += " + " + delta + " * " + strconv.Itoa(count)
+		}
+	}
+	add("'x'", literalBytes)
+
+	for i, count := range groups {
+		add(`'\`+strconv.Itoa(i)+"'", count)
+	}
+
+	return limitReplacement(size, replace("$2")), []driver.NamedValue{
+		{Ordinal: 1, Value: rule.Pattern},
+		{Ordinal: 2, Value: rule.Replacement},
+	}
 }
 
 func (rule StringRule) regexExtract(

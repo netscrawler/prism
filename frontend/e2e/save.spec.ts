@@ -2340,3 +2340,49 @@ test('@D11.14.4 № 037 · именованные группы в пробе и 
   await expect(page.getByText('Версия 3 · Ревизия 3')).toBeVisible();
   expect(saved()).toEqual({ ...operation, properties: scalar });
 });
+
+test('@D11.14.5 № 037 · замена проверяет группы и сохраняет подстановки в пробе и отчёте', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'code',
+    component: 'xf.regex',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', pattern: '(1)', output_column: 'clean' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const input = page.getByRole('textbox', { name: 'Регулярное выражение', exact: true });
+  const substitute = page.getByRole('textbox', { name: 'Чем заменить', exact: true });
+  const pattern = ' ([A-Z])-(\\d+)\n ';
+  const replacement = ' \\2/\\1\n ';
+  await input.fill(pattern);
+  await input.press('Tab');
+  await expect(substitute).toBeFocused();
+  await expect(substitute).toHaveAccessibleDescription(/\\1.*удалить.*1 МиБ/);
+  await substitute.fill('\\3');
+  const fields = [{ path: '/nodes/1/properties/replacement', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Чем заменить' }).press('Enter');
+  await expect(substitute).toBeFocused();
+  await expect(substitute).toHaveAttribute('aria-invalid', 'true');
+  await substitute.fill(replacement);
+  await field(page, 'Имя результата').clear();
+  const updated = {
+    ...operation,
+    properties: { table: 'raw', column: 'id', pattern, replacement },
+  };
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(updated);
+  await selectOperation();
+  await expect(input).toHaveValue(pattern);
+  await expect(substitute).toHaveValue(replacement);
+  await mock(page, { tables: [] });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(updated);
+});

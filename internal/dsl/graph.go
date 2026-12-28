@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	regexReplaceComponent = "xf.regex"
 	regexExtractComponent = "xf.regex.extract"
 	regexMatchComponent   = "xf.regex.match"
 	formatComponent       = "xf.format"
@@ -381,7 +382,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
-		"xf.text.match", "xf.text.replace", regexMatchComponent, regexExtractComponent,
+		"xf.text.match", "xf.text.replace", regexMatchComponent, regexExtractComponent, regexReplaceComponent,
 		"xf.split", "xf.hash", formatComponent, "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
@@ -393,6 +394,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			GroupIndex    float64             `json:"group_index"`
 			GroupNames    string              `json:"group_names"`
 			Pattern       string              `json:"pattern"`
+			Replacement   string              `json:"replacement"`
 			Separator     string              `json:"separator"`
 			TimeColumn    string              `json:"time_column"`
 			SessionColumn string              `json:"session_column"`
@@ -414,6 +416,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"xf.text.replace",
 			regexMatchComponent,
 			regexExtractComponent,
+			regexReplaceComponent,
 			"xf.split",
 			"xf.concat",
 			formatComponent,
@@ -426,7 +429,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
 
 			g.checkPattern(
-				fieldsPath, node.Component, props.Pattern,
+				fieldsPath, node.Component, props.Pattern, props.Replacement,
 				props.GroupIndex, props.GroupNames,
 			)
 
@@ -532,23 +535,32 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 
 func (g *graph) checkPattern(
 	fields jsontext.Pointer,
-	name, pattern string,
+	name, pattern, replacement string,
 	index float64,
 	names string,
 ) {
 	path := fields.AppendToken("pattern")
 	switch name {
-	case regexMatchComponent, regexExtractComponent:
+	case regexMatchComponent, regexExtractComponent, regexReplaceComponent:
 		re, err := syntax.Parse(pattern, syntax.Perl)
-		if err != nil {
+		switch {
+		case err != nil:
 			g.issues = addIssue(
 				g.issues,
 				path,
 				"invalid_schema",
 				"Проверьте синтаксис регулярного выражения.",
 			)
-		} else if name == regexExtractComponent {
+
+		case name == regexExtractComponent:
 			g.checkRegexGroups(fields, re.MaxCap(), index, names)
+		case name == regexReplaceComponent && !validReplacement(replacement, re.MaxCap()):
+			g.issues = addIssue(
+				g.issues,
+				fields.AppendToken("replacement"),
+				"invalid_schema",
+				`Используйте \0 для совпадения, \1–\9 для существующих групп и \\ для обратной косой черты.`,
+			)
 		}
 
 	case formatComponent:
@@ -561,6 +573,17 @@ func (g *graph) checkPattern(
 			)
 		}
 	}
+}
+
+func validReplacement(raw string, count int) bool {
+	_, groups, ok := component.ParseRegexReplacement(raw)
+	for index, uses := range groups {
+		if index > count && uses > 0 {
+			return false
+		}
+	}
+
+	return ok
 }
 
 func (g *graph) checkRegexGroups(

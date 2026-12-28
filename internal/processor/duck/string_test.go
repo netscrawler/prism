@@ -2,6 +2,7 @@ package duck_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"prism/internal/export/table"
@@ -402,4 +403,127 @@ func TestRegexExtract(t *testing.T) {
 
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// @D11.14.5 № 037.
+func TestRegexReplace(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"src",
+		`SELECT tag COLLATE NOCASE AS tag, 42 AS id FROM
+ (VALUES ('Я''Я'),('я'),(''),(NULL)) t(tag)`,
+	)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name, pattern, replacement string
+		want                       []any
+	}{
+		{"groups", `(Я)(')?`, `\1\1\2\0`, []any{"ЯЯ'Я'ЯЯЯ", "я", "", nil}},
+		{"literal", "(?i)я", `\\'$1`, []any{`\'$1'\'$1`, `\'$1`, "", nil}},
+		{"empty_match", "()", "!", []any{"!Я!'!Я!", "!я!", "!", nil}},
+		{"delete", "Я", "", []any{"'", "я", "", nil}},
+	} {
+		rule := duck.StringRule{
+			Operation:   "xf.regex",
+			Column:      "tag",
+			Pattern:     tc.pattern,
+			Replacement: tc.replacement,
+		}
+		out, transformErr := s.TransformString(ctx, tc.name, "src", rule)
+		require.NoError(t, transformErr)
+
+		for i, want := range tc.want {
+			require.Equal(t, want, out.Rows[i][0], tc.name)
+		}
+	}
+
+	rule := duck.StringRule{
+		Operation:   "xf.regex",
+		Column:      "id",
+		Pattern:     `(4)(2)`,
+		Replacement: `\2\1`,
+	}
+	out, err := s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "24", out.Rows[0][1])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// @D11.14.5 № 037.
+func TestRegexReplaceLimit(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "sizes", `SELECT repeat('x',262144) AS plain,
+ repeat('Я',1024) AS captured, repeat('x',1048577) AS large`)
+	require.NoError(t, err)
+
+	for i, tc := range []struct {
+		column, pattern, replacement string
+	}{
+		{"plain", "x", "🌐"},
+		{"captured", "((.+))", strings.Repeat(`\1\2`, 256)},
+	} {
+		rule := duck.StringRule{
+			Operation:   "xf.regex",
+			Column:      tc.column,
+			Pattern:     tc.pattern,
+			Replacement: tc.replacement,
+		}
+		out, transformErr := s.TransformString(
+			ctx,
+			"exact_"+tc.column,
+			"sizes",
+			rule,
+		)
+		require.NoError(t, transformErr)
+		require.Len(t, out.Rows[0][i], 1<<20)
+
+		_, err = s.Materialize(
+			ctx,
+			"extra_"+tc.column,
+			"SELECT "+tc.column+" || '!' AS "+tc.column+" FROM sizes",
+		)
+		require.NoError(t, err)
+
+		_, err = s.TransformString(
+			ctx,
+			"over_"+tc.column,
+			"extra_"+tc.column,
+			rule,
+		)
+		require.Error(t, err)
+	}
+
+	rule := duck.StringRule{
+		Operation: "xf.regex",
+		Column:    "large",
+		Pattern:   "x+",
+	}
+	out, err := s.TransformString(ctx, "shrunk", "sizes", rule)
+	require.NoError(t, err)
+	require.Empty(t, out.Rows[0][2])
+
+	rule.Pattern = "y"
+	_, err = s.TransformString(ctx, "unchanged", "sizes", rule)
+	require.Error(t, err)
 }

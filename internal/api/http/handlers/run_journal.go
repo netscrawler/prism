@@ -365,6 +365,7 @@ func projectRun(
 		"xf.hash":          "Field hashing failed",
 		"xf.text.match":    "Text search failed",
 		"xf.text.replace":  "Text replacement failed",
+		"xf.regex":         "Regex replacement failed",
 		"xf.regex.extract": "Regex extraction failed",
 		"xf.regex.match":   "Regex search failed",
 	}

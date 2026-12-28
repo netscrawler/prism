@@ -758,6 +758,10 @@ it('@D11.13.3 № 037 · шаблон сохраняет пробелы, пер�
   expect(form).toContain(' %.2f\n </textarea>');
   expect(form).toContain('заменит');
   expect(form).toContain('%04d');
+  for (const pattern of ['', 'a'.repeat(4094) + '%s'])
+    expect(renderColumn('xf.format', { table: 'orders', column: 'amount', pattern })).not.toContain(
+      'role="alert"',
+    );
 });
 
 it('@D11.13.4 № 037 · хеш добавляет поле и сохраняет исходное значение', () => {
@@ -848,4 +852,26 @@ it('@D11.14.4 № 037 · извлечение предлагает поле, н�
   expect(form).not.toContain('role="alert"');
   for (const invalid of [{ pattern: '' }, { pattern: 'a\0' }, { group_names: '🌐'.repeat(1025) }])
     expect(renderColumn('xf.regex.extract', { ...values, ...invalid })).toContain('role="alert"');
+});
+
+it('@D11.14.5 № 037 · замена по выражению сохраняет подстановки и допускает удаление', () => {
+  const values = {
+    table: 'orders',
+    column: 'amount',
+    pattern: ' (\\d+)\n ',
+    replacement: ' \\1\n ',
+  };
+  const form = renderColumn('xf.regex', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain(values.pattern + '</textarea>');
+  expect(form).toContain(values.replacement + '</textarea>');
+  expect(form).toContain('1 МиБ');
+  for (const replacement of ['', '🌐'.repeat(1024)])
+    expect(renderColumn('xf.regex', { ...values, replacement })).not.toContain('role="alert"');
+  for (const invalid of [
+    { pattern: '' },
+    { replacement: 'a\0' },
+    { replacement: '🌐'.repeat(1025) },
+  ])
+    expect(renderColumn('xf.regex', { ...values, ...invalid })).toContain('role="alert"');
 });

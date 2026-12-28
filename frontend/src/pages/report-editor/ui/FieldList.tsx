@@ -360,7 +360,7 @@ function StringOperation(props: ListProps & { component: string }) {
     const required =
       key === 'needle' ||
       key === 'search' ||
-      (key === 'pattern' && (extract || component === 'xf.regex.match'));
+      (key === 'pattern' && component.startsWith('xf.regex'));
     const invalid =
       (required && !value) ||
       ((required || key === 'replacement' || key === 'group_names') &&
@@ -484,6 +484,20 @@ function StringOperation(props: ListProps & { component: string }) {
             'group_names',
             'Имена групп',
             'Введите имена через запятую в порядке групп. Тогда номер не учитывается, а группы попадут в одно поле с именованными частями.',
+          )}
+        </>
+      )}
+      {component === 'xf.regex' && (
+        <>
+          {text(
+            'pattern',
+            'Регулярное выражение',
+            'Заменятся все совпадения с учётом регистра. Для поиска без учёта регистра добавьте (?i) в начале.',
+          )}
+          {text(
+            'replacement',
+            'Чем заменить',
+            '\\0 — всё совпадение, \\1–\\9 — группы, \\\\ — обратная косая черта. Оставьте пустым, чтобы удалить совпадения. Предел результата — 1 МиБ на ячейку.',
           )}
         </>
       )}

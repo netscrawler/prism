@@ -165,6 +165,12 @@ func TestFieldListFailures(t *testing.T) {
 		{&table.Table{Columns: input.Columns}, "xf.regex.extract", `{"table":"orders","column":"id","pattern":".","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.regex.extract", `{"table":"orders","column":"id","pattern":"."}`, "duplicate_field"},
 		{input, "xf.regex.extract", `{"table":"orders","column":"id","pattern":"(?<sensitive>A)"}`, "string_failed"},
+		{input, "xf.regex", `{"table":"Orders","column":"id","pattern":"."}`, "table_not_found"},
+		{input, "xf.regex", `{"table":"orders","column":"ID","pattern":"."}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.regex", `{"table":"orders","column":"id","pattern":".","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.regex", `{"table":"orders","column":"id","pattern":"."}`, "duplicate_field"},
+		{input, "xf.regex", `{"table":"orders","column":"id","pattern":"(?<sensitive>A)"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns, Rows: [][]any{{"sensitive"}, {strings.Repeat("a", 524289)}}}, "xf.regex", `{"table":"orders","column":"id","pattern":"(.+)","replacement":"\\1\\1"}`, "string_failed"},
 		{input, "xf.text.replace", `{"table":"Orders","column":"id","search":"."}`, "table_not_found"},
 		{input, "xf.text.replace", `{"table":"orders","column":"ID","search":"."}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.text.replace", `{"table":"orders","column":"id","search":".","output_column":"ID"}`, "duplicate_field"},
@@ -502,6 +508,16 @@ func TestStringSample(t *testing.T) {
 	snap.DSL.Nodes[1].Component = "xf.regex.extract"
 	snap.DSL.Nodes[1].Properties = []byte(
 		`{"table":"orders","column":"tag","pattern":"^я(.)","group_index":1}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"🌐"}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.regex"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","pattern":"я"}`,
 	)
 	preview, err = r.Preview(t.Context(), snap, "fields")
 	require.NoError(t, err)
@@ -931,6 +947,66 @@ func TestRegexExtract(t *testing.T) {
 				run.FinalTables["next"].Rows[0],
 			)
 		}
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			"SELECT 1 AS id, '' AS tag WHERE FALSE",
+		)
+		run, err = r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		empty := run.Nodes["fields"].Tables["result"]
+		require.Empty(t, empty.Rows)
+		require.Equal(t, out.Columns, empty.Columns)
+	}
+}
+
+// @D11.14.5 № 037.
+func TestRegexReplace(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		options, name string
+		rows          [][]any
+	}{
+		{"", "tag", [][]any{{int64(1), "12/A 34/B"}, {int64(2), "a-12"}, {int64(3), nil}}},
+		{`,"output_column":"code"`, "code", [][]any{
+			{int64(1), "A-12 B-34", "12/A 34/B"}, {int64(2), "a-12", "a-12"}, {int64(3), nil, nil},
+		}},
+	} {
+		snap := fieldSnapshot(
+			"xf.regex",
+			`{"table":"orders","column":"tag","pattern":"([A-Z])-([0-9]+)","replacement":"\\2/\\1"`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			`SELECT * FROM (VALUES (1,'A-12 B-34'),(2,'a-12'),(3,NULL)) t(id,tag)`,
+		)
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT typeof("+tc.name+") FROM result",
+			"fields",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(t, tc.rows, out.Rows)
+		require.Equal(t, "VARCHAR", run.FinalTables["next"].Rows[0][0])
 
 		snap.DSL.Nodes[0] = sqlNode(
 			"src",

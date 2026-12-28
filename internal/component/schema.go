@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	regexReplace  = "xf.regex"
 	regexExtract  = "xf.regex.extract"
 	groupWindow   = "xf.aggwin"
 	valuesKey     = "values"
@@ -426,9 +427,12 @@ func stringTransformSchema(name string) map[string]any {
 	switch name {
 	case "xf.split":
 		props["separator"] = map[string]any{schemaType: schemaString}
-	case "xf.regex.match", regexExtract:
+	case "xf.regex.match", regexExtract, regexReplace:
 		props["pattern"] = literalTextSchema(1)
-		if name == regexExtract {
+		switch name {
+		case regexReplace:
+			props["replacement"] = literalTextSchema(0)
+		case regexExtract:
 			index := rowInteger(0)
 
 			index[schemaMaximum] = 9

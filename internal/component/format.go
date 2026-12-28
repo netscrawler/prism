@@ -71,3 +71,30 @@ func RegexGroupNames(raw string) []string {
 
 	return names
 }
+
+// ParseRegexReplacement считает байты текста и повторы ссылок на совпадение (0) и группы (1–9).
+func ParseRegexReplacement(
+	raw string,
+) (literalBytes int, groups [10]int, ok bool) {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			literalBytes++
+
+			continue
+		}
+
+		i++
+		switch {
+		case i == len(raw):
+			return 0, groups, false
+		case raw[i] == '\\':
+			literalBytes++
+		case raw[i] >= '0' && raw[i] <= '9':
+			groups[raw[i]-'0']++
+		default:
+			return 0, groups, false
+		}
+	}
+
+	return literalBytes, groups, true
+}
