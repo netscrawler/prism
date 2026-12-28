@@ -694,3 +694,75 @@ func TestFieldExpressions(t *testing.T) {
 		}
 	}
 }
+
+// № 037 @D11.05.
+func TestJoinInputs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"regions"},{"name":"codes"}]}}`
+		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
+		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+		pair     = `{"left":"customer","right":"id"}`
+		node     = `{"id":"pick","component":"xf.join","inputs":["orders","a"],"properties":{"left_table":"orders","right_table":"regions","join_type":"inner","keys":[` + pair + `]}}`
+	)
+
+	for _, tc := range []struct{ input, old, replacement, want string }{
+		{declared, `["orders","a"]`, `["a","orders"]`, ""},
+		{lua, pair, pair + `,{"left":"date","right":"day"}`, ""},
+		{declared, `["orders","a"]`, `["a"]`, "inputs input_count"},
+		{declared, "regions", "missing", "properties/right_table unknown_table"},
+		{declared, `"left_table":"orders"`, `"left_table":"missing"`, "properties/left_table unknown_table"},
+		{check, "", "", "properties/right_table unknown_table"},
+		{declared, `"left_table":"orders"`, `"left_table":"codes"`, "properties/right_table duplicate_reference"},
+		{lua, "regions", "orders", "properties/right_table duplicate_reference"},
+		{lua, `"left_table":"orders"`, `"left_table":"codes"`, "properties/right_table duplicate_reference"},
+		{lua, "inner", "cross", "properties/join_type invalid_schema"},
+		{lua, "xf.join", "xf.lookup", "properties/join_type unknown_field"},
+		{lua, pair, "", "properties/keys invalid_schema"},
+		{lua, `,"right":"id"`, "", "properties/keys/0/right required_field"},
+		{lua, pair, pair + `,{"left":"customer","right":"day"}`, "properties/keys/1/left duplicate_reference"},
+		{declared, pair, pair + `,{"left":"date","right":"id"}`, "properties/keys/1/right duplicate_reference"},
+	} {
+		pick := strings.Replace(node, tc.old, tc.replacement, 1)
+		raw := reportDocument(
+			sourceNode,
+			tc.input,
+			pick,
+			sinkNode("pick", "pick"),
+		)
+		_, full := dsl.Validate(raw, dsl.ValidationContext{})
+		projected, _, _ := dsl.PreviewBranch(raw, "pick")
+		_, branch := dsl.ValidateBranch(projected)
+
+		for _, result := range []dsl.ValidationResult{full, branch} {
+			if tc.want == "" {
+				require.True(t, result.Valid, result.Fields)
+
+				continue
+			}
+
+			require.Equal(
+				t,
+				[]string{"/nodes/2/" + tc.want},
+				fieldKeys(result.Fields),
+				pick,
+			)
+		}
+	}
+
+	second := strings.Replace(lua, `"id":"a"`, `"id":"b"`, 1)
+	pick := strings.Replace(node, `["orders","a"]`, `["a","b"]`, 1)
+
+	for _, input := range []string{lua, declared} {
+		raw := reportDocument(
+			sourceNode,
+			input,
+			second,
+			pick,
+			sinkNode("pick", "pick"),
+		)
+		_, result := dsl.Validate(raw, dsl.ValidationContext{})
+		require.True(t, result.Valid, result.Fields)
+	}
+}

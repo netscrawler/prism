@@ -22,6 +22,8 @@ const (
 	schemaDefault = "default"
 	cardUUID      = "card_uuid"
 	tableKey      = "table"
+	leftKey       = "left"
+	rightKey      = "right"
 	columnKey     = "column"
 	columnsKey    = "columns"
 	orderByKey    = "order_by"
@@ -288,6 +290,31 @@ func groupBySchema() map[string]any {
 	}, tableKey, "aggregations")
 }
 
+func joinSchema(selectType bool) map[string]any {
+	keys := array(object(map[string]any{
+		leftKey: nonEmptyString(), rightKey: nonEmptyString(),
+	}, leftKey, rightKey))
+
+	keys["minItems"] = 1
+
+	props := map[string]any{
+		"left_table":  nonEmptyString(),
+		"right_table": nonEmptyString(),
+		"keys":        keys,
+	}
+	required := []string{"left_table", "right_table", "keys"}
+
+	if selectType {
+		props["join_type"] = map[string]any{
+			schemaEnum: []string{"inner", "left", "right", "full"},
+		}
+
+		required = append(required, "join_type")
+	}
+
+	return object(props, required...)
+}
+
 func renameSchema() map[string]any {
 	mapping := array(object(map[string]any{
 		"from": nonEmptyString(),
@@ -353,9 +380,9 @@ func addColumnSchema() map[string]any {
 		opKey: map[string]any{
 			schemaEnum: []string{"add", "sub", "mul", "div", "concat"},
 		},
-		"left":  ref,
-		"right": ref,
-	}, opKey, "left", "right")
+		leftKey:  ref,
+		rightKey: ref,
+	}, opKey, leftKey, rightKey)
 
 	props := fieldProperties()
 
@@ -389,14 +416,14 @@ func coalesceSchema() map[string]any {
 func compareSchema() map[string]any {
 	return object(map[string]any{
 		tableKey: nonEmptyString(),
-		"left":   nonEmptyString(),
+		leftKey:  nonEmptyString(),
 		opKey: map[string]any{
 			schemaEnum:    []string{equalOp, "neq", "lt", "le", "gt", "ge"},
 			schemaDefault: equalOp,
 		},
-		"right":   nonEmptyString(),
+		rightKey:  nonEmptyString(),
 		columnKey: nonEmptyString(),
-	}, tableKey, "left", "right", columnKey)
+	}, tableKey, leftKey, rightKey, columnKey)
 }
 
 func filterSchema() map[string]any {

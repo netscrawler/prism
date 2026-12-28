@@ -732,13 +732,14 @@ test('@D11.01.1 № 037 порядок полей после сохранени�
   await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
 });
 
-async function fieldOperation(page: Page, operation: { id: string }) {
+async function fieldOperation(page: Page, operation: { id: string }, second?: typeof source) {
   let server = {
     evaluation: 'true',
     ...report,
     nodes: [
       { ...source, output: 'raw', properties: { query: 'select 1 as id, 2 as amount' } },
       operation,
+      ...(second ? [second] : []),
       { ...output, inputs: [operation.id] },
     ],
   };
@@ -1240,3 +1241,55 @@ test('@D11.04 № 037 порядок показателей и два вида �
   await expect(fn(2)).toHaveValue('count');
   await expect(field(page, 'Поле 2')).toHaveCount(0);
 });
+
+for (const component of ['xf.join', 'xf.lookup', 'xf.semi', 'xf.anti']) {
+  test('@D11.05 № 037 · стороны и ключи после сохранения ' + component, async ({ page }) => {
+    const second = {
+      ...source,
+      id: 'clients',
+      output: 'directory',
+      properties: { query: 'select 1 as client' },
+    };
+    const operation = {
+      id: 'joined',
+      component,
+      inputs: [second.id, source.id],
+      output: 'orders',
+      properties: {},
+    };
+    const { selectOperation, saved } = await fieldOperation(page, operation, second);
+    const left = field(page, 'Левая таблица');
+    const right = field(page, 'Правая таблица');
+    const kind = page.getByRole('combobox', { name: 'Вид соединения', exact: true });
+    const key = field(page, 'Левое поле 1');
+    const other = field(page, 'Правое поле 1');
+    await left.fill('raw');
+    await right.fill('directory');
+    if (component === 'xf.join') await kind.selectOption('full');
+    else await expect(kind).toHaveCount(0);
+    const add = button(page, 'Добавить пару');
+    await add.press('Enter');
+    await expect(key).toBeFocused();
+    await key.fill('id');
+    await other.fill('client');
+    await add.press('Enter');
+    await button(page, 'Удалить пару 2').press('Enter');
+    await save(page);
+    await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+    expect(saved()).toEqual({
+      ...operation,
+      properties: {
+        left_table: 'raw',
+        right_table: 'directory',
+        keys: [{ left: 'id', right: 'client' }],
+        ...(component === 'xf.join' && { join_type: 'full' }),
+      },
+    });
+    await selectOperation();
+    await expect(left).toHaveValue('raw');
+    await expect(right).toHaveValue('directory');
+    await expect(key).toHaveValue('id');
+    await expect(other).toHaveValue('client');
+    if (component === 'xf.join') await expect(kind).toHaveValue('full');
+  });
+}

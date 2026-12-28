@@ -130,3 +130,64 @@ it('@D11.04 № 037 · ошибка поля снимается при выбо�
     errors[3],
   ]);
 });
+
+it('@D11.05 № 037 · исправление первой пары и левой таблицы снимает только связанные ошибки', () => {
+  const snapshot = (left_table: string, left: string) =>
+    JSON.stringify({
+      nodes: [
+        {
+          id: 'join',
+          component: 'xf.join',
+          properties: {
+            left_table,
+            right_table: 'orders',
+            keys: [
+              { left, right: 'id' },
+              { left: 'order', right: 'id' },
+            ],
+          },
+        },
+      ],
+    });
+  const errors = ['right_table', 'keys/1/left', 'keys/1/right'].map((path) => ({
+    path: '/dsl/nodes/0/properties/' + path,
+    code: 'duplicate_reference',
+  }));
+  const original = snapshot('orders', 'order');
+  expect(unchangedIssues(original, snapshot('orders', 'client'), errors)).toEqual([
+    errors[0],
+    errors[2],
+  ]);
+  expect(unchangedIssues(original, snapshot('clients', 'order'), errors)).toEqual(errors.slice(1));
+});
+
+it('@D11.05 № 037 · ошибка стороны зависит от имён таблиц прямых входов, но не от полей', () => {
+  const snapshot = (output: string, name: string, column = 'id', other = 'elsewhere') =>
+    JSON.stringify({
+      nodes: [
+        { id: 'a', component: 'src.postgres', output },
+        {
+          id: 'b',
+          component: 'xf.lua',
+          properties: { outputs: [{ name, columns: [{ name: column }] }] },
+        },
+        { id: 'c', component: 'src.postgres', output: other },
+        {
+          id: 'join',
+          component: 'xf.join',
+          inputs: ['b', 'a'],
+          properties: { left_table: 'orders', right_table: 'regions' },
+        },
+      ],
+    });
+  const errors = ['left_table', 'right_table'].map((side) => ({
+    path: '/dsl/nodes/3/properties/' + side,
+    code: 'unknown_table',
+  }));
+  const original = snapshot('sales', 'cities');
+  expect(unchangedIssues(original, snapshot('orders', 'cities'), errors)).toEqual([errors[1]]);
+  expect(unchangedIssues(original, snapshot('sales', 'regions'), errors)).toEqual([errors[0]]);
+  expect(unchangedIssues(original, snapshot('sales', 'cities', 'title', 'orders'), errors)).toEqual(
+    errors,
+  );
+});

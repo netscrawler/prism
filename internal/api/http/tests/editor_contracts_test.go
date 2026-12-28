@@ -248,31 +248,15 @@ func TestEditorComponents(t *testing.T) {
 		require.True(t, ok)
 		require.JSONEq(t, rules[def.Outputs], string(entry.Outputs), entry.Name)
 
-		if slices.Contains(
-			[]string{
-				"xf.project",
-				"xf.dropcol",
-				"xf.reorder",
-				"xf.rename",
-				"xf.cast",
-				"xf.addcol",
-				"xf.coalesce",
-				"xf.compare",
-				"xf.filter",
-				"xf.distinct",
-				"xf.sort",
-				"xf.topn",
-				"xf.skip",
-				"xf.groupby",
-				"xf.count",
-			},
-			entry.Name,
-		) {
-			require.JSONEq(
-				t,
-				`{"min":1,"max":1,"ordered":false}`,
-				string(entry.Inputs),
-			)
+		if def.Kind == component.Transform && entry.Name != "xf.lua" &&
+			entry.Name != "xf.sql" {
+			inputs := `{"min":1,"max":1,"ordered":false}`
+			switch entry.Name {
+			case "xf.join", "xf.lookup", "xf.semi", "xf.anti":
+				inputs = `{"min":2,"max":2,"ordered":false}`
+			}
+
+			require.JSONEq(t, inputs, string(entry.Inputs))
 
 			properties, err := json.Marshal(def.Schema())
 			require.NoError(t, err)
@@ -317,6 +301,10 @@ func TestEditorComponents(t *testing.T) {
 		"xf.skip",
 		"xf.groupby",
 		"xf.count",
+		"xf.join",
+		"xf.lookup",
+		"xf.semi",
+		"xf.anti",
 		"xf.lua",
 		"xf.sql",
 		"qa.assert",

@@ -58,6 +58,10 @@ const labels: Record<string, string> = {
   fields: 'Поля',
   mapping: 'Переименование полей',
   casts: 'Смена типов полей',
+  left_table: 'Левая таблица',
+  right_table: 'Правая таблица',
+  join_type: 'Вид соединения',
+  keys: 'Пары ключей',
   left: 'Левое поле',
   right: 'Правое поле',
   op: 'Сравнение',
@@ -197,6 +201,8 @@ export function fieldLabel(
     return (
       object + ' · ' + (part === 'format' ? 'Формат даты' : label) + ' ' + (Number(cast[1]) + 1)
     );
+  const join = /\/properties\/keys\/(\d+)(?:\/(left|right))?$/.exec(path);
+  if (join) return object + ' · ' + (join[2] ? label : 'Пара') + ' ' + (Number(join[1]) + 1);
   const pair = /\/properties\/mapping\/(\d+)\/(from|to)$/.exec(path);
   if (pair)
     return (
@@ -278,7 +284,15 @@ const languages: Record<string, string> = {
 export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
+  if (/\/properties\/(left|right)_table$/.test(path)) {
+    if (field.code === 'duplicate_reference') return 'Выберите таблицы разных входных узлов.';
+    if (field.code === 'invalid_schema' || field.code === 'unknown_table')
+      return 'Укажите таблицу входного узла.';
+  }
   if (field.code === 'invalid_schema') {
+    if (path.endsWith('/properties/keys')) return 'Добавьте хотя бы одну пару полей.';
+    if (/\/properties\/keys\/\d+\/(left|right)$/.test(path)) return 'Укажите имя поля.';
+    if (path.endsWith('/properties/join_type')) return 'Выберите вид соединения.';
     if (path.endsWith('/properties/aggregations')) return 'Добавьте хотя бы один показатель.';
     if (/\/properties\/aggregations\/\d+\/func$/.test(path)) return 'Выберите функцию.';
     if (path.endsWith('/properties/group_by')) return 'Укажите ключи группировки списком полей.';

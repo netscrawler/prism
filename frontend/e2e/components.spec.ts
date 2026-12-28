@@ -7,6 +7,11 @@ import { expect, test, type Page } from '@playwright/test';
 test.beforeEach(mockLuaAnalysis);
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const join = {
+  left_table: 'orders',
+  right_table: 'clients',
+  keys: [{ left: 'client', right: 'id' }],
+};
 const examples: Record<string, Record<string, unknown>> = {
   'src.appmetrica': { card_uuid: 'period' },
   'src.jira': { card_uuid: 'JQL' },
@@ -38,6 +43,10 @@ const examples: Record<string, Record<string, unknown>> = {
     group_by: ['id'],
     aggregations: [{ func: 'count', output: 'rows' }],
   },
+  'xf.join': { ...join, join_type: 'inner' },
+  'xf.lookup': join,
+  'xf.semi': join,
+  'xf.anti': join,
   'xf.count': { table: 'orders' },
   'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
   'xf.topn': { table: 'orders', count: 10 },
@@ -192,6 +201,7 @@ test('@F21 @R03 создание из каталога, доступность �
     ).click();
     if (component.kind === 'source') await expect(field('Подключение')).toHaveValue(choice);
     const form = page.getByRole('region', { name: 'Свойства компонента' });
+    const sides = ['Левая таблица', 'Правая таблица', 'Выходная таблица'];
     const expected: Record<string, string[]> = {
       'src.http': [
         'Способ подключения',
@@ -214,6 +224,10 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.addcol': ['Входная таблица', 'Новое поле', 'Выражение', 'Выходная таблица'],
       'xf.coalesce': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.groupby': ['Входная таблица', 'Выходная таблица'],
+      'xf.join': sides,
+      'xf.lookup': sides,
+      'xf.semi': sides,
+      'xf.anti': sides,
       'xf.count': ['Входная таблица', 'Выходная таблица'],
       'xf.sort': ['Входная таблица', 'Выходная таблица'],
       'xf.topn': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
@@ -246,6 +260,10 @@ test('@F21 @R03 создание из каталога, доступность �
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.join')
+      await expect(
+        form.getByRole('combobox', { name: 'Вид соединения', exact: true }),
+      ).toBeVisible();
     if (component.name === 'xf.topn' || component.name === 'xf.skip') {
       await expect(field('Количество строк')).toHaveValue('100');
       await expect(form.getByText(/Без ключей результат зависит/)).toBeVisible();

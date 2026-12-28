@@ -29,7 +29,10 @@ export const comparisons = {
   ge: '≥ Больше или равно',
 };
 
+export const joins = new Set(['xf.join', 'xf.lookup', 'xf.semi', 'xf.anti']);
+
 export const fieldLists = new Set([
+  ...joins,
   'xf.project',
   'xf.dropcol',
   'xf.reorder',

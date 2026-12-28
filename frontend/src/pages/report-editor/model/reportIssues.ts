@@ -60,6 +60,23 @@ export function unchangedIssues(original: string, current: string, issues: Field
       original.slice(a.offset, a.offset + a.length) === current.slice(b.offset, b.offset + b.length)
     );
   }
+  function tableSourceChanged(node: string, side: string) {
+    const name = atPointer(after, side)?.value;
+    function declares(root: typeof before, id: string) {
+      const parent = atPointer(root, '/nodes')?.children?.find(
+        (input) => atPointer(input, '/id')?.value === id,
+      );
+      if (!parent) return;
+      if (atPointer(parent, '/component')?.value === 'xf.lua')
+        return atPointer(parent, '/properties/outputs')?.children?.some(
+          (output) => atPointer(output, '/name')?.value === name,
+        );
+      return (atPointer(parent, '/output')?.value ?? id) === name;
+    }
+    return atPointer(after, node + '/inputs')?.children?.some(
+      ({ value }) => declares(before, value) !== declares(after, value),
+    );
+  }
   return issues.filter(({ path, field, code }) => {
     const pointer = path?.replace(/^\/dsl(?=\/|$)/, '') ?? (field ? '/' + field : '');
     if (!pointer || !unchanged(pointer)) return false;
@@ -80,14 +97,33 @@ export function unchangedIssues(original: string, current: string, issues: Field
       return false;
     const column = /^(.*\/properties\/aggregations\/\d+)\/column$/.exec(pointer);
     if (column && !unchanged(column[1] + '/func')) return false;
-    if (
-      code === 'duplicate_reference' &&
-      /\/properties\/(columns|order_by|group_by)\/\d+$/.test(pointer)
-    ) {
-      const item = atPointer(after, pointer);
+    if (/\/properties\/(left|right)_table$/.test(pointer)) {
+      if (!unchanged(owner[0] + '/inputs')) return false;
       if (
-        !item?.parent?.children?.some(
-          (other) => other.offset < item.offset && other.value === item.value,
+        (code === 'unknown_table' || code === 'duplicate_reference') &&
+        tableSourceChanged(owner[0], pointer)
+      )
+        return false;
+      const left = owner[0] + '/properties/left_table';
+      if (
+        code === 'duplicate_reference' &&
+        (!unchanged(left) || tableSourceChanged(owner[0], left))
+      )
+        return false;
+    }
+    const duplicate =
+      /^(.*\/properties\/(?:columns|order_by|group_by|keys))\/(\d+)(\/(?:left|right))?$/.exec(
+        pointer,
+      );
+    if (code === 'duplicate_reference' && duplicate) {
+      const item = atPointer(after, pointer);
+      const list = atPointer(after, duplicate[1]!);
+      if (
+        !item ||
+        !list?.children?.some(
+          (other, index) =>
+            index < Number(duplicate[2]) &&
+            atPointer(other, duplicate[3] ?? '')?.value === item.value,
         )
       )
         return false;

@@ -147,3 +147,16 @@ it.each([
     fieldReason({ path: '/dsl/nodes/0/properties/' + key, code: 'invalid_schema' }, undefined),
   ).toBe(reason);
 });
+
+it('@D11.05 № 037 · указывает сторону и номер пары в ошибках соединения', () => {
+  const label = (name: string) =>
+    fieldLabel({ path: '/dsl/nodes/0/properties/' + name }, [{ id: 'join' }]);
+  expect(label('left_table')).toBe('Узел join · Левая таблица');
+  expect(label('right_table')).toBe('Узел join · Правая таблица');
+  expect(label('keys/0/left')).toBe('Узел join · Левое поле 1');
+  expect(label('keys/1/right')).toBe('Узел join · Правое поле 2');
+  expect(label('join_type')).toBe('Узел join · Вид соединения');
+  expect(fieldReason({ path: '/nodes/0/properties/keys', code: 'invalid_schema' }, undefined)).toBe(
+    'Добавьте хотя бы одну пару полей.',
+  );
+});

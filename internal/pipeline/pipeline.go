@@ -160,6 +160,10 @@ const (
 	componentDistinct  = "xf.distinct"
 	componentGroupBy   = "xf.groupby"
 	componentCount     = "xf.count"
+	componentJoin      = "xf.join"
+	componentLookup    = "xf.lookup"
+	componentSemi      = "xf.semi"
+	componentAnti      = "xf.anti"
 	componentSort      = "xf.sort"
 	componentTopN      = "xf.topn"
 	componentSkip      = "xf.skip"
@@ -218,6 +222,10 @@ func New(
 		componentDistinct:  executeColumns,
 		componentGroupBy:   executeColumns,
 		componentCount:     executeColumns,
+		componentJoin:      executeJoin,
+		componentLookup:    executeJoin,
+		componentSemi:      executeJoin,
+		componentAnti:      executeJoin,
 		componentSort:      executeColumns,
 		componentTopN:      executeColumns,
 		componentSkip:      executeColumns,

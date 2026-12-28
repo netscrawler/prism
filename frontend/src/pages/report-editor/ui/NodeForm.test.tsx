@@ -412,3 +412,70 @@ it('@D11.04 № 037 · внутренний вариант формы не яв�
   });
   expect(form).toContain('count_values · недоступно');
 });
+
+it.each(['xf.join', 'xf.lookup', 'xf.semi', 'xf.anti'])(
+  '@D11.05 № 037 · %s восстанавливает стороны и предлагает поля каждой таблицы отдельно',
+  (name) => {
+    const component = { ...sql, name, inputs: { ...sql.inputs, min: 2, max: 2 } };
+    const properties = {
+      left_table: 'orders',
+      right_table: 'rates',
+      keys: [{ left: 'amount', right: 'price' }],
+      ...(name === 'xf.join' && { join_type: 'full' }),
+    };
+    const draft = {
+      schema_version: 2,
+      nodes: [
+        report.nodes[0]!,
+        { id: 'b', component: 'xf.lua' },
+        { id: 'calc', component: name, inputs: ['b', 'a'], properties },
+      ],
+    };
+    const { nodes } = graph(JSON.stringify(draft), [lua, component]);
+    const html = renderToStaticMarkup(
+      <NodeForm
+        node={nodes[2]!}
+        nodes={nodes}
+        report={draft}
+        columns={new Map([['b', new Map([['rates', [{ name: 'price', type: 'number' }]]])]])}
+        component={component}
+        dictionaries={{} as EditorDictionaries}
+        readOnly={false}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(html).toMatch(/name="\/properties\/left_table".*value="orders"/);
+    expect(html).toMatch(/name="\/properties\/right_table".*value="rates"/);
+    expect(html).not.toContain('name="/properties/table"');
+    expect(html).toContain('<option value="rates"');
+    for (const [side, field] of [
+      ['left', 'amount'],
+      ['right', 'price'],
+    ]) {
+      const input = html.match(
+        new RegExp('<input[^>]*name="/properties/keys/0/' + side + '"[^>]*>'),
+      )?.[0];
+      expect(input).toContain('value="' + field + '"');
+      const list = input?.match(/list="([^"]+)"/)?.[1];
+      expect(html).toContain(
+        '<datalist id="' + list + '"><option value="' + field + '"></option></datalist>',
+      );
+    }
+    expect(html).toContain('Удалить пару 1');
+    expect(html).toContain('data-field="/properties/keys"');
+    if (name === 'xf.join') expect(html).toContain('value="full" selected=""');
+    else expect(html).not.toContain('name="/properties/join_type"');
+  },
+);
+
+it('@D11.05 № 037 · без схемы сохраняет ручной ввод и показывает неизвестный вид', () => {
+  const html = renderColumn('xf.join', {
+    left_table: 'a',
+    right_table: 'b',
+    join_type: 'cross',
+    keys: [{ left: 'id', right: 'key' }],
+  });
+  expect(html).toContain('cross · недоступно');
+  expect(html).toMatch(/value="id".*value="key"/);
+  expect(html).not.toContain('<option value="amount"');
+});

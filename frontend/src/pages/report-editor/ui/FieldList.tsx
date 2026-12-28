@@ -4,7 +4,8 @@ import { flushSync } from 'react-dom';
 import { Aggregations } from './Aggregations';
 import { RowOrder } from './RowOrder';
 import { FilterConditions } from './FilterConditions';
-import { comparisons, type context } from '../model/components';
+import { Join } from './Join';
+import { comparisons, joins, type context } from '../model/components';
 import { NewColumn } from './NewColumn';
 import { CastRules } from './CastRules';
 import { RenamePairs } from './RenamePairs';
@@ -18,16 +19,18 @@ const lists = {
   order_by: { title: 'Порядок выбора', item: 'Поле порядка' },
 };
 
-type Props = {
+export type FieldListProps = {
   component: string;
   inputs: ReturnType<typeof context>;
   properties: Record<string, unknown>;
   onChange: (key: string, value: unknown) => void;
 };
 
-export function FieldList({ component, inputs, properties, onChange }: Props) {
+export function FieldList(props: FieldListProps) {
+  const { component, inputs, properties, onChange } = props;
   const tables = useId();
   const columns = useId();
+  if (joins.has(component)) return <Join {...props} />;
   const table = String(properties.table ?? '');
   const known = inputs.fieldsByTable.get(table) ?? [];
 
@@ -87,7 +90,7 @@ function Compare({
   columns,
   properties,
   onChange,
-}: Pick<Props, 'properties' | 'onChange'> & { columns: string }) {
+}: Pick<FieldListProps, 'properties' | 'onChange'> & { columns: string }) {
   const op = String(properties.op ?? 'eq');
   function field(key: 'left' | 'right' | 'column', label: string) {
     return (
@@ -127,7 +130,7 @@ function Compare({
   );
 }
 
-type ListProps = Pick<Props, 'properties' | 'onChange'> & { columns: string };
+type ListProps = Pick<FieldListProps, 'properties' | 'onChange'> & { columns: string };
 
 function Count() {
   return (

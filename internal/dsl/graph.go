@@ -331,6 +331,9 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	}
 
 	switch node.Component {
+	case "xf.join", "xf.lookup", "xf.semi", "xf.anti":
+		g.checkJoin(index, path.AppendToken(propertiesKey))
+
 	case "xf.project",
 		"xf.dropcol",
 		"xf.reorder",
@@ -387,6 +390,59 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			issue.Path = string(path.AppendToken(propertiesKey)) + issue.Path
 			g.issues = append(g.issues, issue)
 		}
+	}
+}
+
+func (g *graph) checkJoin(index int, path jsontext.Pointer) {
+	var props struct {
+		Left  string              `json:"left_table"`
+		Right string              `json:"right_table"`
+		Keys  []map[string]string `json:"keys"`
+	}
+
+	if err := json.Unmarshal(g.nodes[index].Properties, &props); err != nil {
+		g.issues = addIssue(
+			g.issues,
+			path,
+			"invalid_schema",
+			"Проверьте настройки соединения.",
+		)
+
+		return
+	}
+
+	g.checkFieldNames(path.AppendToken("keys"), props.Keys, "left", "right")
+
+	has := func(input int, name string) bool {
+		if g.definitions[input].Outputs < 0 && g.outputs[input] == nil {
+			// Необъявленный выход Lua может дать только свободное имя.
+			return !slices.Contains(g.tables[index], name)
+		}
+
+		return slices.ContainsFunc(
+			g.outputs[input],
+			func(out tableOutput) bool {
+				return out.name == name
+			},
+		)
+	}
+	a, b := g.inputs[index][0], g.inputs[index][1]
+	leftA, leftB := has(a, props.Left), has(b, props.Left)
+	rightA, rightB := has(a, props.Right), has(b, props.Right)
+	differentInputs := leftA && rightB || leftB && rightA
+
+	switch {
+	case !leftA && !leftB:
+		g.issues = addIssue(g.issues, path.AppendToken("left_table"),
+			"unknown_table", "У входных узлов нет такой таблицы.")
+
+	case !rightA && !rightB:
+		g.issues = addIssue(g.issues, path.AppendToken("right_table"),
+			"unknown_table", "У входных узлов нет такой таблицы.")
+
+	case props.Left == props.Right || !differentInputs:
+		g.issues = addIssue(g.issues, path.AppendToken("right_table"),
+			"duplicate_reference", "Выберите таблицы разных входных узлов.")
 	}
 }
 

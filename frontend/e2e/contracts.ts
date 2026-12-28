@@ -14,6 +14,17 @@ const fieldList = {
   table: { ...string, minLength: 1 },
   fields: { ...names, minItems: 1 },
 };
+const join = {
+  left_table: fieldList.table,
+  right_table: fieldList.table,
+  keys: {
+    ...array({
+      ...object({ left: fieldList.table, right: fieldList.table }),
+      required: ['left', 'right'],
+    }),
+    minItems: 1,
+  },
+};
 const columnFunctions = [
   'count_distinct',
   'approx_count_distinct',
@@ -114,6 +125,10 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.join': { ...join, join_type: { enum: ['inner', 'left', 'right', 'full'] } },
+  'xf.lookup': join,
+  'xf.semi': join,
+  'xf.anti': join,
   'xf.count': { table: fieldList.table },
   'xf.groupby': {
     table: fieldList.table,
@@ -363,6 +378,7 @@ const layoutDefinitions = {
   },
 };
 export const catalog = Object.entries(properties).map(([name, fields]) => {
+  const isJoin = 'left_table' in fields;
   const isFieldList = 'table' in fields;
   const source = name.startsWith('src.');
   const kind = source
@@ -384,7 +400,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
         : {
             ...object(fields),
             ...(name === 'xf.addcol' && { $defs: expressionDefs }),
-            ...(isFieldList && {
+            ...((isFieldList || isJoin) && {
               required: Object.keys(fields).filter(
                 (key) =>
                   name === 'xf.sort' ||
@@ -401,7 +417,9 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
               ),
             }),
           },
-    inputs: { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
+    inputs: isJoin
+      ? { min: 2, max: 2, ordered: false }
+      : { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
     outputs: {
       count: source || (kind === 'transform' && name !== 'xf.lua') ? 1 : name === 'xf.lua' ? -1 : 0,
     },

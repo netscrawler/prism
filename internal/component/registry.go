@@ -260,6 +260,22 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.join": join(
+		"xf.join", "Соединить таблицы",
+		"Соединяет таблицы по ключам. Возвращает все пары совпавших строк.",
+	),
+	"xf.lookup": join(
+		"xf.lookup", "Дополнить из справочника",
+		"Сохраняет все строки слева и добавляет каждое совпадение справа.",
+	),
+	"xf.semi": join(
+		"xf.semi", "Оставить совпадения",
+		"Оставляет строки слева, для которых есть совпадение справа.",
+	),
+	"xf.anti": join(
+		"xf.anti", "Исключить совпадения",
+		"Оставляет строки слева, для которых нет совпадения справа.",
+	),
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,
@@ -322,6 +338,14 @@ func fieldList(name, title, description string) Def {
 	return Def{
 		Name: name, Kind: Transform, Title: title, Description: description,
 		Schema: fieldListSchema, Inputs: InputRule{Min: 1, Max: 1}, Outputs: 1,
+	}
+}
+
+func join(name, title, description string) Def {
+	return Def{
+		Name: name, Kind: Transform, Title: title, Description: description,
+		Schema: func() map[string]any { return joinSchema(name == "xf.join") },
+		Inputs: InputRule{Min: 2, Max: 2}, Outputs: 1,
 	}
 }
 
