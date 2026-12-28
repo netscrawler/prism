@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"prism/internal/collector"
 	"prism/internal/dsl"
@@ -155,6 +156,12 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.text.tocolumns", `{"table":"Orders","column":"id","delimiter":" ","output_columns":"a,b"}`, "table_not_found"},
+		{input, "xf.text.tocolumns", `{"table":"orders","column":"ID","delimiter":" ","output_columns":"a,b"}`, "field_not_found"},
+		{input, "xf.text.tocolumns", `{"table":"orders","column":"id","delimiter":" ","output_columns":"sensitive\u0000"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.text.tocolumns", `{"table":"orders","column":"id","delimiter":" ","output_columns":"a, ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "a"}}}, "xf.text.tocolumns", `{"table":"orders","column":"id","delimiter":" ","output_columns":"id,A","drop_source":true}`, "duplicate_field"},
+		{input, "xf.text.tocolumns", `{"table":"orders","column":"id","delimiter":" ","output_columns":"a,A"}`, "duplicate_field"},
 		{input, "xf.regex.match", `{"table":"Orders","column":"id","pattern":"."}`, "table_not_found"},
 		{input, "xf.regex.match", `{"table":"orders","column":"ID","pattern":"."}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.regex.match", `{"table":"orders","column":"id","pattern":".","output_column":"ID"}`, "duplicate_field"},
@@ -550,6 +557,16 @@ func TestStringSample(t *testing.T) {
 		require.Empty(t, preview.HTML)
 		require.Equal(t, [][]any{{want}}, preview.Tables[1].Rows, component)
 	}
+
+	snap.DSL.Nodes[1].Component = "xf.text.tocolumns"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","delimiter":"🌐","output_columns":"a,b","drop_source":true}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"я", nil}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.format"
 	snap.DSL.Nodes[1].Properties = []byte(
@@ -1448,6 +1465,7 @@ func TestTextFieldTransforms(t *testing.T) {
 	}
 
 	const (
+		parts   = "(1,'чай::::лишнее'),(2,' кофе'),(3,''),(4,NULL),(5,'а::б::в')"
 		strip   = "(1,'<p>А &amp; Б</p><p>В<br>Г</p>'),(2,'<script>x()</script><style>b{}</style>'),(3,'2 < 3 > 1'),(4,NULL)"
 		slug    = "(1,'Щука и ёж!'),(2,'Отчёт за 2026'),(3,'!!!'),(4,NULL)"
 		reverse = "(1,' яА'),(2,'яé👩‍💻👍🏽'),(3,''),(4,NULL)"
@@ -1459,6 +1477,17 @@ func TestTextFieldTransforms(t *testing.T) {
 		columns                    []table.Column
 		rows                       [][]any
 	}{
+		{
+			"xf.text.tocolumns", parts, `,"delimiter":"::","output_columns":"a, b"`,
+			append(columns, table.Column{Name: "a", Type: table.String}, table.Column{Name: "b", Type: table.String}),
+			[][]any{
+				{int64(1), "чай::::лишнее", "чай", nil},
+				{int64(2), " кофе", " кофе", nil},
+				{int64(3), "", nil, nil},
+				{int64(4), nil, nil, nil},
+				{int64(5), "а::б::в", "а", "б"},
+			},
+		},
 		{"xf.text.strip_html", strip, "", columns, [][]any{
 			{int64(1), "А & Б В Г"}, {int64(2), ""}, {int64(3), "2 < 3 > 1"}, {int64(4), nil},
 		}},
@@ -1527,6 +1556,7 @@ func TestTextFieldTransforms(t *testing.T) {
 	for _, tc := range []struct {
 		component, options, value, want string
 	}{
+		{"xf.text.tocolumns", `,"delimiter":"2","output_columns":"id","drop_source":true`, "120", "1"},
 		{"xf.text.reverse", "", "120", "021"},
 		{"xf.text.slug", "", "120", "120"},
 		{"xf.text.strip_html", "", "120", "120"},
@@ -1557,6 +1587,35 @@ func TestTextFieldTransforms(t *testing.T) {
 			t,
 			[][]any{{"VARCHAR", tc.want}},
 			run.FinalTables["next"].Rows,
+		)
+	}
+}
+
+// @D11.15.9 № 037.
+func TestTextToColumnsDrop(t *testing.T) {
+	t.Parallel()
+
+	const props = `{"table":"orders","column":"code","delimiter":" ","output_columns":"code, b","drop_source":true}`
+
+	snap := fieldSnapshot("xf.text.tocolumns", props)
+	id := table.Column{Name: "id", Type: table.Integer}
+	code := table.Column{Name: "code", Type: table.String}
+	duration := table.Column{Name: "duration", Type: table.Duration}
+	b := table.Column{Name: "b", Type: table.String}
+
+	for _, input := range []*table.Table{
+		{Columns: []table.Column{id, code, duration}, Rows: [][]any{{int64(1), "x y", time.Nanosecond}}},
+		{Columns: []table.Column{code, id, duration}, Rows: [][]any{{"x y", int64(1), time.Nanosecond}}},
+	} {
+		run, err := fieldRunner(t, input).Run(t.Context(), snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, []table.Column{id, duration, code, b}, out.Columns)
+		require.Equal(
+			t,
+			[][]any{{int64(1), time.Nanosecond, "x", "y"}},
+			out.Rows,
 		)
 	}
 }

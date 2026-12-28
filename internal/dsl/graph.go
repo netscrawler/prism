@@ -387,6 +387,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.text.repeat",
 		"xf.text.slug",
 		"xf.text.strip_html",
+		"xf.text.tocolumns",
 		"xf.split", "xf.hash", formatComponent, "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
@@ -406,6 +407,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			SessionColumn string              `json:"session_column"`
 			SeqColumn     string              `json:"seq_column"`
 			GroupBy       []string            `json:"group_by"`
+			OutputColumns string              `json:"output_columns"`
 			OutputColumn  string              `json:"output_column"`
 			Fields        []string            `json:"fields"`
 			Mapping       []map[string]string `json:"mapping"`
@@ -436,6 +438,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"xf.text.repeat",
 			"xf.text.slug",
 			"xf.text.strip_html",
+			"xf.text.tocolumns",
 			"xf.text.replace",
 			regexMatchComponent,
 			regexExtractComponent,
@@ -452,28 +455,22 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
 
+			g.checkOutputColumns(fieldsPath, props.OutputColumns)
 			g.checkPattern(
 				fieldsPath, node.Component, props.Pattern, props.Replacement,
 				props.GroupIndex, props.GroupNames,
 			)
 
-			if strings.ContainsRune(props.Suffix, 0) {
-				g.issues = addIssue(
-					g.issues,
-					fieldsPath.AppendToken("suffix"),
-					"invalid_schema",
-					"В суффиксе недопустим нулевой символ.",
-				)
-			}
-
-			if strings.ContainsRune(props.Separator, 0) {
-				g.issues = addIssue(
-					g.issues,
-					fieldsPath.AppendToken("separator"),
-					"invalid_schema",
-					"В разделителе недопустим нулевой символ.",
-				)
-			}
+			g.checkLiteral(
+				fieldsPath.AppendToken("suffix"),
+				props.Suffix,
+				"В суффиксе недопустим нулевой символ.",
+			)
+			g.checkLiteral(
+				fieldsPath.AppendToken("separator"),
+				props.Separator,
+				"В разделителе недопустим нулевой символ.",
+			)
 
 		case "xf.sessionize":
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
@@ -542,6 +539,12 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			issue.Path = string(path.AppendToken(propertiesKey)) + issue.Path
 			g.issues = append(g.issues, issue)
 		}
+	}
+}
+
+func (g *graph) checkLiteral(path jsontext.Pointer, value, message string) {
+	if strings.ContainsRune(value, 0) {
+		g.issues = addIssue(g.issues, path, "invalid_schema", message)
 	}
 }
 
@@ -617,24 +620,41 @@ func (g *graph) checkRegexGroups(
 		return
 	}
 
-	names := component.RegexGroupNames(raw)
+	names := component.ParseColumnNames(raw)
+	if len(names) > count || !uniqueNames(names) {
+		g.issues = addIssue(
+			g.issues,
+			fields.AppendToken("group_names"),
+			"invalid_schema",
+			"Укажите разные непустые имена через запятую. Имён не должно быть больше, чем групп.",
+		)
+	}
+}
+
+func (g *graph) checkOutputColumns(fields jsontext.Pointer, raw string) {
+	if raw != "" && !uniqueNames(component.ParseColumnNames(raw)) {
+		g.issues = addIssue(
+			g.issues,
+			fields.AppendToken("output_columns"),
+			"invalid_schema",
+			"Укажите разные непустые имена через запятую.",
+		)
+	}
+}
+
+func uniqueNames(names []string) bool {
 	seen := make(map[string]bool, len(names))
 
 	for _, name := range names {
 		key := table.IdentifierKey(name)
-		if key == "" || seen[key] || len(names) > count {
-			g.issues = addIssue(
-				g.issues,
-				fields.AppendToken("group_names"),
-				"invalid_schema",
-				"Укажите разные непустые имена через запятую. Имён не должно быть больше, чем групп.",
-			)
-
-			return
+		if key == "" || seen[key] {
+			return false
 		}
 
 		seen[key] = true
 	}
+
+	return true
 }
 
 func (g *graph) checkJoin(index int, path jsontext.Pointer) {

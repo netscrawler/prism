@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 79)
+	require.Len(t, definitions, 80)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -983,6 +983,39 @@ func TestSessionize(t *testing.T) {
 	require.NoError(t, schema.Validate(props))
 
 	props["order_by"] = []any{}
+	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.15.9.
+func TestTextToColumns(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.text.tocolumns")
+	require.True(t, ok)
+	require.Equal(t, "Разбить на поля", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	props := map[string]any{
+		"table":          "orders",
+		"column":         "tags",
+		"delimiter":      " ",
+		"output_columns": "a, b",
+	}
+	require.NoError(t, schema.Validate(props))
+
+	for key := range props {
+		missing := maps.Clone(props)
+		delete(missing, key)
+		require.Error(t, schema.Validate(missing), key)
+	}
+
+	props["drop_source"] = true
+	require.NoError(t, schema.Validate(props))
+
+	props["output_column"] = "parts"
 	require.Error(t, schema.Validate(props))
 }
 

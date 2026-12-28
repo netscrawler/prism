@@ -576,3 +576,16 @@ it('@D11.15.6 № 037 · ошибка count ведёт к числу повто�
     },
   ]);
 });
+
+it('@D11.15.9 № 037 · ошибки разделителя, имён и удаления исходного поля', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'parts', component: 'xf.text.tocolumns' }] });
+  const errors = ['delimiter', 'output_columns', 'drop_source'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(text, errors)).toMatchObject([
+    { label: 'Узел parts · Разделитель', message: expect.stringContaining('1024') },
+    { label: 'Узел parts · Имена полей', message: expect.stringContaining('запятую') },
+    { label: 'Узел parts · Удалить исходное поле' },
+  ]);
+});

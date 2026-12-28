@@ -334,6 +334,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.text.reverse",
 		"xf.text.slug",
 		"xf.text.strip_html",
+		"xf.text.tocolumns",
 		"xf.text.repeat",
 		"xf.hash",
 		"xf.regex",

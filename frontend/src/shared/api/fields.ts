@@ -83,6 +83,8 @@ const labels: Record<string, string> = {
   replacement: 'Чем заменить',
   group_index: 'Номер группы',
   group_names: 'Имена групп',
+  output_columns: 'Имена полей',
+  drop_source: 'Удалить исходное поле',
   algorithm: 'Алгоритм',
   unit: 'Единица длины',
   start: 'Начальная позиция',

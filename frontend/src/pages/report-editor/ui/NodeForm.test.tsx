@@ -977,3 +977,33 @@ it('@D11.15.6 № 037 · повтор строки различает пропу
   expect(zero).not.toContain('<option value="amount"');
   expect(zero).toMatch(/name="\/properties\/count"[^>]*value="0"/);
 });
+
+it('@D11.15.9 № 037 · разбиение на поля сохраняет разделитель и порядок имён', () => {
+  const values = {
+    table: 'orders',
+    column: 'amount',
+    delimiter: ' |\n ',
+    output_columns: 'lat, lon',
+  };
+  const form = renderColumn('xf.text.tocolumns', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain(' |\n </textarea>');
+  expect(form).toContain('lat, lon</textarea>');
+  expect(form).not.toContain('Имя результата');
+  expect(form).not.toContain('role="alert"');
+  const manual = renderColumn('xf.text.tocolumns', {
+    ...values,
+    table: 'other',
+    column: 'coords',
+    drop_source: true,
+  });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('value="coords"');
+  expect(manual).toContain('checked=""');
+  for (const invalid of [
+    { delimiter: '' },
+    { delimiter: '\0' },
+    { output_columns: '🌐'.repeat(1025) },
+  ])
+    expect(renderColumn('xf.text.tocolumns', { ...values, ...invalid })).toContain('role="alert"');
+});

@@ -40,6 +40,16 @@ export function reportIssues(
     if (path.endsWith('/properties/group_names') && field.code === 'invalid_schema')
       message =
         'Укажите разные непустые имена через запятую, до 1024 символов без нулевого символа. Имён не может быть больше, чем групп.';
+    const parts = /^\/nodes\/(\d+)\/properties\/(delimiter|output_columns)$/.exec(path);
+    if (
+      parts &&
+      nodes?.[Number(parts[1])]?.component === 'xf.text.tocolumns' &&
+      (field.code === 'invalid_schema' || field.code === 'required_field')
+    )
+      message =
+        parts[2] === 'delimiter'
+          ? 'Введите от 1 до 1024 символов без нулевого символа.'
+          : 'Укажите разные непустые имена через запятую, до 1024 символов без нулевого символа.';
     if (field.code === 'format_empty') {
       const match = /^\/nodes\/(\d+)\/properties\/formats\/(\d+)$/.exec(path);
       const formats = match && nodes?.[Number(match[1])]?.properties?.formats;

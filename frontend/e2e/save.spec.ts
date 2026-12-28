@@ -2803,3 +2803,79 @@ test('@D11.15.6 № 037 ноль повторов, проба и повторн�
   await expect(count).toHaveValue('0');
   await expect(result).toHaveValue('');
 });
+
+test('@D11.15.9 № 037 разбиение на поля, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'parts',
+    component: 'xf.text.tocolumns',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', delimiter: '|', output_columns: 'x, y' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select 1 as id, '31.21  30.24' as coords",
+  );
+  const column = page.getByRole('combobox', { name: 'Поле', exact: true });
+  const delimiter = page.getByRole('textbox', { name: 'Разделитель', exact: true });
+  const names = page.getByRole('textbox', { name: 'Имена полей', exact: true });
+  const drop = page.getByRole('checkbox', { name: 'Удалить исходное поле', exact: true });
+  await expect(drop).not.toBeChecked();
+  await column.fill('coords');
+  await column.press('Tab');
+  await expect(delimiter).toBeFocused();
+  await delimiter.fill('  ');
+  await delimiter.press('Tab');
+  await expect(names).toBeFocused();
+  await names.fill('lat, LAT');
+  const fields = [{ path: '/nodes/1/properties/output_columns', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Имена полей' }).press('Enter');
+  await expect(names).toBeFocused();
+  await expect(names).toHaveAttribute('aria-invalid', 'true');
+  await names.fill('lat, lon');
+  await names.press('Tab');
+  await expect(drop).toBeFocused();
+  await drop.press('Space');
+  const expected = {
+    ...operation,
+    properties: {
+      table: 'raw',
+      column: 'coords',
+      delimiter: '  ',
+      output_columns: 'lat, lon',
+      drop_source: true,
+    },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'lat', type: 'string' },
+          { name: 'lon', type: 'string' },
+        ],
+        rows: [[1, '31.21', '30.24']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell').last()).toHaveText('30.24');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(column).toHaveValue('coords');
+  await expect(delimiter).toHaveValue('  ');
+  await expect(names).toHaveValue('lat, lon');
+  await expect(drop).toBeChecked();
+});

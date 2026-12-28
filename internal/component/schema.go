@@ -425,6 +425,18 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
+	case "xf.text.tocolumns":
+		delete(props, outputColKey)
+
+		props["delimiter"] = literalTextSchema(1)
+		props["output_columns"] = literalTextSchema(1)
+		props["drop_source"] = map[string]any{
+			schemaType:    "boolean",
+			schemaDefault: false,
+		}
+
+		return object(props, tableKey, columnKey, "delimiter", "output_columns")
+
 	case "xf.split":
 		props["separator"] = map[string]any{schemaType: schemaString}
 	case "xf.regex.match", regexExtract, regexReplace:

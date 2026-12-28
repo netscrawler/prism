@@ -380,6 +380,8 @@ function StringOperation(props: ListProps & { component: string }) {
     const value = String(properties[key] ?? '');
     const description = hint + key;
     const required =
+      key === 'delimiter' ||
+      key === 'output_columns' ||
       key === 'needle' ||
       key === 'search' ||
       (key === 'pattern' && component.startsWith('xf.regex'));
@@ -442,6 +444,27 @@ function StringOperation(props: ListProps & { component: string }) {
       </label>
     );
   }
+  if (component === 'xf.text.tocolumns')
+    return (
+      <>
+        <SourceColumn {...props} />
+        {text('delimiter', 'Разделитель', 'Пробелы и переносы строк учитываются.')}
+        {text(
+          'output_columns',
+          'Имена полей',
+          'Введите имена через запятую в порядке частей. Поля добавятся справа. Пустые и недостающие части дадут NULL, лишние части пропустим.',
+        )}
+        <label>
+          <input
+            type="checkbox"
+            name="/properties/drop_source"
+            checked={properties.drop_source === true}
+            onChange={(e) => onChange('drop_source', e.target.checked)}
+          />
+          Удалить исходное поле
+        </label>
+      </>
+    );
   return (
     <>
       {similarity ? (

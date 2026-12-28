@@ -62,8 +62,8 @@ func PrintfPattern(pattern string) (string, bool) {
 	}
 }
 
-// RegexGroupNames сохраняет позиции групп, включая пустые имена для проверки.
-func RegexGroupNames(raw string) []string {
+// ParseColumnNames разбирает список через запятую и сохраняет позиции, включая пустые имена для проверки.
+func ParseColumnNames(raw string) []string {
 	names := strings.Split(raw, ",")
 	for i, name := range names {
 		names[i] = strings.TrimSpace(name)

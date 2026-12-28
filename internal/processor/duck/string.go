@@ -45,6 +45,10 @@ type StringRule struct {
 	Count        *float64 `json:"count"`
 	Start        *float64 `json:"start"`
 	Length       *float64 `json:"length"`
+
+	Delimiter     string `json:"delimiter"`
+	OutputColumns string `json:"output_columns"`
+	DropSource    bool   `json:"drop_source"`
 }
 
 // AddedColumn возвращает имя нового поля или пустую строку для замены исходного.
@@ -81,6 +85,28 @@ func (s *Session) TransformString(
 	)
 
 	switch rule.Operation {
+	case "xf.text.tocolumns":
+		var query strings.Builder
+
+		query.WriteString("SELECT *")
+
+		if rule.DropSource {
+			query.WriteString(" EXCLUDE (" + field + ")")
+		}
+
+		parts := "string_split(" + field + "::VARCHAR, $1)"
+		for i, output := range component.ParseColumnNames(rule.OutputColumns) {
+			part := parts + "[" + strconv.Itoa(i+1) + "]"
+			query.WriteString(
+				", nullif(" + part + ", '') AS " + quoteIdentifier(output),
+			)
+		}
+
+		query.WriteString(" FROM memory.main." + quoteIdentifier(source))
+
+		return s.materialize(ctx, name, query.String(),
+			nil, false, driver.NamedValue{Ordinal: 1, Value: rule.Delimiter})
+
 	case "xf.text.strip_html":
 		if err := s.enableStripHTML(); err != nil {
 			return nil, err
@@ -399,7 +425,7 @@ func (rule StringRule) regexExtract(
 	}
 
 	// Для определения типа STRUCT DuckDB требует постоянные шаблон и имена.
-	names := component.RegexGroupNames(rule.GroupNames)
+	names := component.ParseColumnNames(rule.GroupNames)
 	for i, name := range names {
 		names[i] = quoteLiteral(name)
 	}

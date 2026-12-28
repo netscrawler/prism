@@ -10,6 +10,9 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  expect(nodeOutcome({ ...failed, component: 'xf.text.tocolumns', code: 'string_failed' })).toBe(
+    'Не удалось разбить текст на поля. Проверьте поле и разделитель.',
+  );
   const stripHTML = { ...failed, component: 'xf.text.strip_html' };
   expect(nodeOutcome({ ...stripHTML, code: 'string_failed' })).toBe(
     'Не удалось удалить HTML-теги. Проверьте исходное поле.',

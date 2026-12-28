@@ -82,6 +82,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.text.reverse': { table: 'orders', column: 'tags' },
   'xf.text.slug': { table: 'orders', column: 'tags' },
   'xf.text.strip_html': { table: 'orders', column: 'tags' },
+  'xf.text.tocolumns': { table: 'orders', column: 'tags', delimiter: '|', output_columns: 'a, b' },
   'xf.text.repeat': { table: 'orders', column: 'tags', count: 0 },
   'xf.trim': { table: 'orders', column: 'tags' },
   'xf.case': { table: 'orders', column: 'tags', mode: 'title' },
@@ -243,7 +244,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -347,6 +348,14 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.text.reverse': aggregateFields,
       'xf.text.slug': aggregateFields,
       'xf.text.strip_html': aggregateFields,
+      'xf.text.tocolumns': [
+        'Входная таблица',
+        'Поле',
+        'Разделитель',
+        'Имена полей',
+        'Удалить исходное поле',
+        'Выходная таблица',
+      ],
       'xf.text.repeat': [...aggregateFields, 'Число повторов'],
       'xf.trim': aggregateFields,
       'xf.case': aggregateFields,

@@ -567,6 +567,7 @@ func TestFieldExpressions(t *testing.T) {
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
 		repeat   = `{"id":"pick","component":"xf.text.repeat","inputs":["a"],"properties":{"table":"archived","column":"body","count":0,"output_column":"repeated"}}`
 		slug     = `{"id":"pick","component":"xf.text.slug","inputs":["a"],"properties":{"table":"archived","column":"body","output_column":"result"}}`
+		parts    = `{"id":"pick","component":"xf.text.tocolumns","inputs":["a"],"properties":{"table":"archived","column":"body","delimiter":" ","output_columns":"lat, lon","drop_source":true}}`
 		strip    = `{"id":"pick","component":"xf.text.strip_html","inputs":["a"],"properties":{"table":"archived","column":"body","output_column":"result"}}`
 		reverse  = `{"id":"pick","component":"xf.text.reverse","inputs":["a"],"properties":{"table":"archived","column":"body","output_column":"reversed"}}`
 		padding  = `{"id":"pick","component":"xf.text.padding","inputs":["a"],"properties":{"table":"archived","column":"body","length":4,"side":"right","fill":" ","output_column":"padded"}}`
@@ -775,6 +776,23 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(slug, `"body"`, "120", 1), "column invalid_schema"},
 		{lua, strings.Replace(slug, "result", `x\u0000`, 1), "output_column invalid_schema"},
 		{lua, strings.Replace(slug, "output_column", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.15.9.
+		{declared, parts, ""},
+		{lua, strings.Replace(parts, "lat, lon", " я, Я ", 1), ""},
+		{declared, strings.Replace(parts, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(parts, "archived", " ", 1), "table invalid_schema"},
+		{lua, strings.Replace(parts, "body", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(parts, `" "`, `""`, 1), "delimiter invalid_schema"},
+		{lua, strings.Replace(parts, " ", `\u0000`, 1), "delimiter invalid_schema"},
+		{lua, strings.Replace(parts, " ", strings.Repeat("я", 1024), 1), ""},
+		{lua, strings.Replace(parts, " ", strings.Repeat("я", 1025), 1), "delimiter invalid_schema"},
+		{lua, strings.Replace(parts, "lat, lon", "lat, LAT ", 1), "output_columns invalid_schema"},
+		{lua, strings.Replace(parts, "lat, lon", "a, ,b", 1), "output_columns invalid_schema"},
+		{lua, strings.Replace(parts, "lat, lon", `x\u0000`, 1), "output_columns invalid_schema"},
+		{lua, strings.Replace(parts, "lat, lon", strings.Repeat("я", 1024), 1), ""},
+		{lua, strings.Replace(parts, "lat, lon", strings.Repeat("я", 1025), 1), "output_columns invalid_schema"},
+		{lua, strings.Replace(parts, "true", "1", 1), "drop_source invalid_schema"},
+		{lua, strings.Replace(parts, "drop_source", "extra", 1), "extra unknown_field"},
 		// № 037 @D11.15.8.
 		{declared, strip, ""},
 		{lua, strings.Replace(strip, `,"output_column":"result"`, "", 1), ""},

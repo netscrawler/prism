@@ -286,6 +286,13 @@ const properties: Record<string, object> = {
   'xf.text.reverse': textField,
   'xf.text.slug': textField,
   'xf.text.strip_html': textField,
+  'xf.text.tocolumns': {
+    table: fieldList.table,
+    column: fieldList.table,
+    delimiter: { ...string, minLength: 1, maxLength: 1024, pattern: '^[^\\x00]*$' },
+    output_columns: { ...string, minLength: 1, maxLength: 1024, pattern: '^[^\\x00]*$' },
+    drop_source: { type: 'boolean', default: false },
+  },
   'xf.text.repeat': { ...textField, count: { ...take.count, maximum: 1048576, default: 2 } },
   'xf.trim': textField,
   'xf.case': { ...textField, mode: { enum: ['upper', 'lower', 'title'], default: 'upper' } },
@@ -635,6 +642,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                           'output_column',
                         ]
                       : []),
+                    'drop_source',
                     'gap_unit',
                     'session_column',
                     'emit_seq',

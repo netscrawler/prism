@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	components "prism/internal/component"
 	"prism/internal/dsl"
 	"prism/internal/export/table"
 	"prism/internal/processor/duck"
@@ -35,7 +36,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 
 		return err
 
-	case componentSplit,
+	case componentSplit, componentToColumns,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
 		componentStripHTML, componentURLParse, componentHash, componentConcat,
@@ -56,17 +57,20 @@ func (props *columnProperties) decode(node dsl.Node) error {
 	}
 }
 
-// changedColumns отмечает заменённые поля, чтобы остальные сохранить без потери точности.
-func (props *columnProperties) changedColumns(
+// originalColumns возвращает входные индексы полей в порядке выхода, −1 для заменённых.
+func (props *columnProperties) originalColumns(
 	node dsl.Node,
 	positions map[string]int,
 	lookup func(string) (int, bool),
-) ([]bool, error) {
-	fail := func(code, message string) ([]bool, error) {
+) ([]int, error) {
+	fail := func(code, message string) ([]int, error) {
 		return nil, &NodeError{NodeID: node.ID, Code: code, Message: message}
 	}
 
-	selected := make([]bool, len(positions))
+	original := make([]int, len(positions))
+	for i := range original {
+		original[i] = i
+	}
 
 	for j, rule := range props.Casts {
 		index, ok := lookup(rule.Column)
@@ -77,32 +81,48 @@ func (props *columnProperties) changedColumns(
 			)
 		}
 
-		if selected[index] {
+		if original[index] == -1 {
 			return fail("duplicate_field", "Поле указано несколько раз.")
 		}
 
-		selected[index] = true
+		original[index] = -1
 		props.Casts[j].OnError = cmp.Or(rule.OnError, props.OnError, "null")
 	}
 
-	if props.text.Operation != "" {
-		index, ok := lookup(props.text.Column)
-
-		if !ok {
-			return fail(
-				"field_not_found",
-				"В выбранной таблице нет указанного поля.",
-			)
-		}
-
-		if added := props.text.AddedColumn(); added == "" {
-			selected[index] = true
-		} else if _, exists := positions[duck.IdentifierKey(added)]; exists {
-			return fail("duplicate_field", "Имя нового поля уже занято.")
-		}
+	if props.text.Operation == "" {
+		return original, nil
 	}
 
-	return selected, nil
+	index, ok := lookup(props.text.Column)
+	if !ok {
+		return fail(
+			"field_not_found",
+			"В выбранной таблице нет указанного поля.",
+		)
+	}
+
+	if node.Component == componentToColumns {
+		if props.text.DropSource {
+			original = slices.Delete(original, index, index+1)
+
+			delete(positions, duck.IdentifierKey(props.text.Column))
+		}
+
+		for _, name := range components.ParseColumnNames(props.text.OutputColumns) {
+			key := duck.IdentifierKey(name)
+			if _, exists := positions[key]; exists {
+				return fail("duplicate_field", "Имя нового поля уже занято.")
+			}
+
+			positions[key] = len(positions)
+		}
+	} else if added := props.text.AddedColumn(); added == "" {
+		original[index] = -1
+	} else if _, exists := positions[duck.IdentifierKey(added)]; exists {
+		return fail("duplicate_field", "Имя нового поля уже занято.")
+	}
+
+	return original, nil
 }
 
 func executeColumns(
@@ -180,7 +200,7 @@ func executeColumns(
 		)
 	}
 
-	selected, err := props.changedColumns(node, positions, lookup)
+	original, err := props.originalColumns(node, positions, lookup)
 	if err != nil {
 		return nodeOutput{}, err
 	}
@@ -297,7 +317,7 @@ func executeColumns(
 		node,
 		input.table,
 		output,
-		selected,
+		original,
 		props.AddColumnRule,
 	); err != nil {
 		return nodeOutput{}, err
@@ -332,7 +352,7 @@ func restoreColumns(
 	ctx context.Context,
 	node dsl.Node,
 	input, output *table.Table,
-	selected []bool,
+	original []int,
 	rule duck.AddColumnRule,
 ) error {
 	columns := input.Columns
@@ -340,8 +360,8 @@ func restoreColumns(
 	// Для нетронутых полей оставляем исходное представление, включая точные суммы.
 	var timeOperands []int
 
-	for j, changed := range selected {
-		if changed {
+	for j, src := range original {
+		if src == -1 {
 			continue
 		}
 
@@ -350,7 +370,7 @@ func restoreColumns(
 			timeOperands = append(timeOperands, j)
 		}
 
-		output.Columns[j] = columns[j]
+		output.Columns[j] = columns[src]
 	}
 
 	for k, row := range input.Rows {
@@ -368,9 +388,9 @@ func restoreColumns(
 			}
 		}
 
-		for j, changed := range selected {
-			if !changed {
-				output.Rows[k][j] = row[j]
+		for j, src := range original {
+			if src >= 0 {
+				output.Rows[k][j] = row[src]
 			}
 		}
 	}

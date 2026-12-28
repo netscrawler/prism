@@ -72,6 +72,7 @@ export const stringOperations = new Set([
   'xf.text.repeat',
   'xf.text.slug',
   'xf.text.strip_html',
+  'xf.text.tocolumns',
   'xf.hash',
   'xf.format',
   'xf.concat',

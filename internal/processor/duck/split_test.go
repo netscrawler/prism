@@ -121,3 +121,39 @@ func TestSplitLiteral(t *testing.T) {
 	require.Equal(t, `p"q`, out.Columns[2].Name)
 	require.Equal(t, `["x","y.z"]`, out.Rows[0][2])
 }
+
+// @D11.15.9 № 037.
+func TestTextToColumns(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "src", `SELECT ' чай''🌐кофе''🌐' AS "a""b"`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation:     "xf.text.tocolumns",
+		Column:        `a"b`,
+		Delimiter:     "'🌐",
+		OutputColumns: ` a"b, select, tail `,
+		DropSource:    true,
+	}
+	out, err := s.TransformString(ctx, "parts", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, []table.Column{
+		{Name: `a"b`, Type: table.String},
+		{Name: "select", Type: table.String},
+		{Name: "tail", Type: table.String},
+	}, out.Columns)
+	require.Equal(t, [][]any{{" чай", "кофе", nil}}, out.Rows)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}
