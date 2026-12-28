@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { apiError, remainingFailure } from './errors';
-import { fieldLabel } from './fields';
+import { fieldLabel, fieldReason } from './fields';
 
 it('@G01 № 053 связывает ошибки со снимком без вывода пути и серверного текста', () => {
   const fields = [
@@ -105,4 +105,15 @@ it('@D11.03.1 указывает номер условия и значения �
   })) {
     expect(fieldLabel({ path: path + key }, [{ id: 'filtered' }])).toBe('Узел filtered · ' + label);
   }
+});
+
+it('@D11.03.2 № 037 · различает ошибки ключей и порядка выбора', () => {
+  const label = (name: string) =>
+    fieldLabel({ path: '/dsl/nodes/0/properties/' + name }, [{ id: 'unique' }]);
+  expect(label('columns/0')).toBe('Узел unique · Ключевое поле 1');
+  expect(label('order_by/1')).toBe('Узел unique · Поле порядка 2');
+  expect(label('order_by')).toBe('Узел unique · Порядок выбора');
+  expect(
+    fieldReason({ path: '/nodes/0/properties/order_by', code: 'invalid_schema' }, undefined),
+  ).toBe('Укажите порядок выбора списком полей и добавьте хотя бы одно ключевое поле.');
 });

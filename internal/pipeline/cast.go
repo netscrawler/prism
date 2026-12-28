@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"prism/internal/export/table"
@@ -28,6 +29,7 @@ func executeColumns(
 	var props struct {
 		duck.AddColumnRule
 		duck.FilterRule
+		duck.DistinctRule
 
 		Casts []duck.CastRule `json:"casts"`
 	}
@@ -66,13 +68,15 @@ func executeColumns(
 		return index, ok && columns[index].Name == name
 	}
 
-	if node.Component == componentFilter {
-		return r.executeFilter(
+	if node.Component == componentFilter ||
+		node.Component == componentDistinct {
+		return r.executeRows(
 			ctx,
 			i,
 			input,
 			props.Table,
 			props.FilterRule,
+			props.DistinctRule,
 			lookup,
 		)
 	}
@@ -228,17 +232,29 @@ func knownOperands(
 	return len(rule.Values) > 0
 }
 
-func (r *execution) executeFilter(
+func (r *execution) executeRows(
 	ctx context.Context,
 	i int,
 	input inputTable,
 	alias string,
 	rule duck.FilterRule,
+	distinct duck.DistinctRule,
 	lookup func(string) (int, bool),
 ) (nodeOutput, error) {
 	node := r.nodes[i].node
-	for _, c := range rule.Conditions {
-		if _, ok := lookup(c.Column); !ok {
+	code, message := "filter_failed", "Не удалось отобрать строки. Проверьте типы полей и значения условий."
+	fields := slices.Concat(distinct.Columns, distinct.OrderBy)
+
+	if node.Component == componentDistinct {
+		code, message = "distinct_failed", "Не удалось удалить повторы. Проверьте типы и точность полей."
+	} else {
+		for _, c := range rule.Conditions {
+			fields = append(fields, c.Column)
+		}
+	}
+
+	for _, field := range fields {
+		if _, ok := lookup(field); !ok {
 			return nodeOutput{}, &NodeError{
 				NodeID:  node.ID,
 				Code:    "field_not_found",
@@ -251,23 +267,36 @@ func (r *execution) executeFilter(
 	if err != nil {
 		return nodeOutput{}, &NodeError{
 			NodeID:  node.ID,
-			Code:    "filter_failed",
+			Code:    code,
 			Message: "Не удалось подготовить входную таблицу.",
 		}
 	}
 
-	output, err := r.session.Filter(
-		ctx,
-		physicalName(i),
-		source,
-		input.table,
-		rule,
-	)
+	var output *table.Table
+
+	if node.Component == componentDistinct {
+		output, err = r.session.Distinct(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			distinct,
+		)
+	} else {
+		output, err = r.session.Filter(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			rule,
+		)
+	}
+
 	if err != nil {
 		return nodeOutput{}, &NodeError{
 			NodeID:  node.ID,
-			Code:    "filter_failed",
-			Message: "Не удалось отобрать строки. Проверьте типы полей и значения условий.",
+			Code:    code,
+			Message: message,
 		}
 	}
 

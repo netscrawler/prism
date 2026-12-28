@@ -116,6 +116,11 @@ func TestValidateGraph(t *testing.T) {
 			[]string{"/nodes/1/properties/query unknown_field"},
 		},
 		{
+			"distinct output name conflict",
+			[]string{sourceNode, `{"id":"second","component":"xf.distinct","inputs":["orders"],"output":"orders","properties":{"table":"orders"}}`, conflict, sinkNode("a", "a")},
+			[]string{"/nodes/0/output table_name_conflict", "/nodes/1/output table_name_conflict"},
+		},
+		{
 			"filter output name conflict",
 			[]string{sourceNode, `{"id":"second","component":"xf.filter","inputs":["orders"],"output":"orders","properties":{"table":"orders","conditions":[{"column":"id","op":"is_null"}]}}`, conflict, sinkNode("a", "a")},
 			[]string{"/nodes/0/output table_name_conflict", "/nodes/1/output table_name_conflict"},
@@ -549,6 +554,7 @@ func TestFieldExpressions(t *testing.T) {
 		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
 		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
 		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+		distinct = `{"id":"pick","component":"xf.distinct","inputs":["a"],"properties":{"table":"archived","columns":["client"],"order_by":["amount"]}}`
 		filter   = `{"id":"pick","component":"xf.filter","inputs":["a"],"properties":{"table":"archived","mode":"reject","match":"any","conditions":[{"column":"id","op":"is_null"},{"column":"qty","op":"between","values":["1","2"]}]}}`
 		compare  = `{"id":"pick","component":"xf.compare","inputs":["a"],"properties":{"table":"archived","left":"amount","op":"gt","right":"limit","column":"over"}}`
 		field    = `{"column":"id"}`
@@ -572,6 +578,15 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.03.2.
+		{lua, distinct, ""},
+		{declared, distinct, ""},
+		{check, distinct, "table unknown_table"},
+		{declared, strings.Replace(distinct, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(distinct, `"columns":["client"],`, "", 1), "order_by invalid_schema"},
+		{lua, strings.Replace(distinct, `"client"`, "", 1), "order_by invalid_schema"},
+		{lua, strings.Replace(distinct, `"client"`, `""`, 1), "columns/0 invalid_schema"},
+		{lua, strings.Replace(distinct, `"amount"`, `"amount","amount"`, 1), "order_by/1 duplicate_reference"},
 		// № 037 @D11.03.1.
 		{lua, filter, ""},
 		{declared, filter, ""},

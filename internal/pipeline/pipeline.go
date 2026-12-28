@@ -157,6 +157,7 @@ const (
 	componentCoalesce  = "xf.coalesce"
 	componentCompare   = "xf.compare"
 	componentFilter    = "xf.filter"
+	componentDistinct  = "xf.distinct"
 	componentLua       = "xf.lua"
 	componentAssert    = "qa.assert"
 )
@@ -209,6 +210,7 @@ func New(
 		componentCoalesce:  executeColumns,
 		componentCompare:   executeColumns,
 		componentFilter:    executeColumns,
+		componentDistinct:  executeColumns,
 		"xf.project":       executeFields,
 		"xf.dropcol":       executeFields,
 		"xf.reorder":       executeFields,

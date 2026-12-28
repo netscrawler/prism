@@ -317,7 +317,7 @@ func (r *execution) physicalInput(
 		componentCast,
 		componentAddColumn,
 		componentCoalesce,
-		componentCompare, componentFilter:
+		componentCompare, componentFilter, componentDistinct:
 		return name, nil
 	case componentLua:
 		name += "_" + alias

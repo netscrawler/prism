@@ -66,6 +66,20 @@ export function unchangedIssues(original: string, current: string, issues: Field
       if (code === 'param_range') dependencies.push('minimum', 'maximum');
       return dependencies.every((key) => unchanged(owner[0] + '/' + key));
     }
+    if (
+      pointer === owner[0] + '/properties/order_by' &&
+      !unchanged(owner[0] + '/properties/columns')
+    )
+      return false;
+    if (code === 'duplicate_reference' && /\/properties\/(columns|order_by)\/\d+$/.test(pointer)) {
+      const item = atPointer(after, pointer);
+      if (
+        !item?.parent?.children?.some(
+          (other) => other.offset < item.offset && other.value === item.value,
+        )
+      )
+        return false;
+    }
     if (code === 'format_empty' && !unchanged(owner[0] + '/properties/layout')) return false;
     if (code === 'duplicate_output_name') {
       const node = atPointer(after, owner[0]);

@@ -1086,3 +1086,46 @@ test('@D11.03.1 № 037 фильтр строк с клавиатуры и по�
   await expect(choice('Оператор 2')).toHaveValue('in');
   await expect(literal('Значение 2.2')).toHaveValue('3\n');
 });
+
+test('@D11.03.2 № 037 уникальные строки с клавиатуры и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'unique',
+    component: 'xf.distinct',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const addOrder = button(page, 'Добавить поле порядка');
+  const first = field(page, 'Поле порядка 1');
+  await addOrder.press('Enter');
+  await expect(first).toBeFocused();
+  await first.fill('id');
+  const error = page.getByText('Для порядка выбора добавьте ключевое поле.');
+  await expect(error).toBeVisible();
+
+  const key = field(page, 'Ключевое поле 1');
+  await button(page, 'Добавить ключевое поле').press('Enter');
+  await expect(key).toBeFocused();
+  await key.fill('id');
+  await expect(error).toHaveCount(0);
+  await addOrder.press('Enter');
+  const second = field(page, 'Поле порядка 2');
+  await second.fill('amount');
+  await button(page, 'Переместить поле порядка 2 вверх').press('Enter');
+  await expect(button(page, 'Переместить поле порядка 1 вверх')).toBeFocused();
+  await button(page, 'Добавить ключевое поле').press('Enter');
+  await button(page, 'Удалить ключевое поле 2').press('Enter');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: { table: 'raw', columns: ['id'], order_by: ['amount', 'id'] },
+  });
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+  await expect(key).toHaveValue('id');
+  await expect(first).toHaveValue('amount');
+  await expect(second).toHaveValue('id');
+});

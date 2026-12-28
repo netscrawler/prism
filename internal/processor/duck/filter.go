@@ -68,12 +68,34 @@ func (s *Session) Filter(
 		return nil, errFilter
 	}
 
+	indexed, position := indexedRows(relation, input)
+
+	return s.materializeRows(
+		ctx,
+		name,
+		input,
+		position,
+		"SELECT * FROM "+indexed+" WHERE "+predicate,
+		args...)
+}
+
+func indexedRows(relation string, input *table.Table) (string, string) {
 	// Номер связывает физическую строку с исходной, в том числе при повторах и потере наносекунд при регистрации.
 	position := "__prism_position"
 	for slices.ContainsFunc(input.Columns, func(c table.Column) bool { return strings.EqualFold(c.Name, position) }) {
 		position += "_"
 	}
 
+	return "(SELECT *, row_number() OVER () - 1 AS " + position + " FROM " + relation + ")", position
+}
+
+func (s *Session) materializeRows(
+	ctx context.Context,
+	name string,
+	input *table.Table,
+	position, query string,
+	args ...any,
+) (*table.Table, error) {
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return nil, err
@@ -81,8 +103,8 @@ func (s *Session) Filter(
 	defer tx.Rollback() //nolint:errcheck // Возвращаем ошибку запроса или Commit.
 
 	target := "memory.main." + quoteIdentifier(name)
-	//nolint:gosec // Имена экранированы, операции из закрытого списка, значения переданы параметрами.
-	query := "CREATE TABLE " + target + " AS SELECT * FROM (SELECT *, row_number() OVER () - 1 AS " + position + " FROM " + relation + ") WHERE " + predicate
+
+	query = "CREATE TABLE " + target + " AS " + query
 
 	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 		return nil, err
@@ -162,20 +184,8 @@ func (s *Session) filterCondition(
 		return "", nil, errFilter
 	}
 
-	if typ == inputTypes[table.Duration] || typ == "TIMESTAMP WITH TIME ZONE" {
-		for _, row := range input.Rows {
-			switch v := row[index].(type) {
-			case time.Duration:
-				if v%time.Microsecond != 0 {
-					return "", nil, errFilter
-				}
-
-			case time.Time:
-				if v.Nanosecond()%1000 != 0 {
-					return "", nil, errFilter
-				}
-			}
-		}
+	if !preciseTimes(typ, input, index) {
+		return "", nil, errFilter
 	}
 
 	args := make([]any, len(c.Values))
@@ -350,4 +360,24 @@ func filterSQL(column, typ, op string, values []string) string {
 	}
 
 	return ""
+}
+
+func preciseTimes(typ string, input *table.Table, index int) bool {
+	if typ == inputTypes[table.Duration] || typ == "TIMESTAMP WITH TIME ZONE" {
+		for _, row := range input.Rows {
+			switch v := row[index].(type) {
+			case time.Duration:
+				if v%time.Microsecond != 0 {
+					return false
+				}
+
+			case time.Time:
+				if v.Nanosecond()%1000 != 0 {
+					return false
+				}
+			}
+		}
+	}
+
+	return true
 }

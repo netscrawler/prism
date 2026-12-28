@@ -20,6 +20,7 @@ const (
 	cardUUID      = "card_uuid"
 	tableKey      = "table"
 	columnKey     = "column"
+	columnsKey    = "columns"
 	fail          = "fail"
 	query         = "query"
 	params        = "params"
@@ -178,6 +179,31 @@ func fieldListSchema() map[string]any {
 		tableKey,
 		"fields",
 	)
+}
+
+func distinctSchema() map[string]any {
+	fields := array(nonEmptyString())
+
+	fields["uniqueItems"] = true
+
+	schema := object(map[string]any{
+		tableKey:   nonEmptyString(),
+		columnsKey: fields,
+		"order_by": fields,
+	}, tableKey)
+
+	schema["if"] = map[string]any{
+		propertiesKey: map[string]any{
+			columnsKey: map[string]any{"maxItems": 0},
+		},
+	}
+	schema["then"] = map[string]any{
+		propertiesKey: map[string]any{
+			"order_by": map[string]any{"maxItems": 0},
+		},
+	}
+
+	return schema
 }
 
 func renameSchema() map[string]any {
@@ -391,8 +417,8 @@ func luaSchema() map[string]any {
 		}},
 	}, name, schemaType)
 	output := object(map[string]any{
-		name:      nonEmptyString(),
-		"columns": array(column),
+		name:       nonEmptyString(),
+		columnsKey: array(column),
 	}, name)
 
 	schema := object(map[string]any{

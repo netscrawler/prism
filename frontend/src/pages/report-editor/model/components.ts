@@ -38,6 +38,7 @@ export const fieldLists = new Set([
   'xf.addcol',
   'xf.compare',
   'xf.filter',
+  'xf.distinct',
   'xf.coalesce',
 ]);
 

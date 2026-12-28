@@ -53,6 +53,7 @@ const labels: Record<string, string> = {
   sheet: 'Лист',
   root: 'Корневой элемент',
   columns: 'Столбцы',
+  order_by: 'Порядок выбора',
   fields: 'Поля',
   mapping: 'Переименование полей',
   casts: 'Смена типов полей',
@@ -122,6 +123,12 @@ export function fieldLabel(
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
   if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
+  const distinct = /\/properties\/(columns|order_by)(?:\/(\d+))?$/.exec(path);
+  if (distinct) {
+    const keys = distinct[1] === 'columns';
+    if (!distinct[2]) return object + (keys ? ' · Ключевые поля' : ' · Порядок выбора');
+    return object + (keys ? ' · Ключевое поле ' : ' · Поле порядка ') + (Number(distinct[2]) + 1);
+  }
   const condition = /\/properties\/conditions\/(\d+)(?:\/(column|op|values)(?:\/(\d+))?)?$/.exec(
     path,
   );
@@ -243,6 +250,8 @@ export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
   if (field.code === 'invalid_schema') {
+    if (path.endsWith('/properties/order_by'))
+      return 'Укажите порядок выбора списком полей и добавьте хотя бы одно ключевое поле.';
     if (path.endsWith('/properties/conditions')) return 'Добавьте хотя бы одно условие.';
     if (/\/properties\/conditions\/\d+\/values(?:\/\d+)?$/.test(path))
       return 'Проверьте значения для выбранного оператора.';

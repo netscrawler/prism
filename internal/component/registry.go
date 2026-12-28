@@ -206,6 +206,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.distinct": {
+		Name:        "xf.distinct",
+		Kind:        Transform,
+		Title:       "Уникальные строки",
+		Description: "Удаляет полные дубли или оставляет одну строку для каждого сочетания ключевых полей.",
+		Schema:      distinctSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,

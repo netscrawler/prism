@@ -69,3 +69,26 @@ it('@D05 № 147 смена макета снимает ошибку форма�
   }));
   expect(unchangedIssues(snapshot('table'), snapshot('text'), errors)).toEqual([errors[0]]);
 });
+
+it('@D11.03.2 № 037 исправление ключей снимает ошибку порядка выбора и только устранённые дубли', () => {
+  const snapshot = (properties: object) =>
+    JSON.stringify({ nodes: [{ id: 'unique', component: 'xf.distinct', properties }] });
+  const order = [{ path: '/dsl/nodes/0/properties/order_by', code: 'invalid_schema' }];
+  const original = snapshot({ order_by: ['id'] });
+  expect(unchangedIssues(original, snapshot({ columns: ['id'], order_by: ['id'] }), order)).toEqual(
+    [],
+  );
+  const duplicates = ['columns', 'order_by'].map((key) => ({
+    path: '/nodes/0/properties/' + key + '/1',
+    code: 'duplicate_reference',
+  }));
+  const repeated = ['id', 'id'];
+  const both = snapshot({ columns: repeated, order_by: repeated });
+  const fixed = ['amount', 'id'];
+  expect(
+    unchangedIssues(both, snapshot({ columns: fixed, order_by: repeated }), duplicates),
+  ).toEqual([duplicates[1]]);
+  expect(
+    unchangedIssues(both, snapshot({ columns: repeated, order_by: fixed }), duplicates),
+  ).toEqual([duplicates[0]]);
+});

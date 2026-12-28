@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 21)
+	require.Len(t, definitions, 22)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -409,5 +409,42 @@ func TestFilter(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// № 037 @D11.03.2.
+func TestDistinct(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.distinct")
+	require.True(t, ok)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, "Уникальные строки", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+
+	for _, tc := range []struct {
+		props string
+		valid bool
+	}{
+		{`{"table":"orders"}`, true},
+		{`{"table":"orders","columns":[],"order_by":[]}`, true},
+		{`{"table":"orders","columns":["id"],"order_by":["id","name"]}`, true},
+		{`{}`, false},
+		{`{"table":""}`, false},
+		{`{"table":"orders","columns":"id"}`, false},
+		{`{"table":"orders","order_by":["id"]}`, false},
+		{`{"table":"orders","columns":[],"order_by":["id"]}`, false},
+		{`{"table":"orders","columns":["id","id"]}`, false},
+		{`{"table":"orders","columns":["id"],"order_by":[""]}`, false},
+		{`{"table":"orders","sql":"select 1"}`, false},
+	} {
+		var props map[string]any
+
+		require.NoError(t, json.Unmarshal([]byte(tc.props), &props))
+		require.Equal(t, tc.valid, schema.Validate(props) == nil, tc.props)
 	}
 }

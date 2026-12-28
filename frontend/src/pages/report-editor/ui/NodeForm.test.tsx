@@ -330,3 +330,19 @@ it('@D11.03.1 № 037 · отклоняет несовместимые типы 
     expect(unsupported([{ op: 'in', values }], schema, path)).toBe(path + '/0/values');
   }
 });
+
+it('@D11.03.2 № 037 · ключи и порядок выбора независимы и используют подсказки входа', () => {
+  const values = { columns: ['client'], order_by: ['amount', 'client'] };
+  const form = renderColumn('xf.distinct', { table: 'orders', ...values });
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('data-field="/properties/columns"');
+  expect(form).toContain('data-field="/properties/order_by"');
+  expect(form).toMatch(/name="\/properties\/columns\/0".*value="client"/);
+  expect(form).toMatch(/name="\/properties\/order_by\/0".*value="amount".*value="client"/);
+  expect(form).not.toContain('Укажите каждое поле один раз.');
+  const manual = renderColumn('xf.distinct', { table: 'other', ...values });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('value="client"');
+  const error = renderColumn('xf.distinct', { table: 'orders', order_by: ['id'] });
+  expect(error).toContain('Для порядка выбора добавьте ключевое поле.');
+});

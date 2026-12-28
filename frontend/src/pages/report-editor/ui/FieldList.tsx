@@ -9,7 +9,11 @@ import { RenamePairs } from './RenamePairs';
 import { orderActions, removeAction } from './listActions';
 import styles from './NodeForm.module.css';
 
-const path = '/properties/fields';
+const lists = {
+  fields: { title: 'Поля', item: 'Поле' },
+  columns: { title: 'Ключевые поля', item: 'Ключевое поле' },
+  order_by: { title: 'Порядок выбора', item: 'Поле порядка' },
+};
 
 type Props = {
   component: string;
@@ -25,6 +29,7 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
   const known = inputs.fieldsByTable.get(table) ?? [];
 
   let Fields = Names;
+  if (component === 'xf.distinct') Fields = Distinct;
   if (component === 'xf.filter') Fields = FilterConditions;
   if (component === 'xf.compare') Fields = Compare;
   if (component === 'xf.cast') Fields = CastRules;
@@ -110,40 +115,68 @@ function Compare({
   );
 }
 
+type ListProps = Pick<Props, 'properties' | 'onChange'> & { columns: string };
+
+function Distinct(props: ListProps) {
+  const { columns, order_by } = props.properties;
+  return (
+    <>
+      <p className={styles.help}>Без ключей удаляются только полные повторы строк.</p>
+      <Names {...props} property="columns" />
+      <p className={styles.help}>
+        Для каждого ключа останется первая строка по возрастанию выбранных полей. NULL идёт в конце.
+        Если порядок не задан или значения равны, сравниваются все поля по порядку в таблице.
+      </p>
+      <Names {...props} property="order_by" />
+      {Array.isArray(order_by) &&
+        order_by.length > 0 &&
+        !(Array.isArray(columns) && columns.length) && (
+          <p className={styles.error} role="alert">
+            Для порядка выбора добавьте ключевое поле.
+          </p>
+        )}
+    </>
+  );
+}
+
 function Names({
   columns,
   properties,
   onChange,
-}: Pick<Props, 'properties' | 'onChange'> & { columns: string }) {
-  const fields = (properties.fields ?? []) as string[];
+  property = 'fields',
+}: ListProps & { property?: keyof typeof lists }) {
+  const { title, item } = lists[property];
+  const path = '/properties/' + property;
+  const fields = (properties[property] ?? []) as string[];
+  const id = useId();
   function add() {
-    flushSync(() => onChange('fields', [...fields, '']));
-    document.getElementById(columns + '-' + fields.length)?.focus();
+    flushSync(() => onChange(property, [...fields, '']));
+    document.getElementById(id + '-' + fields.length)?.focus();
   }
 
   return (
     <>
-      <h3>Поля</h3>
+      <h3>{title}</h3>
       {fields.map((field, index) => {
-        const label = 'поле ' + (index + 1);
+        const label = item.toLowerCase() + ' ' + (index + 1);
         const order = orderActions(path, index, fields.length, (delta) => {
           const next = fields.slice();
           next.splice(index, 1);
           next.splice(index + delta, 0, field);
-          onChange('fields', next);
+          onChange(property, next);
         });
         return (
           <div className={styles.field} key={index} data-error-anchor>
             <input
-              id={columns + '-' + index}
+              id={id + '-' + index}
               name={path + '/' + index}
               required
-              aria-label={'Поле ' + (index + 1)}
+              aria-label={item + ' ' + (index + 1)}
               list={columns}
               value={field}
               onChange={(e) =>
                 onChange(
-                  'fields',
+                  property,
                   fields.map((item, i) => (i === index ? e.target.value : item)),
                 )
               }
@@ -158,7 +191,7 @@ function Names({
               aria-label={'Удалить ' + label}
               {...removeAction(path, index, fields.length, () =>
                 onChange(
-                  'fields',
+                  property,
                   fields.filter((_, i) => i !== index),
                 ),
               )}
@@ -173,7 +206,7 @@ function Names({
       )}
       <button id={'add-' + path} data-field={path} onClick={add}>
         <Plus size={14} />
-        Добавить поле
+        Добавить {item.toLowerCase()}
       </button>
     </>
   );

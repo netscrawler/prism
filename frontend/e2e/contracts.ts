@@ -9,9 +9,10 @@ const object = (properties: object) => ({
   additionalProperties: false,
 });
 const array = (items: object) => ({ type: 'array', items });
+const names = { ...array({ ...string, minLength: 1 }), uniqueItems: true };
 const fieldList = {
   table: { ...string, minLength: 1 },
-  fields: { ...array({ ...string, minLength: 1 }), minItems: 1, uniqueItems: true },
+  fields: { ...names, minItems: 1 },
 };
 const onError = { enum: ['null', 'fail'] };
 const targetType = {
@@ -89,6 +90,7 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.distinct': { table: fieldList.table, columns: names, order_by: names },
   'xf.filter': {
     table: fieldList.table,
     mode: { enum: ['pass', 'reject'], default: 'pass' },
@@ -339,7 +341,10 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
             ...(name === 'xf.addcol' && { $defs: expressionDefs }),
             ...(isFieldList && {
               required: Object.keys(fields).filter(
-                (key) => !['op', 'on_error', 'rounding', 'mode', 'match'].includes(key),
+                (key) =>
+                  !['op', 'on_error', 'rounding', 'mode', 'match', 'columns', 'order_by'].includes(
+                    key,
+                  ),
               ),
             }),
           },
