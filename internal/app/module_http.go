@@ -170,6 +170,9 @@ func newWebDeps(
 		Scripts: apihandlers.NewScriptsHandler(
 			reportsvc.NewScriptManager(pool, log), maxBody, log,
 		),
+		Datasets: apihandlers.NewDatasetsHandler(
+			reportsvc.NewDatasetManager(pool, log), log,
+		),
 		Reports: apihandlers.NewReportsHandler(
 			reportsvc.NewReportReader(pool),
 			reportsvc.NewReportWriter(pool, log),

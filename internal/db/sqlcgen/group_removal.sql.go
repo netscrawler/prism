@@ -52,6 +52,10 @@ with members as (
     select 'alert_scope',a.id,a.name,to_jsonb(a.revision),null,null
     from alert_rules a where a.scope_kind='groups' and $2::uuid=any(a.scope_ids)
     union all
+    select 'dataset',d.id,d.name,to_jsonb(g.level),null,null
+    from dataset_grants g join datasets d on d.id=g.dataset_id
+    where g.group_id=$2::uuid
+    union all
     select 'script',s.public_id,s.name,to_jsonb(p)-'revision',null,null
     from script_access_groups g join script_access p using(script_id) join lua_scripts s on s.id=g.script_id
     where g.group_id=$2::uuid
@@ -87,4 +91,14 @@ func (q *Queries) GetGroupRemovalImpact(ctx context.Context, arg GetGroupRemoval
 	var snapshot []byte
 	err := row.Scan(&snapshot)
 	return snapshot, err
+}
+
+const lockDatasetsForGroup = `-- name: LockDatasetsForGroup :exec
+select d.id from datasets d join dataset_grants g on g.dataset_id=d.id
+where g.group_id=$1::uuid order by d.id for update of d
+`
+
+func (q *Queries) LockDatasetsForGroup(ctx context.Context, groupID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockDatasetsForGroup, groupID)
+	return err
 }

@@ -495,6 +495,8 @@ func TestGroupsDelete(t *testing.T) {
 		pool.ExpectExec("BumpScriptAccessForGroup").
 			WithArgs(pgID(grpID)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		pool.ExpectExec("LockDatasetsForGroup").WithArgs(pgID(grpID)).
+			WillReturnResult(pgxmock.NewResult("SELECT", 1))
 
 		raw := []byte(
 			fmt.Sprintf(

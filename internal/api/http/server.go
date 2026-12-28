@@ -59,6 +59,8 @@ type WebDeps struct {
 	SharedEntities *handlers.SharedEntitiesHandler
 	// AlertRules обслуживает правила алертов.
 	AlertRules *handlers.AlertRulesHandler
+	// Datasets обслуживает каталог наборов данных и управление доступом.
+	Datasets *handlers.DatasetsHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
 	Reports *handlers.ReportsHandler
 	// Runs принимает запросы на запуск отчёта.
@@ -188,6 +190,7 @@ func New(
 	// маршрут — со своим правом.
 	perms.Group("/api/v1", func(r *common.PermRouter) {
 		r.Use(mw.NoStore)
+		registerDatasetRoutes(r, webDeps.Datasets, cfg.MaxBodyBytes, session...)
 		registerReportWriteRoutes(
 			r,
 			webDeps.Reports,
@@ -461,6 +464,29 @@ func registerSecretRoutes(r *common.PermRouter, h *handlers.SecretsHandler) {
 	r.Post(list, auth.PermSecretsManage, h.Create)
 	r.Put(detail, auth.PermSecretsManage, h.Update)
 	r.Delete(detail, auth.PermSecretsManage, h.Delete)
+}
+
+func registerDatasetRoutes(
+	r *common.PermRouter,
+	h *handlers.DatasetsHandler,
+	maxBody int64,
+	session ...httplib.Middleware,
+) {
+	const detail = "/datasets/{id}"
+
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(session...)
+		r.Get("/datasets", auth.PermReportsRead, h.List)
+		r.Get(detail, auth.PermReportsRead, h.Get)
+		r.Use(h.AuditDenied)
+		r.Get(detail+"/access", auth.PermReportsWrite, h.GetAccess)
+	})
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(handlers.DecodeDatasetAccess(maxBody))
+		r.Use(session...)
+		r.Use(h.AuditDenied)
+		r.Put(detail+"/access", auth.PermReportsWrite, h.SetAccess)
+	})
 }
 
 func registerScriptRoutes(r *common.PermRouter, h *handlers.ScriptsHandler) {

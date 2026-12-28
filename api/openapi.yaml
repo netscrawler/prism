@@ -3981,6 +3981,157 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets:
+    get:
+      operationId: listDatasets
+      summary: Список доступных наборов данных
+      description: >-
+        Для всех вошедших. Учитывает права до подсчёта total и пагинации.
+        Порядок по имени и ID. Каждый набор встречается один раз.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница каталога без графов и назначений
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DatasetSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getDataset
+      summary: Карточка набора данных
+      description: >-
+        Для всех вошедших с доступом к набору. При use возвращаются только поля каталога,
+        начиная с view дополнительно доступен граф без секретов. Скрытый набор даёт 404.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Набор данных в пределах действующих прав
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getDatasetAccess
+      summary: Прочитать права на набор данных
+      description: Для editor с уровнем manage и admin. ETag соответствует ревизии набора.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Владелец и назначения доступа
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: saveDatasetAccess
+      summary: Назначить доступ к набору данных
+      description: >-
+        Для editor с уровнем manage и admin. Полностью заменяет владельца и назначения,
+        повышает ревизию набора. Владелец должен быть активным editor или admin.
+        Повтор адресата, неизвестный адресат или уровень дают 422.
+        Устаревший If-Match даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatasetAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports:
     get:
       operationId: listReports
@@ -7350,6 +7501,110 @@ components:
         pinned: {type: boolean}
         node_id: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
         report_title: {type: string}
+    DatasetLevel:
+      type: string
+      enum: [use, view, edit, manage]
+      description: Уровни в порядке расширения прав. Для viewer максимум view.
+    DatasetSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, level]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        level:
+          $ref: "#/components/schemas/DatasetLevel"
+    DatasetDetail:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, level]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        level:
+          $ref: "#/components/schemas/DatasetLevel"
+        graph:
+          $ref: "#/components/schemas/DatasetGraph"
+      if:
+        properties:
+          level: {const: use}
+      then:
+        not: {required: [graph]}
+      else:
+        required: [graph]
+    DatasetGraph:
+      type: object
+      additionalProperties: false
+      required: [schema_version, nodes, outputs]
+      properties:
+        schema_version: {type: integer}
+        nodes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, component]
+            properties:
+              id: {type: string}
+              component: {type: string}
+              inputs: {type: array, items: {type: string}}
+              output: {type: string}
+              connection: {type: string, description: Имя подключения без реквизитов}
+        outputs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [node, table]
+            properties:
+              node: {type: string}
+              table: {type: string}
+        parameters:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, type]
+            properties:
+              name: {type: string}
+              type: {type: string, enum: [string, integer, number, boolean, date, datetime]}
+              required: {type: boolean}
+    DatasetGrant:
+      type: object
+      additionalProperties: false
+      required: [id, level]
+      properties:
+        id: {type: string, format: uuid}
+        level:
+          $ref: "#/components/schemas/DatasetLevel"
+    DatasetAccess:
+      type: object
+      additionalProperties: false
+      required: [owner_id, everyone, users, groups]
+      properties:
+        owner_id: {type: [string, "null"], format: uuid, description: После удаления владельца возвращается null}
+        everyone:
+          description: Уровень для всех вошедших. Значение null снимает общее назначение.
+          oneOf:
+            - $ref: "#/components/schemas/DatasetLevel"
+            - type: "null"
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/DatasetGrant"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/DatasetGrant"
+    DatasetAccessWrite:
+      allOf:
+        - $ref: "#/components/schemas/DatasetAccess"
+        - type: object
+          required: [owner_id]
+          properties:
+            owner_id: {type: string, format: uuid, description: Активный editor или admin}
     ReportListViewer:
       type: object
       additionalProperties: false
@@ -8892,7 +9147,7 @@ components:
             properties:
               kind:
                 type: string
-                enum: [report, report_alert, ldap, alert_scope, script, connection, secret, recipient, chat, cron, alert_rule]
+                enum: [report, report_alert, dataset, ldap, alert_scope, script, connection, secret, recipient, chat, cron, alert_rule]
               name:
                 type: string
                 description: Отсутствует у закрытой зависимости.

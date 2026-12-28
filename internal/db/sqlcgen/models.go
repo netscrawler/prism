@@ -5,10 +5,56 @@
 package sqlcgen
 
 import (
+	"database/sql/driver"
+	"fmt"
 	"net/netip"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type DatasetLevel string
+
+const (
+	DatasetLevelUse    DatasetLevel = "use"
+	DatasetLevelView   DatasetLevel = "view"
+	DatasetLevelEdit   DatasetLevel = "edit"
+	DatasetLevelManage DatasetLevel = "manage"
+)
+
+func (e *DatasetLevel) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DatasetLevel(s)
+	case string:
+		*e = DatasetLevel(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DatasetLevel: %T", src)
+	}
+	return nil
+}
+
+type NullDatasetLevel struct {
+	DatasetLevel DatasetLevel
+	Valid        bool // Valid is true if DatasetLevel is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDatasetLevel) Scan(value interface{}) error {
+	if value == nil {
+		ns.DatasetLevel, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DatasetLevel.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDatasetLevel) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DatasetLevel), nil
+}
 
 type AccessGroup struct {
 	ID          pgtype.UUID
@@ -176,6 +222,13 @@ type Dataset struct {
 	Description string
 	Draft       []byte
 	Revision    int64
+}
+
+type DatasetGrant struct {
+	DatasetID pgtype.UUID
+	AccountID pgtype.UUID
+	GroupID   pgtype.UUID
+	Level     DatasetLevel
 }
 
 type DedupState struct {

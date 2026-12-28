@@ -77,10 +77,27 @@ func TestA03GroupAssignments(t *testing.T) {
 	require.NotEmpty(t, client.etag)
 	require.NotContains(t, rec.Body.String(), "private-value")
 
+	_, err = pool.Exec(ctx, `
+        insert into datasets(id,name,description,draft) values (md5('dataset')::uuid,'Sales','','{}');
+        insert into dataset_grants(dataset_id,group_id,level) select md5('dataset')::uuid,id,'view' from access_groups;
+    `)
+	require.NoError(t, err)
+	call(client, http.MethodDelete, path, "", http.StatusConflict)
+
+	rec = call(
+		client,
+		http.MethodGet,
+		path+"/removal-impact",
+		"",
+		http.StatusOK,
+	)
+	client.etag = rec.Header().Get(httplib.HeaderETag)
+
 	var impact auth.GroupRemovalImpact
 
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &impact))
 	require.ElementsMatch(t, []auth.GroupAssignment{
+		{Kind: "dataset", Name: "Sales"},
 		{Kind: "script", Name: "Normalize"},
 		{Kind: "connection", Name: "Warehouse"},
 		{Kind: "secret", Name: "Key"},
@@ -98,7 +115,9 @@ func TestA03GroupAssignments(t *testing.T) {
 		and (select count(*)=2 from source_access where revision=2)
 		and (select count(*)=4 from delivery_access where revision=2)
 		and (select scope_kind='all' and revision=1 from alert_rules)
-		and not exists(select from script_access_groups)
+		and (select revision=2 from datasets)
+        and not exists(select from dataset_grants)
+        and not exists(select from script_access_groups)
 		and not exists(select from source_access_groups)
 		and not exists(select from delivery_access_groups)`).Scan(&ok)
 	require.NoError(t, err)

@@ -429,6 +429,74 @@ export type HomeItem = {
     report_title?: string;
 };
 
+/**
+ * Уровни в порядке расширения прав. Для viewer максимум view.
+ */
+export type DatasetLevel = 'use' | 'view' | 'edit' | 'manage';
+
+export type DatasetSummary = {
+    id: string;
+    name: string;
+    description: string;
+    level: DatasetLevel;
+};
+
+export type DatasetDetail = {
+    id: string;
+    name: string;
+    description: string;
+    level: DatasetLevel;
+    graph?: DatasetGraph;
+};
+
+export type DatasetGraph = {
+    schema_version: number;
+    nodes: Array<{
+        id: string;
+        component: string;
+        inputs?: Array<string>;
+        output?: string;
+        /**
+         * Имя подключения без реквизитов
+         */
+        connection?: string;
+    }>;
+    outputs: Array<{
+        node: string;
+        table: string;
+    }>;
+    parameters?: Array<{
+        name: string;
+        type: 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime';
+        required?: boolean;
+    }>;
+};
+
+export type DatasetGrant = {
+    id: string;
+    level: DatasetLevel;
+};
+
+export type DatasetAccess = {
+    /**
+     * После удаления владельца возвращается null
+     */
+    owner_id: string | null;
+    /**
+     * Уровень для всех вошедших. Значение null снимает общее назначение.
+     */
+    everyone: DatasetLevel | null;
+    users: Array<DatasetGrant>;
+    groups: Array<DatasetGrant>;
+};
+
+export type DatasetAccessWrite = DatasetAccess & {
+    /**
+     * Активный editor или admin
+     */
+    owner_id: string;
+};
+
 export type ReportListViewer = {
     actions: ObjectActions;
     group_names: Array<string>;
@@ -1402,7 +1470,7 @@ export type GroupRemovalImpact = {
      */
     blocked: boolean;
     assignments: Array<{
-        kind: 'report' | 'report_alert' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
+        kind: 'report' | 'report_alert' | 'dataset' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
         /**
          * Отсутствует у закрытой зависимости.
          */
@@ -7392,6 +7460,225 @@ export type SetHomePinResponses = {
 };
 
 export type SetHomePinResponse = SetHomePinResponses[keyof SetHomePinResponses];
+
+export type ListDatasetsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/datasets';
+};
+
+export type ListDatasetsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListDatasetsError = ListDatasetsErrors[keyof ListDatasetsErrors];
+
+export type ListDatasetsResponses = {
+    /**
+     * Страница каталога без графов и назначений
+     */
+    200: PageEnvelope & {
+        items?: Array<DatasetSummary>;
+    };
+};
+
+export type ListDatasetsResponse = ListDatasetsResponses[keyof ListDatasetsResponses];
+
+export type GetDatasetData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}';
+};
+
+export type GetDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDatasetError = GetDatasetErrors[keyof GetDatasetErrors];
+
+export type GetDatasetResponses = {
+    /**
+     * Набор данных в пределах действующих прав
+     */
+    200: DatasetDetail;
+};
+
+export type GetDatasetResponse = GetDatasetResponses[keyof GetDatasetResponses];
+
+export type GetDatasetAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/access';
+};
+
+export type GetDatasetAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDatasetAccessError = GetDatasetAccessErrors[keyof GetDatasetAccessErrors];
+
+export type GetDatasetAccessResponses = {
+    /**
+     * Владелец и назначения доступа
+     */
+    200: DatasetAccess;
+};
+
+export type GetDatasetAccessResponse = GetDatasetAccessResponses[keyof GetDatasetAccessResponses];
+
+export type SaveDatasetAccessData = {
+    body: DatasetAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/access';
+};
+
+export type SaveDatasetAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SaveDatasetAccessError = SaveDatasetAccessErrors[keyof SaveDatasetAccessErrors];
+
+export type SaveDatasetAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SaveDatasetAccessResponse = SaveDatasetAccessResponses[keyof SaveDatasetAccessResponses];
 
 export type ListReportsData = {
     body?: never;

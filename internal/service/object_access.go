@@ -199,9 +199,17 @@ func (input ObjectAssignments) masks(
 		}
 	}
 
-	_, err = q.LockObjectOwner(ctx, params.OwnerID)
+	return params, lockObjectOwner(ctx, q, params.OwnerID)
+}
+
+func lockObjectOwner(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	owner pgtype.UUID,
+) error {
+	_, err := q.LockObjectOwner(ctx, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return params, &auth.ValidationError{
+		return &auth.ValidationError{
 			Field:   ownerIDField,
 			Code:    "invalid_owner",
 			Message: "Учётная запись недоступна или меняется. Повторите попытку или выберите другого владельца.",
@@ -209,8 +217,8 @@ func (input ObjectAssignments) masks(
 	}
 
 	if err != nil {
-		return params, fmt.Errorf("lock owner: %w", err)
+		return fmt.Errorf("lock owner: %w", err)
 	}
 
-	return params, nil
+	return nil
 }

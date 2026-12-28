@@ -38,6 +38,18 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/integrations/{channel}":        {auth.RoleAdmin: true},
 	"PUT /api/v1/integrations/{channel}":        {auth.RoleAdmin: true},
 	"POST /api/v1/integrations/{channel}/check": {auth.RoleAdmin: true},
+	"GET /api/v1/datasets": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"GET /api/v1/datasets/{id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"GET /api/v1/datasets/{id}/access": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"PUT /api/v1/datasets/{id}/access": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"GET /api/v1/scripts": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},

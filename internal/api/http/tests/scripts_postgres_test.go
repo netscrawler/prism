@@ -644,6 +644,10 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 	deps := testWeb(log)
 
 	deps.Sessions = auth.NewSessions(pool)
+	deps.Datasets = handlers.NewDatasetsHandler(
+		service.NewDatasetManager(pool, log),
+		log,
+	)
 	deps.Scripts = handlers.NewScriptsHandler(
 		service.NewScriptManager(pool, log),
 		maxBody,

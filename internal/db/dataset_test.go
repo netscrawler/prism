@@ -112,3 +112,54 @@ func TestDatasetDraft(t *testing.T) {
 	_, err = q.GetDatasetDraft(ctx, foreign)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 }
+
+// TestDatasetGrantRemoval проверяет смену ETag при каскадном удалении адресатов.
+func TestDatasetGrantRemoval(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	id, owner, user, group := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec := func(query string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(`insert into accounts(id,login,role,source) values
+        ($1,'owner','editor','local'),($2,'user','viewer','local')`, owner, user)
+	exec(
+		`insert into access_groups(id,name,name_norm) values ($1,'team','team')`,
+		group,
+	)
+	exec(
+		`insert into datasets(id,owner_id,name,description,draft) values ($1,$2,'test','','{}')`,
+		id,
+		owner,
+	)
+	exec(
+		`insert into dataset_grants(dataset_id,account_id,group_id,level) values
+        ($1,$2,null,'use'),($1,null,$3,'view')`,
+		id,
+		user,
+		group,
+	)
+
+	check := func(revision, grants int) {
+		t.Helper()
+
+		var gotRevision, gotGrants int
+
+		err := pool.QueryRow(ctx, `select revision,(select count(*) from dataset_grants where dataset_id=$1)
+            from datasets where id=$1`, id).
+			Scan(&gotRevision, &gotGrants)
+		require.NoError(t, err)
+		require.Equal(t, revision, gotRevision)
+		require.Equal(t, grants, gotGrants)
+	}
+
+	exec("delete from access_groups where id=$1", group)
+	check(2, 1)
+	exec("delete from accounts where id=$1", user)
+	check(3, 0)
+}
