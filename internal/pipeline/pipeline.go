@@ -35,6 +35,8 @@ type Period struct {
 
 // Snapshot содержит принятые данные запуска. Вызывающая сторона передаёт неизменяемые значения.
 type Snapshot struct {
+	// DatasetActor — автор версии отчёта или инициатор пробы черновика.
+	DatasetActor uuid.UUID
 	// SampleSource запрашивает отдельную выборку для обработки в редакторе.
 	SampleSource bool
 	// SampleInputs заменяет чтение источников только в пробе ветки.
@@ -230,10 +232,12 @@ type executor func(context.Context, *execution, int, map[string]inputTable) (nod
 
 // Runner хранит реестр исполнителей и общий лимит источников для своих запусков.
 type Runner struct {
-	config    Config
-	executors map[string]executor
-	engine    *evaluator.Engine
-	slots     chan struct{}
+	// ReadDataset получает таблицу опубликованного набора для узла отчёта.
+	ReadDataset func(context.Context, uuid.UUID, dsl.Node, []params.Decl, params.Values) (*table.Table, error)
+	config      Config
+	executors   map[string]executor
+	engine      *evaluator.Engine
+	slots       chan struct{}
 }
 
 // New связывает компоненты источников с коллекторами и регистрирует обработчики графа.
@@ -358,6 +362,8 @@ type runTarget struct {
 }
 
 type execution struct {
+	datasetActor uuid.UUID
+	decls        []params.Decl
 	runner       *Runner
 	runID        uuid.UUID
 	nodes        []graphNode
@@ -499,11 +505,13 @@ func (r *Runner) run(
 
 	dataset := target != nil && target.dataset
 	run := execution{
-		runner:  r,
-		runID:   snap.RunID,
-		nodes:   nodes,
-		session: session,
-		period:  snap.Period,
+		datasetActor: snap.DatasetActor,
+		decls:        snap.DSL.Parameters,
+		runner:       r,
+		runID:        snap.RunID,
+		nodes:        nodes,
+		session:      session,
+		period:       snap.Period,
 		connections: connection.NewStaticProvider(
 			snap.Connections,
 		),
@@ -591,13 +599,6 @@ func plan(
 		}
 
 		def, ok := component.Lookup(node.Component)
-		if dataset && node.Component == dsl.DatasetSource {
-			def, ok = component.Def{
-				Name: dsl.DatasetSource,
-				Kind: component.Source,
-			}, true
-		}
-
 		if !ok {
 			return nil, nil, errors.New("graph has an unknown component")
 		}
@@ -674,6 +675,11 @@ func (r *execution) collect(ctx context.Context) error {
 		}
 
 		group.Go(func() error {
+			// Вложенный граф сам занимает слоты для своих коллекторов.
+			if node.node.Component == dsl.DatasetSource {
+				return r.execute(collectCtx, i)
+			}
+
 			select {
 			case <-collectCtx.Done():
 				return nil

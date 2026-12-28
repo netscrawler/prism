@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,134 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 )
+
+func TestPostgresReportDatasetReferences(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	ctx := localAccountContext(t, pool, auth.RoleEditor)
+	admin := localAccountContext(t, pool, auth.RoleAdmin)
+	owner, _ := auth.PrincipalFrom(admin)
+	a, b, conn := uuid.New(), uuid.New(), uuid.New()
+
+	_, err := pool.Exec(ctx, `
+		insert into connections(id,name,kind,properties,updated_by_login,updated_by_id)
+		values ($1,'private','http','{"base_url":"https://example.test"}','test',$2)`, conn, owner.AccountID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into datasets(id,name,description,draft) values ($1,'A','','{}'), ($2,'B','','{}')`, a, b)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into dataset_connections(dataset_id,connection_id,approved) select id,$1,true from datasets`, conn)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		insert into dataset_versions(dataset_id,version,name,description,definition)
+		select id,1,name,'','{"schema_version":2,
+			"parameters":[{"name":"region","type":"string","required":true}],
+			"nodes":[{"id":"orders","component":"src.http","connection":"private","properties":{}}],
+			"outputs":[{"node":"orders","table":"orders","columns":[{"name":"id","type":"integer"}]}]}'
+		from datasets`)
+	require.NoError(t, err)
+
+	writer := NewReportWriter(pool, nil)
+	input := func(id uuid.UUID, version string) ReportInput {
+		node := fmt.Sprintf(
+			`{"id":"data","component":"src.dataset","properties":{
+			"dataset_id":%q,"table":"orders",%s"references":{"region":"city"}}}`,
+			id,
+			version,
+		)
+
+		return ReportInput{
+			DSL: writeValidationDSL(
+				node,
+				`"parameters":[{"name":"city","type":"string"}],`,
+			),
+		}
+	}
+	pinned := input(a, `"version":1,`)
+
+	var invalid *ReportValidationError
+
+	require.ErrorAs(t, writer.ValidateCreate(ctx, pinned), &invalid)
+	require.Equal(t, "/nodes/0/properties", invalid.Result.Fields[0].Path)
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into dataset_grants(dataset_id,level) select id,'use' from datasets",
+	)
+	require.NoError(t, err)
+	require.NoError(t, writer.ValidateCreate(ctx, pinned))
+
+	check := func(want ...string) {
+		t.Helper()
+
+		var got []string
+
+		queryErr := pool.QueryRow(ctx, `
+			select array_agg(coalesce(r.name,'deleted') || '/' || d.name || '/' || c.version)
+			from dataset_consumers c left join reports r on r.id=c.consumer_id
+			join datasets d on d.id=c.dataset_id where c.kind='report'`).Scan(&got)
+		require.NoError(t, queryErr)
+		require.ElementsMatch(t, want, got)
+	}
+	check()
+
+	created, err := writer.Create(ctx, pinned)
+	require.NoError(t, err)
+
+	id := uuid.UUID(created.ID.Bytes)
+
+	check("report/A/1")
+
+	for _, prop := range []string{`"version":2,`, `"constants":{"region":"msk"},`} {
+		_, err = writer.Update(ctx, id, created.Revision, input(b, prop))
+		require.ErrorAs(t, err, &invalid)
+		check("report/A/1")
+	}
+
+	updated, err := writer.Update(ctx, id, created.Revision, input(b, ""))
+	require.NoError(t, err)
+	check("report/B/0")
+
+	updated, err = writer.Update(
+		ctx,
+		id,
+		updated.Revision,
+		ReportInput{DSL: writeValidationDSL(httpReportSource, "")},
+	)
+	require.NoError(t, err)
+	check()
+
+	rolled, err := writer.Rollback(ctx, id, updated.Revision, 1, nil)
+	require.NoError(t, err)
+	check("report/A/1")
+
+	copied, err := writer.Copy(ctx, id, rolled.Revision, "copy", nil, nil)
+	require.NoError(t, err)
+	check("report/A/1", "copy/A/1")
+
+	archived, err := writer.Archive(ctx, id, rolled.Revision)
+	require.NoError(t, err)
+	check("copy/A/1")
+
+	copyID := uuid.UUID(copied.ID.Bytes)
+
+	copied, err = writer.Archive(ctx, copyID, copied.Revision)
+	require.NoError(t, err)
+	check()
+
+	_, err = writer.Delete(admin, copyID, copied.Revision, true)
+	require.NoError(t, err)
+	check()
+
+	_, err = writer.Restore(admin, id, archived.Revision)
+	require.NoError(t, err)
+	check("report/A/1")
+}
 
 func TestPostgresReportCreateLocksConnectionDependencies(t *testing.T) {
 	t.Parallel()

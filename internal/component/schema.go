@@ -51,13 +51,18 @@ const (
 	schemaEnum    = "enum"
 	schemaMinimum = "minimum"
 	schemaMaximum = "maximum"
+	schemaExtra   = "additionalProperties"
+	schemaInteger = "integer"
+	schemaBoolean = "boolean"
+	schemaNumber  = "number"
+	schemaPattern = "pattern"
 )
 
 func object(properties map[string]any, required ...string) map[string]any {
 	schema := map[string]any{
-		schemaType:             schemaObject,
-		"additionalProperties": false,
-		propertiesKey:          properties,
+		schemaType:    schemaObject,
+		schemaExtra:   false,
+		propertiesKey: properties,
 	}
 	if len(required) > 0 {
 		schema[requiredKey] = required
@@ -72,9 +77,33 @@ func nonEmptyString() map[string]any {
 
 func stringsObject() map[string]any {
 	return map[string]any{
-		schemaType:             schemaObject,
-		"additionalProperties": map[string]any{schemaType: schemaString},
+		schemaType:  schemaObject,
+		schemaExtra: map[string]any{schemaType: schemaString},
 	}
+}
+
+func datasetSchema() map[string]any {
+	return object(map[string]any{
+		"dataset_id": map[string]any{
+			schemaType:    schemaString,
+			schemaPattern: `^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$`,
+			"not": map[string]any{
+				"const": "00000000-0000-0000-0000-000000000000",
+			},
+		},
+		tableKey:  nonEmptyString(),
+		"version": map[string]any{schemaType: schemaInteger, schemaMinimum: 1},
+		"references": map[string]any{
+			schemaType:  schemaObject,
+			schemaExtra: nonEmptyString(),
+		},
+		"constants": map[string]any{
+			schemaType: schemaObject,
+			schemaExtra: map[string]any{
+				schemaType: []string{schemaString, schemaNumber, schemaBoolean},
+			},
+		},
+	}, "dataset_id", tableKey)
 }
 
 func cardSchema() map[string]any {
@@ -103,8 +132,8 @@ func grafanaSchema() map[string]any {
 func httpSchema() map[string]any {
 	return object(map[string]any{
 		cardUUID: map[string]any{
-			schemaType: schemaString,
-			"pattern":  `^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@\s]+([/?#]|$)`,
+			schemaType:    schemaString,
+			schemaPattern: `^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@\s]+([/?#]|$)`,
 		},
 		query:    map[string]any{schemaType: schemaString},
 		params:   stringsObject(),
@@ -263,7 +292,7 @@ func sortSchema() map[string]any {
 
 func rowInteger(initial int) map[string]any {
 	return map[string]any{
-		schemaType:    "integer",
+		schemaType:    schemaInteger,
 		schemaMinimum: 0,
 		schemaMaximum: math.MaxInt32,
 		schemaDefault: initial,
@@ -411,10 +440,10 @@ func windowSchema(name string) map[string]any {
 
 func literalTextSchema(minimum int) map[string]any {
 	return map[string]any{
-		schemaType:  schemaString,
-		"minLength": minimum,
-		"maxLength": 1024,
-		"pattern":   `^[^\x00]*$`,
+		schemaType:    schemaString,
+		"minLength":   minimum,
+		"maxLength":   1024,
+		schemaPattern: `^[^\x00]*$`,
 	}
 }
 
@@ -448,7 +477,7 @@ func stringTransformSchema(name string) map[string]any {
 		props["delimiter"] = literalTextSchema(1)
 		props["output_columns"] = literalTextSchema(1)
 		props["drop_source"] = map[string]any{
-			schemaType:    "boolean",
+			schemaType:    schemaBoolean,
 			schemaDefault: false,
 		}
 
@@ -580,7 +609,7 @@ func stringTransformSchema(name string) map[string]any {
 		start[schemaMinimum] = 1
 		props["start"] = start
 		props["length"] = map[string]any{
-			schemaType:    "integer",
+			schemaType:    schemaInteger,
 			schemaMinimum: -math.MaxInt32,
 			schemaMaximum: math.MaxInt32,
 		}
@@ -600,7 +629,7 @@ func sessionizeSchema() map[string]any {
 		"time_column": nonEmptyString(),
 		groupByKey:    uniqueFields(),
 		"gap": map[string]any{
-			schemaType: "number", "exclusiveMinimum": 0, schemaDefault: 30,
+			schemaType: schemaNumber, "exclusiveMinimum": 0, schemaDefault: 30,
 		},
 		"gap_unit": map[string]any{
 			schemaEnum:    []string{"seconds", "minutes", "hours"},
@@ -608,7 +637,7 @@ func sessionizeSchema() map[string]any {
 		},
 		"session_column": session,
 		"emit_seq": map[string]any{
-			schemaType:    "boolean",
+			schemaType:    schemaBoolean,
 			schemaDefault: true,
 		},
 		"seq_column": seq,
@@ -622,7 +651,7 @@ func approxQuantileSchema() map[string]any {
 		outputColKey: nonEmptyString(),
 		groupByKey:   uniqueFields(),
 		"quantile": map[string]any{
-			schemaType:    "number",
+			schemaType:    schemaNumber,
 			schemaMinimum: 0,
 			schemaMaximum: 1,
 			schemaDefault: 0.5,

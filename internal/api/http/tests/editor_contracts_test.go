@@ -283,6 +283,7 @@ func TestEditorComponents(t *testing.T) {
 
 	require.ElementsMatch(t, []string{
 		"src.appmetrica",
+		"src.dataset",
 		"src.grafana_alerts",
 		"src.http",
 		"src.jira",

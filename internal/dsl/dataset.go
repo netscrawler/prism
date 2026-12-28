@@ -31,39 +31,9 @@ type DatasetOutput struct {
 }
 
 const (
-	// DatasetSource обозначает источник, доступный только в графе набора.
-	DatasetSource = "src.dataset"
+	// DatasetSource обозначает опубликованную таблицу набора в графе отчёта или набора.
+	DatasetSource = component.DatasetSource
 )
-
-var datasetSource = component.Def{
-	Name: DatasetSource, Kind: component.Source, Outputs: 1,
-	Schema: func() schema {
-		return objectSchema(schema{
-			"dataset_id": schema{
-				typeKey:    stringType,
-				patternKey: `^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$`,
-				notKey: schema{
-					constKey: "00000000-0000-0000-0000-000000000000",
-				},
-			},
-			tableKey:  schema{typeKey: stringType, minLengthKey: 1},
-			"version": schema{typeKey: integerType, minimumKey: 1},
-			"references": schema{
-				typeKey: objectType,
-				additionalKey: schema{
-					typeKey:      stringType,
-					minLengthKey: 1,
-				},
-			},
-			"constants": schema{
-				typeKey: objectType,
-				additionalKey: schema{
-					typeKey: []string{stringType, numberType, booleanType},
-				},
-			},
-		}, "dataset_id", tableKey)
-	},
-}
 
 var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 	output := objectSchema(schema{
@@ -83,9 +53,7 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 			typeKey:  arrayType,
 			itemsKey: parameterSchema(),
 		},
-		nodesKey: nodesSchema(
-			append(slices.Clip(reportComponents), datasetSource),
-		),
+		nodesKey: nodesSchema(reportComponents),
 		"outputs": schema{
 			typeKey:    arrayType,
 			"minItems": 1,

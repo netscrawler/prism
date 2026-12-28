@@ -236,7 +236,9 @@ func sampleRunsAllowed(
 			continue
 		}
 
-		if node.ID == target || runs[node.ID] == uuid.Nil {
+		// Ключ выборки не учитывает версии вложенных публикаций.
+		if node.Component == dsl.DatasetSource || node.ID == target ||
+			runs[node.ID] == uuid.Nil {
 			return false
 		}
 
@@ -248,7 +250,7 @@ func sampleRunsAllowed(
 
 // sampleAllowed получает проверенную ветку, включая проверку метода Zabbix по маске *.get.
 func sampleAllowed(nodes []dsl.Node, mode string) bool {
-	if len(nodes) != 1 {
+	if len(nodes) != 1 || nodes[0].Component == dsl.DatasetSource {
 		return false
 	}
 

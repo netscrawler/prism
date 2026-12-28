@@ -4,12 +4,20 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
+	"prism/internal/auth"
+	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/generator"
 	"prism/internal/models"
+	"prism/internal/pipeline"
+	"prism/internal/processor/duck"
 	"prism/internal/runqueue"
+	"prism/internal/store"
 	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -204,4 +212,102 @@ func TestPublicViewKeepsNodeWhenOneFormatIsRemoved(t *testing.T) {
 		[]models.PublicOutput{{NodeID: "out", Format: "csv"}},
 		report.PublicOutputs,
 	)
+}
+
+func TestPostgresPublicDatasetSource(t *testing.T) {
+	t.Parallel()
+
+	r, hash := newPublicReportFixture(t, fakeReportGenerator{})
+	owner := localAccountContext(t, r.pool, auth.RoleEditor)
+	author := localAccountContext(t, r.pool, auth.RoleEditor)
+	id := uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := r.pool.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		"insert into datasets(id,owner_id,name,description,draft) values($1,$2,'sales','','{}')",
+		id,
+		accessActor(owner),
+	)
+	exec(
+		`insert into dataset_versions(dataset_id,version,name,description,definition) values($1,1,'sales','',
+		'{"schema_version":2,"nodes":[{"id":"sales","component":"xf.sql","properties":{"sql":"select 123::BIGINT as total"}}],
+		"outputs":[{"node":"sales","table":"sales","columns":[{"name":"total","type":"integer"}]}]}')`,
+		id,
+	)
+	exec(
+		"insert into dataset_grants(dataset_id,account_id,level) values($1,$2,'use')",
+		id,
+		accessActor(author),
+	)
+	exec(
+		"update reports set dsl=$1, updated_by_id=$2 where name='public'",
+		fmt.Sprintf(`{"schema_version":2,"uses_period":false,"nodes":[
+		{"id":"data","component":"src.dataset","properties":{"dataset_id":%q,"table":"sales"}},
+		{"id":"out","component":"snk.report","inputs":["data"],"properties":{"formats":["csv"],"title":"Sales","layout":{
+			"page":{"orientation":"portrait"},"rows":[{"blocks":[{"id":"data","type":"table","w":12,"table":"data"}]}]}}}]}`, id),
+		accessActor(owner),
+	)
+
+	_, err := r.GenerateReport(owner, hash, PublicRequest{}, nil)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	exec(
+		`insert into report_versions(report_id,version,dsl,author_id,author_login)
+		select id,1,dsl,$1,'author' from reports where name='public'`,
+		accessActor(author),
+	)
+
+	runner, err := pipeline.New(
+		pipeline.Config{Workdir: t.TempDir(), DuckDB: duck.Config{Threads: 1}},
+		nil,
+	)
+	require.NoError(t, err)
+
+	manager := NewDatasetManager(
+		r.pool,
+		slog.Default(),
+		runner,
+		store.RunSnapshots{Location: time.UTC},
+		10*time.Second,
+	)
+
+	runner.ReadDataset = manager.ReadDataset
+
+	gen := generator.Generator{Runner: runner}
+	revoke := false
+
+	r.gen = func(ctx context.Context, report models.Report, admit runqueue.PublicAdmission) (models.Data, error) {
+		if revoke {
+			exec("delete from dataset_grants where dataset_id=$1", id)
+		}
+
+		if admitErr := db.ExecTx(
+			ctx,
+			r.pool,
+			func(q *sqlcgen.Queries) error { return admit(ctx, q) },
+		); admitErr != nil {
+			return models.Data{}, admitErr
+		}
+
+		require.False(t, revoke)
+
+		report.RunID = uuid.New()
+
+		result, runErr := gen.Execute(ctx, report, nil)
+		require.NoError(t, runErr)
+		require.Len(t, result.Files, 1)
+
+		return result.Files[0], nil
+	}
+
+	got, err := r.GenerateReport(t.Context(), hash, PublicRequest{}, nil)
+	require.NoError(t, err)
+	require.Contains(t, got.Data.Data.String(), "123")
+
+	revoke = true
+	_, err = r.GenerateReport(owner, hash, PublicRequest{}, nil)
+	require.ErrorIs(t, err, models.ErrNotFound)
 }

@@ -342,6 +342,15 @@ func marshalRunSnapshot(
 	snapshot runqueue.Snapshot,
 	graph pipeline.Snapshot,
 ) ([]byte, error) {
+	if err := checkRunDatasets(
+		ctx,
+		q,
+		&graph,
+		snapshot.PreviewNode,
+	); err != nil {
+		return nil, err
+	}
+
 	snapshot.Scripts = graph.Scripts
 	snapshot.Connections = connectionStamps(graph.Connections)
 	snapshot.Secrets = make(
@@ -372,6 +381,28 @@ func marshalRunSnapshot(
 	}
 
 	return json.Marshal(snapshot)
+}
+
+func checkRunDatasets(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	graph *pipeline.Snapshot,
+	preview string,
+) error {
+	nodes, err := graph.ReportDatasets(preview)
+	if err != nil {
+		return err
+	}
+
+	graph.DatasetActor = connection.ScopeFrom(ctx).ActorID
+
+	return CheckReportDatasets(
+		ctx,
+		q,
+		graph.DatasetActor,
+		nodes,
+		graph.DSL.Parameters,
+	)
 }
 
 func checkRunSource(
@@ -750,6 +781,15 @@ func (s RunSnapshots) restore(
 	}
 
 	ctx = connection.WithScope(ctx, scope)
+
+	if err := checkRunDatasets(
+		ctx,
+		q,
+		graph,
+		snapshot.PreviewNode,
+	); err != nil {
+		return runqueue.PreparedRun{}, err
+	}
 
 	provider := s.Connections.ForRun(q)
 	for _, stamp := range snapshot.Connections {

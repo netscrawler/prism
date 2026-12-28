@@ -40,6 +40,25 @@ func sourceExecutor(
 			return singleOutput(node.EffectiveOutput(), data), nil
 		}
 
+		if node.Component == dsl.DatasetSource && r.runner.ReadDataset != nil {
+			data, err := r.runner.ReadDataset(
+				ctx,
+				r.datasetActor,
+				node,
+				r.decls,
+				r.params,
+			)
+			if err != nil || data == nil {
+				return nodeOutput{}, sourceError(
+					node.ID,
+					"Не удалось получить таблицу набора.",
+					err,
+				)
+			}
+
+			return singleOutput(node.EffectiveOutput(), data), nil
+		}
+
 		if fetcher == nil {
 			return nodeOutput{}, sourceError(
 				node.ID,

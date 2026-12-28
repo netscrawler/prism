@@ -494,6 +494,19 @@ func finishReportWrite(
 	refs store.ReportReferences,
 	action string,
 ) (sqlcgen.GetReportRow, error) {
+	if err := store.ReplaceDatasetSources(
+		ctx,
+		q,
+		"report",
+		id.Bytes,
+		refs.Datasets,
+	); err != nil {
+		return sqlcgen.GetReportRow{}, fmt.Errorf(
+			"replace report datasets: %w",
+			err,
+		)
+	}
+
 	if err := connection.BindDraft(
 		ctx,
 		q,

@@ -29,6 +29,8 @@ type Report struct {
 	// DSLUsesPeriod задаёт признак периода для определения v2.
 	DSLUsesPeriod bool `json:"-"`
 
+	// DatasetActor задаёт автора версии для источников набора при публичном запуске.
+	DatasetActor uuid.UUID `json:"-"`
 	// PublicOutputs ограничивает экспорт выбранными парами узла и формата.
 	PublicOutputs []PublicOutput `json:"-"`
 	// PublicLegacy сохраняет выдачу первого файла для старой ссылки.

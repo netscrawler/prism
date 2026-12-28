@@ -19,7 +19,6 @@ import (
 	"prism/internal/deps"
 	"prism/internal/integration"
 	"prism/internal/metrics"
-	"prism/internal/pipeline"
 	"prism/internal/pkg/secret"
 	"prism/internal/postgres"
 	"prism/internal/runqueue"
@@ -67,8 +66,7 @@ func newWebDeps(
 	lc fx.Lifecycle,
 	location *time.Location,
 	forum *tgbot.TopicBot,
-	runner *pipeline.Runner,
-	snapshots store.RunSnapshots,
+	datasets *reportsvc.DatasetManager,
 ) (apihttp.WebDeps, *auth.Sessions, *auth.LDAPSync, error) {
 	trusted, err := auth.ParseTrusted(cfg.Web.TrustedProxies)
 	if err != nil {
@@ -173,16 +171,7 @@ func newWebDeps(
 		Scripts: apihandlers.NewScriptsHandler(
 			reportsvc.NewScriptManager(pool, log), maxBody, log,
 		),
-		Datasets: apihandlers.NewDatasetsHandler(
-			reportsvc.NewDatasetManager(
-				pool,
-				log,
-				runner,
-				snapshots,
-				cfg.Jobs.RunTimeout,
-			),
-			log,
-		),
+		Datasets: apihandlers.NewDatasetsHandler(datasets, log),
 		Reports: apihandlers.NewReportsHandler(
 			reportsvc.NewReportReader(pool),
 			reportsvc.NewReportWriter(pool, log),

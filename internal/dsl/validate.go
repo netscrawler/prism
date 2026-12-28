@@ -326,9 +326,6 @@ func nodeSchemaIssues(
 		reportComponents,
 		func(def component.Def) bool { return def.Name == name },
 	)
-	if name == DatasetSource && len(cause.Causes) > len(reportComponents) {
-		branch = len(reportComponents)
-	}
 
 	if branch < 0 {
 		return addIssue(

@@ -94,6 +94,11 @@ func TestDatasetSource(t *testing.T) {
 	require.True(t, result.Valid, "%+v", result.Fields)
 	require.Equal(t, "id", d.Outputs[0].Columns[0].Name)
 
+	report := reportDocument(node, sinkNode("orders", "orders"))
+
+	_, result = dsl.Validate(report, dsl.ValidationContext{})
+	require.True(t, result.Valid, "%+v", result.Fields)
+
 	for _, change := range [][2]string{
 		{`"version":1`, `"version":0`},
 		{`"version":1`, `"extra":1`},
@@ -108,15 +113,15 @@ func TestDatasetSource(t *testing.T) {
 			dsl.ValidationContext{},
 		)
 		require.False(t, result.Valid, change[1])
-	}
 
-	_, result = dsl.Validate(
-		reportDocument(node, sinkNode("orders", "orders")),
-		dsl.ValidationContext{},
-	)
-	require.Contains(
-		t,
-		fieldKeys(result.Fields),
-		"/nodes/0/component unknown_component",
-	)
+		if strings.Contains(node, change[0]) {
+			_, result = dsl.Validate(
+				[]byte(
+					strings.Replace(string(report), change[0], change[1], 1),
+				),
+				dsl.ValidationContext{},
+			)
+			require.False(t, result.Valid, change[1])
+		}
+	}
 }

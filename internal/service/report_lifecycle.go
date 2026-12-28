@@ -16,6 +16,7 @@ import (
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/models"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -67,6 +68,16 @@ func (w *ReportWriter) Archive(
 
 		if current.Archived {
 			return ErrReportArchived
+		}
+
+		if clearErr := store.ReplaceDatasetSources(
+			ctx,
+			q,
+			"report",
+			id,
+			nil,
+		); clearErr != nil {
+			return fmt.Errorf("clear report datasets: %w", clearErr)
 		}
 
 		if saveErr := setReportArchived(

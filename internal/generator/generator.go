@@ -71,6 +71,8 @@ func (g *Generator) Execute(
 		}
 
 		snapshot.DSL = definition
+		snapshot.DatasetActor = report.DatasetActor
+
 		if report.PublicOutputs != nil {
 			snapshot.PublicFormats = make(map[string][]layout.Format)
 			for _, output := range report.PublicOutputs {

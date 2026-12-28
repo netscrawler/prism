@@ -75,6 +75,11 @@ type Def struct {
 	Validate func(properties []byte, inputTables []string) []layout.FieldError
 }
 
+const (
+	// DatasetSource читает опубликованную таблицу без собственного подключения.
+	DatasetSource = "src.dataset"
+)
+
 var definitions = map[string]Def{
 	"src.appmetrica": source(
 		"src.appmetrica",
@@ -82,6 +87,13 @@ var definitions = map[string]Def{
 		"Загружает отчёт AppMetrica.",
 		singleton(connection.AppMetrica),
 		cardSchema,
+	),
+	DatasetSource: source(
+		DatasetSource,
+		"Набор данных",
+		"Получает таблицу из опубликованной версии набора.",
+		ConnectionRule{},
+		datasetSchema,
 	),
 	"src.grafana_alerts": source(
 		"src.grafana_alerts",

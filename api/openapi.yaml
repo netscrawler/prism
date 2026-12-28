@@ -7071,6 +7071,13 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/schema/report:
+    description: >-
+      Источник src.dataset в DSL отчёта не принимает входов и подключения.
+      В properties обязательны dataset_id и table. Необязательная version
+      закрепляет публикацию, иначе при обращении выбирается последняя.
+      По именам параметров набора в references задаются имена параметров
+      отчёта, в constants — постоянные значения. Для остальных параметров
+      действуют умолчания набора.
     get:
       operationId: getReportSchema
       summary: Получить схему отчёта

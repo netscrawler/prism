@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 81)
+	require.Len(t, definitions, 82)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {

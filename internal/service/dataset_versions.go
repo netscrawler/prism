@@ -215,7 +215,7 @@ func checkPublication(
 		return 0, err
 	}
 
-	resolve := datasetResolver(ctx, q)
+	resolve := store.DatasetResolver(ctx, q)
 	current, err := resolve(id, nil)
 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -244,54 +244,4 @@ func checkPublication(
 	}
 
 	return current.Latest + 1, nil
-}
-
-// Два узла могут использовать один и тот же источник. Кеш живёт только до конца публикации.
-func datasetResolver(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-) func(uuid.UUID, *int) (dataset.Publications, error) {
-	cache := make(map[uuid.UUID]dataset.Publications)
-
-	return func(id uuid.UUID, version *int) (dataset.Publications, error) {
-		p := cache[id]
-		requested := p.Latest
-
-		if version != nil {
-			requested = *version
-		}
-
-		if _, ok := p.Versions[requested]; ok {
-			return p, nil
-		}
-
-		row, err := q.ResolveDatasetVersion(
-			ctx,
-			sqlcgen.ResolveDatasetVersionParams{
-				DatasetID: accessUUID(id), Version: int64(requested),
-			},
-		)
-		if err != nil {
-			return dataset.Publications{}, err
-		}
-
-		var definition dsl.Dataset
-
-		if err := json.Unmarshal(row.Definition, &definition); err != nil {
-			return dataset.Publications{}, err
-		}
-
-		if p.Versions == nil {
-			p.Versions = make(map[int]dsl.Dataset)
-		}
-
-		if version == nil {
-			p.Latest = int(row.Version)
-		}
-
-		p.Versions[int(row.Version)] = definition
-		cache[id] = p
-
-		return p, nil
-	}
 }

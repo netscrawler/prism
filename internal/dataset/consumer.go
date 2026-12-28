@@ -3,6 +3,8 @@ package dataset
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"time"
 
 	"prism/internal/dsl"
 	"prism/internal/params"
@@ -117,4 +119,39 @@ func (c Consumer) validateBindings(decls, report []params.Decl) error {
 	}
 
 	return nil
+}
+
+// Bind переносит фактические значения отчёта в запрос выбранной публикации.
+func (s Source) Bind(
+	decls []params.Decl,
+	values params.Values,
+) (map[string]json.RawMessage, error) {
+	raw := make(map[string]json.RawMessage, len(s.Constants)+len(s.References))
+	maps.Copy(raw, s.Constants)
+
+	for name, ref := range s.References {
+		value, ok := values[ref]
+		if !ok {
+			continue
+		}
+
+		if date, ok := value.(time.Time); ok {
+			for _, decl := range decls {
+				if decl.Name == ref && decl.Type == params.TypeDate {
+					value = date.Format(time.DateOnly)
+
+					break
+				}
+			}
+		}
+
+		data, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+
+		raw[name] = data
+	}
+
+	return raw, nil
 }

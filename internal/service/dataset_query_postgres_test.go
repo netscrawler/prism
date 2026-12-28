@@ -14,8 +14,10 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 	"prism/internal/export/table"
 	"prism/internal/models"
+	"prism/internal/params"
 	"prism/internal/pipeline"
 	"prism/internal/processor/duck"
 	"prism/internal/store"
@@ -262,4 +264,114 @@ func TestPostgresDatasetQuery(t *testing.T) {
 	_, err = m.waitDataset(owner, first)
 	require.ErrorIs(t, err, models.ErrNotFound)
 	require.EqualValues(t, 10, f.calls.Load())
+}
+
+func TestPostgresReportDatasetSource(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	owner := localAccountContext(t, pool, auth.RoleEditor)
+	id := uuid.New()
+	_, err := pool.Exec(
+		t.Context(),
+		"insert into datasets(id,owner_id,name,description,draft) values($1,$2,'sales','','{}')",
+		id,
+		accessActor(owner),
+	)
+	require.NoError(t, err)
+
+	for version := 1; version <= 2; version++ {
+		definition := fmt.Sprintf(`{"schema_version":2,"parameters":[
+			{"name":"amount","type":"integer","required":true},
+			{"name":"extra","type":"integer","default":0},
+			{"name":"factor","type":"integer","default":%d},
+			{"name":"day","type":"date","required":true}],
+			"nodes":[{"id":"sales","component":"xf.sql","properties":{"sql":"select amount * factor + extra as total from _params where day = DATE '2025-01-02'"}}],
+			"outputs":[{"node":"sales","table":"sales","columns":[{"name":"total","type":"integer"}]}]}`, version)
+
+		_, err = pool.Exec(
+			t.Context(),
+			"insert into dataset_versions(dataset_id,version,name,description,definition) values($1,$2,'sales','',$3)",
+			id,
+			version,
+			definition,
+		)
+		require.NoError(t, err)
+	}
+
+	runner, err := pipeline.New(pipeline.Config{
+		Workdir:           t.TempDir(),
+		DuckDB:            duck.Config{Threads: 1},
+		SourceParallelism: 1,
+	}, nil)
+	require.NoError(t, err)
+
+	manager := NewDatasetManager(
+		pool,
+		slog.Default(),
+		runner,
+		store.RunSnapshots{Location: time.UTC},
+		10*time.Second,
+	)
+
+	runner.ReadDataset = manager.ReadDataset
+
+	source := func(name, version string) dsl.Node {
+		return dsl.Node{
+			ID:        name,
+			Component: dsl.DatasetSource,
+			Output:    name + "_out",
+			Properties: []byte(
+				fmt.Sprintf(
+					`{"dataset_id":%q,"table":"sales",%s"references":{"amount":"n","day":"date_param"},"constants":{"extra":3}}`,
+					id,
+					version,
+				),
+			),
+		}
+	}
+	snap := pipeline.Snapshot{
+		RunID:        uuid.New(),
+		DatasetActor: accessActor(owner).Bytes,
+		DSL: dsl.Report{
+			Parameters: []params.Decl{
+				{Name: "n", Type: params.TypeInteger},
+				{Name: "date_param", Type: params.TypeDate},
+			},
+			Nodes: []dsl.Node{
+				source("latest", ""),
+				source("pinned", `"version":1,`),
+				{
+					ID:        "sink",
+					Component: "snk.report",
+					Inputs:    []string{"latest", "pinned"},
+					Properties: []byte(
+						`{"title":"Отчёт","formats":["text"],"layout":{"page":{"orientation":"portrait"},"rows":[{"blocks":[{"id":"title","type":"heading","w":12,"text":"Отчёт"}]}]}}`,
+					),
+				},
+			},
+		},
+		Params: params.Snapshot{
+			Values: params.Values{
+				"n":          int64(10),
+				"date_param": time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC),
+			},
+		},
+	}
+	require.NoError(t, snap.LoadDependencies(t.Context(), nil, nil))
+
+	run, err := runner.Run(t.Context(), snap)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{int64(23)}}, run.FinalTables["latest_out"].Rows)
+	require.Equal(t, [][]any{{int64(13)}}, run.FinalTables["pinned_out"].Rows)
+
+	snap.DSL.Nodes[1] = source("pinned", `"version":99,`)
+
+	preview, err := runner.Preview(t.Context(), snap, "latest")
+	require.NoError(t, err)
+	require.Equal(t, run.FinalTables["latest_out"].Rows, preview.Tables[0].Rows)
+
+	snap.DatasetActor = uuid.Nil
+	_, err = runner.Preview(owner, snap, "latest")
+	require.ErrorIs(t, err, models.ErrNotFound)
 }

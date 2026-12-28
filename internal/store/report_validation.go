@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"prism/internal/connection"
+	"prism/internal/dataset"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/evaluator"
@@ -112,6 +113,7 @@ func reportLuaError(path string, inlineErr error) dsl.FieldError {
 
 // ReportReferences содержит ID связей отчёта, проверенных в текущей транзакции.
 type ReportReferences struct {
+	Datasets         []dataset.Source
 	LocalConnections []string
 	RecipientIDs     []int32
 	CronIDs          []int32
@@ -120,6 +122,60 @@ type ReportReferences struct {
 // ValidateReportReferences проверяет ссылки ранее проверенного DSL и блокирует строки.
 // Вызывающий держит транзакцию открытой до записи отчёта и его связей.
 func ValidateReportReferences(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	report dsl.Report,
+	actorID uuid.UUID,
+) (ReportReferences, dsl.ValidationResult, error) {
+	var sources []dataset.Source
+
+	for i, node := range report.Nodes {
+		if node.Component != dsl.DatasetSource {
+			continue
+		}
+
+		// Проверка и запись ссылок должны видеть одну и ту же публикацию.
+		if len(sources) == 0 {
+			if err := q.LockDatasetPublications(ctx); err != nil {
+				return ReportReferences{}, dsl.ValidationResult{}, err
+			}
+		}
+
+		nodes := report.Nodes[i : i+1]
+		err := CheckReportDatasets(ctx, q, actorID, nodes, report.Parameters)
+
+		if errors.Is(err, models.ErrNotFound) {
+			issue := dsl.FieldError{
+				Path:    reportNodePath(i) + "/properties",
+				Code:    "invalid_dataset_reference",
+				Message: "Набор данных недоступен или ссылка задана неверно.",
+			}
+
+			return ReportReferences{}, dsl.NewValidationResult(
+				[]dsl.FieldError{issue},
+			), nil
+		}
+
+		if err != nil {
+			return ReportReferences{}, dsl.ValidationResult{}, err
+		}
+
+		selected, err := dataset.Sources(dsl.Dataset{Nodes: nodes})
+		if err != nil {
+			return ReportReferences{}, dsl.ValidationResult{}, err
+		}
+
+		sources = append(sources, selected...)
+	}
+
+	refs, result, err := validateGraphReferences(ctx, q, report, actorID)
+
+	refs.Datasets = sources
+
+	return refs, result, err
+}
+
+func validateGraphReferences(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	report dsl.Report,

@@ -77,6 +77,15 @@ func ValidatePublication(
 		return fmt.Errorf("%w: %w", ErrIncompatible, err)
 	}
 
+	return ValidateSources(id, candidate, resolve)
+}
+
+// ValidateSources проверяет ссылки и циклы. Для отчёта id равен uuid.Nil.
+func ValidateSources(
+	id uuid.UUID,
+	candidate dsl.Dataset,
+	resolve func(uuid.UUID, *int) (Publications, error),
+) error {
 	deps := make(map[version][]version)
 
 	var visit func(version, dsl.Dataset) error
@@ -115,11 +124,11 @@ func ValidatePublication(
 
 			deps[from] = append(deps[from], to)
 
-			if err := visit(
+			if visitErr := visit(
 				to,
 				publications.Versions[selected.Version],
-			); err != nil {
-				return err
+			); visitErr != nil {
+				return visitErr
 			}
 		}
 

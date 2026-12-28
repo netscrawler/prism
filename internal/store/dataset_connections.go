@@ -38,7 +38,7 @@ func CheckDatasetEditor(
 	}
 
 	// Локальные подключения отчёта недоступны даже при переносе его узлов.
-	_, result, err := ValidateReportReferences(
+	_, result, err := validateGraphReferences(
 		connection.WithScope(ctx, connection.Scope{}),
 		q,
 		dsl.Report{Nodes: nodes},

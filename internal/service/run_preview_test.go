@@ -68,3 +68,22 @@ func TestSampleBranchSources(t *testing.T) {
 		require.False(t, sampleRunsAllowed(nodes, "target", invalid))
 	}
 }
+
+func TestDatasetPreviewRequiresLiveSource(t *testing.T) {
+	t.Parallel()
+
+	nodes := []dsl.Node{
+		{ID: "data", Component: dsl.DatasetSource},
+		{ID: "out", Component: "xf.sql", Inputs: []string{"data"}},
+	}
+	require.False(t, sampleAllowed(nodes[:1], "manual"))
+	require.False(t, sampleAllowed(nodes[:1], "auto"))
+	require.False(
+		t,
+		sampleRunsAllowed(
+			nodes,
+			"out",
+			map[string]uuid.UUID{"data": uuid.New()},
+		),
+	)
+}

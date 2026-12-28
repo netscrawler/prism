@@ -890,3 +890,93 @@ func TestPostgresSavedSourcesRequireVersionAuthor(t *testing.T) {
 		require.ErrorIs(t, err, models.ErrNotFound)
 	}
 }
+
+func TestPostgresRunDatasetAccess(t *testing.T) {
+	t.Parallel()
+
+	pool, _, snapshots, id := queuedReport(t)
+	author, owner, root, child := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	ctx := connection.WithScope(t.Context(), connection.Scope{ActorID: owner})
+	q := sqlcgen.New(pool)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(ctx, sql, args...)
+		require.NoError(t, err)
+	}
+	exec(`insert into accounts(id,login,source,role) values
+ ($1,'writer','local','editor'),($2,'owner','local','editor')`, author, owner)
+	exec(`update report_versions set author_id=$1`, author)
+	exec(`insert into datasets(id,name,description,draft,owner_id) values
+ ($1,'root','','{}',$3),($2,'child','','{}',$3)`, root, child, owner)
+	exec(
+		`insert into dataset_versions(dataset_id,version,name,description,definition) values
+ ($1,1,'root','',$3),($2,1,'child','','{"nodes":[{"id":"data","component":"src.http","connection":"source","properties":{}}],"outputs":[{"node":"data","table":"data"}]}')`,
+		root,
+		child,
+		`{"nodes":[{"id":"data","component":"src.dataset","properties":{"dataset_id":"`+child.String()+`","table":"data"}}],"outputs":[{"node":"data","table":"data"}]}`,
+	)
+	exec(
+		`insert into dataset_grants(dataset_id,account_id,level) values ($1,$3,'use'),($2,$3,'use')`,
+		root,
+		child,
+		author,
+	)
+	exec(
+		`insert into dataset_connections select $1,id,true from connections where name='source'`,
+		child,
+	)
+
+	row, err := q.GetReportRowByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	require.NoError(t, err)
+
+	row.Dsl = []byte(
+		`{"schema_version":2,"title":"Report","uses_period":false,"nodes":[
+ {"id":"data","component":"src.dataset","properties":{"dataset_id":"` + root.String() + `","table":"data"}},
+ {"id":"output","component":"snk.report","inputs":["data"],"properties":{}}]}`,
+	)
+
+	options := store.RunSnapshotOptions{Base: time.Now(), Channel: "cron"}
+	raw, err := snapshots.Build(ctx, q, row, options)
+	require.NoError(t, err)
+
+	run := sqlcgen.Run{
+		Kind:           "public",
+		ReportID:       row.ID,
+		ReportRevision: &row.Revision,
+		Snapshot:       raw,
+	}
+	prepared, err := snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.NoError(t, err)
+	require.Equal(t, author, prepared.Graph.DatasetActor)
+
+	exec("delete from dataset_grants where dataset_id=$1", child)
+
+	_, err = snapshots.Build(ctx, q, row, options)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	_, err = snapshots.Load(ctx, q, run, service.AuthorizeRunAuthor)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	raw, err = snapshots.Build(
+		ctx,
+		q,
+		row,
+		store.RunSnapshotOptions{Base: time.Now(), PreviewNode: "data"},
+	)
+	require.NoError(t, err)
+
+	preview := sqlcgen.Run{
+		Kind:     string(models.RunKindPreview),
+		AuthorID: pgtype.UUID{Bytes: owner, Valid: true},
+		Snapshot: raw,
+	}
+
+	prepared, err = snapshots.Load(ctx, q, preview, service.AuthorizeRunAuthor)
+	require.NoError(t, err)
+	require.Equal(t, owner, prepared.Graph.DatasetActor)
+	exec("update dataset_connections set approved=false")
+
+	_, err = snapshots.Load(ctx, q, preview, service.AuthorizeRunAuthor)
+	require.ErrorIs(t, err, models.ErrNotFound)
+}

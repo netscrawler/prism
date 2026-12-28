@@ -14,12 +14,12 @@ import (
 	"prism/internal/dsl"
 	"prism/internal/export/table"
 	"prism/internal/models"
+	"prism/internal/params"
 	"prism/internal/pipeline"
 	"prism/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -89,7 +89,7 @@ func (m *DatasetManager) beginDataset(
 	}
 
 	err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-		resolve := datasetResolver(ctx, q)
+		resolve := store.DatasetResolver(ctx, q)
 		src := dataset.Source{
 			ID:        id,
 			Table:     query.Table,
@@ -100,7 +100,12 @@ func (m *DatasetManager) beginDataset(
 		root, err := dataset.Resolve(
 			src,
 			func(id uuid.UUID, version *int) (dataset.Publications, error) {
-				if err := canQueryDataset(ctx, q, id); err != nil {
+				if err := store.CheckDatasetUse(
+					ctx,
+					q,
+					accessActor(ctx),
+					id,
+				); err != nil {
 					return dataset.Publications{}, err
 				}
 
@@ -166,29 +171,6 @@ func queryError(err error) error {
 	default:
 		return err
 	}
-}
-
-func canQueryDataset(
-	ctx context.Context,
-	q *sqlcgen.Queries,
-	id uuid.UUID,
-) error {
-	allowed, err := q.CanUseDatasets(
-		ctx,
-		sqlcgen.CanUseDatasetsParams{
-			Ids:   []pgtype.UUID{accessUUID(id)},
-			Actor: accessActor(ctx),
-		},
-	)
-	if err != nil {
-		return err
-	}
-
-	if !allowed {
-		return models.ErrNotFound
-	}
-
-	return nil
 }
 
 func (r datasetRun) prepare(
@@ -318,7 +300,12 @@ func (m *DatasetManager) waitDataset(
 
 func (r datasetRun) recheck(ctx context.Context, q *sqlcgen.Queries) error {
 	for key, nodes := range r.publications {
-		if err := canQueryDataset(ctx, q, key.DatasetID.Bytes); err != nil {
+		if err := store.CheckDatasetUse(
+			ctx,
+			q,
+			accessActor(ctx),
+			key.DatasetID.Bytes,
+		); err != nil {
 			return err
 		}
 
@@ -356,4 +343,41 @@ func (r datasetRun) recheck(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 
 	return nil
+}
+
+// ReadDataset читает источник отчёта с правами автора версии или черновика.
+func (m *DatasetManager) ReadDataset(
+	ctx context.Context,
+	actor uuid.UUID,
+	node dsl.Node,
+	decls []params.Decl,
+	values params.Values,
+) (*table.Table, error) {
+	if actor == uuid.Nil {
+		return nil, models.ErrNotFound
+	}
+
+	var src dataset.Source
+
+	if err := json.Unmarshal(node.Properties, &src); err != nil {
+		return nil, err
+	}
+
+	raw, err := src.Bind(decls, values)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx = auth.WithPrincipal(ctx, auth.Principal{AccountID: actor})
+
+	result, err := m.Query(ctx, src.ID, DatasetQuery{
+		Table:   src.Table,
+		Version: src.Version,
+		Params:  raw,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &table.Table{Columns: result.Columns, Rows: result.Rows}, nil
 }

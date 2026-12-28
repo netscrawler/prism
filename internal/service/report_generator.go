@@ -13,9 +13,12 @@ import (
 	"prism/internal/auth"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 	"prism/internal/export/layout"
 	"prism/internal/models"
+	"prism/internal/pipeline"
 	"prism/internal/runqueue"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -186,6 +189,10 @@ func (r *Report) generatePublic(
 				return runqueue.ErrPublicReportChanged
 			}
 
+			if report.DatasetActor != uuid.Nil {
+				return checkPublicDatasets(ctx, q, &report)
+			}
+
 			return nil
 		},
 	)
@@ -209,6 +216,10 @@ func (r *Report) publicReport(
 			return nil
 		}
 
+		if err != nil {
+			return err
+		}
+
 		report = models.Report{
 			ID:       link.ReportID.Bytes,
 			Name:     current.Name,
@@ -217,7 +228,7 @@ func (r *Report) publicReport(
 			Active:   current.Active,
 		}
 
-		return err
+		return checkPublicDatasets(ctx, q, &report)
 	})
 	if err != nil {
 		return models.Report{}, err
@@ -289,4 +300,47 @@ func lockPublicReport(
 	}
 
 	return report, authorErr
+}
+
+// Вызывается под блокировкой отчёта при чтении, допуске и перед выдачей.
+func checkPublicDatasets(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	report *models.Report,
+) error {
+	definition, err := dsl.Parse(report.DSL)
+	if err != nil {
+		return err
+	}
+
+	snap := pipeline.Snapshot{DSL: definition}
+	nodes, err := snap.ReportDatasets("")
+
+	if err != nil || len(nodes) == 0 {
+		return err
+	}
+
+	if report.DatasetActor == uuid.Nil {
+		version, versionErr := q.CurrentRunReportVersion(
+			ctx,
+			accessUUID(report.ID),
+		)
+		if errors.Is(versionErr, pgx.ErrNoRows) {
+			return models.ErrNotFound
+		}
+
+		if versionErr != nil {
+			return versionErr
+		}
+
+		report.DatasetActor = version.AuthorID.Bytes
+	}
+
+	return store.CheckReportDatasets(
+		ctx,
+		q,
+		report.DatasetActor,
+		nodes,
+		definition.Parameters,
+	)
 }

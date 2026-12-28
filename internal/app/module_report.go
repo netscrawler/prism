@@ -201,7 +201,9 @@ func newGraphRunner(
 	alerts *grafana.Collector,
 	zbx *zabbix.Collector,
 	httpColl *httpcoll.Collector,
-) (*graph.Runner, error) {
+	db *postgres.DB,
+	snapshots reportstore.RunSnapshots,
+) (*graph.Runner, *reportsvc.DatasetManager, error) {
 	graphConfig := graph.Config{
 		Workdir:           cfg.Run.Workdir,
 		WorkspaceMaxBytes: cfg.Run.WorkspaceMaxBytes,
@@ -214,7 +216,7 @@ func newGraphRunner(
 		graphConfig.DedicatedWorkdir = true
 	}
 
-	return graph.New(graphConfig, map[string]collector.SourceFetcher{
+	runner, err := graph.New(graphConfig, map[string]collector.SourceFetcher{
 		"src.metabase":       mb,
 		"src.appmetrica":     appM,
 		"src.jira":           jiraColl,
@@ -224,6 +226,21 @@ func newGraphRunner(
 		"src.zabbix":         zbx,
 		"src.http":           httpColl,
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	datasets := reportsvc.NewDatasetManager(
+		db.GetConn(),
+		log,
+		runner,
+		snapshots,
+		cfg.Jobs.RunTimeout,
+	)
+
+	runner.ReadDataset = datasets.ReadDataset
+
+	return runner, datasets, nil
 }
 
 // newGenerator создаёт исполнитель графа для слота долговечной очереди.

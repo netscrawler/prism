@@ -39,18 +39,7 @@ func (s *Snapshot) LoadDependencies(
 	provider connection.Provider,
 	scripts ScriptLoader,
 ) error {
-	var target *runTarget
-
-	if s.OptionsParam != "" {
-		source := s.DSL.ParameterOptions(s.OptionsParam)
-		if source == nil {
-			return errors.New("parameter has no options source")
-		}
-
-		target = &runTarget{node: source.Node}
-	}
-
-	_, err := s.loadDependencies(ctx, provider, scripts, target)
+	_, err := s.loadDependencies(ctx, provider, scripts, nil)
 
 	return err
 }
@@ -78,7 +67,7 @@ func (s *Snapshot) loadDependencies(
 	scripts ScriptLoader,
 	target *runTarget,
 ) ([]string, error) {
-	nodes, _, err := plan(s.DSL.Nodes, target, s.ViewNode)
+	nodes, err := s.planDependencies(target)
 	if err != nil {
 		return nil, err
 	}
@@ -223,4 +212,50 @@ func (c *snapshotConnections) Get(
 	}
 
 	return entry, err
+}
+
+// ReportDatasets возвращает только источники набора, нужные выбранной ветке.
+func (s *Snapshot) ReportDatasets(preview string) ([]dsl.Node, error) {
+	if !slices.ContainsFunc(
+		s.DSL.Nodes,
+		func(n dsl.Node) bool { return n.Component == dsl.DatasetSource },
+	) {
+		return nil, nil
+	}
+
+	var target *runTarget
+
+	if preview != "" {
+		target = &runTarget{node: preview}
+	}
+
+	nodes, err := s.planDependencies(target)
+	if err != nil {
+		return nil, err
+	}
+
+	var sources []dsl.Node
+
+	for _, n := range nodes {
+		if n.node.Component == dsl.DatasetSource && n.result.Status != Pruned {
+			sources = append(sources, n.node)
+		}
+	}
+
+	return sources, nil
+}
+
+func (s *Snapshot) planDependencies(target *runTarget) ([]graphNode, error) {
+	if target == nil && s.OptionsParam != "" {
+		source := s.DSL.ParameterOptions(s.OptionsParam)
+		if source == nil {
+			return nil, errors.New("parameter has no options source")
+		}
+
+		target = &runTarget{node: source.Node}
+	}
+
+	nodes, _, err := plan(s.DSL.Nodes, target, s.ViewNode)
+
+	return nodes, err
 }

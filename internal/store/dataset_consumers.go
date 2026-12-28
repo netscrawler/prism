@@ -21,6 +21,16 @@ func ReplaceDatasetSources(
 	id uuid.UUID,
 	sources []dataset.Source,
 ) error {
+	consumer := pgtype.UUID{Bytes: id, Valid: true}
+	clearSources := sqlcgen.ClearDatasetSourcesParams{
+		Kind:       kind,
+		ConsumerID: consumer,
+	}
+
+	if len(sources) == 0 {
+		return q.ClearDatasetSources(ctx, clearSources)
+	}
+
 	if err := q.LockDatasetPublications(ctx); err != nil {
 		return err
 	}
@@ -50,10 +60,7 @@ func ReplaceDatasetSources(
 		return models.ErrNotFound
 	}
 
-	consumer := pgtype.UUID{Bytes: id, Valid: true}
-	if err := q.ClearDatasetSources(ctx, sqlcgen.ClearDatasetSourcesParams{
-		Kind: kind, ConsumerID: consumer,
-	}); err != nil {
+	if err := q.ClearDatasetSources(ctx, clearSources); err != nil {
 		return err
 	}
 
