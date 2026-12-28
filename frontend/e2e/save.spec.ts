@@ -2386,3 +2386,63 @@ test('@D11.14.5 № 037 · замена проверяет группы и со�
   await button(page, 'Предпросмотр узла').click();
   expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(updated);
 });
+
+test('@D11.15.1 № 037 · выбор части URL, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'address',
+    component: 'xf.url.parse',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', output_column: 'page' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const kind = page.getByRole('combobox', { name: 'Часть URL', exact: true });
+  await expect(kind).toHaveValue('host');
+  await expect(kind.locator('option')).toHaveText([
+    'Хост',
+    'Схема',
+    'Порт',
+    'Путь',
+    'Строка запроса',
+    'Фрагмент',
+  ]);
+  await expect(kind).toHaveAccessibleDescription(/example.org.*без хоста/);
+  const fields = [{ path: '/nodes/1/properties/kind', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Часть URL' }).press('Enter');
+  await expect(kind).toBeFocused();
+  await expect(kind).toHaveAttribute('aria-invalid', 'true');
+  await kind.selectOption('path');
+  await kind.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.clear();
+  await expect(result).toHaveAttribute('placeholder', 'id_path');
+  const expected = { ...operation, properties: { table: 'raw', column: 'id', kind: 'path' } };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'id_path', type: 'string' },
+        ],
+        rows: [[1, '']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('columnheader', { name: /id_path/ })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(kind).toHaveValue('path');
+  await expect(result).toHaveValue('');
+});

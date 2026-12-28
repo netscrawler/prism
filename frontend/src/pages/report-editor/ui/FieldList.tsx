@@ -353,7 +353,11 @@ function StringOperation(props: ListProps & { component: string }) {
   const extract = component === 'xf.regex.extract';
   const hash = component === 'xf.hash';
   const match = component === 'xf.text.match';
-  const suffix = hash ? 'hash' : match ? String(properties.mode ?? 'contains') : undefined;
+  const url = component === 'xf.url.parse';
+  let suffix: string | undefined;
+  if (hash) suffix = 'hash';
+  if (match) suffix = String(properties.mode ?? 'contains');
+  if (url) suffix = String(properties.kind ?? 'host');
   function text(key: string, label: string, help: string) {
     const value = String(properties[key] ?? '');
     const description = hint + key;
@@ -403,7 +407,7 @@ function StringOperation(props: ListProps & { component: string }) {
         <select
           name={'/properties/' + key}
           value={current}
-          aria-describedby={hash ? hint : undefined}
+          aria-describedby={hash || url ? hint : undefined}
           onChange={(e) => onChange(key, e.target.value)}
         >
           {!Object.hasOwn(options, current) && (
@@ -515,6 +519,22 @@ function StringOperation(props: ListProps & { component: string }) {
           )}
         </>
       )}
+      {url && (
+        <>
+          {choice('kind', 'Часть URL', {
+            host: 'Хост',
+            scheme: 'Схема',
+            port: 'Порт',
+            path: 'Путь',
+            query: 'Строка запроса',
+            fragment: 'Фрагмент',
+          })}
+          <p className={styles.help} id={hint}>
+            Подойдут и example.org/news, и /news без хоста. Схема необязательна. Если части нет или
+            адрес содержит логин, IPv6 либо нечисловой порт, получится пустая строка.
+          </p>
+        </>
+      )}
       {hash && (
         <>
           {choice('algorithm', 'Алгоритм', {
@@ -587,10 +607,10 @@ function StringOperation(props: ListProps & { component: string }) {
         />
       </label>
       <p className={styles.help} id={outputHint}>
-        {match ? (
+        {match || url ? (
           <>
-            Справа добавится логическое поле. По умолчанию к имени поля добавится _{suffix}. NULL
-            останется NULL.
+            Справа добавится {url ? 'текстовое' : 'логическое'} поле. По умолчанию к имени поля
+            добавится _{suffix}. NULL останется NULL.
           </>
         ) : hash ? (
           'Хеш добавится справа. По умолчанию к имени исходного поля добавляется _hash. Исходное поле сохранится.'

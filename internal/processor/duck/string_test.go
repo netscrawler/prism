@@ -527,3 +527,63 @@ func TestRegexReplaceLimit(t *testing.T) {
 	_, err = s.TransformString(ctx, "unchanged", "sizes", rule)
 	require.Error(t, err)
 }
+
+// @D11.15.1 № 037.
+func TestURLParse(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"src",
+		`SELECT url COLLATE NOCASE AS url, 42 AS id FROM (VALUES
+ ('Git+SSH://Пример.рф:08443/путь%20А?a=1&b=2#итог'), ('example.org//news'), ('/news?x'), ('//example.org//news'),
+ ('//user:pass@example.org/news?x#z'), ('//[::1]:443/page'), ('//org:bad/news'),
+ ('https://user@example.org/'), ('https://user:pass@example.org/'), ('https://[::1]:80/'),
+ ('https://host:bad/'), ('a b'), ('a' || chr(160) || 'b'), (''), (NULL)) t(url)`,
+	)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.url.parse", Column: "url"}
+	for _, tc := range []struct{ kind, full, bare, relative string }{
+		{"scheme", "Git+SSH", "", ""},
+		{"host", "Пример.рф", "example.org", ""},
+		{"port", "08443", "", ""},
+		{"path", "/путь%20А", "//news", "/news"},
+		{"query", "a=1&b=2", "", "x"},
+		{"fragment", "итог", "", ""},
+	} {
+		rule.Kind = tc.kind
+
+		out, parseErr := s.TransformString(ctx, "parsed_"+tc.kind, "src", rule)
+		require.NoError(t, parseErr)
+
+		require.Equal(t, tc.full, out.Rows[0][2])
+		require.Equal(t, tc.bare, out.Rows[1][2])
+		require.Equal(t, tc.relative, out.Rows[2][2])
+		require.Equal(t, tc.bare, out.Rows[3][2])
+		require.Nil(t, out.Rows[len(out.Rows)-1][2])
+
+		for _, row := range out.Rows[4 : len(out.Rows)-1] {
+			//nolint:testifylint // Empty принимает и NULL.
+			require.Equal(t, "", row[2], "%s: %v", tc.kind, row[0])
+		}
+	}
+
+	rule.Column, rule.Kind = "id", ""
+
+	out, err := s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "42", out.Rows[0][2])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

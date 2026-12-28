@@ -362,6 +362,7 @@ func projectRun(
 	}
 
 	stringErrors := map[string]string{
+		"xf.url.parse":     "URL parsing failed",
 		"xf.hash":          "Field hashing failed",
 		"xf.text.match":    "Text search failed",
 		"xf.text.replace":  "Text replacement failed",

@@ -327,6 +327,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.split",
 		"xf.concat",
 		"xf.format",
+		"xf.url.parse",
 		"xf.hash",
 		"xf.regex",
 		"xf.regex.extract",

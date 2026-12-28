@@ -253,6 +253,10 @@ const properties: Record<string, object> = {
     mode: { enum: ['contains', 'starts_with', 'ends_with'], default: 'contains' },
     needle: { ...string, minLength: 1, maxLength: 1024, pattern: '^[^\\x00]*$' },
   },
+  'xf.url.parse': {
+    ...textField,
+    kind: { enum: ['scheme', 'host', 'port', 'path', 'query', 'fragment'], default: 'host' },
+  },
   'xf.hash': {
     ...textField,
     algorithm: { enum: ['md5', 'sha1', 'sha256', 'hash'], default: 'md5' },
@@ -575,6 +579,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.regex',
                       'xf.regex.match',
                       'xf.regex.extract',
+                      'xf.url.parse',
                       'xf.hash',
                       'xf.format',
                       'xf.concat',
@@ -584,6 +589,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.substring',
                     ].includes(name)
                       ? [
+                          'kind',
                           'algorithm',
                           'group_index',
                           'group_names',

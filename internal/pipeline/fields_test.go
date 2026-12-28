@@ -180,6 +180,13 @@ func TestFieldListFailures(t *testing.T) {
 		{input, "xf.text.match", `{"table":"orders","column":"id","needle":"sensitive","mode":"unknown"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.text.match", `{"table":"orders","column":"id","needle":".","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID_CONTAINS"}}}, "xf.text.match", `{"table":"orders","column":"id","needle":"."}`, "duplicate_field"},
+		{input, "xf.url.parse", `{"table":"Orders","column":"id"}`, "table_not_found"},
+		{input, "xf.url.parse", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{input, "xf.url.parse", `{"table":"orders","column":"id","kind":"sensitive"}`, "string_failed"},
+		{input, "xf.url.parse", `{"table":"orders","column":"id","output_column":"sensitive\u0000"}`, "string_failed"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.url.parse", `{"table":"orders","column":"id"}`, "duplicate_field"},
+		{&table.Table{Columns: input.Columns}, "xf.url.parse", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "url"}, {Name: "URL_HOST"}}}, "xf.url.parse", `{"table":"orders","column":"url"}`, "duplicate_field"},
 		{input, "xf.hash", `{"table":"orders","column":"id","algorithm":"sha512"}`, "string_failed"},
 		{input, "xf.hash", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID_HASH"}}}, "xf.hash", `{"table":"orders","column":"id"}`, "duplicate_field"},
@@ -544,6 +551,14 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"я🌐", true}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.url.parse"
+	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"я🌐", "я🌐"}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.hash"
 	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
@@ -1019,5 +1034,75 @@ func TestRegexReplace(t *testing.T) {
 		empty := run.Nodes["fields"].Tables["result"]
 		require.Empty(t, empty.Rows)
 		require.Equal(t, out.Columns, empty.Columns)
+	}
+}
+
+// @D11.15.1 № 037.
+func TestURLParse(t *testing.T) {
+	t.Parallel()
+
+	const url = "https://Пример.рф:08443/путь%20А?a=1&b=2#итог"
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct{ options, name, first, second string }{
+		{"", "url_host", "Пример.рф", "example.org"},
+		{`,"kind":"path","output_column":"page"`, "page", "/путь%20А", ""},
+	} {
+		snap := fieldSnapshot(
+			"xf.url.parse",
+			`{"table":"visits","column":"url"`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"visits",
+			`SELECT * FROM (VALUES (1,'`+url+`'), (2,'example.org'), (3,'https://user@example.org/'), (4,''), (5,NULL)) t(id,url)`,
+		)
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT typeof("+tc.name+") FROM result",
+			"fields",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(t, []table.Column{
+			{Name: "id", Type: table.Integer},
+			{Name: "url", Type: table.String},
+			{Name: tc.name, Type: table.String},
+		}, out.Columns)
+		require.Equal(t, "VARCHAR", run.FinalTables["next"].Rows[0][0])
+		require.Equal(t, [][]any{
+			{int64(1), url, tc.first},
+			{int64(2), "example.org", tc.second},
+			{int64(3), "https://user@example.org/", ""},
+			{int64(4), "", ""},
+			{int64(5), nil, nil},
+		}, out.Rows)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"visits",
+			"SELECT 1 AS id, '' AS url WHERE FALSE",
+		)
+		run, err = r.Run(ctx, snap)
+		require.NoError(t, err)
+		require.Empty(t, run.Nodes["fields"].Tables["result"].Rows)
+		require.Equal(
+			t,
+			out.Columns,
+			run.Nodes["fields"].Tables["result"].Columns,
+		)
 	}
 }

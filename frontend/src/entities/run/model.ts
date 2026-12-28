@@ -137,6 +137,7 @@ export function nodeOutcome(node: RunJournalNode) {
     }
     if (
       [
+        'xf.url.parse',
         'xf.hash',
         'xf.text.match',
         'xf.text.replace',
@@ -153,6 +154,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.url.parse')
+            return 'Не удалось разобрать URL. Проверьте поле и выбранную часть URL.';
           if (node.component === 'xf.regex')
             return 'Не удалось заменить текст. Проверьте поле, регулярное выражение и подстановки. Предел результата — 1 МиБ на ячейку.';
           if (node.component === 'xf.regex.extract')

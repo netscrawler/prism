@@ -460,6 +460,20 @@ func stringTransformSchema(name string) map[string]any {
 
 		return object(props, tableKey, columnKey, "needle")
 
+	case "xf.url.parse":
+		props["kind"] = map[string]any{
+			schemaType: schemaString,
+			schemaEnum: []string{
+				"scheme",
+				"host",
+				"port",
+				"path",
+				"query",
+				"fragment",
+			},
+			schemaDefault: "host",
+		}
+
 	case "xf.hash":
 		props["algorithm"] = map[string]any{
 			schemaType:    schemaString,

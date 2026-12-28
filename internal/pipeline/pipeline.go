@@ -178,6 +178,7 @@ const (
 	componentConcat    = "xf.concat"
 	componentFormat    = "xf.format"
 	componentTextMatch = "xf.text.match"
+	componentURLParse  = "xf.url.parse"
 	componentReplace   = "xf.text.replace"
 	componentMatchRE   = "xf.regex.match"
 	componentExtractRE = "xf.regex.extract"
@@ -281,6 +282,7 @@ func New(
 		componentConcat:    executeColumns,
 		componentFormat:    executeColumns,
 		componentTextMatch: executeColumns,
+		componentURLParse:  executeColumns,
 		componentReplace:   executeColumns,
 		componentMatchRE:   executeColumns,
 		componentExtractRE: executeColumns,

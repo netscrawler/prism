@@ -519,3 +519,11 @@ it('@D11.14.5 № 037 · исправление выражения снимае�
   ]);
   expect(unchangedIssues(text, snapshot('(a)(b)'), errors)).toEqual([]);
 });
+
+it('@D11.15.1 № 037 · ошибка выбора части URL ведёт к полю узла', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'page', component: 'xf.url.parse' }] });
+  const path = '/dsl/nodes/0/properties/kind';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел page · Часть URL' },
+  ]);
+});

@@ -875,3 +875,21 @@ it('@D11.14.5 № 037 · замена по выражению сохраняет
   ])
     expect(renderColumn('xf.regex', { ...values, ...invalid })).toContain('role="alert"');
 });
+
+it('@D11.15.1 № 037 · разбор URL добавляет выбранную часть справа', () => {
+  const values = { table: 'orders', column: 'url' };
+  const form = renderColumn('xf.url.parse', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('Часть URL');
+  expect(form).toContain('value="host" selected=""');
+  expect(form).toContain('url_host');
+  expect(form).not.toContain('заменит');
+  for (const kind of ['scheme', 'host', 'port', 'path', 'query', 'fragment']) {
+    const selected = renderColumn('xf.url.parse', { ...values, kind });
+    expect(selected).toContain('value="' + kind + '" selected=""');
+    expect(selected).toContain('url_' + kind);
+  }
+  expect(renderColumn('xf.url.parse', { ...values, kind: 'domain' })).toContain(
+    'domain · недоступно',
+  );
+});

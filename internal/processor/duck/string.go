@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 
 const (
 	matchContains = "contains"
+	urlHost       = "host"
 )
 
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
@@ -32,6 +34,7 @@ type StringRule struct {
 	GroupIndex   float64  `json:"group_index"`
 	GroupNames   string   `json:"group_names"`
 	Suffix       string   `json:"suffix"`
+	Kind         string   `json:"kind"`
 	Mode         string   `json:"mode"`
 	Unit         string   `json:"unit"`
 	Start        *float64 `json:"start"`
@@ -45,6 +48,8 @@ func (rule StringRule) AddedColumn() string {
 	}
 
 	switch rule.Operation {
+	case "xf.url.parse":
+		return rule.Column + "_" + cmp.Or(rule.Kind, urlHost)
 	case "xf.text.match":
 		return rule.Column + "_" + cmp.Or(rule.Mode, matchContains)
 	case "xf.hash":
@@ -85,6 +90,9 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.url.parse":
+		return rule.urlParse(value)
+
 	case "xf.regex":
 		return rule.regexReplace(value)
 
@@ -100,12 +108,7 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 		return rule.textReplace(value)
 
 	case "xf.text.match":
-		switch mode := cmp.Or(rule.Mode, matchContains); mode {
-		case matchContains, "starts_with", "ends_with":
-			return mode + "(" + value + " COLLATE C, ?)", []driver.NamedValue{
-				{Ordinal: 1, Value: rule.Needle},
-			}
-		}
+		return rule.textMatch(value)
 
 	case "xf.hash":
 		switch rule.Algorithm {
@@ -183,6 +186,37 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	}
 
 	return "", nil
+}
+
+func (rule StringRule) textMatch(value string) (string, []driver.NamedValue) {
+	switch mode := cmp.Or(rule.Mode, matchContains); mode {
+	case matchContains, "starts_with", "ends_with":
+		return mode + "(" + value + " COLLATE C, ?)", []driver.NamedValue{
+			{Ordinal: 1, Value: rule.Needle},
+		}
+	}
+
+	return "", nil
+}
+
+func (rule StringRule) urlParse(value string) (string, []driver.NamedValue) {
+	const pattern = `^(?:([A-Za-z][A-Za-z0-9+.-]*)://)?([^:/?#@\[\][:space:]\p{Z}\x{85}]*)(?::([0-9]+))?(/[^?#]*)?(?:\?([^#]*))?(?:#(.*))?$`
+
+	parts := []string{"scheme", "host", "port", "path", "query", "fragment"}
+	index := slices.Index(parts, cmp.Or(rule.Kind, urlHost))
+
+	if index < 0 {
+		return "", nil
+	}
+
+	group := strconv.Itoa(index + 1)
+
+	// Иначе //user:pass@host распознаётся как путь при пустом хосте.
+	address := "regexp_replace(" + value + " COLLATE C, '^//', '')"
+
+	return "regexp_extract(" + address + ", ?, " + group + ")", []driver.NamedValue{
+		{Ordinal: 1, Value: pattern},
+	}
 }
 
 func limitReplacement(size, result string) string {

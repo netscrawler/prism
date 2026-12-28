@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 71)
+	require.Len(t, definitions, 72)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1050,6 +1050,34 @@ func TestStringTransforms(t *testing.T) {
 
 		props["extra"] = true
 		require.Error(t, schema.Validate(props))
+	}
+}
+
+// № 037 @D11.15.1.
+func TestURLParse(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.url.parse")
+	require.True(t, ok)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	properties, ok := def.Schema()["properties"].(map[string]any)
+	require.True(t, ok)
+
+	kind, ok := properties["kind"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "host", kind["default"])
+
+	schema := compileSchema(t, def)
+	props := map[string]any{"table": "visits", "column": "url"}
+	require.NoError(t, schema.Validate(props))
+
+	props["output_column"] = "part"
+	for _, part := range []string{"scheme", "host", "port", "path", "query", "fragment"} {
+		props["kind"] = part
+		require.NoError(t, schema.Validate(props))
 	}
 }
 

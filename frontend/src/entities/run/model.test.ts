@@ -10,6 +10,10 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  const url = { ...failed, component: 'xf.url.parse' };
+  expect(nodeOutcome({ ...url, code: 'string_failed' })).toBe(
+    'Не удалось разобрать URL. Проверьте поле и выбранную часть URL.',
+  );
   const match = { ...failed, component: 'xf.text.match' };
   const replace = { ...failed, component: 'xf.text.replace' };
   expect(nodeOutcome({ ...replace, code: 'string_failed' })).toContain('1 МиБ');
@@ -25,7 +29,7 @@ test('Причина отказа и действие не зависят от �
   expect(nodeOutcome({ ...regexReplace, code: 'string_failed' })).toBe(
     'Не удалось заменить текст. Проверьте поле, регулярное выражение и подстановки. Предел результата — 1 МиБ на ячейку.',
   );
-  for (const node of [hash, match, replace, regex, extract, regexReplace]) {
+  for (const node of [url, hash, match, replace, regex, extract, regexReplace]) {
     expect(nodeOutcome({ ...node, code: 'duplicate_field' })).toBe(
       'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.',
     );
