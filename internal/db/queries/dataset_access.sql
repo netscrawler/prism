@@ -4,7 +4,9 @@ with catalog as (
 ), visible as (
     select * from catalog where level is not null
 ), page as (
-    select * from visible order by name, id limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint
+    select v.*, dataset_connection_warning(v.id, sqlc.arg(actor)::uuid)::boolean as connection_warning
+    from visible v order by v.name, v.id
+    limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint
 )
 select (select count(*) from visible)::bigint as total,
        coalesce(jsonb_agg(page order by page.name, page.id), '[]'::jsonb)::jsonb as items
@@ -15,7 +17,8 @@ with item as (
     select id, name, description, dataset_permission(id, sqlc.arg(actor)::uuid)::text as level
     from datasets ds where ds.id=sqlc.arg(id)
 )
-select i.*, (case when i.level <> 'use' then d.draft end)::json as graph
+select i.*, dataset_connection_warning(i.id, sqlc.arg(actor)::uuid)::boolean as connection_warning,
+       (case when i.level <> 'use' then d.draft end)::json as graph
 from item i join datasets d using(id) where i.level is not null;
 
 -- name: GetDatasetAccess :one

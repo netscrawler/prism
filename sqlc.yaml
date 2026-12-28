@@ -49,6 +49,7 @@ sql:
       - "migrations/init.sql/044_script_rollback.sql"
       - "migrations/init.sql/045_datasets.sql"
       - "migrations/init.sql/046_dataset_access.sql"
+      - "migrations/init.sql/047_dataset_connections.sql"
     gen:
       go:
         package: "sqlcgen"

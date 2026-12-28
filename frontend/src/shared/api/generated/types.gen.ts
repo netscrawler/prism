@@ -439,6 +439,10 @@ export type DatasetSummary = {
     name: string;
     description: string;
     level: DatasetLevel;
+    /**
+     * Только для текущего владельца при потере разрешения на подключение.
+     */
+    connection_warning?: true;
 };
 
 export type DatasetDetail = {
@@ -446,6 +450,10 @@ export type DatasetDetail = {
     name: string;
     description: string;
     level: DatasetLevel;
+    /**
+     * Только для текущего владельца при потере разрешения на подключение.
+     */
+    connection_warning?: true;
     graph?: DatasetGraph;
 };
 
@@ -7679,6 +7687,112 @@ export type SaveDatasetAccessResponses = {
 };
 
 export type SaveDatasetAccessResponse = SaveDatasetAccessResponses[keyof SaveDatasetAccessResponses];
+
+export type RevokeDatasetConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+        connection_id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/connections/{connection_id}';
+};
+
+export type RevokeDatasetConnectionErrors = {
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RevokeDatasetConnectionError = RevokeDatasetConnectionErrors[keyof RevokeDatasetConnectionErrors];
+
+export type RevokeDatasetConnectionResponses = {
+    /**
+     * Действующего разрешения нет
+     */
+    204: void;
+};
+
+export type RevokeDatasetConnectionResponse = RevokeDatasetConnectionResponses[keyof RevokeDatasetConnectionResponses];
+
+export type ApproveDatasetConnectionData = {
+    body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+        connection_id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/connections/{connection_id}';
+};
+
+export type ApproveDatasetConnectionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ApproveDatasetConnectionError = ApproveDatasetConnectionErrors[keyof ApproveDatasetConnectionErrors];
+
+export type ApproveDatasetConnectionResponses = {
+    /**
+     * Публикация разрешена
+     */
+    204: void;
+};
+
+export type ApproveDatasetConnectionResponse = ApproveDatasetConnectionResponses[keyof ApproveDatasetConnectionResponses];
 
 export type ListReportsData = {
     body?: never;

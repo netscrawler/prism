@@ -1,10 +1,12 @@
 package connection
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"prism/internal/audit"
 	"prism/internal/db"
@@ -231,12 +233,57 @@ func (store *Store) update(
 		return Entry{}, err
 	}
 
+	if datasetDestinationChanged(entry.Config, cfg) {
+		if err := store.q.InvalidateDatasetPermissions(
+			ctx,
+			entry.ID,
+		); err != nil {
+			return Entry{}, err
+		}
+	}
+
 	entry.Config = cfg
 	entry.Revision = updated.Revision
 	entry.UpdatedAt = updated.UpdatedAt
 	entry.UpdatedBy = actor
 
 	return entry, nil
+}
+
+func datasetDestinationChanged(before, after any) bool {
+	old, ok := before.(PostgresConfig)
+	if !ok {
+		properties := splitConfig(
+			reflect.ValueOf(before),
+			"",
+			make(map[string]string),
+		)
+
+		return destinationChanged(properties, reflect.ValueOf(after))
+	}
+
+	next, ok := after.(PostgresConfig)
+	if !ok {
+		return true
+	}
+
+	if old.DSN == next.DSN {
+		return false
+	}
+
+	// Учитываем также резервные серверы и базу по умолчанию с именем пользователя.
+	a, errA := pgx.ParseConfig(old.DSN.Value())
+	b, errB := pgx.ParseConfig(next.DSN.Value())
+
+	return errA != nil || errB != nil || a.Host != b.Host || a.Port != b.Port ||
+		cmp.Or(a.Database, a.User) != cmp.Or(b.Database, b.User) ||
+		!slices.EqualFunc(
+			a.Fallbacks,
+			b.Fallbacks,
+			func(x, y *pgconn.FallbackConfig) bool {
+				return x.Host == y.Host && x.Port == y.Port
+			},
+		)
 }
 
 // Delete удаляет подключение, если версия совпадает и зависимостей нет.

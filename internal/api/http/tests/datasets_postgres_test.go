@@ -289,3 +289,145 @@ func TestPostgresDatasetInvalidAssignments(t *testing.T) {
 	require.JSONEq(t, before.Body.String(), after.Body.String())
 	f.call(t, owner, http.MethodPut, url, before.Body.String(), etag, 204)
 }
+
+func TestPostgresDatasetConnection(t *testing.T) {
+	t.Parallel()
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	sourceID, source := f.account(t, auth.RoleEditor)
+	_, outsider := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	_, admin := f.account(t, auth.RoleAdmin)
+	id, conn, other := uuid.New(), uuid.New(), uuid.New()
+	path := datasetPath + "/" + id.String()
+	url := path + "/connections/" + conn.String()
+	missing := datasetPath + "/" + uuid.NewString() + "/connections/" + conn.String()
+	tag := httplib.ETag("connection", conn.String(), 2)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := f.pool.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		`insert into connections(id,name,kind,properties,updated_by_id,updated_by_login,revision) values
+	($1,'pg','postgres','{"host":"SECRET"}',$2,'owner',2), ($3,'other','postgres','{}',$2,'owner',1)`,
+		conn,
+		sourceID,
+		other,
+	)
+	exec(`insert into datasets(id,name,description,owner_id,draft) values
+	($1,'Sales','',$2,'{"schema_version":2,"nodes":[{"id":"a","component":"src.postgres","connection":"pg","properties":{"query":"SECRET"}}],"outputs":[{"node":"a","table":"sales"}]}')`, id, ownerID)
+
+	put := func(token, etag string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		return f.call(t, token, http.MethodPut, url, "", etag, status)
+	}
+	warning := func(token string, expected bool) {
+		t.Helper()
+
+		for _, suffix := range []string{"", "/" + id.String()} {
+			rec := f.call(
+				t,
+				token,
+				http.MethodGet,
+				datasetPath+suffix,
+				"",
+				"",
+				200,
+			)
+			require.NotContains(t, rec.Body.String(), "SECRET")
+
+			if expected {
+				require.Contains(
+					t,
+					rec.Body.String(),
+					`"connection_warning":true`,
+				)
+			} else {
+				require.NotContains(t, rec.Body.String(), "connection_warning")
+			}
+		}
+	}
+
+	put("", tag, 401)
+	put(viewer, tag, 403)
+	f.call(t, viewer, http.MethodDelete, url, "", "", 403)
+	put(owner, "", 404)
+	put(source, "", 404)
+	f.call(t, owner, http.MethodDelete, url, "", "", 404)
+	exec("update source_access set everyone_mask=7 where id=$1", conn)
+
+	for _, etag := range []string{"", tag} {
+		put(outsider, etag, 404)
+		f.call(t, source, http.MethodPut, missing, "", etag, 404)
+	}
+
+	put(owner, tag, 403)
+	f.call(t, owner, http.MethodDelete, url, "", "", 403)
+	exec(
+		"insert into dataset_grants(dataset_id,account_id,level) values ($1,$2,'use')",
+		id,
+		sourceID,
+	)
+	put(source, "", 403)
+	exec("update dataset_grants set level='view' where dataset_id=$1", id)
+	put(source, "", 428)
+	put(source, httplib.ETag("dataset_access", id.String(), 1), 400)
+
+	conflict := put(source, httplib.ETag("connection", conn.String(), 1), 409)
+	require.Equal(t, tag, conflict.Header().Get(httplib.HeaderETag))
+	validateOpenAPIResponse(
+		t,
+		"PUT "+datasetPath+"/{id}/connections/{connection_id}",
+		conflict,
+	)
+	f.call(
+		t,
+		source,
+		http.MethodPut,
+		path+"/connections/"+other.String(),
+		"",
+		httplib.ETag("connection", other.String(), 1),
+		404,
+	)
+
+	var grants int
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), "select count(*) from dataset_connections where dataset_id=$1", id).
+			Scan(&grants),
+	)
+	require.Zero(t, grants)
+	put(source, tag, 204)
+	f.call(t, owner, http.MethodDelete, url, "", "", 403)
+	warning(owner, false)
+
+	exec("delete from dataset_grants where dataset_id=$1", id)
+	f.call(t, source, http.MethodDelete, url, "", "", 204)
+	f.call(t, source, http.MethodDelete, url, "", "", 204)
+	f.call(t, source, http.MethodDelete, missing, "", "", 204)
+	warning(owner, true)
+	warning(admin, false)
+	exec("update datasets set owner_id=$2 where id=$1", id, sourceID)
+	warning(source, true)
+	put(admin, tag, 204)
+	warning(source, false)
+
+	var (
+		count   int
+		details string
+	)
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), `select count(*), json_agg(details)::text
+	from audit_events where action='dataset.connection' and object_type='dataset'
+	and object_key=$1 and result='success'`, id.String()).Scan(&count, &details),
+	)
+	require.GreaterOrEqual(t, count, 3)
+	require.NotContains(t, details, "SECRET")
+}

@@ -4132,6 +4132,72 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/connections/{connection_id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: connection_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    put:
+      operationId: approveDatasetConnection
+      summary: Разрешить набору публиковать данные подключения
+      description: >-
+        Для владельца подключения с просмотром набора и для admin.
+        Подключение должно использоваться в текущем черновике напрямую или через
+        Prometheus. If-Match содержит ETag из GET /api/v1/connections/{connection_id}.
+        При смене сервера или базы требуется новое подтверждение.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Публикация разрешена
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      operationId: revokeDatasetConnection
+      summary: Отозвать разрешение набора на подключение
+      description: >-
+        Для владельца подключения и admin. Доступ к набору и If-Match не требуются.
+        Возвращает 204 и при отсутствии разрешения или набора.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Действующего разрешения нет
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports:
     get:
       operationId: listReports
@@ -7515,6 +7581,10 @@ components:
         description: {type: string}
         level:
           $ref: "#/components/schemas/DatasetLevel"
+        connection_warning:
+          type: boolean
+          const: true
+          description: Только для текущего владельца при потере разрешения на подключение.
     DatasetDetail:
       type: object
       additionalProperties: false
@@ -7525,6 +7595,10 @@ components:
         description: {type: string}
         level:
           $ref: "#/components/schemas/DatasetLevel"
+        connection_warning:
+          type: boolean
+          const: true
+          description: Только для текущего владельца при потере разрешения на подключение.
         graph:
           $ref: "#/components/schemas/DatasetGraph"
       if:

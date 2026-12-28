@@ -224,6 +224,12 @@ type Dataset struct {
 	Revision    int64
 }
 
+type DatasetConnection struct {
+	DatasetID    pgtype.UUID
+	ConnectionID pgtype.UUID
+	Approved     bool
+}
+
 type DatasetGrant struct {
 	DatasetID pgtype.UUID
 	AccountID pgtype.UUID

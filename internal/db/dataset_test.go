@@ -163,3 +163,133 @@ func TestDatasetGrantRemoval(t *testing.T) {
 	exec("delete from accounts where id=$1", user)
 	check(3, 0)
 }
+
+func TestDatasetConnectionPermissions(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	q := sqlcgen.New(pool)
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	owner, next := uuid.New(), uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(ctx, sql, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		"insert into accounts(id,login,role,source) values ($1,'a','editor','local'),($2,'b','editor','local')",
+		owner,
+		next,
+	)
+	exec(
+		"insert into datasets(id,name,description,owner_id,draft) values ($1,'a','',$3,'{}'),($2,'b','',$3,'{}')",
+		a,
+		b,
+		owner,
+	)
+	exec(
+		"insert into connections(id,name,kind,properties,updated_by_login) values ($1,'c','http','{}','a')",
+		c,
+	)
+
+	pair := sqlcgen.ApproveDatasetConnectionParams{
+		DatasetID:    pgtype.UUID{Bytes: a, Valid: true},
+		ConnectionID: pgtype.UUID{Bytes: c, Valid: true},
+	}
+	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
+	exec("update datasets set owner_id=$1 where id=$2", next, a)
+
+	check := func(id uuid.UUID, want bool) {
+		t.Helper()
+
+		arg := sqlcgen.DatasetConnectionApprovedParams(pair)
+
+		arg.DatasetID.Bytes = id
+
+		got, err := q.DatasetConnectionApproved(ctx, arg)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	check(a, true)
+	check(b, false)
+	require.NoError(
+		t,
+		q.RevokeDatasetConnection(
+			ctx,
+			sqlcgen.RevokeDatasetConnectionParams(pair),
+		),
+	)
+	check(a, false)
+	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
+	check(a, true)
+}
+
+func TestDatasetConnectionWarning(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	q := sqlcgen.New(pool)
+	id, owner, prom, a, b := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec := func(query string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		"insert into accounts(id,login,role,source) values ($1,'a','editor','local')",
+		owner,
+	)
+	exec(`insert into datasets(id,name,description,owner_id,draft) values
+ ($1,'sales','',$2,'{"nodes":[{"component":"src.prometheus","connection":"prom"}]}')`, id, owner)
+	exec(
+		`insert into connections(id,name,kind,properties,updated_by_login) values
+ ($1,'prom','prometheus','{"grafana":"a"}','a'),($2,'a','grafana','{}','a'),($3,'b','grafana','{}','a')`,
+		prom,
+		a,
+		b,
+	)
+
+	warning := func(want bool) {
+		t.Helper()
+
+		row, err := q.GetDataset(
+			ctx,
+			sqlcgen.GetDatasetParams{
+				ID:    pgtype.UUID{Bytes: id, Valid: true},
+				Actor: pgtype.UUID{Bytes: owner, Valid: true},
+			},
+		)
+		require.NoError(t, err)
+		require.Equal(t, want, row.ConnectionWarning)
+	}
+
+	exec(
+		"insert into dataset_connections values ($1,$2,true),($1,$3,true)",
+		id,
+		prom,
+		a,
+	)
+	warning(false)
+	exec(
+		"update dataset_connections set approved=false where connection_id=$1",
+		a,
+	)
+	warning(true)
+	exec(
+		`update connections set properties='{"grafana":"b"}' where id=$1`,
+		prom,
+	)
+	warning(true)
+	exec("insert into dataset_connections values ($1,$2,true)", id, b)
+	warning(false)
+	exec(
+		"update dataset_connections set approved=false where connection_id=$1",
+		prom,
+	)
+	exec("delete from connections where id=$1", prom)
+	warning(true)
+}

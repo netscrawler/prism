@@ -472,12 +472,17 @@ func registerDatasetRoutes(
 	maxBody int64,
 	session ...httplib.Middleware,
 ) {
-	const detail = "/datasets/{id}"
+	const (
+		detail = "/datasets/{id}"
+		source = detail + "/connections/{connection_id}"
+	)
 
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(session...)
 		r.Get("/datasets", auth.PermReportsRead, h.List)
 		r.Get(detail, auth.PermReportsRead, h.Get)
+		r.Put(source, auth.PermConnectionsManage, h.SetConnection)
+		r.Delete(source, auth.PermConnectionsManage, h.SetConnection)
 		r.Use(h.AuditDenied)
 		r.Get(detail+"/access", auth.PermReportsWrite, h.GetAccess)
 	})

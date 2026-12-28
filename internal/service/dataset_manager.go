@@ -20,6 +20,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const (
+	datasetObject = "dataset"
+)
+
 // DatasetManager читает каталог и управляет доступом к наборам данных.
 type DatasetManager struct {
 	pool *pgxpool.Pool
@@ -34,11 +38,12 @@ func NewDatasetManager(pool *pgxpool.Pool, log *slog.Logger) *DatasetManager {
 
 // DatasetItem содержит метаданные набора и доступную часть карточки.
 type DatasetItem struct {
-	ID          uuid.UUID     `json:"id"`
-	Name        string        `json:"name"`
-	Description string        `json:"description"`
-	Level       string        `json:"level"`
-	Graph       *DatasetGraph `json:"graph,omitempty"`
+	ID                uuid.UUID     `json:"id"`
+	Name              string        `json:"name"`
+	Description       string        `json:"description"`
+	Level             string        `json:"level"`
+	ConnectionWarning bool          `json:"connection_warning,omitzero"`
+	Graph             *DatasetGraph `json:"graph,omitempty"`
 }
 
 // DatasetGrant задаёт уровень для одной учётной записи или группы.
@@ -98,10 +103,11 @@ func (m *DatasetManager) Get(
 	}
 
 	item := DatasetItem{
-		ID:          id,
-		Name:        row.Name,
-		Description: row.Description,
-		Level:       row.Level,
+		ID:                id,
+		Name:              row.Name,
+		Description:       row.Description,
+		Level:             row.Level,
+		ConnectionWarning: row.ConnectionWarning,
 	}
 	if row.Graph != nil {
 		item.Graph, err = safeDatasetGraph(row.Graph)
@@ -125,9 +131,13 @@ func (m *DatasetManager) GetAccess(
 
 // AuditDenied фиксирует отказ по роли или уровню, не раскрывая объект.
 func (m *DatasetManager) AuditDenied(ctx context.Context) error {
+	return m.auditDenied(ctx, "dataset.access")
+}
+
+func (m *DatasetManager) auditDenied(ctx context.Context, action string) error {
 	event := audit.Event{
-		Action:     "dataset.access",
-		ObjectType: "dataset",
+		Action:     action,
+		ObjectType: datasetObject,
 		Result:     audit.ResultDenied,
 	}
 
@@ -181,7 +191,7 @@ func (m *DatasetManager) SetAccess(
 ) error {
 	event := audit.Event{
 		Action:     "dataset.access",
-		ObjectType: "dataset",
+		ObjectType: datasetObject,
 		ObjectKey:  id.String(),
 	}
 	err := db.ExecTx(ctx, m.pool, func(q *sqlcgen.Queries) error {

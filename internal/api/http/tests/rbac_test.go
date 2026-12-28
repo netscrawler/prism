@@ -50,6 +50,12 @@ var routeRoles = map[string]map[string]bool{
 	"PUT /api/v1/datasets/{id}/access": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
+	"PUT /api/v1/datasets/{id}/connections/{connection_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/datasets/{id}/connections/{connection_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"GET /api/v1/scripts": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},

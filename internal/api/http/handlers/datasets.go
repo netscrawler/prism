@@ -199,6 +199,59 @@ func (h *DatasetsHandler) SetAccess(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// SetConnection подтверждает публикацию по ETag подключения или отзывает согласие.
+func (h *DatasetsHandler) SetConnection(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	connectionID, ok := common.PathUUID(w, r, common.PathConnectionID)
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+
+	var revision int64
+
+	if r.Method == http.MethodPut {
+		var failure *httplib.HTTPError
+
+		revision, failure = httplib.ParseIfMatch(
+			r,
+			connectionResource,
+			connectionID.String(),
+		)
+		if failure != nil {
+			if err := h.manager.CheckConnectionManager(
+				ctx,
+				id,
+				connectionID,
+			); err != nil {
+				failure = h.datasetError(r, id, err)
+			}
+
+			failure.WriteCtx(w, r)
+
+			return
+		}
+	}
+
+	err := h.manager.SetConnection(ctx, id, connectionID, revision)
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
+		httplib.VersionConflict(connectionResource, connectionID.String(), conflict.Current).
+			WriteCtx(w, r)
+	} else if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+	} else {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func (h *DatasetsHandler) datasetError(
 	r *http.Request,
 	id uuid.UUID,

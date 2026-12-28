@@ -25,7 +25,8 @@ with item as (
     select id, name, description, dataset_permission(id, $1::uuid)::text as level
     from datasets ds where ds.id=$2
 )
-select i.id, i.name, i.description, i.level, (case when i.level <> 'use' then d.draft end)::json as graph
+select i.id, i.name, i.description, i.level, dataset_connection_warning(i.id, $1::uuid)::boolean as connection_warning,
+       (case when i.level <> 'use' then d.draft end)::json as graph
 from item i join datasets d using(id) where i.level is not null
 `
 
@@ -35,11 +36,12 @@ type GetDatasetParams struct {
 }
 
 type GetDatasetRow struct {
-	ID          pgtype.UUID
-	Name        string
-	Description string
-	Level       string
-	Graph       []byte
+	ID                pgtype.UUID
+	Name              string
+	Description       string
+	Level             string
+	ConnectionWarning bool
+	Graph             []byte
 }
 
 func (q *Queries) GetDataset(ctx context.Context, arg GetDatasetParams) (GetDatasetRow, error) {
@@ -50,6 +52,7 @@ func (q *Queries) GetDataset(ctx context.Context, arg GetDatasetParams) (GetData
 		&i.Name,
 		&i.Description,
 		&i.Level,
+		&i.ConnectionWarning,
 		&i.Graph,
 	)
 	return i, err
@@ -116,7 +119,9 @@ with catalog as (
 ), visible as (
     select id, name, description, level from catalog where level is not null
 ), page as (
-    select id, name, description, level from visible order by name, id limit $3::bigint offset $2::bigint
+    select v.id, v.name, v.description, v.level, dataset_connection_warning(v.id, $1::uuid)::boolean as connection_warning
+    from visible v order by v.name, v.id
+    limit $3::bigint offset $2::bigint
 )
 select (select count(*) from visible)::bigint as total,
        coalesce(jsonb_agg(page order by page.name, page.id), '[]'::jsonb)::jsonb as items
