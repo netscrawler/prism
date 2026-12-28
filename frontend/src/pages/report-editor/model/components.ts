@@ -70,6 +70,7 @@ export const stringOperations = new Set([
   'xf.text.padding',
   'xf.text.reverse',
   'xf.text.repeat',
+  'xf.text.slug',
   'xf.hash',
   'xf.format',
   'xf.concat',

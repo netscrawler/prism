@@ -193,6 +193,11 @@ func TestFieldListFailures(t *testing.T) {
 		{input, "xf.text.repeat", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.repeat", `{"table":"orders","column":"id"}`, "duplicate_field"},
 		{large, "xf.text.repeat", `{"table":"orders","column":"id","count":1024}`, "string_failed"},
+		{input, "xf.text.slug", `{"table":"orders","column":"id","output_column":"sensitive\u0000"}`, "string_failed"},
+		{input, "xf.text.slug", `{"table":"Orders","column":"id"}`, "table_not_found"},
+		{input, "xf.text.slug", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{input, "xf.text.slug", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.slug", `{"table":"orders","column":"id"}`, "duplicate_field"},
 		{input, "xf.text.reverse", `{"table":"orders","column":"id","output_column":"sensitive\u0000"}`, "string_failed"},
 		{input, "xf.text.reverse", `{"table":"Orders","column":"id"}`, "table_not_found"},
 		{input, "xf.text.reverse", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -527,19 +532,18 @@ func TestStringSample(t *testing.T) {
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{int64(2)}}, preview.Tables[1].Rows)
 
-	snap.DSL.Nodes[1].Component = "xf.text.repeat"
-	preview, err = r.Preview(t.Context(), snap, "fields")
-	require.NoError(t, err)
-	require.True(t, preview.Sampled)
-	require.Empty(t, preview.HTML)
-	require.Equal(t, [][]any{{"я🌐я🌐"}}, preview.Tables[1].Rows)
-
-	snap.DSL.Nodes[1].Component = "xf.text.reverse"
-	preview, err = r.Preview(t.Context(), snap, "fields")
-	require.NoError(t, err)
-	require.True(t, preview.Sampled)
-	require.Empty(t, preview.HTML)
-	require.Equal(t, [][]any{{"🌐я"}}, preview.Tables[1].Rows)
+	for component, want := range map[string]string{
+		"xf.text.repeat":  "я🌐я🌐",
+		"xf.text.reverse": "🌐я",
+		"xf.text.slug":    "ya",
+	} {
+		snap.DSL.Nodes[1].Component = component
+		preview, err = r.Preview(t.Context(), snap, "fields")
+		require.NoError(t, err)
+		require.True(t, preview.Sampled)
+		require.Empty(t, preview.HTML)
+		require.Equal(t, [][]any{{want}}, preview.Tables[1].Rows, component)
+	}
 
 	snap.DSL.Nodes[1].Component = "xf.format"
 	snap.DSL.Nodes[1].Properties = []byte(
@@ -660,7 +664,7 @@ func TestStringEmpty(t *testing.T) {
 			Columns: []table.Column{{Name: "tag", Type: table.Integer}},
 		},
 	)
-	for _, component := range []string{"xf.format", "xf.concat", "xf.trim", "xf.text.reverse", "xf.text.repeat", "xf.case", "xf.length", "xf.substring"} {
+	for _, component := range []string{"xf.format", "xf.concat", "xf.trim", "xf.text.reverse", "xf.text.repeat", "xf.text.slug", "xf.case", "xf.length", "xf.substring"} {
 		snap := fieldSnapshot(component, `{"table":"orders","column":"tag"}`)
 		run, err := r.Run(t.Context(), snap)
 		require.NoError(t, err)
@@ -1426,8 +1430,8 @@ func TestNumericPadding(t *testing.T) {
 	)
 }
 
-// № 037 @D11.15.5 @D11.15.6.
-func TestTextReverseAndRepeat(t *testing.T) {
+// № 037 @D11.15.5 @D11.15.6 @D11.15.7.
+func TestTextReverseRepeatAndSlug(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -1438,6 +1442,7 @@ func TestTextReverseAndRepeat(t *testing.T) {
 	}
 
 	const (
+		slug    = "(1,'Щука и ёж!'),(2,'Отчёт за 2026'),(3,'!!!'),(4,NULL)"
 		reverse = "(1,' яА'),(2,'яé👩‍💻👍🏽'),(3,''),(4,NULL)"
 		repeat  = "(1,' я🌐'),(2,''),(3,NULL)"
 	)
@@ -1447,6 +1452,15 @@ func TestTextReverseAndRepeat(t *testing.T) {
 		columns                    []table.Column
 		rows                       [][]any
 	}{
+		{"xf.text.slug", slug, "", columns, [][]any{
+			{int64(1), "shchuka-i-ezh"}, {int64(2), "otchet-za-2026"}, {int64(3), ""}, {int64(4), nil},
+		}},
+		{"xf.text.slug", slug, `,"output_column":"slug"`, append(columns, table.Column{Name: "slug", Type: table.String}), [][]any{
+			{int64(1), "Щука и ёж!", "shchuka-i-ezh"},
+			{int64(2), "Отчёт за 2026", "otchet-za-2026"},
+			{int64(3), "!!!", ""},
+			{int64(4), nil, nil},
+		}},
 		{"xf.text.reverse", reverse, "", columns, [][]any{
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
@@ -1498,6 +1512,7 @@ func TestTextReverseAndRepeat(t *testing.T) {
 		component, options, value, want string
 	}{
 		{"xf.text.reverse", "", "120", "021"},
+		{"xf.text.slug", "", "120", "120"},
 		{"xf.text.repeat", `,"count":3`, "42", "424242"},
 	} {
 		snap := fieldSnapshot(

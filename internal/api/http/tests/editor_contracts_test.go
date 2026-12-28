@@ -332,6 +332,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.text.base64",
 		"xf.text.padding",
 		"xf.text.reverse",
+		"xf.text.slug",
 		"xf.text.repeat",
 		"xf.hash",
 		"xf.regex",

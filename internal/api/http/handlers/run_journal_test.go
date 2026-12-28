@@ -52,6 +52,7 @@ func TestStringFieldJournal(t *testing.T) {
 	for component, message := range map[string]string{
 		"xf.text.padding":    "Text padding failed",
 		"xf.text.reverse":    "Text reversal failed",
+		"xf.text.slug":       "Slug conversion failed",
 		"xf.text.repeat":     "Text repetition failed",
 		"xf.text.base64":     "Base64 conversion failed",
 		"xf.text.similarity": "Text similarity failed",

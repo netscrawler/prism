@@ -734,3 +734,48 @@ func TestTextRepeat(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// № 037 @D11.15.7.
+func TestTextSlug(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "src", `SELECT 120 AS id, * FROM (VALUES
+ ('Щука и ёж!'), ('Отчёт за 2026'), ('--API__ 🐟 / №42!'), ('aЬЪБ--東京-z'),
+ ('А Б В Г Д Е Ё Ж З И Й К Л М Н О П Р С Т У Ф Х Ц Ч Ш Щ Ы Э Ю Я'),
+ ('!!!'), (''), (NULL)) t(code)`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.text.slug", Column: "code"}
+	out, err := s.TransformString(ctx, "slug", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{
+		{int64(120), "shchuka-i-ezh"},
+		{int64(120), "otchet-za-2026"},
+		{int64(120), "api-42"},
+		{int64(120), "ab-z"},
+		{
+			int64(120),
+			"a-b-v-g-d-e-e-zh-z-i-y-k-l-m-n-o-p-r-s-t-u-f-kh-ts-ch-sh-shch-y-e-yu-ya",
+		},
+		{int64(120), ""},
+		{int64(120), ""},
+		{int64(120), nil},
+	}, out.Rows)
+
+	rule.Column = "id"
+	out, err = s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "120", out.Rows[0][0])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

@@ -170,6 +170,8 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 
 	case "xf.text.reverse":
 		return "reverse(" + value + ")", nil
+	case "xf.text.slug":
+		return slugSQL(value), nil
 	case "xf.trim":
 		return "trim(" + value + ")", nil
 	case "xf.case":
@@ -195,6 +197,25 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	}
 
 	return "", nil
+}
+
+func slugSQL(value string) string {
+	// translate удаляет последние ь и ъ, а сочетания букв требуют replace.
+	expr := "translate(lower(" + value + "), 'абвгдеёзийклмнопрстуфыэьъ', 'abvgdeeziyklmnoprstufye')"
+	for _, pair := range [][2]string{
+		{"ж", "zh"},
+		{"х", "kh"},
+		{"ц", "ts"},
+		{"ч", "ch"},
+		{"ш", "sh"},
+		{"щ", "shch"},
+		{"ю", "yu"},
+		{"я", "ya"},
+	} {
+		expr = "replace(" + expr + ", '" + pair[0] + "', '" + pair[1] + "')"
+	}
+
+	return "trim(regexp_replace(" + expr + ", '[^a-z0-9]+', '-', 'g'), '-')"
 }
 
 func (rule StringRule) substring(value string) (string, []driver.NamedValue) {
