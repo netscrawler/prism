@@ -1,4 +1,4 @@
-// Package dataset проверяет зависимости между наборами данных.
+// Package dataset проверяет зависимости и привязки наборов данных.
 package dataset
 
 import (
