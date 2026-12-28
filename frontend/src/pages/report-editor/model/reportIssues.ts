@@ -97,6 +97,18 @@ export function unchangedIssues(original: string, current: string, issues: Field
       return false;
     const column = /^(.*\/properties\/aggregations\/\d+)\/column$/.exec(pointer);
     if (column && !unchanged(column[1] + '/func')) return false;
+    const selection = /\/properties\/tables(?:\/(\d+))?$/.exec(pointer);
+    if (selection) {
+      if (!unchanged(owner[0] + '/inputs')) return false;
+      if (code === 'unknown_table' && tableSourceChanged(owner[0], pointer)) return false;
+      if (code === 'duplicate_reference') {
+        const tables = atPointer(after, owner[0] + '/properties/tables')?.children ?? [];
+        for (let i = 0; i < tables.length && i <= Number(selection[1]); i++) {
+          const table = owner[0] + '/properties/tables/' + i;
+          if (!unchanged(table) || tableSourceChanged(owner[0], table)) return false;
+        }
+      }
+    }
     if (/\/properties\/(left|right)_table$/.test(pointer)) {
       if (!unchanged(owner[0] + '/inputs')) return false;
       if (

@@ -164,6 +164,10 @@ const (
 	componentLookup    = "xf.lookup"
 	componentSemi      = "xf.semi"
 	componentAnti      = "xf.anti"
+	componentUnion     = "xf.union"
+	componentUnionAll  = "xf.unionall"
+	componentIntersect = "xf.intersect"
+	componentExcept    = "xf.except"
 	componentSort      = "xf.sort"
 	componentTopN      = "xf.topn"
 	componentSkip      = "xf.skip"
@@ -226,6 +230,10 @@ func New(
 		componentLookup:    executeJoin,
 		componentSemi:      executeJoin,
 		componentAnti:      executeJoin,
+		componentUnion:     executeSet,
+		componentUnionAll:  executeSet,
+		componentIntersect: executeSet,
+		componentExcept:    executeSet,
 		componentSort:      executeColumns,
 		componentTopN:      executeColumns,
 		componentSkip:      executeColumns,

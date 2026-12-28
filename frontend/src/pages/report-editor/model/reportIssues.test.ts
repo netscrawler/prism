@@ -191,3 +191,57 @@ it('@D11.05 № 037 · ошибка стороны зависит от имён 
     errors,
   );
 });
+
+it('@D11.06 № 037 · исправление порядка и источников снимает связанные ошибки таблиц', () => {
+  const snapshot = (name: string, output: string, inputs = ['a', 'b']) =>
+    JSON.stringify({
+      nodes: [
+        {
+          id: 'a',
+          component: 'xf.lua',
+          properties: { outputs: [{ name: 'one' }, { name: 'two' }] },
+        },
+        { id: 'b', component: 'src.postgres', output },
+        { id: 'set', component: 'xf.except', inputs, properties: { tables: [name, 'two'] } },
+      ],
+    });
+  const errors = [
+    { path: '/dsl/nodes/2/properties/tables/1', code: 'duplicate_reference' },
+    { path: '/dsl/nodes/2/properties/match_by', code: 'invalid_schema' },
+  ];
+  const original = snapshot('one', 'three');
+  expect(reportIssues(original, errors).map((issue) => issue.label)).toEqual([
+    'Узел set · Таблица 2',
+    'Узел set · Сопоставление столбцов',
+  ]);
+  expect(unchangedIssues(original, snapshot('three', 'three'), errors)).toEqual([errors[1]]);
+  const unknown = [{ path: '/nodes/2/properties/tables/0', code: 'unknown_table' }];
+  expect(unchangedIssues(snapshot('three', 'other'), snapshot('three', 'three'), unknown)).toEqual(
+    [],
+  );
+  const count = [{ path: '/nodes/2/properties/tables', code: 'input_count' }];
+  expect(unchangedIssues(snapshot('one', 'three', ['a']), original, count)).toEqual([]);
+});
+
+it('@D11.06 · замена третьей таблицы не исправляет совпадение первых двух источников', () => {
+  const snapshot = (last: string) =>
+    JSON.stringify({
+      nodes: [
+        {
+          id: 'a',
+          component: 'xf.lua',
+          properties: { outputs: [{ name: 'one' }, { name: 'two' }] },
+        },
+        { id: 'b' },
+        { id: 'c' },
+        {
+          id: 'set',
+          component: 'xf.except',
+          inputs: ['a', 'b', 'c'],
+          properties: { tables: ['one', 'two', last] },
+        },
+      ],
+    });
+  const errors = [{ path: '/dsl/nodes/3/properties/tables/1', code: 'duplicate_reference' }];
+  expect(unchangedIssues(snapshot('b'), snapshot('c'), errors)).toEqual(errors);
+});

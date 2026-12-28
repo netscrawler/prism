@@ -139,7 +139,7 @@ func TestJoinErrors(t *testing.T) {
 	}
 }
 
-func TestJoinRequiresDifferentProducers(t *testing.T) {
+func TestTablesRequireDifferentProducers(t *testing.T) {
 	t.Parallel()
 
 	snap := fieldSnapshot(
@@ -173,4 +173,10 @@ func TestJoinRequiresDifferentProducers(t *testing.T) {
 
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, "invalid_join_inputs", failure.Code)
+
+	snap.DSL.Nodes[3].Component = "xf.union"
+	snap.DSL.Nodes[3].Properties = []byte(`{"tables":["a","b"]}`)
+	_, err = checkRunner(t).Run(t.Context(), snap)
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "invalid_set_inputs", failure.Code)
 }

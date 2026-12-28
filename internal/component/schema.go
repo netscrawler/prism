@@ -290,6 +290,22 @@ func groupBySchema() map[string]any {
 	}, tableKey, "aggregations")
 }
 
+func setOperationSchema() map[string]any {
+	tables := array(nonEmptyString())
+
+	tables["minItems"] = 2
+	tables["maxItems"] = 3
+	tables["uniqueItems"] = true
+
+	return object(map[string]any{
+		"tables": tables,
+		"match_by": map[string]any{
+			schemaEnum:    []string{name, "position"},
+			schemaDefault: name,
+		},
+	}, "tables")
+}
+
 func joinSchema(selectType bool) map[string]any {
 	keys := array(object(map[string]any{
 		leftKey: nonEmptyString(), rightKey: nonEmptyString(),

@@ -31,8 +31,16 @@ export const comparisons = {
 
 export const joins = new Set(['xf.join', 'xf.lookup', 'xf.semi', 'xf.anti']);
 
+export const setOperations: Record<string, string> = {
+  'xf.union': 'Объединить строки без повторов.',
+  'xf.unionall': 'Объединить строки с повторами в порядке таблиц.',
+  'xf.intersect': 'Оставить строки, которые есть во всех таблицах, без повторов.',
+  'xf.except': 'Оставить строки первой таблицы, которых нет в остальных, без повторов.',
+};
+
 export const fieldLists = new Set([
   ...joins,
+  ...Object.keys(setOperations),
   'xf.project',
   'xf.dropcol',
   'xf.reorder',

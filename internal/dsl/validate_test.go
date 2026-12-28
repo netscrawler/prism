@@ -766,3 +766,76 @@ func TestJoinInputs(t *testing.T) {
 		require.True(t, result.Valid, result.Fields)
 	}
 }
+
+// № 037 @D11.06.
+func TestSetOperationInputs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"regions"},{"name":"codes"}]}}`
+		lua      = `{"id":"b","component":"xf.lua","inputs":["a"],"properties":{"script":"return {}"}}`
+		node     = `{"id":"pick","component":"xf.except","inputs":["b","orders","a"],"properties":{"tables":["codes","orders","other"],"match_by":"position"}}`
+	)
+
+	for _, tc := range []struct{ old, replacement, want string }{
+		{"xf.except", "xf.union", ""},
+		{"xf.except", "xf.unionall", ""},
+		{"xf.except", "xf.intersect", ""},
+		{`["b","orders","a"]`, `["orders","a","b"]`, ""},
+		{`,"match_by":"position"`, "", ""},
+		{`"orders","a"]`, `"a"]`, "properties/tables input_count"},
+		{`["b","orders","a"]`, `["b"]`, "inputs input_count"},
+		{`["b","orders","a"]`, `["b","a","orders","missing"]`, "inputs input_count"},
+		{`["codes","orders","other"]`, `["codes"]`, "properties/tables invalid_schema"},
+		{`"other"]`, `"other","fourth"]`, "properties/tables invalid_schema"},
+		{`,"other"]`, `]`, "properties/tables input_count"},
+		{"other", "codes", "properties/tables/2 duplicate_reference"},
+		{"other", "regions", "properties/tables/2 duplicate_reference"},
+		{"codes", "other2", "properties/tables/2 duplicate_reference"},
+		{"position", "invalid", "properties/match_by invalid_schema"},
+	} {
+		pick := strings.Replace(node, tc.old, tc.replacement, 1)
+		raw := reportDocument(
+			sourceNode,
+			declared,
+			lua,
+			pick,
+			sinkNode("pick", "pick"),
+		)
+		_, full := dsl.Validate(raw, dsl.ValidationContext{})
+		projected, _, _ := dsl.PreviewBranch(raw, "pick")
+		_, branch := dsl.ValidateBranch(projected)
+
+		for _, result := range []dsl.ValidationResult{full, branch} {
+			if tc.want == "" {
+				require.True(t, result.Valid, result.Fields)
+
+				continue
+			}
+
+			require.Equal(
+				t,
+				[]string{"/nodes/3/" + tc.want},
+				fieldKeys(result.Fields),
+				pick,
+			)
+		}
+	}
+
+	pick := strings.Replace(node, `"b","orders"`, `"orders"`, 1)
+
+	pick = strings.Replace(pick, `,"other"]`, `]`, 1)
+
+	raw := reportDocument(sourceNode, declared, pick, sinkNode("pick", "pick"))
+	_, result := dsl.Validate(raw, dsl.ValidationContext{})
+	require.True(t, result.Valid, result.Fields)
+
+	pick = strings.Replace(pick, "codes", "missing", 1)
+	raw = reportDocument(sourceNode, declared, pick, sinkNode("pick", "pick"))
+	_, result = dsl.Validate(raw, dsl.ValidationContext{})
+	require.Equal(
+		t,
+		[]string{"/nodes/2/properties/tables/0 unknown_table"},
+		fieldKeys(result.Fields),
+	)
+}

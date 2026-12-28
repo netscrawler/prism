@@ -334,6 +334,9 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	case "xf.join", "xf.lookup", "xf.semi", "xf.anti":
 		g.checkJoin(index, path.AppendToken(propertiesKey))
 
+	case "xf.union", "xf.unionall", "xf.intersect", "xf.except":
+		g.checkSetTables(index, path.AppendToken(propertiesKey))
+
 	case "xf.project",
 		"xf.dropcol",
 		"xf.reorder",
@@ -413,36 +416,80 @@ func (g *graph) checkJoin(index int, path jsontext.Pointer) {
 
 	g.checkFieldNames(path.AppendToken("keys"), props.Keys, "left", "right")
 
-	has := func(input int, name string) bool {
+	g.checkInputTables(index, []tableOutput{
+		{name: props.Left, path: path.AppendToken("left_table")},
+		{name: props.Right, path: path.AppendToken("right_table")},
+	})
+}
+
+func (g *graph) checkSetTables(index int, path jsontext.Pointer) {
+	var props struct {
+		Tables []string `json:"tables"`
+	}
+
+	path = path.AppendToken("tables")
+	if err := json.Unmarshal(g.nodes[index].Properties, &props); err != nil ||
+		len(props.Tables) != len(g.inputs[index]) {
+		g.issues = addIssue(
+			g.issues,
+			path,
+			"input_count",
+			"Выберите по одной таблице от каждого входного узла.",
+		)
+
+		return
+	}
+
+	tables := make([]tableOutput, len(props.Tables))
+	for i, name := range props.Tables {
+		tables[i] = tableOutput{
+			name: name,
+			path: path.AppendToken(strconv.Itoa(i)),
+		}
+	}
+
+	g.checkInputTables(index, tables)
+}
+
+func (g *graph) checkInputTables(index int, tables []tableOutput) {
+	owners := make(map[string]int)
+	dynamic := 0
+
+	for _, input := range g.inputs[index] {
 		if g.definitions[input].Outputs < 0 && g.outputs[input] == nil {
-			// Необъявленный выход Lua может дать только свободное имя.
-			return !slices.Contains(g.tables[index], name)
+			dynamic++
 		}
 
-		return slices.ContainsFunc(
-			g.outputs[input],
-			func(out tableOutput) bool {
-				return out.name == name
-			},
-		)
+		for _, out := range g.outputs[input] {
+			owners[out.name] = input
+		}
 	}
-	a, b := g.inputs[index][0], g.inputs[index][1]
-	leftA, leftB := has(a, props.Left), has(b, props.Left)
-	rightA, rightB := has(a, props.Right), has(b, props.Right)
-	differentInputs := leftA && rightB || leftB && rightA
 
-	switch {
-	case !leftA && !leftB:
-		g.issues = addIssue(g.issues, path.AppendToken("left_table"),
-			"unknown_table", "У входных узлов нет такой таблицы.")
+	used := make(map[int]bool)
+	unbound := make(map[string]bool)
 
-	case !rightA && !rightB:
-		g.issues = addIssue(g.issues, path.AppendToken("right_table"),
-			"unknown_table", "У входных узлов нет такой таблицы.")
+	for _, selected := range tables {
+		input, known := owners[selected.name]
+		// Только узлы Lua без объявления выходов могут дать неизвестные имена.
+		switch {
+		case !known && dynamic == 0:
+			g.issues = addIssue(g.issues, selected.path,
+				"unknown_table", "У входных узлов нет такой таблицы.")
 
-	case props.Left == props.Right || !differentInputs:
-		g.issues = addIssue(g.issues, path.AppendToken("right_table"),
-			"duplicate_reference", "Выберите таблицы разных входных узлов.")
+			return
+
+		case known && !used[input]:
+			used[input] = true
+
+		case !known && !unbound[selected.name] && len(unbound) < dynamic:
+			unbound[selected.name] = true
+
+		default:
+			g.issues = addIssue(g.issues, selected.path,
+				"duplicate_reference", "Выберите таблицы разных входных узлов.")
+
+			return
+		}
 	}
 }
 

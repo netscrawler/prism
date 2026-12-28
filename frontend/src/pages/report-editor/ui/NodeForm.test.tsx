@@ -479,3 +479,21 @@ it('@D11.05 № 037 · без схемы сохраняет ручной вво�
   expect(html).toMatch(/value="id".*value="key"/);
   expect(html).not.toContain('<option value="amount"');
 });
+
+it.each(['xf.union', 'xf.unionall', 'xf.intersect', 'xf.except'])(
+  '@D11.06 № 037 · %s сохраняет порядок, предлагает входы и допускает ручной ввод',
+  (name) => {
+    const html = renderColumn(name, {
+      tables: ['manual', 'orders', 'other'],
+      match_by: 'position',
+    });
+    expect(html).toMatch(/name="\/properties\/tables\/0".*value="manual"/);
+    expect(html).toContain('<option value="orders"');
+    expect(html).toContain('value="position" selected=""');
+    expect(html).toContain('aria-label="Таблица 3"');
+    expect(html).toContain('data-field="/properties/tables"');
+    const bad = renderColumn(name, { tables: ['x', 'x'], match_by: 'other' });
+    expect(bad).toContain('Укажите каждую таблицу один раз.');
+    expect(bad).toContain('other · недоступно');
+  },
+);

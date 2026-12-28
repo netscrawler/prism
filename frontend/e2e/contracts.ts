@@ -14,6 +14,10 @@ const fieldList = {
   table: { ...string, minLength: 1 },
   fields: { ...names, minItems: 1 },
 };
+const setOperation = {
+  tables: { ...names, minItems: 2, maxItems: 3 },
+  match_by: { enum: ['name', 'position'], default: 'name' },
+};
 const join = {
   left_table: fieldList.table,
   right_table: fieldList.table,
@@ -129,6 +133,10 @@ const properties: Record<string, object> = {
   'xf.lookup': join,
   'xf.semi': join,
   'xf.anti': join,
+  'xf.union': setOperation,
+  'xf.unionall': setOperation,
+  'xf.intersect': setOperation,
+  'xf.except': setOperation,
   'xf.count': { table: fieldList.table },
   'xf.groupby': {
     table: fieldList.table,
@@ -378,6 +386,7 @@ const layoutDefinitions = {
   },
 };
 export const catalog = Object.entries(properties).map(([name, fields]) => {
+  const isSet = 'match_by' in fields;
   const isJoin = 'left_table' in fields;
   const isFieldList = 'table' in fields;
   const source = name.startsWith('src.');
@@ -400,7 +409,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
         : {
             ...object(fields),
             ...(name === 'xf.addcol' && { $defs: expressionDefs }),
-            ...((isFieldList || isJoin) && {
+            ...((isFieldList || isJoin || isSet) && {
               required: Object.keys(fields).filter(
                 (key) =>
                   name === 'xf.sort' ||
@@ -410,6 +419,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                     'rounding',
                     'mode',
                     'match',
+                    'match_by',
                     'columns',
                     'order_by',
                     'group_by',
@@ -417,9 +427,10 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
               ),
             }),
           },
-    inputs: isJoin
-      ? { min: 2, max: 2, ordered: false }
-      : { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
+    inputs:
+      isJoin || isSet
+        ? { min: 2, max: isSet ? 3 : 2, ordered: false }
+        : { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
     outputs: {
       count: source || (kind === 'transform' && name !== 'xf.lua') ? 1 : name === 'xf.lua' ? -1 : 0,
     },

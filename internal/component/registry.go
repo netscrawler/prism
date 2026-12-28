@@ -276,6 +276,23 @@ var definitions = map[string]Def{
 		"xf.anti", "Исключить совпадения",
 		"Оставляет строки слева, для которых нет совпадения справа.",
 	),
+	"xf.union": setOperation(
+		"xf.union", "Объединить без повторов",
+		"Собирает строки всех таблиц, оставляя первое вхождение каждой строки.",
+	),
+	"xf.unionall": setOperation(
+		"xf.unionall", "Объединить с повторами",
+		"Собирает все строки в указанном порядке таблиц.",
+	),
+	"xf.intersect": setOperation(
+		"xf.intersect", "Оставить общие строки",
+		"Оставляет по одному экземпляру строк, которые есть во всех таблицах.",
+	),
+	"xf.except": setOperation(
+		"xf.except",
+		"Вычесть строки",
+		"Оставляет без повторов строки первой таблицы, которых нет в остальных.",
+	),
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,
@@ -338,6 +355,18 @@ func fieldList(name, title, description string) Def {
 	return Def{
 		Name: name, Kind: Transform, Title: title, Description: description,
 		Schema: fieldListSchema, Inputs: InputRule{Min: 1, Max: 1}, Outputs: 1,
+	}
+}
+
+func setOperation(name, title, description string) Def {
+	return Def{
+		Name:        name,
+		Kind:        Transform,
+		Title:       title,
+		Description: description,
+		Schema:      setOperationSchema,
+		Inputs:      InputRule{Min: 2, Max: 3},
+		Outputs:     1,
 	}
 }
 

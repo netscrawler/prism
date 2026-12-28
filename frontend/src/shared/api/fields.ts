@@ -61,6 +61,8 @@ const labels: Record<string, string> = {
   left_table: 'Левая таблица',
   right_table: 'Правая таблица',
   join_type: 'Вид соединения',
+  tables: 'Входные таблицы',
+  match_by: 'Сопоставление столбцов',
   keys: 'Пары ключей',
   left: 'Левое поле',
   right: 'Правое поле',
@@ -141,6 +143,8 @@ export function fieldLabel(
     };
     return object + ' · ' + (names[part] ?? 'Ключ') + ' ' + (Number(order[1]) + 1);
   }
+  const table = /\/properties\/tables\/(\d+)$/.exec(path);
+  if (table) return object + ' · Таблица ' + (Number(table[1]) + 1);
   const group = /\/properties\/group_by(?:\/(\d+))?$/.exec(path);
   if (group)
     return object + (group[1] ? ' · Ключ ' + (Number(group[1]) + 1) : ' · Ключи группировки');
@@ -284,7 +288,9 @@ const languages: Record<string, string> = {
 export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
-  if (/\/properties\/(left|right)_table$/.test(path)) {
+  if (path.endsWith('/properties/tables'))
+    return 'Укажите по одной таблице от каждого из двух или трёх входов.';
+  if (/\/properties\/(?:(?:left|right)_table|tables\/\d+)$/.test(path)) {
     if (field.code === 'duplicate_reference') return 'Выберите таблицы разных входных узлов.';
     if (field.code === 'invalid_schema' || field.code === 'unknown_table')
       return 'Укажите таблицу входного узла.';
@@ -292,6 +298,8 @@ export function fieldReason(field: FieldError, message: unknown) {
   if (field.code === 'invalid_schema') {
     if (path.endsWith('/properties/keys')) return 'Добавьте хотя бы одну пару полей.';
     if (/\/properties\/keys\/\d+\/(left|right)$/.test(path)) return 'Укажите имя поля.';
+    if (path.endsWith('/properties/match_by'))
+      return 'Выберите сопоставление по имени или позиции.';
     if (path.endsWith('/properties/join_type')) return 'Выберите вид соединения.';
     if (path.endsWith('/properties/aggregations')) return 'Добавьте хотя бы один показатель.';
     if (/\/properties\/aggregations\/\d+\/func$/.test(path)) return 'Выберите функцию.';

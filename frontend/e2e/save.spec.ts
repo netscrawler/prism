@@ -1293,3 +1293,47 @@ for (const component of ['xf.join', 'xf.lookup', 'xf.semi', 'xf.anti']) {
     if (component === 'xf.join') await expect(kind).toHaveValue('full');
   });
 }
+
+for (const component of ['xf.union', 'xf.unionall', 'xf.intersect', 'xf.except']) {
+  test(
+    '@D11.06 № 037 · порядок таблиц и сопоставление после сохранения ' + component,
+    async ({ page }) => {
+      const second = {
+        ...source,
+        id: 'archive',
+        output: 'old',
+        properties: { query: 'select 1 as id, 2 as amount' },
+      };
+      const operation = {
+        id: 'combined',
+        component,
+        inputs: [second.id, source.id],
+        output: 'orders',
+        properties: {},
+      };
+      const { selectOperation, saved } = await fieldOperation(page, operation, second);
+      const first = field(page, 'Таблица 1');
+      const next = field(page, 'Таблица 2');
+      const mode = page.getByRole('combobox', { name: 'Сопоставление столбцов', exact: true });
+      await expect(mode).toHaveValue('name');
+      await first.fill('old');
+      await next.fill('raw');
+      await button(page, 'Переместить таблицу 2 вверх').press('Enter');
+      await expect(button(page, 'Переместить таблицу 1 вверх')).toBeFocused();
+      await button(page, 'Добавить таблицу').press('Enter');
+      await expect(field(page, 'Таблица 3')).toBeFocused();
+      await button(page, 'Удалить таблицу 3').press('Enter');
+      await mode.selectOption('position');
+      await save(page);
+      await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+      expect(saved()).toEqual({
+        ...operation,
+        properties: { tables: ['raw', 'old'], match_by: 'position' },
+      });
+      await selectOperation();
+      await expect(first).toHaveValue('raw');
+      await expect(next).toHaveValue('old');
+      await expect(mode).toHaveValue('position');
+    },
+  );
+}

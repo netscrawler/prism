@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 31)
+	require.Len(t, definitions, 35)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -565,6 +565,36 @@ func TestJoinComponents(t *testing.T) {
 		for _, kind := range []string{"inner", "left", "right", "full"} {
 			props["join_type"] = kind
 			require.Equal(t, name == "xf.join", schema.Validate(props) == nil)
+		}
+	}
+}
+
+// № 037 @D11.06.
+func TestSetOperations(t *testing.T) {
+	t.Parallel()
+
+	for name, title := range map[string]string{
+		"xf.union":     "Объединить без повторов",
+		"xf.unionall":  "Объединить с повторами",
+		"xf.intersect": "Оставить общие строки",
+		"xf.except":    "Вычесть строки",
+	} {
+		def, ok := component.Lookup(name)
+		require.True(t, ok, name)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, title, def.Title)
+		require.Equal(t, component.InputRule{Min: 2, Max: 3}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		props := map[string]any{"tables": []any{"b", "a"}}
+		require.NoError(t, schema.Validate(props))
+
+		props["tables"] = []any{"c", "a", "b"}
+		for _, mode := range []string{"name", "position"} {
+			props["match_by"] = mode
+			require.NoError(t, schema.Validate(props))
 		}
 	}
 }

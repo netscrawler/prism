@@ -7,6 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 test.beforeEach(mockLuaAnalysis);
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const setOperation = { tables: ['orders', 'archive'], match_by: 'name' };
 const join = {
   left_table: 'orders',
   right_table: 'clients',
@@ -47,6 +48,10 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.lookup': join,
   'xf.semi': join,
   'xf.anti': join,
+  'xf.union': setOperation,
+  'xf.unionall': setOperation,
+  'xf.intersect': setOperation,
+  'xf.except': setOperation,
   'xf.count': { table: 'orders' },
   'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
   'xf.topn': { table: 'orders', count: 10 },
@@ -201,6 +206,7 @@ test('@F21 @R03 создание из каталога, доступность �
     ).click();
     if (component.kind === 'source') await expect(field('Подключение')).toHaveValue(choice);
     const form = page.getByRole('region', { name: 'Свойства компонента' });
+    const tables = ['Таблица 1', 'Таблица 2', 'Выходная таблица'];
     const sides = ['Левая таблица', 'Правая таблица', 'Выходная таблица'];
     const expected: Record<string, string[]> = {
       'src.http': [
@@ -228,6 +234,10 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.lookup': sides,
       'xf.semi': sides,
       'xf.anti': sides,
+      'xf.union': tables,
+      'xf.unionall': tables,
+      'xf.intersect': tables,
+      'xf.except': tables,
       'xf.count': ['Входная таблица', 'Выходная таблица'],
       'xf.sort': ['Входная таблица', 'Выходная таблица'],
       'xf.topn': ['Входная таблица', 'Количество строк', 'Выходная таблица'],

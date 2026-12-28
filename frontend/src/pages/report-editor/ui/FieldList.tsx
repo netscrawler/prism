@@ -5,7 +5,7 @@ import { Aggregations } from './Aggregations';
 import { RowOrder } from './RowOrder';
 import { FilterConditions } from './FilterConditions';
 import { Join } from './Join';
-import { comparisons, joins, type context } from '../model/components';
+import { comparisons, joins, setOperations, type context } from '../model/components';
 import { NewColumn } from './NewColumn';
 import { CastRules } from './CastRules';
 import { RenamePairs } from './RenamePairs';
@@ -13,6 +13,7 @@ import { orderActions, removeAction } from './listActions';
 import styles from './NodeForm.module.css';
 
 const lists = {
+  tables: { title: 'Входные таблицы', item: 'Таблица' },
   fields: { title: 'Поля', item: 'Поле' },
   group_by: { title: 'Ключи группировки', item: 'Ключ' },
   columns: { title: 'Ключевые поля', item: 'Ключевое поле' },
@@ -31,6 +32,51 @@ export function FieldList(props: FieldListProps) {
   const tables = useId();
   const columns = useId();
   if (joins.has(component)) return <Join {...props} />;
+  const tableOptions = (
+    <datalist id={tables}>
+      {inputs.tables.map((name) => (
+        <option key={name} value={name} />
+      ))}
+    </datalist>
+  );
+  if (Object.hasOwn(setOperations, component)) {
+    const match = String(properties.match_by ?? 'name');
+    const union = component === 'xf.union' || component === 'xf.unionall';
+    return (
+      <>
+        <p className={styles.help}>
+          {setOperations[component]} Укажите по одной таблице от каждого из двух или трёх входов.
+        </p>
+        {tableOptions}
+        <Names property="tables" columns={tables} properties={properties} onChange={onChange} />
+        <label>
+          Сопоставление столбцов
+          <select
+            name="/properties/match_by"
+            value={match}
+            onChange={(e) => onChange('match_by', e.target.value)}
+          >
+            {match !== 'name' && match !== 'position' && (
+              <option disabled value={match}>
+                {match} · недоступно
+              </option>
+            )}
+            <option value="name">По имени</option>
+            <option value="position">По позиции</option>
+          </select>
+        </label>
+        <p className={styles.help}>
+          Нужны одинаковые скалярные типы DuckDB. Списки не поддерживаются.{' '}
+          {match === 'position' &&
+            'Число столбцов должно совпадать. Имена берутся из первой таблицы.'}
+          {match === 'name' &&
+            (union
+              ? 'В результат войдут все столбцы. Пропуски заполнятся NULL.'
+              : 'Используются столбцы первой таблицы. Пропуски заполнятся NULL, лишние столбцы недопустимы.')}
+        </p>
+      </>
+    );
+  }
   const table = String(properties.table ?? '');
   const known = inputs.fieldsByTable.get(table) ?? [];
 
@@ -55,11 +101,7 @@ export function FieldList(props: FieldListProps) {
           onChange={(e) => onChange('table', e.target.value)}
         />
       </label>
-      <datalist id={tables}>
-        {inputs.tables.map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
+      {tableOptions}
       <datalist id={columns}>
         {Array.from(new Set(known)).map((name) => (
           <option key={name} value={name} />
@@ -178,7 +220,10 @@ function Names({
 }: ListProps & { property?: keyof typeof lists }) {
   const { title, item } = lists[property];
   const path = '/properties/' + property;
-  const fields = (properties[property] ?? []) as string[];
+  const tables = property === 'tables';
+  const action = tables ? 'таблицу' : item.toLowerCase();
+  const fields = (properties[property] ?? (tables ? ['', ''] : [])) as string[];
+  const names = tables ? fields.filter(Boolean) : fields;
   const id = useId();
   function add() {
     flushSync(() => onChange(property, [...fields, '']));
@@ -189,7 +234,7 @@ function Names({
     <>
       <h3>{title}</h3>
       {fields.map((field, index) => {
-        const label = item.toLowerCase() + ' ' + (index + 1);
+        const label = action + ' ' + (index + 1);
         const order = orderActions(path, index, fields.length, (delta) => {
           const next = fields.slice();
           next.splice(index, 1);
@@ -204,6 +249,8 @@ function Names({
               required
               aria-label={item + ' ' + (index + 1)}
               list={columns}
+              data-field={tables && index === 0 ? path : undefined}
+              placeholder={tables ? 'Таблица ' + (index + 1) : undefined}
               value={field}
               onChange={(e) =>
                 onChange(
@@ -232,12 +279,19 @@ function Names({
           </div>
         );
       })}
-      {new Set(fields).size !== fields.length && (
-        <p className={styles.error}>Укажите каждое поле один раз.</p>
+      {new Set(names).size !== names.length && (
+        <p className={styles.error}>
+          {tables ? 'Укажите каждую таблицу один раз.' : 'Укажите каждое поле один раз.'}
+        </p>
       )}
-      <button id={'add-' + path} data-field={path} onClick={add}>
+      <button
+        disabled={tables && fields.length >= 3}
+        id={'add-' + path}
+        data-field={path}
+        onClick={add}
+      >
         <Plus size={14} />
-        Добавить {item.toLowerCase()}
+        Добавить {action}
       </button>
     </>
   );
