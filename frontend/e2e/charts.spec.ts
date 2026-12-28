@@ -1,3 +1,4 @@
+import { chartNames } from '../src/pages/report-editor/model/layout/chart';
 import { accountAction } from './account-menu';
 import { expect, test, type Page } from '@playwright/test';
 import charts from '../../internal/export/layout/testdata/valid/charts.json' with { type: 'json' };
@@ -51,7 +52,8 @@ test('@F25 собрать 14 видов по контрольному макет
         page.getByLabel(label, { exact: true }).last().fill(String(value));
       await button(page, new RegExp('^Блок ' + chart.id + ' ·')).click();
       await choose('Входная таблица', chart.table);
-      await choose('Вид графика', chart.kind);
+      await page.getByRole('combobox', { name: 'Вид графика', exact: true }).click();
+      await page.getByRole('option', { name: chartNames[chart.kind], exact: true }).click();
       if (chart.kind === 'area') await choose('Способ задания серий', 'split_by');
       for (const [key, label] of Object.entries(bindings)) {
         const value = chart[key as keyof typeof chart];
@@ -65,13 +67,19 @@ test('@F25 собрать 14 видов по контрольному макет
             await choose('Вид серии', item.as);
             await choose('Ось серии', item.axis);
           }
-          if ('color' in item) await choose('Цвет серии', item.color);
+          if ('color' in item) {
+            await page.getByRole('combobox', { name: 'Цвет серии', exact: true }).last().click();
+            await page.getByRole('option', { name: 'Синий', exact: true }).click();
+          }
         }
       if ('thresholds' in chart)
         for (const t of chart.thresholds ?? []) {
           await button(page, 'Добавить порог').click();
           await fill('До значения', t.to);
-          await choose('Цвет порога', t.color);
+          await page.getByRole('combobox', { name: 'Цвет порога', exact: true }).last().click();
+          await page
+            .getByRole('option', { name: t.color === 'amber' ? 'Янтарный' : 'Синий', exact: true })
+            .click();
         }
       if (chart.kind === 'line') {
         await choose('Поле формата', 'revenue');
@@ -80,7 +88,9 @@ test('@F25 собрать 14 видов по контрольному макет
         await choose('Поле формата', 'revenue');
         await expect(button(page, 'Добавить формат')).toBeDisabled();
         await accountAction(page, 'Светлая');
-        await expect(page.getByLabel('Цвет серии')).toHaveValue('blue');
+        await expect(page.getByRole('combobox', { name: 'Цвет серии', exact: true })).toHaveValue(
+          'Синий',
+        );
       }
       if ('legend' in chart && chart.legend) await choose('Легенда', chart.legend);
       if ('height' in chart && chart.height) await choose('Высота', chart.height);
@@ -106,16 +116,18 @@ test('@F25 смена вида с потерей осей — отмена и п
   const kind = page.getByRole('combobox', { name: 'Вид графика', exact: true });
   const axes = page.getByRole('combobox', { name: 'Ось серии', exact: true });
   await expect(axes.last()).toHaveValue('right');
-  await kind.selectOption('line');
+  await kind.click();
+  await page.getByRole('option', { name: 'Линейный', exact: true }).click();
   await button(page, 'Отмена').click();
-  await expect(kind).toHaveValue('combo');
-  await kind.selectOption('line');
+  await expect(kind).toHaveValue('Комбинированный');
+  await kind.click();
+  await page.getByRole('option', { name: 'Линейный', exact: true }).click();
   await button(page, 'Сменить').click();
-  await expect(kind).toHaveValue('line');
+  await expect(kind).toHaveValue('Линейный');
   await button(page, 'Отменить').click();
   await expect(axes.last()).toHaveValue('right');
   await button(page, 'Повторить').click();
-  await expect(kind).toHaveValue('line');
+  await expect(kind).toHaveValue('Линейный');
   await button(page, 'JSON').click();
   const doc = JSON.parse(await page.getByLabel('JSON отчёта').inputValue());
   expect(doc.nodes.at(-1).properties.layout.rows[1].blocks[1]).toEqual({
@@ -130,7 +142,7 @@ test('@F25 смена вида с потерей осей — отмена и п
   });
   await button(page, 'Макет').click();
   await button(page, /^Блок combo ·/).click();
-  await expect(kind).toHaveValue('line');
+  await expect(kind).toHaveValue('Линейный');
 });
 test('@F25 все вкладки влияют на совместимость вывода', async ({ page }) => {
   const tab = (id: string, type: string) => ({
@@ -248,7 +260,8 @@ for (const bindings of [{}, { x: 'day', series: [{ field: 'orders' }] }])
         .getByText('Выберите вид графика', { exact: true });
       await expect(hint).toBeInViewport();
       await expect(page.getByLabel('Выход отчёта')).toHaveValue('output');
-      await kind.selectOption('line');
+      await kind.click();
+      await page.getByRole('option', { name: 'Линейный', exact: true }).click();
       await button(page, 'Проверить').click();
       await expect(page.getByText('Проверка пройдена')).toBeVisible();
       await expect(issue).toHaveCount(0);
@@ -364,3 +377,89 @@ test('@D06 № 115 перестановка серии и порога не пе
     await expect(page.getByLabel(field, { exact: true }).first()).toHaveValue(value);
   }
 });
+
+test('@E04 №030 миниатюры 14 видов и выбор с клавиатуры', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок line ·/).click();
+  const kind = page.getByRole('combobox', { name: 'Вид графика' });
+  await kind.press('ArrowDown');
+  const options = page.getByRole('listbox').getByRole('option');
+  await expect(options.locator('svg[aria-hidden=true]')).toHaveCount(14);
+  await expect(kind).toHaveAttribute('aria-expanded', 'true');
+  await expect(options.nth(3)).toBeInViewport({ ratio: 1 });
+  expect(await options.allTextContents()).toEqual(Array(14).fill(expect.stringMatching(/[А-Я]/)));
+  await kind.press('ArrowDown');
+  await kind.press('Escape');
+  await expect(kind).toHaveValue('Линейный');
+  await kind.press('Space');
+  await expect(options.first()).toHaveAttribute('id', /.+/);
+  await expect(kind).toHaveAttribute(
+    'aria-activedescendant',
+    (await options.first().getAttribute('id'))!,
+  );
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await kind.press('ArrowDown');
+  await kind.press('Enter');
+  await expect(kind).toHaveValue('С областями');
+});
+
+for (const kind of ['line', 'combo']) {
+  test('@E04 №137 Orders · Отгружено · ' + kind, async ({ page }) => {
+    const series =
+      kind === 'combo'
+        ? [
+            { field: 'paid', as: 'bar', axis: 'left' },
+            { field: 'sent', title: 'Отгружено', as: 'line', axis: 'right', color: 'paper' },
+          ]
+        : [{ field: 'paid' }, { field: 'pending' }, { field: 'sent', title: 'Отгружено' }];
+    const chart = {
+      id: 'orders',
+      type: 'chart',
+      w: 12,
+      kind,
+      x: 'day',
+      table: 'data',
+      series,
+      legend: kind === 'combo' ? 'bottom' : 'none',
+    };
+    await open(page, { ...charts, layout: { ...charts.layout, rows: [{ blocks: [chart] }] } });
+    await button(page, /^Блок orders ·/).click();
+    const color = page.getByRole('combobox', { name: 'Цвет серии' }).last();
+    const warning = page.getByRole('status').filter({ hasText: 'Отгружено' });
+    await expect(warning).toContainText(/линия/i);
+    if (kind === 'combo') await expect(warning).toContainText(/легенд/);
+    else await expect(warning).not.toContainText(/легенд/);
+    await accountAction(page, 'Светлая');
+    await expect(warning).toBeVisible();
+    await button(page, 'JSON').click();
+    const read = async () =>
+      JSON.parse(await page.getByLabel('JSON отчёта').inputValue()).nodes.at(-1).properties.layout
+        .rows[0].blocks[0];
+    expect(await read()).toEqual(chart);
+    await button(page, 'Макет').click();
+    await button(page, /^Блок orders ·/).click();
+    await color.click();
+    for (const name of ['Светло-зелёный', 'Светло-серый', 'Белый']) {
+      const sample = page
+        .getByRole('option', { name, exact: true })
+        .locator('[aria-hidden=true]')
+        .first();
+      await expect(sample).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(sample).toHaveCSS('border-top-style', 'solid');
+    }
+    await page.getByRole('option', { name: 'Синий', exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await button(page, 'Отменить').click();
+    await expect(warning).toBeVisible();
+    await button(page, 'Повторить').click();
+    await expect(warning).toHaveCount(0);
+    await button(page, 'JSON').click();
+    expect((await read()).series.at(-1)).toEqual({ ...series.at(-1), color: 'blue' });
+    await button(page, 'Макет').click();
+    await button(page, /^Блок orders ·/).click();
+    await color.click();
+    await page.getByRole('option', { name: 'Из палитры по порядку' }).click();
+    await button(page, 'JSON').click();
+    expect((await read()).series.at(-1)).not.toHaveProperty('color');
+  });
+}

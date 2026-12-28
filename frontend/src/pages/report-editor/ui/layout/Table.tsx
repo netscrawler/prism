@@ -1,3 +1,5 @@
+import { paletteOptions } from './Palette';
+import { VisualChoice } from './VisualChoice';
 import { ColumnField, columnIssue } from './ColumnField';
 import { escapeSegment } from '../reveal';
 import { Trash2 } from 'lucide-react';
@@ -63,7 +65,8 @@ export function Table(props: BlockProps) {
   const [clear, setClear] = useState(false);
   const [field, setField] = useState('');
   const [total, setTotal] = useState('');
-  const colors = (dictionaries.palette ?? []).map((c) => c.name);
+  const { colors: swatches, presets } = paletteOptions(dictionaries);
+  const colors = swatches.map((c) => c.value);
   const table = defs.block?.oneOf?.find((v) => v.then?.properties?.type?.const === 'table')?.then
     ?.properties;
   const operations = table?.totals?.additionalProperties;
@@ -96,16 +99,14 @@ export function Table(props: BlockProps) {
       <>
         {fieldInput('Поле шкалы', [...path, 'field'], scale.field)}
         {scale.stops.map((color, n) => (
-          <label key={n}>
-            Цвет {n + 1}
-            <select
-              name={[...path, 'stops', n].join('/')}
-              value={color}
-              onChange={(e) => set([...path, 'stops', n], e.target.value)}
-            >
-              {options(colors, color)}
-            </select>
-          </label>
+          <VisualChoice
+            key={n}
+            label={'Цвет ' + (n + 1)}
+            name={[...path, 'stops', n].join('/')}
+            value={color}
+            options={swatches}
+            onChange={(value) => set([...path, 'stops', n], value)}
+          />
         ))}
         {scale.stops.length === 2 ? (
           <button
@@ -197,29 +198,22 @@ export function Table(props: BlockProps) {
           value={rule.when ?? ''}
           onChange={(v) => set([...path, 'when'], v, true)}
         />
-        <label>
-          Пресет
-          <select
-            name={[...path, 'style'].join('/')}
-            value={rule.style ?? ''}
-            onChange={(e) => set([...path, 'style'], e.target.value || undefined)}
-          >
-            <option value="">Нет</option>
-            {options(Object.keys(dictionaries.style_presets ?? {}), rule.style)}
-          </select>
-        </label>
+        <VisualChoice
+          label="Пресет"
+          name={[...path, 'style'].join('/')}
+          value={rule.style ?? ''}
+          options={[{ value: '', label: 'Нет' }, ...presets]}
+          onChange={(value) => set([...path, 'style'], value || undefined)}
+        />
         {(['bg', 'fg'] as const).map((key) => (
-          <label key={key}>
-            {key === 'bg' ? 'Фон' : 'Цвет текста'}
-            <select
-              name={[...path, key].join('/')}
-              value={rule[key] ?? ''}
-              onChange={(e) => set([...path, key], e.target.value || undefined)}
-            >
-              <option value="">По умолчанию</option>
-              {options(colors, rule[key])}
-            </select>
-          </label>
+          <VisualChoice
+            key={key}
+            label={key === 'bg' ? 'Фон' : 'Цвет текста'}
+            name={[...path, key].join('/')}
+            value={rule[key] ?? ''}
+            options={[{ value: '', label: 'По умолчанию' }, ...swatches]}
+            onChange={(value) => set([...path, key], value || undefined)}
+          />
         ))}
         {(['bold', 'italic'] as const).map((key) => (
           <label key={key}>
@@ -314,22 +308,20 @@ export function Table(props: BlockProps) {
                 {options(defs.column?.properties?.align?.enum ?? [], column.align)}
               </select>
             </label>
-            <label>
-              Мини-бар
-              <select
-                name={[...path, 'bar', 'color'].join('/')}
-                data-field={[...path, 'bar'].join('/')}
-                value={bar}
-                onChange={(e) => {
-                  const color = e.target.value;
-                  set([...path, 'bar'], !color ? undefined : color === 'auto' ? {} : { color });
-                }}
-              >
-                <option value="">Нет</option>
-                <option value="auto">Авто · числовое поле</option>
-                {options(colors, column.bar?.color)}
-              </select>
-            </label>
+            <VisualChoice
+              label="Мини-бар"
+              name={[...path, 'bar', 'color'].join('/')}
+              field={[...path, 'bar'].join('/')}
+              value={bar}
+              options={[
+                { value: '', label: 'Нет' },
+                { value: 'auto', label: 'Авто · числовое поле' },
+                ...swatches,
+              ]}
+              onChange={(color) =>
+                set([...path, 'bar'], !color ? undefined : color === 'auto' ? {} : { color })
+              }
+            />
             <Format {...props} value={column} path={path} />
           </details>
         );

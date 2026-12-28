@@ -635,7 +635,8 @@ test('@E03 №134, 032, 031 Orders, смена схемы и ручная зам
   await button(page, 'Добавить · График').click();
   const field = (name: string) => page.getByLabel(name, { exact: true });
   await page.getByRole('combobox', { name: 'Входная таблица', exact: true }).selectOption('data');
-  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).selectOption('line');
+  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).click();
+  await page.getByRole('option', { name: 'Линейный', exact: true }).click();
   const x = field('Поле X');
   await x.click();
   const options = page.getByRole('listbox').getByRole('option');
@@ -656,7 +657,8 @@ test('@E03 №134, 032, 031 Orders, смена схемы и ручная зам
   await page
     .getByRole('combobox', { name: 'Входная таблица', exact: true })
     .selectOption('summary');
-  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).selectOption('scatter');
+  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).click();
+  await page.getByRole('option', { name: 'Точечный', exact: true }).click();
   await expect(x).toHaveValue('amount');
   await expect(field('Поле Y')).toHaveValue('count');
   await x.click();
@@ -666,7 +668,8 @@ test('@E03 №134, 032, 031 Orders, смена схемы и ручная зам
   await next;
   await expect(x).toHaveValue('paid');
   await expect(field('Поле Y')).toHaveValue('count');
-  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).selectOption('pie');
+  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).click();
+  await page.getByRole('option', { name: 'Круговой', exact: true }).click();
   await button(page, 'Сменить').click();
   await expect(x).toHaveCount(0);
   await expect(field('Поле Y')).toHaveCount(0);

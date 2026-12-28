@@ -116,7 +116,8 @@ test('@F24 приоритет ячейки и последнего совпад�
       .getByLabel('Условие CEL', { exact: true })
       .last()
       .fill(target === 'row' ? 'row.rate > 0' : 'value > 0');
-    await page.getByLabel('Пресет').last().selectOption('good');
+    await page.getByRole('combobox', { name: 'Пресет', exact: true }).last().click();
+    await page.getByRole('option', { name: 'Успех' }).click();
   }
   await button(page, 'Добавить поле').click();
   await page.getByLabel('Поле ячейки').fill('rate');
@@ -124,7 +125,7 @@ test('@F24 приоритет ячейки и последнего совпад�
   await button(page, 'Правило 2 выше').click();
   await button(page, 'Добавить шкалу').click();
   await page.getByLabel('Поле шкалы').fill('rate');
-  await expect(page.getByLabel('Цвет 3')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Цвет 3', exact: true })).toHaveCount(0);
   await button(page, 'Добавить третий цвет').click();
   await page.getByRole('spinbutton', { name: 'Минимум' }).fill('0');
   expect((await blocks(page))[1].conditional).toEqual([
@@ -166,7 +167,8 @@ test('@F24 столбцы, группировка и итоги сохраняю
   }
   await page.getByLabel('Формат значения').last().selectOption('money');
   await page.getByLabel('Валюта').selectOption('EUR');
-  await page.getByLabel('Мини-бар').last().selectOption('green');
+  await page.getByRole('combobox', { name: 'Мини-бар', exact: true }).last().click();
+  await page.getByRole('option', { name: 'Зелёный', exact: true }).click();
   await button(page, 'Столбец 2 выше').click();
   await button(page, 'Добавить сортировку').click();
   await page.getByLabel('Поле сортировки').fill('amount');
@@ -326,4 +328,25 @@ test('@E03 № 032 замена привязки, отдельный вход м
     'aria-invalid',
     'true',
   );
+});
+
+test('@E04 №137 образцы пресетов таблицы', async ({ page }) => {
+  await open(page);
+  await button(page, /^Блок data ·/).click();
+  await button(page, 'Добавить правило').click();
+  const preset = page.getByRole('combobox', { name: 'Пресет' });
+  await preset.press('ArrowDown');
+  for (const [name, bg] of [
+    ['Успех', 'rgb(230, 244, 234)'],
+    ['Ошибка', 'rgb(253, 236, 234)'],
+    ['Приглушённый', 'rgb(241, 243, 245)'],
+  ] as const) {
+    await expect(page.getByRole('option', { name, exact: true }).getByText('Аа')).toHaveCSS(
+      'background-color',
+      bg,
+    );
+  }
+  await preset.press('ArrowUp');
+  await preset.press('Enter');
+  expect((await blocks(page))[1].conditional[0].style).toBe('muted');
 });

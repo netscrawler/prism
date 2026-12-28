@@ -1,6 +1,10 @@
+import { paletteOptions, lowContrast } from './Palette';
+import { VisualChoice } from './VisualChoice';
+import { ChartSample } from './ChartSample';
 import { ColumnField } from './ColumnField';
 import { ItemActions } from './ItemActions';
-import { useState } from 'react';
+import styles from './Layout.module.css';
+import { useState, useId } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import {
   axisDefaults,
@@ -59,9 +63,8 @@ export function Chart(props: BlockProps) {
       (v): v is string => typeof v === 'string' && !!v,
     ),
   );
-  const palette = Object.fromEntries(
-    (dictionaries.palette ?? []).map((c) => [c.name, c.name + ' · ' + c.hex]),
-  );
+  const { colors } = paletteOptions(dictionaries);
+  const hintId = useId();
   const kinds =
     defs.block?.oneOf?.find((item) => item.then?.properties?.kind)?.then?.properties?.kind?.enum ??
     [];
@@ -73,6 +76,39 @@ export function Chart(props: BlockProps) {
   )
     return <p role="alert">Проверьте поля графика «{String(block.id)}» в JSON.</p>;
 
+  function seriesColor(index: number) {
+    const item = series[index]!;
+    const automatic = colors[index % colors.length];
+    const color = item.color ? colors.find((c) => c.value === item.color) : automatic;
+    const low = color && lowContrast(color.hex);
+    const mark = (item.as ?? kind) === 'line' ? 'Линия' : 'Серия';
+    const title = item.title || item.field || String(index + 1);
+    const id = hintId + '-' + index;
+    return (
+      <>
+        <VisualChoice
+          label="Цвет серии"
+          name={'series/' + index + '/color'}
+          value={item.color ?? ''}
+          options={[
+            { value: '', label: 'Из палитры по порядку', sample: automatic?.sample },
+            ...colors,
+          ]}
+          onChange={(value) => set(['series', index, 'color'], value || undefined)}
+          hint={low ? id : undefined}
+        />
+        {low && (
+          <span id={id} role="status" className={styles.contrast}>
+            {mark} «{title}»{' '}
+            {block.legend && block.legend !== 'none'
+              ? 'и её знак в легенде плохо видны'
+              : 'плохо видна'}{' '}
+            на белом фоне. Выберите более тёмный цвет.
+          </span>
+        )}
+      </>
+    );
+  }
   function change(next: string, split?: boolean) {
     const update = changeChart(block, next, split);
     Object.assign(
@@ -148,21 +184,16 @@ export function Chart(props: BlockProps) {
   }
   return (
     <>
-      <label>
-        Вид графика
-        <select name="kind" required value={kind} onChange={(e) => change(e.target.value)}>
-          <option value="" disabled>
-            Выберите вид
-          </option>
-          {Object.entries(chartNames)
-            .filter(([id]) => kinds.includes(id))
-            .map(([id, title]) => (
-              <option key={id} value={id}>
-                {title} · {id}
-              </option>
-            ))}
-        </select>
-      </label>
+      <VisualChoice
+        label="Вид графика"
+        name="kind"
+        value={kind}
+        placeholder="Выберите вид"
+        onChange={change}
+        options={Object.entries(chartNames)
+          .filter(([id]) => kinds.includes(id))
+          .map(([value, label]) => ({ value, label, sample: <ChartSample kind={value} /> }))}
+      />
       <label>
         Заголовок графика
         <input
@@ -221,13 +252,7 @@ export function Chart(props: BlockProps) {
                   })}
                 </>
               )}
-              {select(
-                'Цвет серии',
-                ['series', i, 'color'],
-                item.color,
-                palette,
-                'Из палитры по порядку',
-              )}
+              {seriesColor(i)}
               <ItemActions editor={props} list="series" index={i} />
             </fieldset>
           ))}
@@ -257,7 +282,14 @@ export function Chart(props: BlockProps) {
             <fieldset key={i}>
               <legend>Порог {i + 1}</legend>
               {number('До значения', ['thresholds', i, 'to'], item.to)}
-              {select('Цвет порога', ['thresholds', i, 'color'], item.color, palette)}
+              <VisualChoice
+                label="Цвет порога"
+                name={'thresholds/' + i + '/color'}
+                value={item.color ?? ''}
+                options={colors}
+                placeholder="Выберите цвет"
+                onChange={(color) => set(['thresholds', i, 'color'], color)}
+              />
               <ItemActions editor={props} list="thresholds" index={i} />
             </fieldset>
           ))}
