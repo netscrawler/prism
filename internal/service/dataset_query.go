@@ -106,7 +106,11 @@ func (m *DatasetManager) planDataset(
 	}
 
 	err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-		resolve := store.DatasetResolver(ctx, q)
+		resolve := store.AuthorizedDatasetResolver(
+			ctx,
+			q,
+			accessActor(ctx).Bytes,
+		)
 		src := dataset.Source{
 			ID:        id,
 			Table:     query.Table,
@@ -114,37 +118,12 @@ func (m *DatasetManager) planDataset(
 			Constants: query.Params,
 		}
 
-		root, err := dataset.Resolve(
-			src,
-			func(id uuid.UUID, version *int) (dataset.Publications, error) {
-				if err := store.CheckDatasetUse(
-					ctx,
-					q,
-					accessActor(ctx),
-					id,
-				); err != nil {
-					return dataset.Publications{}, err
-				}
-
-				return resolve(id, version)
-			},
-		)
+		root, err := dataset.Resolve(src, resolve)
 		if err != nil {
 			return err
 		}
 
 		run.publications = datasetPublications(root)
-
-		for key, nodes := range run.publications {
-			if checkErr := store.CheckDatasetConnections(
-				ctx,
-				q,
-				key.DatasetID.Bytes,
-				nodes,
-			); checkErr != nil {
-				return checkErr
-			}
-		}
 
 		run.root = root
 
@@ -289,6 +268,10 @@ func (m *DatasetManager) startDataset(
 		ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
 		defer cancel()
 
+		if run.root.Definition.Materialization != nil {
+			return m.materialized(ctx, run)
+		}
+
 		if run.root.Definition.Cache != nil {
 			return m.cachedDataset(ctx, run, key)
 		}
@@ -318,7 +301,8 @@ func (m *DatasetManager) computeDataset(
 
 			var err error
 
-			if child.Definition.Cache != nil {
+			if child.Definition.Cache != nil ||
+				child.Definition.Materialization != nil {
 				nested.publications = datasetPublications(child)
 				input, err = awaitDataset(ctx, m.startDataset(nested))
 			} else {

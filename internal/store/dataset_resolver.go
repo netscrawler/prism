@@ -112,37 +112,25 @@ func CheckReportDatasets(
 		return models.ErrNotFound
 	}
 
-	resolve := DatasetResolver(ctx, q)
+	return CheckDatasetInputs(
+		ctx,
+		q,
+		actor,
+		dsl.Dataset{Nodes: nodes, Parameters: decls},
+	)
+}
+
+// CheckDatasetInputs проверяет доступ ко всем источникам до получения комбинаций.
+func CheckDatasetInputs(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	actor uuid.UUID,
+	d dsl.Dataset,
+) error {
 	err := dataset.ValidateSources(
 		uuid.Nil,
-		dsl.Dataset{Nodes: nodes, Parameters: decls},
-		func(id uuid.UUID, version *int) (dataset.Publications, error) {
-			if err := CheckDatasetUse(
-				ctx,
-				q,
-				pgtype.UUID{Bytes: actor, Valid: true},
-				id,
-			); err != nil {
-				return dataset.Publications{}, err
-			}
-
-			pub, err := resolve(id, version)
-			if err != nil {
-				return dataset.Publications{}, err
-			}
-
-			n := pub.Latest
-			if version != nil {
-				n = *version
-			}
-
-			return pub, CheckDatasetConnections(
-				ctx,
-				q,
-				id,
-				pub.Versions[n].Nodes,
-			)
-		},
+		d,
+		AuthorizedDatasetResolver(ctx, q, actor),
 	)
 
 	if errors.Is(err, pgx.ErrNoRows) ||
@@ -152,4 +140,41 @@ func CheckReportDatasets(
 	}
 
 	return err
+}
+
+// AuthorizedDatasetResolver проверяет право использования и согласия каждой публикации.
+func AuthorizedDatasetResolver(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	actor uuid.UUID,
+) func(uuid.UUID, *int) (dataset.Publications, error) {
+	resolve := DatasetResolver(ctx, q)
+
+	return func(id uuid.UUID, version *int) (dataset.Publications, error) {
+		if err := CheckDatasetUse(
+			ctx,
+			q,
+			pgtype.UUID{Bytes: actor, Valid: true},
+			id,
+		); err != nil {
+			return dataset.Publications{}, err
+		}
+
+		pub, err := resolve(id, version)
+		if err != nil {
+			return dataset.Publications{}, err
+		}
+
+		n := pub.Latest
+		if version != nil {
+			n = *version
+		}
+
+		return pub, CheckDatasetConnections(
+			ctx,
+			q,
+			id,
+			pub.Versions[n].Nodes,
+		)
+	}
 }

@@ -17,12 +17,13 @@ import (
 
 // Dataset задаёт граф набора и таблицы, доступные его потребителям.
 type Dataset struct {
-	SchemaVersion int             `json:"schema_version"`
-	Cache         *DatasetCache   `json:"cache,omitempty"`
-	Parameters    []params.Decl   `json:"parameters,omitempty"`
-	Nodes         []Node          `json:"nodes"`
-	Outputs       []DatasetOutput `json:"outputs"`
-	XUI           jsontext.Value  `json:"x-ui,omitempty"`
+	SchemaVersion   int                     `json:"schema_version"`
+	Materialization *DatasetMaterialization `json:"materialization,omitempty"`
+	Cache           *DatasetCache           `json:"cache,omitempty"`
+	Parameters      []params.Decl           `json:"parameters,omitempty"`
+	Nodes           []Node                  `json:"nodes"`
+	Outputs         []DatasetOutput         `json:"outputs"`
+	XUI             jsontext.Value          `json:"x-ui,omitempty"`
 }
 
 // DatasetCache задаёт срок хранения и политику выдачи при сбое обновления.
@@ -40,6 +41,7 @@ type DatasetOutput struct {
 }
 
 const (
+	columnsKey = "columns"
 	// DatasetSource обозначает опубликованную таблицу набора в графе отчёта или набора.
 	DatasetSource = component.DatasetSource
 	// DatasetLastSuccess разрешает выдачу последнего успеха при сбое обновления.
@@ -48,7 +50,7 @@ const (
 
 var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 	output := objectSchema(schema{
-		"columns": schema{typeKey: arrayType, itemsKey: objectSchema(schema{
+		columnsKey: schema{typeKey: arrayType, itemsKey: objectSchema(schema{
 			nameKey: resourceNameSchema(),
 			typeKey: schema{typeKey: stringType, enumKey: []table.Type{
 				table.String, table.Integer, table.Number, table.Boolean,
@@ -63,13 +65,15 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 		minimumKey: 1,
 		maximumKey: math.MaxInt32,
 	}
+	policy := schema{
+		typeKey: stringType,
+		enumKey: []string{"block", DatasetLastSuccess},
+	}
 	root := objectSchema(schema{
+		"materialization": materializationSchema(seconds, policy),
 		"cache": objectSchema(schema{
-			"ttl_seconds": seconds,
-			"on_error": schema{
-				typeKey: stringType,
-				enumKey: []string{"block", DatasetLastSuccess},
-			},
+			"ttl_seconds":     seconds,
+			"on_error":        policy,
 			"max_age_seconds": seconds,
 		}, "ttl_seconds"),
 		"schema_version": schema{typeKey: integerType, constKey: Version},
@@ -148,6 +152,17 @@ func ValidateDataset(
 
 	for _, issue := range params.ValidateDeclarations(d.Parameters) {
 		g.issues = append(g.issues, FieldError(issue))
+	}
+
+	if d.Materialization != nil && len(g.issues) == 0 {
+		if err := d.validateMaterialization(); err != nil {
+			g.issues = addIssue(
+				g.issues,
+				"/materialization",
+				"invalid_materialization",
+				err.Error(),
+			)
+		}
 	}
 
 	g.checkDatasetOutputs(d.Outputs)

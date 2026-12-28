@@ -439,6 +439,89 @@ func TestPostgresDatasetPublishedWarning(t *testing.T) {
 	require.NotContains(t, current.Body.String(), "connection_warning")
 }
 
+func TestPostgresDatasetRefresh(t *testing.T) {
+	t.Parallel()
+
+	const body = `{"name":"Sales","definition":{"schema_version":2,
+		"materialization":{"combinations":[{}]},"nodes":[` + datasetSource + `],
+		"outputs":[{"node":"orders","table":"orders","columns":[{"name":"value","type":"string"}]}]}}`
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, editor := f.account(t, auth.RoleEditor)
+	conn := f.datasetConnection(t, ownerID)
+	path, tag := f.createDataset(t, owner, body)
+	f.call(t, owner, http.MethodPut, path+"/connections/"+conn, "",
+		httplib.ETag("connection", conn, 1), 204)
+	f.call(t, owner, http.MethodPost, path+"/publish", "", tag, 200)
+
+	refresh := func(token, input string, status int) {
+		t.Helper()
+
+		rec := f.call(
+			t,
+			token,
+			http.MethodPost,
+			path+"/refresh",
+			input,
+			"",
+			status,
+		)
+		if status == http.StatusNoContent {
+			require.Empty(t, rec.Body.String())
+		} else {
+			validateOpenAPIResponse(
+				t,
+				"POST /api/v1/datasets/{id}/refresh",
+				rec,
+			)
+			require.NotContains(t, rec.Body.String(), "SECRET")
+		}
+	}
+	refresh(owner, "{}", 400)
+	refresh(editor, "", 404)
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		`insert into dataset_grants(dataset_id,level) select id,'use' from datasets`,
+	)
+	require.NoError(t, err)
+	refresh(editor, "", 403)
+
+	_, err = f.pool.Exec(t.Context(), `update dataset_grants set level='view'`)
+	require.NoError(t, err)
+	refresh(editor, "", 403)
+	f.call(
+		t,
+		owner,
+		http.MethodPost,
+		path+"/query",
+		`{"table":"orders"}`,
+		"",
+		404,
+	)
+
+	_, err = f.pool.Exec(t.Context(), `update dataset_grants set level='edit'`)
+	require.NoError(t, err)
+	refresh(editor, "", 204)
+
+	rec := f.call(
+		t,
+		owner,
+		http.MethodPost,
+		path+"/query",
+		`{"table":"orders"}`,
+		"",
+		200,
+	)
+	require.JSONEq(
+		t,
+		`{"version":1,"table":"orders","columns":[{"name":"value","type":"string"}],
+		"rows":[["source-row"],["second"],["third"]]}`,
+		rec.Body.String(),
+	)
+}
+
 func TestPostgresDatasetQuery(t *testing.T) {
 	t.Parallel()
 

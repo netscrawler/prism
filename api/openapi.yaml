@@ -4425,12 +4425,13 @@ paths:
         schema: {type: string, format: uuid}
     post:
       operationId: queryDataset
-      summary: Выполнить набор и получить одну таблицу
+      summary: Получить одну таблицу набора
       description: >-
         Требует use для всех наборов цепочки. Каждый набор должен иметь разрешения на свои подключения.
         Без version выбирается последняя публикация. Проверки доступа повторяются перед выдачей.
         Одновременные одинаковые запросы выполняются совместно. По умолчанию результат не хранится.
         Если публикация включает кеш, при достижении TTL следующий запрос обновляет результат.
+        При материализации запрос читает только готовые данные выбранной комбинации без вычисления графа.
         При сбое политика last_success разрешает вернуть прежние данные с предупреждением до предельного возраста.
       security:
         - cookieAuth: []
@@ -4444,7 +4445,7 @@ paths:
               $ref: "#/components/schemas/DatasetQuery"
       responses:
         "200":
-          description: Выполнить набор и получить одну таблицу
+          description: Выбранная таблица набора
           content:
             application/json:
               schema:
@@ -4461,6 +4462,42 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/refresh:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: refreshDataset
+      summary: Обновить материализованные таблицы набора
+      description: >-
+        Для edit и manage. Запрос без тела. Полностью заменяет каждый выход последней публикации
+        для каждой комбинации параметров. Требуются доступ к наборам всей цепочки, включая источник
+        комбинаций, и действующие согласия на подключения.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Обновление завершено
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
         "500":
@@ -8113,6 +8150,63 @@ components:
               minimum: 2
               maximum: 2147483647
               description: Предельный возраст с момента успешной записи. Должен превышать ttl_seconds.
+    DatasetMaterialization:
+      type: object
+      additionalProperties: false
+      description: Полное обновление вручную и по заданному расписанию. Выберите один источник комбинаций.
+      oneOf:
+        - required: [combinations]
+        - required: [dictionary]
+        - required: [dataset]
+      properties:
+        cron:
+          type: string
+          minLength: 1
+          description: Пять полей cron в часовом поясе приложения. Без расписания обновление только вручную.
+        on_error: {type: string, enum: [block, last_success], default: block}
+        max_age_seconds: {type: integer, minimum: 1, maximum: 2147483647}
+        combinations:
+          $ref: "#/components/schemas/DatasetCombinationRows"
+        dictionary:
+          type: object
+          additionalProperties: false
+          required: [rows, columns]
+          properties:
+            rows:
+              $ref: "#/components/schemas/DatasetCombinationRows"
+            columns:
+              $ref: "#/components/schemas/DatasetCombinationColumns"
+        dataset:
+          type: object
+          additionalProperties: false
+          required: [dataset_id, table, columns]
+          description: Выход опубликованного набора с параметрами по умолчанию. Без version выбирается последняя публикация.
+          properties:
+            dataset_id: {type: string, format: uuid}
+            table: {type: string, minLength: 1}
+            version:
+              $ref: "#/components/schemas/ReportVersionNumber"
+            columns:
+              $ref: "#/components/schemas/DatasetCombinationColumns"
+      if:
+        required: [on_error]
+        properties:
+          on_error: {const: last_success}
+      then:
+        required: [max_age_seconds]
+      else:
+        not: {required: [max_age_seconds]}
+    DatasetCombinationRows:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: {type: [string, number, boolean]}
+    DatasetCombinationColumns:
+      type: object
+      minProperties: 1
+      description: Ключ — имя параметра набора, значение — имя колонки источника комбинаций.
+      additionalProperties: {type: string, minLength: 1}
     DatasetGraph:
       type: object
       additionalProperties: false
@@ -8210,9 +8304,12 @@ components:
           type: object
           additionalProperties: false
           required: [schema_version, nodes, outputs]
+          not: {required: [cache, materialization]}
           properties:
             cache:
               $ref: "#/components/schemas/DatasetCache"
+            materialization:
+              $ref: "#/components/schemas/DatasetMaterialization"
             schema_version: {type: integer, const: 2}
             parameters:
               type: array

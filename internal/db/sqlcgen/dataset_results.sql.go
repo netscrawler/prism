@@ -12,7 +12,7 @@ import (
 )
 
 const currentDatasetResult = `-- name: CurrentDatasetResult :one
-select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at from dataset_results where plan_key = $1 order by id desc limit 1
+select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed from dataset_results where plan_key = $1 order by id desc limit 1
 `
 
 func (q *Queries) CurrentDatasetResult(ctx context.Context, planKey string) (DatasetResult, error) {
@@ -27,8 +27,30 @@ func (q *Queries) CurrentDatasetResult(ctx context.Context, planKey string) (Dat
 		&i.FileID,
 		&i.Checksum,
 		&i.CreatedAt,
+		&i.RefreshFailed,
 	)
 	return i, err
+}
+
+const failDatasetRefresh = `-- name: FailDatasetRefresh :exec
+update dataset_results set refresh_failed=true
+where id in (
+    select max(r.id) from dataset_results r
+    where r.dataset_id=$1 and r.version=$2
+      and ($3::text='' or r.plan_key=$3)
+    group by r.plan_key
+)
+`
+
+type FailDatasetRefreshParams struct {
+	DatasetID pgtype.UUID
+	Version   int64
+	PlanKey   string
+}
+
+func (q *Queries) FailDatasetRefresh(ctx context.Context, arg FailDatasetRefreshParams) error {
+	_, err := q.db.Exec(ctx, failDatasetRefresh, arg.DatasetID, arg.Version, arg.PlanKey)
+	return err
 }
 
 const insertDatasetResult = `-- name: InsertDatasetResult :exec

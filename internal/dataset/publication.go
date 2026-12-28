@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"prism/internal/dsl"
@@ -17,8 +18,9 @@ import (
 type Source struct {
 	Consumer
 
-	ID     uuid.UUID `json:"dataset_id"`
-	nodeID string
+	ID      uuid.UUID `json:"dataset_id"`
+	nodeID  string
+	columns map[string]string
 }
 
 // Sources читает прямые ссылки из проверенного графа набора.
@@ -39,6 +41,21 @@ func Sources(d dsl.Dataset) ([]Source, error) {
 		src.nodeID = node.ID
 
 		sources = append(sources, src)
+	}
+
+	// Пустой ID не может совпасть с узлом графа. Справочник нужен только при обновлении.
+	if m := d.Materialization; m != nil && m.Dataset != nil {
+		src := m.Dataset
+
+		sources = append(
+			sources,
+			Source{
+				ID:      src.ID,
+				Table:   src.Table,
+				Version: src.Version,
+				columns: src.Columns,
+			},
+		)
 	}
 
 	return sources, nil
@@ -120,6 +137,15 @@ func ValidateSources(
 				return fmt.Errorf("%w: %w", ErrIncompatible, err)
 			}
 
+			if source.columns != nil {
+				if err := source.checkColumns(
+					d.Parameters,
+					selected.Output.Columns,
+				); err != nil {
+					return err
+				}
+			}
+
 			to := version{source.ID, selected.Version}
 
 			deps[from] = append(deps[from], to)
@@ -144,6 +170,29 @@ func ValidateSources(
 			"%w: циклическая зависимость наборов",
 			ErrIncompatible,
 		)
+	}
+
+	return nil
+}
+
+func (s Source) checkColumns(
+	decls []params.Decl,
+	columns []table.Column,
+) error {
+	for _, decl := range decls {
+		col, ok := s.columns[decl.Name]
+		if ok &&
+			!slices.Contains(
+				columns,
+				table.Column{Name: col, Type: table.Type(decl.Type)},
+			) {
+			return fmt.Errorf(
+				"%w: проверьте колонку %q для параметра %q",
+				ErrIncompatible,
+				col,
+				decl.Name,
+			)
+		}
 	}
 
 	return nil

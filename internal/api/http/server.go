@@ -501,6 +501,7 @@ func registerDatasetRoutes(
 		r.Delete(detail, auth.PermReportsWrite, h.Lifecycle)
 		r.Put(detail+"/draft", auth.PermReportsWrite, h.SaveDraft)
 		r.Post(detail+"/publish", auth.PermReportsWrite, h.Publish)
+		r.Post(detail+"/refresh", auth.PermReportsWrite, h.Refresh)
 		r.Post(detail+"/rollback", auth.PermReportsWrite, h.Publish)
 	})
 	r.Group("", func(r *common.PermRouter) {

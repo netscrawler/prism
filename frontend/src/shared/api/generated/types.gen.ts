@@ -482,6 +482,40 @@ export type DatasetCache = {
     max_age_seconds: number;
 };
 
+export type DatasetMaterialization = unknown & {
+    /**
+     * Пять полей cron в часовом поясе приложения. Без расписания обновление только вручную.
+     */
+    cron?: string;
+    on_error?: 'block' | 'last_success';
+    max_age_seconds?: number;
+    combinations?: DatasetCombinationRows;
+    dictionary?: {
+        rows: DatasetCombinationRows;
+        columns: DatasetCombinationColumns;
+    };
+    /**
+     * Выход опубликованного набора с параметрами по умолчанию. Без version выбирается последняя публикация.
+     */
+    dataset?: {
+        dataset_id: string;
+        table: string;
+        version?: ReportVersionNumber;
+        columns: DatasetCombinationColumns;
+    };
+};
+
+export type DatasetCombinationRows = Array<{
+    [key: string]: string | number | boolean;
+}>;
+
+/**
+ * Ключ — имя параметра набора, значение — имя колонки источника комбинаций.
+ */
+export type DatasetCombinationColumns = {
+    [key: string]: string;
+};
+
 export type DatasetGraph = {
     cache?: DatasetCache;
     schema_version: number;
@@ -544,6 +578,7 @@ export type DatasetDraft = {
     description?: string;
     definition: {
         cache?: DatasetCache;
+        materialization?: DatasetMaterialization;
         schema_version: 2;
         /**
          * Объявления параметров DSL отчёта.
@@ -8268,12 +8303,67 @@ export type QueryDatasetError = QueryDatasetErrors[keyof QueryDatasetErrors];
 
 export type QueryDatasetResponses = {
     /**
-     * Выполнить набор и получить одну таблицу
+     * Выбранная таблица набора
      */
     200: DatasetResult;
 };
 
 export type QueryDatasetResponse = QueryDatasetResponses[keyof QueryDatasetResponses];
+
+export type RefreshDatasetData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/refresh';
+};
+
+export type RefreshDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RefreshDatasetError = RefreshDatasetErrors[keyof RefreshDatasetErrors];
+
+export type RefreshDatasetResponses = {
+    /**
+     * Обновление завершено
+     */
+    204: void;
+};
+
+export type RefreshDatasetResponse = RefreshDatasetResponses[keyof RefreshDatasetResponses];
 
 export type RollbackDatasetData = {
     body: DatasetPublication;

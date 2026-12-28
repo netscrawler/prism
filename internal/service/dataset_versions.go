@@ -228,9 +228,16 @@ func checkPublication(
 		previous = new(current.Versions[current.Latest])
 	}
 
-	err = dataset.ValidatePublication(id, graph, previous, resolve)
+	err = dataset.ValidatePublication(
+		id,
+		graph,
+		previous,
+		store.AuthorizedDatasetResolver(ctx, q, accessActor(ctx).Bytes),
+	)
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, pgx.ErrNoRows),
+		errors.Is(err, models.ErrNotFound),
+		errors.Is(err, connection.ErrNotFound):
 		return 0, invalidDatasetSource()
 	case errors.Is(err, dataset.ErrIncompatible):
 		return 0, &auth.ValidationError{

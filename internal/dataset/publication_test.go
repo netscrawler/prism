@@ -166,3 +166,82 @@ func TestPublicationDependencies(t *testing.T) {
 	require.ErrorIs(t, err, failure)
 	require.NotErrorIs(t, err, ErrIncompatible)
 }
+
+func TestMaterializationSource(t *testing.T) {
+	t.Parallel()
+
+	a, b := uuid.New(), uuid.New()
+	out := dsl.DatasetOutput{
+		Table:   "orders",
+		Columns: []table.Column{{Name: "id", Type: table.Integer}},
+	}
+	input := &dsl.MaterializationSource{
+		ID:      b,
+		Table:   out.Table,
+		Columns: map[string]string{"n": "id"},
+	}
+	target := dsl.Dataset{
+		Parameters:      []params.Decl{{Name: "n", Type: params.TypeInteger}},
+		Outputs:         []dsl.DatasetOutput{out},
+		Materialization: &dsl.DatasetMaterialization{Dataset: input},
+	}
+	base := dsl.Dataset{Outputs: []dsl.DatasetOutput{out}}
+	latest := base
+
+	latest.Nodes = []dsl.Node{
+		{
+			ID:        "nested",
+			Component: dsl.DatasetSource,
+			Properties: []byte(
+				fmt.Sprintf(`{"dataset_id":%q,"table":"orders"}`, a),
+			),
+		},
+	}
+
+	resolve := func(id uuid.UUID, _ *int) (Publications, error) {
+		if id != a && id != b {
+			return Publications{}, errors.New("нет доступа")
+		}
+
+		if id == a {
+			return Publications{
+				Latest:   1,
+				Versions: map[int]dsl.Dataset{1: target},
+			}, nil
+		}
+
+		return Publications{
+			Latest:   2,
+			Versions: map[int]dsl.Dataset{1: base, 2: latest},
+		}, nil
+	}
+	validate := func() error { return ValidatePublication(a, target, nil, resolve) }
+	require.ErrorIs(t, validate(), ErrIncompatible)
+
+	input.Version = new(1)
+
+	require.NoError(t, validate())
+
+	plan, err := Resolve(Source{ID: a, Table: out.Table}, resolve)
+	require.NoError(t, err)
+	require.Equal(t, b, plan.Inputs[""].ID)
+	require.Equal(t, 1, plan.Inputs[""].Selection.Version)
+
+	input.Columns["n"] = "missing"
+
+	require.ErrorIs(t, validate(), ErrIncompatible)
+
+	input.Columns["n"] = "id"
+	target.Parameters[0].Type = params.TypeString
+
+	require.ErrorIs(t, validate(), ErrIncompatible)
+
+	target.Parameters[0].Type = params.TypeInteger
+	input.ID = a
+
+	require.ErrorIs(t, validate(), ErrIncompatible)
+
+	input.ID = uuid.New()
+
+	require.EqualError(t, validate(), "нет доступа")
+}

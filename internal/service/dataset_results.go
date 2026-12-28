@@ -30,6 +30,15 @@ func (m *DatasetManager) RefreshResult(
 		return err
 	}
 
+	return m.refreshResult(ctx, dir, run, run.recheck)
+}
+
+func (m *DatasetManager) refreshResult(
+	ctx context.Context,
+	dir string,
+	run datasetRun,
+	check func(context.Context, *sqlcgen.Queries) error,
+) error {
 	value, err := m.computeDataset(
 		ctx,
 		run,
@@ -43,7 +52,7 @@ func (m *DatasetManager) RefreshResult(
 		return errors.New("cannot store stale dataset result")
 	}
 
-	return m.saveResult(ctx, dir, run, value.data, run.recheck)
+	return m.saveResult(ctx, dir, run, value.data, check)
 }
 
 func (m *DatasetManager) saveResult(

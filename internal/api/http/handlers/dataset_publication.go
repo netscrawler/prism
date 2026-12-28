@@ -37,7 +37,10 @@ func DecodeDatasetBody(maxBody int64) httplib.Middleware {
 			ctx := r.Context()
 
 			switch datasetAction(r) {
-			case "dataset.publish", "dataset.archive", "dataset.delete":
+			case "dataset.publish",
+				"dataset.archive",
+				"dataset.delete",
+				"dataset.refresh":
 				n, err := io.Copy(io.Discard, io.LimitReader(r.Body, maxBody+1))
 				if n > maxBody {
 					httplib.NewHTTPError(http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds maximum allowed size").
@@ -109,6 +112,22 @@ func DecodeDatasetBody(maxBody int64) httplib.Middleware {
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// Refresh обновляет материализованные выходы последней публикации.
+func (h *DatasetsHandler) Refresh(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	if err := h.manager.Refresh(r.Context(), id); err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // Query возвращает выбранную таблицу опубликованной версии.

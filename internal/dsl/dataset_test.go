@@ -157,3 +157,47 @@ func TestDatasetCache(t *testing.T) {
 		require.Equal(t, tc.want, d.Cache, tc.raw)
 	}
 }
+
+func TestDatasetMaterialization(t *testing.T) {
+	t.Parallel()
+
+	const (
+		prefix     = `{"schema_version":2,"nodes":[` + sourceNode + `],"outputs":[` + ordersOutput + `],"parameters":[{"name":"n","type":"integer","minimum":1,"default":1}],"materialization":{`
+		dictionary = `"dictionary":{"rows":[{"code":3}],"columns":{"n":"code"}}`
+		dataset    = `"dataset":{"dataset_id":"45bbef42-4edf-443e-8ec4-c9ad41ce0332","table":"orders","version":1,"columns":{"n":"code"}}`
+	)
+
+	for _, raw := range []string{
+		`"combinations":[{},{"n":1}],"cron":"30 7 * * *"`,
+		dictionary + `,"on_error":"last_success","max_age_seconds":1`,
+		dataset,
+	} {
+		d, result := dsl.ValidateDataset(
+			[]byte(prefix+raw+"}}"),
+			dsl.ValidationContext{},
+		)
+		require.True(t, result.Valid, "%s: %+v", raw, result.Fields)
+
+		if d.Materialization.Dictionary != nil {
+			require.Equal(
+				t,
+				"3",
+				string(d.Materialization.StaticCombinations()[0]["n"]),
+			)
+		}
+	}
+
+	for _, raw := range []string{
+		"", dictionary + "," + dataset, `"combinations":[]`, `"combinations":[{"n":0}]`,
+		`"combinations":[{}]},"cache":{"ttl_seconds":1`,
+		dictionary + `,"cron":"0 0 31 2 *"`, dictionary + `,"cron":""`, dictionary + `,"on_error":"last_success"`, dictionary + `,"max_age_seconds":2`,
+		strings.Replace(dictionary, "code", "other", 1), strings.Replace(dictionary, "3", "0", 1),
+		strings.Replace(dataset, `"n"`, `"other"`, 1),
+	} {
+		_, result := dsl.ValidateDataset(
+			[]byte(prefix+raw+"}}"),
+			dsl.ValidationContext{},
+		)
+		require.False(t, result.Valid, raw)
+	}
+}

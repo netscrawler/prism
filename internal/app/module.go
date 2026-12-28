@@ -53,6 +53,7 @@ var Module = fx.Options(
 		snapshots store.RunSnapshots,
 		db *postgres.DB,
 		cleanups *cleanup.Scheduler,
+		datasets *service.DatasetManager,
 		bots botServices,
 		httpSrv *apihttp.Server,
 	) {
@@ -98,6 +99,7 @@ var Module = fx.Options(
 						workers.Go(func() { botJobs.run(ctx) })
 						workers.Go(func() { deleter.Run(ctx) })
 						workers.Go(func() { cleanups.Run(ctx) })
+						workers.Go(func() { datasets.RunDatasetSchedules(ctx) })
 						scheduler.Run(ctx)
 						workers.Wait()
 					},

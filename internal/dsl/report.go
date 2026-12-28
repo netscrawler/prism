@@ -97,7 +97,8 @@ func checkType(dec *jsontext.Decoder, target any) error {
 	kind := dec.PeekKind()
 
 	if kind == 'n' || (raw && kind != '{' &&
-		!jsontext.Pointer("/parameters").Contains(dec.StackPointer())) {
+		!jsontext.Pointer("/parameters").Contains(dec.StackPointer()) &&
+		!jsontext.Pointer("/materialization").Contains(dec.StackPointer())) {
 		return errJSONType
 	}
 

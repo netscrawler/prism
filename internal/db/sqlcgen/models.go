@@ -245,15 +245,22 @@ type DatasetGrant struct {
 	Level     DatasetLevel
 }
 
-type DatasetResult struct {
-	ID        int64
+type DatasetRefreshTick struct {
 	DatasetID pgtype.UUID
 	Version   int64
-	TableName string
-	PlanKey   string
-	FileID    pgtype.UUID
-	Checksum  []byte
-	CreatedAt pgtype.Timestamptz
+	Tick      pgtype.Timestamptz
+}
+
+type DatasetResult struct {
+	ID            int64
+	DatasetID     pgtype.UUID
+	Version       int64
+	TableName     string
+	PlanKey       string
+	FileID        pgtype.UUID
+	Checksum      []byte
+	CreatedAt     pgtype.Timestamptz
+	RefreshFailed bool
 }
 
 type DatasetVersion struct {
