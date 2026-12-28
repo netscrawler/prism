@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 38)
+	require.Len(t, definitions, 39)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -559,6 +559,36 @@ func TestRowOrder(t *testing.T) {
 
 		props["count"] = 2147483647
 		require.Equal(t, name == "xf.sort", schema.Validate(props) != nil)
+	}
+}
+
+// № 037 @D11.09.1.
+func TestSample(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.sample")
+	require.True(t, ok)
+	require.Equal(t, "Случайная выборка", def.Title)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	require.Equal(t, json.Number("100"), *schema.Properties["count"].Default)
+	require.Equal(t, json.Number("0"), *schema.Properties["seed"].Default)
+
+	props := map[string]any{"table": "orders", "count": 0}
+	require.NoError(t, schema.Validate(props))
+
+	for _, key := range []string{"count", "seed"} {
+		for _, invalid := range []any{-1, 0.5, 2147483648, "2", nil} {
+			props[key] = invalid
+			require.Error(t, schema.Validate(props), key)
+		}
+
+		props[key] = 2147483647
+		require.NoError(t, schema.Validate(props))
 	}
 }
 

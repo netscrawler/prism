@@ -356,6 +356,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.sort",
 		"xf.topn",
 		"xf.skip",
+		"xf.sample",
 		"xf.groupby",
 		"xf.count":
 		var props struct {

@@ -29,6 +29,7 @@ const (
 	fieldsKey     = "fields"
 	columnsKey    = "columns"
 	orderByKey    = "order_by"
+	countKey      = "count"
 	fail          = "fail"
 	query         = "query"
 	params        = "params"
@@ -243,17 +244,29 @@ func sortSchema() map[string]any {
 	}, tableKey, orderByKey)
 }
 
+func rowInteger(initial int) map[string]any {
+	return map[string]any{
+		schemaType:    "integer",
+		"minimum":     0,
+		"maximum":     math.MaxInt32,
+		schemaDefault: initial,
+	}
+}
+
 func sliceSchema() map[string]any {
 	return object(map[string]any{
 		tableKey:   nonEmptyString(),
 		orderByKey: sortKeys(),
-		"count": map[string]any{
-			schemaType:    "integer",
-			"minimum":     0,
-			"maximum":     math.MaxInt32,
-			schemaDefault: 100,
-		},
-	}, tableKey, "count")
+		countKey:   rowInteger(100),
+	}, tableKey, countKey)
+}
+
+func sampleSchema() map[string]any {
+	return object(map[string]any{
+		tableKey: nonEmptyString(),
+		countKey: rowInteger(100),
+		"seed":   rowInteger(0),
+	}, tableKey, countKey)
 }
 
 func countSchema() map[string]any {

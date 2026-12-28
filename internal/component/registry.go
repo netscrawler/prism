@@ -260,6 +260,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.sample": {
+		Name:        "xf.sample",
+		Kind:        Transform,
+		Title:       "Случайная выборка",
+		Description: "Выбирает случайные строки без возвращения и сохраняет их исходный порядок.",
+		Schema:      sampleSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.groupby": {
 		Name:        "xf.groupby",
 		Kind:        Transform,

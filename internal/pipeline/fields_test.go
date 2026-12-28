@@ -150,6 +150,11 @@ func TestFieldListFailures(t *testing.T) {
 		component, props, code string
 	}{
 		{input, "xf.project", `{"table":"Orders","fields":["id"]}`, "table_not_found"},
+		{&table.Table{}, "xf.sample", `{"table":"orders","count":0}`, "sample_failed"},
+		{input, "xf.sample", `{"table":"Orders","count":1}`, "table_not_found"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.sample", `{"table":"orders","count":1}`, "duplicate_field"},
+		{input, "xf.sample", `{"table":"orders","count":1,"seed":-1}`, "sample_failed"},
+		{input, "xf.sample", `{"table":"orders","count":0.5}`, "sample_failed"},
 		{input, "xf.reorder", `{"table":"orders","fields":["ID"]}`, "field_not_found"},
 		{input, "xf.project", `{"table":"orders","fields":["id","id"]}`, "duplicate_field"},
 		{input, "xf.dropcol", selectID, "empty_projection"},

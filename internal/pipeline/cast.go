@@ -74,6 +74,7 @@ func executeColumns(
 		componentSort,
 		componentTopN,
 		componentSkip,
+		componentSample,
 		componentGroupBy,
 		componentCount:
 		return r.executeRows(
@@ -320,6 +321,7 @@ func (r *execution) executeRows(
 		group         duck.GroupRule
 		distinct      duck.DistinctRule
 		order         duck.OrderRule
+		sample        duck.SampleRule
 		fields        []string
 		code, message string
 		err           error
@@ -350,6 +352,10 @@ func (r *execution) executeRows(
 				}
 			}
 		}
+
+	case componentSample:
+		code, message = "sample_failed", "Не удалось получить выборку. Проверьте количество строк и зерно выборки."
+		err = json.Unmarshal(node.Properties, &sample)
 
 	case componentDistinct:
 		code, message = "distinct_failed", "Не удалось удалить повторы. Проверьте типы и точность полей."
@@ -405,6 +411,15 @@ func (r *execution) executeRows(
 			source,
 			input.table,
 			group,
+		)
+
+	case componentSample:
+		output, err = r.session.Sample(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			sample,
 		)
 
 	case componentDistinct:

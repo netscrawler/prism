@@ -6,13 +6,13 @@ import styles from './NodeForm.module.css';
 const path = '/properties/order_by';
 type Key = { column: string; direction?: string; nulls?: string };
 type Props = {
-  sort: boolean;
+  component: string;
   columns: string;
   properties: Record<string, unknown>;
   onChange: (key: string, value: unknown) => void;
 };
 
-export function RowOrder({ sort, columns, properties, onChange }: Props) {
+export function RowOrder({ component, columns, properties, onChange }: Props) {
   const keys = (properties.order_by ?? []) as Key[];
   const change = (next: Key[]) => onChange('order_by', next);
   function add() {
@@ -20,24 +20,43 @@ export function RowOrder({ sort, columns, properties, onChange }: Props) {
     document.getElementById(path + '/' + keys.length)?.focus();
   }
 
+  function numberField(key: 'count' | 'seed', label: string) {
+    return (
+      <label>
+        {label}
+        <input
+          type="number"
+          min={0}
+          max={2147483647}
+          required={key === 'count'}
+          name={'/properties/' + key}
+          value={String(properties[key] ?? '')}
+          onChange={(e) =>
+            onChange(key, e.target.value === '' ? undefined : e.target.valueAsNumber)
+          }
+        />
+      </label>
+    );
+  }
+
+  const count = numberField('count', 'Количество строк');
+  if (component === 'xf.sample') {
+    return (
+      <>
+        {count}
+        {numberField('seed', 'Зерно выборки')}
+        <p className={styles.help}>
+          Чтобы повторить выборку, сохраните зерно и порядок строк на входе. Если поле пустое, зерно
+          равно 0.
+        </p>
+      </>
+    );
+  }
+
+  const sort = component === 'xf.sort';
   return (
     <>
-      {!sort && (
-        <label>
-          Количество строк
-          <input
-            type="number"
-            min={0}
-            max={2147483647}
-            required
-            name="/properties/count"
-            value={String(properties.count ?? '')}
-            onChange={(e) =>
-              onChange('count', e.target.value === '' ? undefined : e.target.valueAsNumber)
-            }
-          />
-        </label>
-      )}
+      {!sort && count}
       <h3>Ключи сортировки</h3>
       <p className={styles.help}>
         {keys.length

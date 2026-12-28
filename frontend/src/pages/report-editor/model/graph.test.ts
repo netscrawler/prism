@@ -216,3 +216,13 @@ it('@D11.08.2 № 037 · режим и имя суррогатного ключ�
   const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(component.name);
   expect(JSON.parse(draft).nodes[0].properties).toEqual({ column: 'sk', mode: 'sequence' });
 });
+
+it('@D11.09.1 № 037 · размер и зерно выборки берутся из каталога', () => {
+  const component = {
+    ...catalog[1]!,
+    name: 'xf.sample',
+    properties_schema: { properties: { count: { default: 10 }, seed: { default: 42 } } },
+  };
+  const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(component.name);
+  expect(JSON.parse(draft).nodes[0].properties).toEqual({ count: 10, seed: 42 });
+});

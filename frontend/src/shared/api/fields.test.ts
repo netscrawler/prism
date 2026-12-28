@@ -171,3 +171,11 @@ it('@D11.08.2 № 037 · различает режимы ключа и филь�
   expect(label('0/properties/fields/1')).toBe('Узел key · Поле 2');
   expect(label('1/properties/mode')).toBe('Узел filter · Оставить строки');
 });
+
+it('@D11.09.1 № 037 · ошибка зерна выборки указывает поле и диапазон', () => {
+  const field = { path: '/dsl/nodes/0/properties/seed', code: 'invalid_schema' };
+  expect(fieldLabel(field, [{ id: 'picked', component: 'xf.sample' }])).toBe(
+    'Узел picked · Зерно выборки',
+  );
+  expect(fieldReason(field, undefined)).toBe('Введите целое число от 0 до 2 147 483 647.');
+});

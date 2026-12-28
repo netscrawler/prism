@@ -559,3 +559,12 @@ it('@D11.08.2 № 037 · ключ объясняет режим и провер�
     expect(invalid).toContain('Укажите поля ключа.');
   }
 });
+
+it('@D11.09.1 № 037 · выборка допускает нули и не предлагает сортировку', () => {
+  expect(unsupported(1.5, { type: 'integer' }, 'xf.sample/properties/seed')).toBeUndefined();
+  const form = renderColumn('xf.sample', { table: 'orders', count: 0, seed: 0 });
+  expect(form).toMatch(/name="\/properties\/count"[^>]*value="0"/);
+  expect(form).toMatch(/name="\/properties\/seed"[^>]*value="0"/);
+  expect(form).toContain('порядок строк');
+  expect(form).not.toContain('Ключи сортировки');
+});

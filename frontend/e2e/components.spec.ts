@@ -63,6 +63,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
   'xf.topn': { table: 'orders', count: 10 },
   'xf.skip': { table: 'orders', count: 0 },
+  'xf.sample': { table: 'orders', count: 2, seed: 42 },
   'xf.distinct': { table: 'orders', columns: ['id'], order_by: ['amount'] },
   'xf.filter': { table: 'orders', conditions: [{ column: 'amount', op: 'gt', values: ['2'] }] },
   'xf.compare': { table: 'orders', left: 'amount', op: 'gt', right: 'limit', column: 'over' },
@@ -252,6 +253,7 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.sort': ['Входная таблица', 'Выходная таблица'],
       'xf.topn': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
       'xf.skip': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
+      'xf.sample': ['Входная таблица', 'Количество строк', 'Зерно выборки', 'Выходная таблица'],
       'xf.distinct': ['Входная таблица', 'Выходная таблица'],
       'xf.filter': ['Входная таблица', 'Выходная таблица'],
       'xf.compare': [
@@ -292,6 +294,10 @@ test('@F21 @R03 создание из каталога, доступность �
       await expect(form.getByText('Укажите поля ключа.')).toBeVisible();
     }
     if (component.name === 'xf.uuid') await expect(field('Новое поле')).toHaveValue('row_id');
+    if (component.name === 'xf.sample') {
+      await expect(field('Количество строк')).toHaveValue('100');
+      await expect(field('Зерно выборки')).toHaveValue('0');
+    }
     if (component.name === 'xf.topn' || component.name === 'xf.skip') {
       await expect(field('Количество строк')).toHaveValue('100');
       await expect(form.getByText(/Без ключей результат зависит/)).toBeVisible();

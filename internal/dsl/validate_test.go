@@ -564,6 +564,7 @@ func TestFieldExpressions(t *testing.T) {
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
 		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
 		first    = `{"id":"pick","component":"xf.topn","inputs":["a"],"properties":{"table":"archived","count":10}}`
+		sample   = `{"id":"pick","component":"xf.sample","inputs":["a"],"properties":{"table":"archived","count":2.0,"seed":2e0}}`
 		skip     = `{"id":"pick","component":"xf.skip","inputs":["a"],"properties":{"table":"archived","count":0}}`
 		distinct = `{"id":"pick","component":"xf.distinct","inputs":["a"],"properties":{"table":"archived","columns":["client"],"order_by":["amount"]}}`
 		filter   = `{"id":"pick","component":"xf.filter","inputs":["a"],"properties":{"table":"archived","mode":"reject","match":"any","conditions":[{"column":"id","op":"is_null"},{"column":"qty","op":"between","values":["1","2"]}]}}`
@@ -591,6 +592,16 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.09.1.
+		{lua, sample, ""},
+		{declared, strings.Replace(sample, `,"seed":2e0`, "", 1), ""},
+		{declared, strings.Replace(sample, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(sample, `"table":"archived",`, "", 1), "table required_field"},
+		{lua, strings.Replace(sample, `,"count":2.0`, "", 1), "count required_field"},
+		{lua, strings.Replace(sample, "2.0", "-1", 1), "count invalid_schema"},
+		{lua, strings.Replace(sample, "2e0", "0.5", 1), "seed invalid_schema"},
+		{lua, strings.Replace(sample, "seed", "percent", 1), "percent unknown_field"},
+		{lua, strings.Replace(sample, `"seed":2e0`, `"order_by":[]`, 1), "order_by unknown_field"},
 		// № 037 @D11.08.2.
 		{lua, key, ""},
 		{declared, strings.Replace(key, `"fields"`, `"mode":"sequence","fields"`, 1), ""},

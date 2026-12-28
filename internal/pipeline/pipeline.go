@@ -174,6 +174,7 @@ const (
 	componentSort      = "xf.sort"
 	componentTopN      = "xf.topn"
 	componentSkip      = "xf.skip"
+	componentSample    = "xf.sample"
 	componentLua       = "xf.lua"
 	componentAssert    = "qa.assert"
 )
@@ -243,6 +244,7 @@ func New(
 		componentSort:      executeColumns,
 		componentTopN:      executeColumns,
 		componentSkip:      executeColumns,
+		componentSample:    executeColumns,
 		"xf.project":       executeFields,
 		"xf.dropcol":       executeFields,
 		"xf.reorder":       executeFields,

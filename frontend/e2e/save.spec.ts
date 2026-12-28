@@ -1487,3 +1487,30 @@ test('@D11.08.2 № 037 · режим и порядок полей ключа п
   await expect(field(page, 'Входная таблица')).toHaveValue('raw');
   await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
 });
+
+test('@D11.09.1 № 037 · выборка сохраняет нулевые размер и зерно', async ({ page }) => {
+  const operation = {
+    id: 'picked',
+    component: 'xf.sample',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', count: 2, seed: 42 },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const count = field(page, 'Количество строк');
+  const seed = field(page, 'Зерно выборки');
+  await count.fill('0');
+  await count.press('Tab');
+  await expect(seed).toBeFocused();
+  await seed.fill('1.5');
+  await expect(seed).toHaveValue('1.5');
+  await seed.fill('0');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({ ...operation, properties: { table: 'raw', count: 0, seed: 0 } });
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+  await expect(count).toHaveValue('0');
+  await expect(seed).toHaveValue('0');
+});

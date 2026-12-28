@@ -140,7 +140,8 @@ export function graph(text: string, catalog: EditorComponent[]) {
       if (component === 'xf.uuid' || component === 'xf.surrogatekey')
         properties.column = schema.properties?.column?.default;
       if (component === 'xf.surrogatekey') properties.mode = schema.properties?.mode?.default;
-      if (component === 'xf.topn' || component === 'xf.skip') {
+      if (component === 'xf.sample') properties.seed = schema.properties?.seed?.default;
+      if (component === 'xf.topn' || component === 'xf.skip' || component === 'xf.sample') {
         properties.count = schema.properties?.count?.default;
       }
       const item = { id, component, connection, properties };

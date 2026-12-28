@@ -58,6 +58,7 @@ export const fieldLists = new Set([
   'xf.sort',
   'xf.topn',
   'xf.skip',
+  'xf.sample',
   'xf.coalesce',
 ]);
 
@@ -114,14 +115,14 @@ export function unsupported(
       if (issue) return issue;
     }
   } else {
-    // Дробное значение лимита исправляется в самой форме.
+    // Дробное значение исправляется в самой форме.
     if (
       schema.type === 'integer' &&
       typeof value === 'number' &&
       (defs ||
         path.startsWith('history/') ||
         path === 'live/cache_ttl_minutes' ||
-        path.endsWith('/properties/count'))
+        /\/properties\/(count|seed)$/.test(path))
     )
       return;
     const types = Array.isArray(schema.type) ? schema.type : [schema.type ?? 'string'];

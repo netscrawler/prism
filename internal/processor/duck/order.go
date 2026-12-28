@@ -84,7 +84,7 @@ func (s *Session) Order(
 	}
 
 	count := *rule.Count
-	if count < 0 || count > math.MaxInt32 || count != math.Trunc(count) {
+	if !validRowNumber(count) {
 		return nil, errOrder
 	}
 
@@ -95,4 +95,45 @@ func (s *Session) Order(
 	}
 
 	return s.materializeRows(ctx, name, input, position, query, int64(count))
+}
+
+func validRowNumber(n float64) bool {
+	return n >= 0 && n <= math.MaxInt32 && n == math.Trunc(n)
+}
+
+// SampleRule задаёт размер выборки и зерно для повторяемого отбора.
+type SampleRule struct {
+	Count *float64 `json:"count"`
+	Seed  float64  `json:"seed"`
+}
+
+// Sample выбирает позиции без возвращения и сохраняет исходный порядок строк.
+func (s *Session) Sample(
+	ctx context.Context,
+	name, source string,
+	input *table.Table,
+	rule SampleRule,
+) (*table.Table, error) {
+	if rule.Count == nil || !validRowNumber(*rule.Count) ||
+		!validRowNumber(rule.Seed) {
+		return nil, errOrder
+	}
+
+	indexed, position := indexedRows(
+		"memory.main."+quoteIdentifier(source),
+		input,
+	)
+	query := "SELECT * FROM (SELECT * FROM " + indexed +
+		" ORDER BY hash(concat(" + position + ", ':', ?)), " + position +
+		" LIMIT ?) ORDER BY " + position
+
+	return s.materializeRows(
+		ctx,
+		name,
+		input,
+		position,
+		query,
+		int64(rule.Seed),
+		int64(*rule.Count),
+	)
 }

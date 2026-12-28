@@ -111,9 +111,9 @@ export function FieldList(props: FieldListProps) {
           <option key={name} value={name} />
         ))}
       </datalist>
-      {component === 'xf.sort' || component === 'xf.topn' || component === 'xf.skip' ? (
+      {['xf.sort', 'xf.topn', 'xf.skip', 'xf.sample'].includes(component) ? (
         <RowOrder
-          sort={component === 'xf.sort'}
+          component={component}
           columns={columns}
           properties={properties}
           onChange={onChange}

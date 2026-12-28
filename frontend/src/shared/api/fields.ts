@@ -55,6 +55,7 @@ const labels: Record<string, string> = {
   columns: 'Столбцы',
   order_by: 'Порядок выбора',
   count: 'Количество строк',
+  seed: 'Зерно выборки',
   fields: 'Поля',
   mapping: 'Переименование полей',
   casts: 'Смена типов полей',
@@ -349,7 +350,8 @@ export function fieldReason(field: FieldError, message: unknown) {
     if (/\/properties\/aggregations\/\d+\/func$/.test(path)) return 'Выберите функцию.';
     if (path.endsWith('/properties/group_by')) return 'Укажите ключи группировки списком полей.';
     if (/\/properties\/group_by\/\d+$/.test(path)) return 'Укажите имя поля.';
-    if (path.endsWith('/properties/count')) return 'Введите целое число от 0 до 2 147 483 647.';
+    if (/\/properties\/(count|seed)$/.test(path))
+      return 'Введите целое число от 0 до 2 147 483 647.';
     if (/\/properties\/order_by\/\d+\/direction$/.test(path))
       return 'Выберите направление сортировки.';
     if (/\/properties\/order_by\/\d+\/nulls$/.test(path)) return 'Выберите положение NULL.';
