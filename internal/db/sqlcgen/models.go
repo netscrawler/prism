@@ -261,6 +261,8 @@ type DatasetResult struct {
 	Checksum      []byte
 	CreatedAt     pgtype.Timestamptz
 	RefreshFailed bool
+	LastValue     []byte
+	BaseID        *int64
 }
 
 type DatasetVersion struct {

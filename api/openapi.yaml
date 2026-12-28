@@ -4478,7 +4478,7 @@ paths:
       operationId: refreshDataset
       summary: Обновить материализованные таблицы набора
       description: >-
-        Для edit и manage. Запрос без тела. Полностью заменяет каждый выход последней публикации
+        Для edit и manage. Запрос без тела. Обновляет каждый выход последней публикации в выбранном режиме
         для каждой комбинации параметров. Требуются доступ к наборам всей цепочки, включая источник
         комбинаций, и действующие согласия на подключения.
       security:
@@ -8153,7 +8153,7 @@ components:
     DatasetMaterialization:
       type: object
       additionalProperties: false
-      description: Полное обновление вручную и по заданному расписанию. Выберите один источник комбинаций.
+      description: Обновление вручную и по заданному расписанию. Выберите один источник комбинаций.
       oneOf:
         - required: [combinations]
         - required: [dictionary]
@@ -8165,6 +8165,37 @@ components:
           description: Пять полей cron в часовом поясе приложения. Без расписания обновление только вручную.
         on_error: {type: string, enum: [block, last_success], default: block}
         max_age_seconds: {type: integer, minimum: 1, maximum: 2147483647}
+        incremental:
+          type: object
+          minProperties: 1
+          description: >-
+            Настройки по именам выходных таблиц. Остальные таблицы заменяются полностью.
+            Граф отбирает изменения по _params.last_value (сначала NULL). Сервер сохраняет
+            максимум прежней позиции и новых значений cursor отдельно для каждой комбинации.
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            required: [mode, cursor]
+            properties:
+              mode:
+                type: string
+                enum: [append, upsert]
+                description: append добавляет всю порцию без удаления дублей. upsert заменяет строки по ключу и добавляет новые.
+              cursor:
+                type: string
+                minLength: 1
+                description: Колонка позиции без NULL. Точность datetime до микросекунд. Тип integer, date или datetime должен совпадать у всех инкрементальных выходов.
+              key:
+                type: string
+                minLength: 1
+                description: Колонка ключа upsert без NULL и повторов внутри порции.
+            if:
+              properties:
+                mode: {const: upsert}
+            then:
+              required: [key]
+            else:
+              not: {required: [key]}
         combinations:
           $ref: "#/components/schemas/DatasetCombinationRows"
         dictionary:

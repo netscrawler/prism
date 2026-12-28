@@ -54,6 +54,7 @@ sql:
       - "migrations/init.sql/049_dataset_consumers.sql"
       - "migrations/init.sql/050_dataset_results.sql"
       - "migrations/init.sql/051_dataset_materialization.sql"
+      - "migrations/init.sql/052_dataset_incremental.sql"
     gen:
       go:
         package: "sqlcgen"

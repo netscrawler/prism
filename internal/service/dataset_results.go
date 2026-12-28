@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/export/table"
+	"prism/internal/params"
 	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
@@ -30,7 +33,9 @@ func (m *DatasetManager) RefreshResult(
 		return err
 	}
 
-	return m.refreshResult(ctx, dir, run, run.recheck)
+	_, err = m.refreshResult(ctx, dir, run, run.recheck)
+
+	return err
 }
 
 func (m *DatasetManager) refreshResult(
@@ -38,21 +43,126 @@ func (m *DatasetManager) refreshResult(
 	dir string,
 	run datasetRun,
 	check func(context.Context, *sqlcgen.Queries) error,
-) error {
+) (*int64, error) {
+	var (
+		record   sqlcgen.InsertDatasetResultParams
+		previous *table.Table
+		load     dsl.IncrementalLoad
+	)
+
+	out := run.root.Selection.Output
+	if policy := run.root.Definition.Materialization; policy != nil {
+		load = policy.Incremental[out.Table]
+	}
+
+	if load.Mode != "" {
+		var err error
+
+		previous, record.BaseID, err = m.incrementalBase(ctx, dir, run)
+		if err != nil {
+			return record.BaseID, err
+		}
+	}
+
 	value, err := m.computeDataset(
 		ctx,
 		run,
 		make(map[*dataset.Plan]datasetValue),
 	)
 	if err != nil {
-		return err
+		return record.BaseID, err
 	}
 
 	if !value.staleUntil.IsZero() {
-		return errors.New("cannot store stale dataset result")
+		return record.BaseID, errors.New("cannot store stale dataset result")
 	}
 
-	return m.saveResult(ctx, dir, run, value.data, check)
+	if load.Mode != "" {
+		position := run.graphs[run.root].Params.Values[dsl.DatasetLastValue]
+
+		value.data, position, err = mergeDataset(
+			load,
+			previous,
+			value.data,
+			position,
+		)
+		if err != nil {
+			return record.BaseID, err
+		}
+
+		if position != nil {
+			record.LastValue, err = json.Marshal(position)
+			if err != nil {
+				return record.BaseID, err
+			}
+		}
+	}
+
+	return record.BaseID, m.saveResult(ctx, dir, run, value.data, record, check)
+}
+
+func (m *DatasetManager) incrementalBase(
+	ctx context.Context,
+	dir string,
+	run datasetRun,
+) (*table.Table, *int64, error) {
+	row, err := m.q.CurrentDatasetResult(ctx, run.key())
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Нулевая база защищает от двух одновременных первых загрузок.
+		return nil, &row.ID, nil
+	}
+
+	if err != nil {
+		return nil, &row.ID, err
+	}
+
+	if row.LastValue != nil {
+		if positionErr := run.setDatasetPosition(
+			row.LastValue,
+		); positionErr != nil {
+			return nil, &row.ID, positionErr
+		}
+	}
+
+	data, err := readDatasetResult(
+		ctx,
+		dir,
+		row,
+		run.root.Selection.Output.Columns,
+	)
+
+	return data, &row.ID, err
+}
+
+func (r datasetRun) setDatasetPosition(raw []byte) error {
+	snap := r.graphs[r.root]
+	decls := snap.DSL.Parameters
+
+	var position any
+
+	if decls[len(decls)-1].Type == params.TypeInteger {
+		var id int64
+
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return err
+		}
+
+		position = id
+	} else {
+		var date time.Time
+
+		if err := json.Unmarshal(raw, &date); err != nil {
+			return err
+		}
+
+		position = date
+	}
+
+	snap.Params.Values = maps.Clone(snap.Params.Values)
+	snap.Params.Values[dsl.DatasetLastValue] = position
+	r.graphs[r.root] = snap
+
+	return nil
 }
 
 func (m *DatasetManager) saveResult(
@@ -60,6 +170,7 @@ func (m *DatasetManager) saveResult(
 	dir string,
 	run datasetRun,
 	data *table.Table,
+	record sqlcgen.InsertDatasetResultParams,
 	check func(context.Context, *sqlcgen.Queries) error,
 ) error {
 	if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
@@ -69,13 +180,11 @@ func (m *DatasetManager) saveResult(
 	fileID := uuid.New()
 	path := filepath.Join(dir, fileID.String()+".parquet")
 
-	record := sqlcgen.InsertDatasetResultParams{
-		DatasetID: accessUUID(run.root.ID),
-		Version:   int64(run.root.Selection.Version),
-		TableName: run.root.Selection.Output.Table,
-		PlanKey:   run.key(),
-		FileID:    accessUUID(fileID),
-	}
+	record.DatasetID = accessUUID(run.root.ID)
+	record.Version = int64(run.root.Selection.Version)
+	record.TableName = run.root.Selection.Output.Table
+	record.PlanKey = run.key()
+	record.FileID = accessUUID(fileID)
 
 	err := duck.WriteParquet(ctx, path, data)
 	if err == nil {
@@ -199,7 +308,14 @@ func (m *DatasetManager) cachedDataset(
 	)
 	if err == nil && value.staleUntil.IsZero() {
 		// У каждого ожидающего свои права. Согласия источников общие для всего вычисления.
-		err = m.saveResult(ctx, m.resultDir, run, value.data, run.checkSources)
+		err = m.saveResult(
+			ctx,
+			m.resultDir,
+			run,
+			value.data,
+			sqlcgen.InsertDatasetResultParams{},
+			run.checkSources,
+		)
 	}
 
 	if err == nil {

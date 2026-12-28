@@ -489,6 +489,25 @@ export type DatasetMaterialization = unknown & {
     cron?: string;
     on_error?: 'block' | 'last_success';
     max_age_seconds?: number;
+    /**
+     * Настройки по именам выходных таблиц. Остальные таблицы заменяются полностью. Граф отбирает изменения по _params.last_value (сначала NULL). Сервер сохраняет максимум прежней позиции и новых значений cursor отдельно для каждой комбинации.
+     */
+    incremental?: {
+        [key: string]: {
+            /**
+             * append добавляет всю порцию без удаления дублей. upsert заменяет строки по ключу и добавляет новые.
+             */
+            mode: 'append' | 'upsert';
+            /**
+             * Колонка позиции без NULL. Точность datetime до микросекунд. Тип integer, date или datetime должен совпадать у всех инкрементальных выходов.
+             */
+            cursor: string;
+            /**
+             * Колонка ключа upsert без NULL и повторов внутри порции.
+             */
+            key?: string;
+        };
+    };
     combinations?: DatasetCombinationRows;
     dictionary?: {
         rows: DatasetCombinationRows;

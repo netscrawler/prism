@@ -118,7 +118,19 @@ func ValidateDataset(
 		return Dataset{}, NewValidationResult(issues)
 	}
 
-	g := validateGraph(d.Nodes, d.Parameters, ctx)
+	decls, err := d.ExecutionParameters()
+	if err != nil {
+		return Dataset{}, NewValidationResult(
+			addIssue(
+				nil,
+				"/materialization/incremental",
+				"invalid_materialization",
+				err.Error(),
+			),
+		)
+	}
+
+	g := validateGraph(d.Nodes, decls, ctx)
 	if c := d.Cache; c != nil {
 		switch {
 		case c.OnError == DatasetLastSuccess && c.MaxAgeSeconds <= c.TTLSeconds:

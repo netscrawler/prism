@@ -12,7 +12,7 @@ import (
 )
 
 const currentDatasetResult = `-- name: CurrentDatasetResult :one
-select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed from dataset_results where plan_key = $1 order by id desc limit 1
+select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed, last_value, base_id from dataset_results where plan_key = $1 order by id desc limit 1
 `
 
 func (q *Queries) CurrentDatasetResult(ctx context.Context, planKey string) (DatasetResult, error) {
@@ -28,34 +28,59 @@ func (q *Queries) CurrentDatasetResult(ctx context.Context, planKey string) (Dat
 		&i.Checksum,
 		&i.CreatedAt,
 		&i.RefreshFailed,
+		&i.LastValue,
+		&i.BaseID,
 	)
 	return i, err
 }
 
+const datasetResultLimit = `-- name: DatasetResultLimit :one
+select coalesce(max(id), 0)::bigint from dataset_results
+where dataset_id=$1 and version=$2
+`
+
+type DatasetResultLimitParams struct {
+	DatasetID pgtype.UUID
+	Version   int64
+}
+
+func (q *Queries) DatasetResultLimit(ctx context.Context, arg DatasetResultLimitParams) (int64, error) {
+	row := q.db.QueryRow(ctx, datasetResultLimit, arg.DatasetID, arg.Version)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const failDatasetRefresh = `-- name: FailDatasetRefresh :exec
 update dataset_results set refresh_failed=true
-where id in (
+where ($1::bigint is null or id<=$1) and id in (
     select max(r.id) from dataset_results r
-    where r.dataset_id=$1 and r.version=$2
-      and ($3::text='' or r.plan_key=$3)
+    where r.dataset_id=$2 and r.version=$3
+      and ($4::text='' or r.plan_key=$4)
     group by r.plan_key
 )
 `
 
 type FailDatasetRefreshParams struct {
+	BaseID    *int64
 	DatasetID pgtype.UUID
 	Version   int64
 	PlanKey   string
 }
 
 func (q *Queries) FailDatasetRefresh(ctx context.Context, arg FailDatasetRefreshParams) error {
-	_, err := q.db.Exec(ctx, failDatasetRefresh, arg.DatasetID, arg.Version, arg.PlanKey)
+	_, err := q.db.Exec(ctx, failDatasetRefresh,
+		arg.BaseID,
+		arg.DatasetID,
+		arg.Version,
+		arg.PlanKey,
+	)
 	return err
 }
 
 const insertDatasetResult = `-- name: InsertDatasetResult :exec
-insert into dataset_results(dataset_id, version, table_name, plan_key, file_id, checksum)
-values ($1, $2, $3, $4, $5, $6)
+insert into dataset_results(dataset_id, version, table_name, plan_key, file_id, checksum, last_value, base_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertDatasetResultParams struct {
@@ -65,6 +90,8 @@ type InsertDatasetResultParams struct {
 	PlanKey   string
 	FileID    pgtype.UUID
 	Checksum  []byte
+	LastValue []byte
+	BaseID    *int64
 }
 
 func (q *Queries) InsertDatasetResult(ctx context.Context, arg InsertDatasetResultParams) error {
@@ -75,6 +102,8 @@ func (q *Queries) InsertDatasetResult(ctx context.Context, arg InsertDatasetResu
 		arg.PlanKey,
 		arg.FileID,
 		arg.Checksum,
+		arg.LastValue,
+		arg.BaseID,
 	)
 	return err
 }

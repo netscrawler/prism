@@ -2088,7 +2088,7 @@ export const queryDataset = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Обновить материализованные таблицы набора
  *
- * Для edit и manage. Запрос без тела. Полностью заменяет каждый выход последней публикации для каждой комбинации параметров. Требуются доступ к наборам всей цепочки, включая источник комбинаций, и действующие согласия на подключения.
+ * Для edit и manage. Запрос без тела. Обновляет каждый выход последней публикации в выбранном режиме для каждой комбинации параметров. Требуются доступ к наборам всей цепочки, включая источник комбинаций, и действующие согласия на подключения.
  */
 export const refreshDataset = <ThrowOnError extends boolean = false>(options: Options<RefreshDatasetData, ThrowOnError>): RequestResult<RefreshDatasetResponses, RefreshDatasetErrors, ThrowOnError> => (options.client ?? client).post<RefreshDatasetResponses, RefreshDatasetErrors, ThrowOnError>({
     security: [

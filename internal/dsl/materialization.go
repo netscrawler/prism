@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
+	"prism/internal/export/table"
 	"prism/internal/models"
 	"prism/internal/params"
 
@@ -13,12 +15,29 @@ import (
 
 // DatasetMaterialization задаёт источник комбинаций параметров и обновление готовых таблиц.
 type DatasetMaterialization struct {
+	Incremental   map[string]IncrementalLoad   `json:"incremental,omitempty"`
 	Cron          string                       `json:"cron,omitempty"`
 	OnError       string                       `json:"on_error,omitempty"`
 	MaxAgeSeconds int                          `json:"max_age_seconds,omitzero"`
 	Combinations  []map[string]json.RawMessage `json:"combinations,omitempty"`
 	Dictionary    *MaterializationDictionary   `json:"dictionary,omitempty"`
 	Dataset       *MaterializationSource       `json:"dataset,omitempty"`
+}
+
+const (
+	// DatasetAppend сохраняет все строки очередной порции.
+	DatasetAppend = "append"
+	// DatasetUpsert заменяет строки с совпавшими ключами.
+	DatasetUpsert = "upsert"
+	// DatasetLastValue задаёт имя позиции предыдущей успешной загрузки в графе.
+	DatasetLastValue = "last_value"
+)
+
+// IncrementalLoad задаёт способ объединения порций одной выходной таблицы.
+type IncrementalLoad struct {
+	Mode   string `json:"mode"`
+	Cursor string `json:"cursor"`
+	Key    string `json:"key,omitempty"`
 }
 
 // MaterializationDictionary сопоставляет параметрам колонки встроенного справочника.
@@ -52,6 +71,18 @@ func materializationSchema(seconds, policy schema) schema {
 		additionalKey:   resourceNameSchema(),
 	}
 	result := objectSchema(schema{
+		"incremental": schema{
+			typeKey:         objectType,
+			"minProperties": 1,
+			additionalKey: objectSchema(schema{
+				"mode": schema{
+					typeKey: stringType,
+					enumKey: []string{DatasetAppend, DatasetUpsert},
+				},
+				"cursor": resourceNameSchema(),
+				"key":    resourceNameSchema(),
+			}, "mode", "cursor"),
+		},
 		"cron":            schema{typeKey: stringType, minLengthKey: 1},
 		"on_error":        policy,
 		"max_age_seconds": seconds,
@@ -152,4 +183,87 @@ func (d Dataset) validateMaterialization() error {
 	}
 
 	return nil
+}
+
+// ExecutionParameters добавляет позицию только в граф, сохраняя публичный контракт набора.
+func (d Dataset) ExecutionParameters() ([]params.Decl, error) {
+	if d.Materialization == nil || len(d.Materialization.Incremental) == 0 {
+		return d.Parameters, nil
+	}
+
+	for _, decl := range d.Parameters {
+		if table.IdentifierKey(decl.Name) == DatasetLastValue {
+			return nil, errors.New(
+				"имя last_value зарезервировано для инкрементальной загрузки",
+			)
+		}
+	}
+
+	var cursor table.Type
+
+	matched := 0
+
+	for _, out := range d.Outputs {
+		load, ok := d.Materialization.Incremental[out.Table]
+		if !ok {
+			continue
+		}
+
+		matched++
+
+		if (load.Mode == DatasetUpsert) != (load.Key != "") {
+			return nil, errors.New(
+				"ключ обязателен только для upsert и запрещён для append",
+			)
+		}
+
+		var kind table.Type
+
+		foundKey := false
+
+		for _, col := range out.Columns {
+			if col.Name == load.Cursor {
+				kind = col.Type
+			}
+
+			if col.Name == load.Key {
+				foundKey = true
+			}
+		}
+
+		if load.Key != "" && !foundKey {
+			return nil, fmt.Errorf(
+				"в таблице %q не найдена колонка ключа %q",
+				out.Table,
+				load.Key,
+			)
+		}
+
+		if kind != table.Integer && kind != table.Date &&
+			kind != table.DateTime {
+			return nil, fmt.Errorf(
+				"в таблице %q укажите колонку позиции типа integer, date или datetime",
+				out.Table,
+			)
+		}
+
+		if cursor != "" && cursor != kind {
+			return nil, errors.New(
+				"тип позиции должен совпадать у всех инкрементальных выходов",
+			)
+		}
+
+		cursor = kind
+	}
+
+	if matched != len(d.Materialization.Incremental) {
+		return nil, errors.New(
+			"для инкрементальной загрузки указана неизвестная таблица",
+		)
+	}
+
+	return append(
+		slices.Clip(d.Parameters),
+		params.Decl{Name: DatasetLastValue, Type: params.Type(cursor)},
+	), nil
 }

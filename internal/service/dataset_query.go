@@ -159,11 +159,16 @@ func (r datasetRun) prepare(
 		return nil
 	}
 
+	decls, err := p.Definition.ExecutionParameters()
+	if err != nil {
+		return err
+	}
+
 	snap := pipeline.Snapshot{
 		RunID: uuid.New(),
 		DSL: dsl.Report{
 			Nodes:      p.Definition.Nodes,
-			Parameters: p.Definition.Parameters,
+			Parameters: decls,
 		},
 		Params:   p.Params,
 		Location: s.Location,

@@ -201,3 +201,45 @@ func TestDatasetMaterialization(t *testing.T) {
 		require.False(t, result.Valid, raw)
 	}
 }
+
+func TestDatasetIncremental(t *testing.T) {
+	t.Parallel()
+
+	const raw = `{"schema_version":2,"parameters":[{"name":"n","type":"integer"}],
+ "nodes":[` + sourceNode + `,{"id":"sales","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select * from orders"}}],
+ "outputs":[{"node":"orders","table":"orders","columns":[{"name":"id","type":"integer"},{"name":"updated","type":"date"}]},
+ {"node":"sales","table":"sales","columns":[{"name":"day","type":"date"}]}],
+ "materialization":{"combinations":[{}],"incremental":{"orders":{"mode":"upsert","key":"id","cursor":"updated"},"sales":{"mode":"append","cursor":"day"}}}}`
+
+	for _, kind := range []string{"integer", "date", "datetime"} {
+		input := strings.ReplaceAll(raw, `"date"`, `"`+kind+`"`)
+		d, result := dsl.ValidateDataset([]byte(input), dsl.ValidationContext{})
+		require.True(t, result.Valid, "%+v", result.Fields)
+
+		decls, err := d.ExecutionParameters()
+		require.NoError(t, err)
+		require.Len(t, d.Parameters, 1)
+		require.Len(t, decls, 2)
+		require.Equal(t, d.Parameters[0], decls[0])
+		require.Equal(t, "last_value", decls[1].Name)
+		require.Equal(t, kind, string(decls[1].Type))
+	}
+
+	for _, change := range [][2]string{
+		{`"append"`, `"unknown"`},
+		{`"append"`, `"upsert"`},
+		{`"upsert"`, `"append"`},
+		{`"orders":{`, `"other":{`},
+		{`"key":"id"`, `"key":"other"`},
+		{`"cursor":"day"`, `"cursor":"other"`},
+		{`"date"`, `"string"`},
+		{`"date"`, `"datetime"`},
+		{`"n"`, `"last_value"`},
+		{`"n"`, `"LAST_VALUE"`},
+		{`[{}]`, `[{"last_value":1}]`},
+	} {
+		input := strings.Replace(raw, change[0], change[1], 1)
+		_, result := dsl.ValidateDataset([]byte(input), dsl.ValidationContext{})
+		require.False(t, result.Valid, input)
+	}
+}

@@ -17,7 +17,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Refresh полностью заменяет выходы текущей материализованной публикации.
+// Refresh обновляет выходы текущей материализованной публикации.
 func (m *DatasetManager) Refresh(ctx context.Context, id uuid.UUID) error {
 	return m.refresh(ctx, id, 0)
 }
@@ -102,13 +102,31 @@ func (m *DatasetManager) refresh(
 		return errors.New("dataset materialization requires storage.path")
 	}
 
+	var limit *int64
+
+	if d.Materialization.Dataset != nil {
+		// Пока читается справочник, другой процесс может успешно завершить обновление.
+		last, limitErr := m.q.DatasetResultLimit(
+			ctx,
+			sqlcgen.DatasetResultLimitParams{
+				DatasetID: accessUUID(id),
+				Version:   int64(version),
+			},
+		)
+		if limitErr != nil {
+			return limitErr
+		}
+
+		limit = &last
+	}
+
 	rows, sourceKey, err := m.combinations(ctx, d.Materialization)
 	if err == nil {
 		rows, err = uniqueCombinations(d.Parameters, rows)
 	}
 
 	if err != nil {
-		return m.failRefresh(ctx, id, version, "", err)
+		return m.failRefresh(ctx, id, version, "", limit, err)
 	}
 
 	var failure error
@@ -254,12 +272,19 @@ func (m *DatasetManager) refreshOutput(
 		return run.recheck(ctx, q)
 	}
 
-	err = m.refreshResult(ctx, m.resultDir, run, check)
+	baseID, err := m.refreshResult(ctx, m.resultDir, run, check)
 	if err == nil {
 		return nil
 	}
 
-	return m.failRefresh(ctx, id, run.root.Selection.Version, run.key(), err)
+	return m.failRefresh(
+		ctx,
+		id,
+		run.root.Selection.Version,
+		run.key(),
+		baseID,
+		err,
+	)
 }
 
 // Пустой ключ означает общий сбой до разделения на комбинации.
@@ -268,6 +293,7 @@ func (m *DatasetManager) failRefresh(
 	id uuid.UUID,
 	version int,
 	key string,
+	baseID *int64,
 	cause error,
 ) error {
 	// Таймаут вычисления не должен отменять фиксацию сбоя.
@@ -285,6 +311,7 @@ func (m *DatasetManager) failRefresh(
 				DatasetID: accessUUID(id),
 				Version:   int64(version),
 				PlanKey:   key,
+				BaseID:    baseID,
 			},
 		)
 	})
