@@ -85,6 +85,7 @@ export function NodeForm({
   if (fieldLists.has(name)) {
     delete fields.table;
     delete fields.fields;
+    delete fields.mapping;
   }
   function change(key: string, value: unknown) {
     const input = document.activeElement;
@@ -108,7 +109,12 @@ export function NodeForm({
       }}
     >
       {fieldLists.has(name) && (
-        <FieldList inputs={inputs} properties={properties} onChange={change} />
+        <FieldList
+          rename={name === 'xf.rename'}
+          inputs={inputs}
+          properties={properties}
+          onChange={change}
+        />
       )}
       {component.kind === 'source' && (
         <Connection

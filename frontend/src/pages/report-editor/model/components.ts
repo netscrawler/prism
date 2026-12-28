@@ -20,7 +20,7 @@ export type ReportValues = {
   parameters?: { name?: string; type?: string; options_from?: unknown }[];
 };
 
-export const fieldLists = new Set(['xf.project', 'xf.dropcol', 'xf.reorder']);
+export const fieldLists = new Set(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename']);
 
 const supported = new Set([
   ...fieldLists,

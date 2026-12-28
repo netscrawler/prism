@@ -52,6 +52,16 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.rename': {
+    table: fieldList.table,
+    mapping: {
+      ...array({
+        ...object({ from: fieldList.table, to: fieldList.table }),
+        required: ['from', 'to'],
+      }),
+      minItems: 1,
+    },
+  },
   'qa.assert': { sql: string, on_fail: { enum: ['fail', 'warn'], default: 'fail' } },
   'snk.report': {
     title: string,
@@ -205,7 +215,7 @@ const layoutDefinitions = {
   },
 };
 export const catalog = Object.entries(properties).map(([name, fields]) => {
-  const isFieldList = fields === fieldList;
+  const isFieldList = fields === fieldList || name === 'xf.rename';
   const source = name.startsWith('src.');
   const kind = source
     ? 'source'
@@ -223,7 +233,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
     properties_schema:
       name === 'snk.report'
         ? { ...object(fields), $defs: layoutDefinitions }
-        : { ...object(fields), ...(isFieldList && { required: ['table', 'fields'] }) },
+        : { ...object(fields), ...(isFieldList && { required: Object.keys(fields) }) },
     inputs: { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
     outputs: {
       count: source || (kind === 'transform' && name !== 'xf.lua') ? 1 : name === 'xf.lua' ? -1 : 0,

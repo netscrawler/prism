@@ -49,3 +49,11 @@ it('@G01 отличает параметр days от срока хранения
   expect(issues[0]?.message).toContain('тип значения');
   expect(issues[1]?.message).toBe('Ошибка синтаксиса SQL, строка 2, столбец 3. Проверьте код.');
 });
+
+it('@D11.01.2 указывает пару с ошибкой и не меняет подпись периода', () => {
+  const nodes = [{ id: 'orders' }];
+  const mapping = '/dsl/nodes/0/properties/mapping/';
+  expect(fieldLabel({ path: mapping + '1/to' }, nodes)).toBe('Узел orders · Новое имя 2');
+  expect(fieldLabel({ path: mapping + '0/from' }, nodes)).toBe('Узел orders · Исходное имя 1');
+  expect(fieldLabel({ path: '/period/from' })).toBe('Документ');
+});

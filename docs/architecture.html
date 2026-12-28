@@ -972,8 +972,8 @@ from data
 </thead>
 <tbody>
 <tr>
-<td><code>xf.project</code>, <code>xf.dropcol</code>, <code>xf.reorder</code> · <a href="../internal/pipeline/fields.go">операции над полями</a></td>
-<td>По списку имён исполнитель выбирает, удаляет или переставляет поля одной входной таблицы. Он копирует столбцы и значения в новую таблицу, сохраняя типы, NULL и порядок строк. Вход остаётся доступен другим веткам.</td>
+<td><code>xf.project</code>, <code>xf.dropcol</code>, <code>xf.reorder</code>, <code>xf.rename</code> · <a href="../internal/pipeline/fields.go">операции над полями</a></td>
+<td>По списку имён исполнитель выбирает, удаляет или переставляет поля одной входной таблицы. При переименовании он одновременно применяет пары имён к исходным позициям. Редактор разбирает файл соответствий локально и передаёт только пары. Результат сохраняет типы, NULL и порядок строк. Вход остаётся доступен другим веткам.</td>
 </tr>
 <tr>
 <td><code>xf.sql</code> · <a href="../internal/processor/duck/" title="../internal/processor/duck/"><code>processor/duck</code></a></td>

@@ -331,25 +331,43 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	}
 
 	switch node.Component {
-	case "xf.project", "xf.dropcol", "xf.reorder":
+	case "xf.project", "xf.dropcol", "xf.reorder", "xf.rename":
+		var props struct {
+			Table   string              `json:"table"`
+			Mapping []map[string]string `json:"mapping"`
+		}
+
+		err := json.Unmarshal(node.Properties, &props)
+		fieldsPath := path.AppendToken(propertiesKey)
+
+		for _, key := range []string{"from", "to"} {
+			seen := make(map[string]bool, len(props.Mapping))
+			for i, pair := range props.Mapping {
+				if seen[pair[key]] {
+					g.issues = addIssue(
+						g.issues,
+						fieldsPath.AppendToken("mapping").
+							AppendToken(strconv.Itoa(i)).
+							AppendToken(key),
+						"duplicate_reference",
+						"Имя поля встречается несколько раз.",
+					)
+				}
+
+				seen[pair[key]] = true
+			}
+		}
+
 		input := g.inputs[index][0]
 		if g.definitions[input].Outputs < 0 && g.outputs[input] == nil {
 			// Имена необъявленных выходов Lua известны только при исполнении.
 			return
 		}
 
-		var props struct {
-			Table string `json:"table"`
-		}
-
-		if err := json.Unmarshal(
-			node.Properties,
-			&props,
-		); err != nil ||
-			!slices.Contains(g.tables[index], props.Table) {
+		if err != nil || !slices.Contains(g.tables[index], props.Table) {
 			g.issues = addIssue(
 				g.issues,
-				path.AppendToken(propertiesKey).AppendToken("table"),
+				fieldsPath.AppendToken("table"),
 				"unknown_table",
 				"У входного узла нет такой таблицы.",
 			)

@@ -172,6 +172,21 @@ func fieldListSchema() map[string]any {
 	)
 }
 
+func renameSchema() map[string]any {
+	mapping := array(object(map[string]any{
+		"from": nonEmptyString(),
+		"to":   nonEmptyString(),
+	}, "from", "to"))
+
+	mapping["minItems"] = 1
+
+	return object(
+		map[string]any{"table": nonEmptyString(), "mapping": mapping},
+		"table",
+		"mapping",
+	)
+}
+
 func sqlSchema() map[string]any {
 	return object(map[string]any{sql: nonEmptyString()}, sql)
 }

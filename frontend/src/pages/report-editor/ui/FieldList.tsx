@@ -2,28 +2,24 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { flushSync } from 'react-dom';
 import type { context } from '../model/components';
+import { RenamePairs } from './RenamePairs';
 import { orderActions, removeAction } from './listActions';
 import styles from './NodeForm.module.css';
 
 const path = '/properties/fields';
 
 type Props = {
+  rename: boolean;
   inputs: ReturnType<typeof context>;
   properties: Record<string, unknown>;
   onChange: (key: string, value: unknown) => void;
 };
 
-export function FieldList({ inputs, properties, onChange }: Props) {
+export function FieldList({ rename, inputs, properties, onChange }: Props) {
   const tables = useId();
   const columns = useId();
   const table = String(properties.table ?? '');
-  const fields = (properties.fields ?? []) as string[];
   const known = inputs.fieldsByTable.get(table) ?? [];
-
-  function add() {
-    flushSync(() => onChange('fields', [...fields, '']));
-    document.getElementById(columns + '-' + fields.length)?.focus();
-  }
 
   return (
     <>
@@ -42,12 +38,34 @@ export function FieldList({ inputs, properties, onChange }: Props) {
           <option key={name} value={name} />
         ))}
       </datalist>
-      <h3>Поля</h3>
       <datalist id={columns}>
         {Array.from(new Set(known)).map((name) => (
           <option key={name} value={name} />
         ))}
       </datalist>
+      {rename ? (
+        <RenamePairs columns={columns} properties={properties} onChange={onChange} />
+      ) : (
+        <Names columns={columns} properties={properties} onChange={onChange} />
+      )}
+    </>
+  );
+}
+
+function Names({
+  columns,
+  properties,
+  onChange,
+}: Pick<Props, 'properties' | 'onChange'> & { columns: string }) {
+  const fields = (properties.fields ?? []) as string[];
+  function add() {
+    flushSync(() => onChange('fields', [...fields, '']));
+    document.getElementById(columns + '-' + fields.length)?.focus();
+  }
+
+  return (
+    <>
+      <h3>Поля</h3>
       {fields.map((field, index) => {
         const label = 'поле ' + (index + 1);
         const order = orderActions(path, index, fields.length, (delta) => {

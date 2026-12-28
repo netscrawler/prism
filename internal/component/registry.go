@@ -152,6 +152,15 @@ var definitions = map[string]Def{
 		"Порядок полей",
 		"Ставит выбранные поля первыми в указанном порядке.",
 	),
+	"xf.rename": {
+		Name:        "xf.rename",
+		Kind:        Transform,
+		Title:       "Переименование полей",
+		Description: "Меняет имена полей, сохраняя их порядок и типы.",
+		Schema:      renameSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,

@@ -437,3 +437,51 @@ func TestFieldListInputs(t *testing.T) {
 		)
 	}
 }
+
+// № 037 @D11.01.2.
+func TestRename(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rename   = `{"id":"pick","component":"xf.rename","inputs":["a"],"properties":{"table":"archived","mapping":[{"from":"a","to":"b"},{"from":"b","to":"a"}]}}`
+		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
+		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
+	)
+
+	for _, input := range []string{lua, declared} {
+		raw := reportDocument(
+			sourceNode,
+			input,
+			rename,
+			sinkNode("pick", "pick"),
+		)
+		_, result := dsl.Validate(raw, dsl.ValidationContext{})
+		require.True(t, result.Valid, result.Fields)
+	}
+
+	for _, tc := range []struct{ input, old, newValue, want string }{
+		{declared, "archived", "Archived", "properties/table unknown_table"},
+		{declared, `["a"]`, `[]`, "inputs input_count"},
+		{declared, `["a"]`, `["orders","a"]`, "inputs input_count"},
+		{lua, `"from":"b"`, `"from":"a"`, "properties/mapping/1/from duplicate_reference"},
+		{declared, `"to":"a"`, `"to":"b"`, "properties/mapping/1/to duplicate_reference"},
+		{declared, `"from":"a"`, `"from":1`, "properties/mapping/0/from invalid_schema"},
+		{declared, `"to":"a"`, `"to":""`, "properties/mapping/1/to invalid_schema"},
+		{declared, `{"from":"a","to":"b"},{"from":"b","to":"a"}`, "", "properties/mapping invalid_schema"},
+		{declared, `"mapping"`, `"mappingFile":"a.csv","mapping"`, "properties/mappingFile unknown_field"},
+		{declared, `"from":"a"`, `"extra":1,"from":"a"`, "properties/mapping/0/extra unknown_field"},
+	} {
+		raw := reportDocument(
+			sourceNode,
+			tc.input,
+			strings.Replace(rename, tc.old, tc.newValue, 1),
+			sinkNode("pick", "pick"),
+		)
+		_, result := dsl.Validate(raw, dsl.ValidationContext{})
+		require.Equal(
+			t,
+			[]string{"/nodes/2/" + tc.want},
+			fieldKeys(result.Fields),
+		)
+	}
+}

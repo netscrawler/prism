@@ -54,6 +54,7 @@ const labels: Record<string, string> = {
   root: 'Корневой элемент',
   columns: 'Столбцы',
   fields: 'Поля',
+  mapping: 'Переименование полей',
   kind: 'Вид графика',
   table: 'Таблица',
   series: 'Ряды',
@@ -112,6 +113,11 @@ export function fieldLabel(
   const object =
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
+  const pair = /\/properties\/mapping\/(\d+)\/(from|to)$/.exec(path);
+  if (pair)
+    return (
+      object + (part === 'from' ? ' · Исходное имя ' : ' · Новое имя ') + (Number(pair[1]) + 1)
+    );
   return label ? object + ' · ' + label : object;
 }
 

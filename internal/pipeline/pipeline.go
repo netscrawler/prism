@@ -202,6 +202,7 @@ func New(
 		"xf.project": executeFields,
 		"xf.dropcol": executeFields,
 		"xf.reorder": executeFields,
+		"xf.rename":  executeFields,
 		"xf.lua":     executeLua,
 		"qa.assert":  executeAssert,
 	}

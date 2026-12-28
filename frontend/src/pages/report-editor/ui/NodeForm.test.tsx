@@ -128,9 +128,10 @@ it('защищает ссылки options_from с неизвестным пол�
   }
 });
 
-it.each(['xf.project', 'xf.dropcol', 'xf.reorder'])(
-  '@D11.01.1 № 037 · %s сохраняет порядок имён и предлагает поля только выбранной таблицы прямого входа',
+it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename'])(
+  '@D11.01.1 @D11.01.2 № 037 · %s сохраняет порядок имён и предлагает поля только выбранной таблицы прямого входа',
   (name) => {
+    const rename = name === 'xf.rename';
     const component = {
       ...sql,
       name,
@@ -138,7 +139,9 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder'])(
         type: 'object',
         properties: {
           table: { type: 'string' },
-          fields: { type: 'array', items: { type: 'string' } },
+          ...(rename
+            ? { mapping: { type: 'array', items: { type: 'object' } } }
+            : { fields: { type: 'array', items: { type: 'string' } } }),
         },
       },
     } as EditorComponent;
@@ -163,7 +166,9 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder'])(
             component: name,
             inputs: [input],
             output: 'result',
-            properties: { table, fields: ['paid', 'id'] },
+            properties: rename
+              ? { table, mapping: [{ from: 'paid', to: 'id' }] }
+              : { table, fields: ['paid', 'id'] },
           },
         ],
       };
@@ -192,5 +197,13 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder'])(
     expect(manual).toContain('<option value="b"');
     expect(manual).toMatch(/value="archive".*value="paid".*value="id"/);
     expect(manual).toContain('value="result"');
+    if (rename) {
+      expect(manual).toContain('name="/properties/mapping/0/from"');
+      expect(manual).toContain('name="/properties/mapping/0/to"');
+      expect(manual).toContain('type="file"');
+      expect(manual).toContain('Добавить пару');
+      expect(manual).toContain('Удалить пару 1');
+      expect(manual).not.toContain('Добавить поле');
+    }
   },
 );

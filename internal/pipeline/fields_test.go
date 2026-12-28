@@ -39,7 +39,7 @@ func fieldSnapshot(component, props string) pipeline.Snapshot {
 	}}}
 }
 
-// @D11.01.1 №037.
+// @D11.01.1 @D11.01.2 №037.
 func TestFieldLists(t *testing.T) {
 	t.Parallel()
 
@@ -48,22 +48,32 @@ func TestFieldLists(t *testing.T) {
 	amount := table.Column{Name: "amount", Type: table.Number}
 	paid := table.Column{Name: "paid", Type: table.Boolean}
 
+	const (
+		selection = `{"table":"orders","fields":["paid","id"]}`
+		rename    = `{"table":"orders","mapping":[{"from":"id","to":"order_id"},{"from":"amount","to":"total"}]}`
+		swap      = `{"table":"orders","mapping":[{"from":"region","to":"id"},{"from":"id","to":"region"}]}`
+	)
+
+	rows := [][]any{
+		{int64(7), "Север", 10.25, true},
+		{int64(8), "Юг", nil, false},
+	}
+
 	for _, tc := range []struct {
-		component string
-		columns   []table.Column
-		rows      [][]any
+		component, props string
+		columns          []table.Column
+		rows             [][]any
 	}{
-		{"xf.project", []table.Column{paid, id}, [][]any{{true, int64(7)}, {false, int64(8)}}},
-		{"xf.dropcol", []table.Column{region, amount}, [][]any{{"Север", 10.25}, {"Юг", nil}}},
-		{"xf.reorder", []table.Column{paid, id, region, amount}, [][]any{{true, int64(7), "Север", 10.25}, {false, int64(8), "Юг", nil}}},
+		{"xf.project", selection, []table.Column{paid, id}, [][]any{{true, int64(7)}, {false, int64(8)}}},
+		{"xf.dropcol", selection, []table.Column{region, amount}, [][]any{{"Север", 10.25}, {"Юг", nil}}},
+		{"xf.reorder", selection, []table.Column{paid, id, region, amount}, [][]any{{true, int64(7), "Север", 10.25}, {false, int64(8), "Юг", nil}}},
+		{"xf.rename", rename, []table.Column{{Name: "order_id", Type: table.Integer}, region, {Name: "total", Type: table.Number}, paid}, rows},
+		{"xf.rename", swap, []table.Column{{Name: "region", Type: table.Integer}, {Name: "id", Type: table.String}, amount, paid}, rows},
 	} {
 		t.Run(tc.component, func(t *testing.T) {
 			t.Parallel()
 
-			snap := fieldSnapshot(
-				tc.component,
-				`{"table":"orders","fields":["paid","id"]}`,
-			)
+			snap := fieldSnapshot(tc.component, tc.props)
 			require.NoError(t, snap.LoadDependencies(t.Context(), nil, nil))
 
 			for _, empty := range []bool{false, true} {
@@ -143,6 +153,10 @@ func TestFieldListFailures(t *testing.T) {
 		{input, "xf.reorder", `{"table":"orders","fields":["ID"]}`, "field_not_found"},
 		{input, "xf.project", `{"table":"orders","fields":["id","id"]}`, "duplicate_field"},
 		{input, "xf.dropcol", selectID, "empty_projection"},
+		{input, "xf.rename", `{"table":"Orders","mapping":[{"from":"id","to":"new"}]}`, "table_not_found"},
+		{input, "xf.rename", `{"table":"orders","mapping":[{"from":"ID","to":"new"}]}`, "field_not_found"},
+		{input, "xf.rename", `{"table":"orders","mapping":[{"from":"id","to":"new"},{"from":"id","to":"old"}]}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "region"}}}, "xf.rename", `{"table":"orders","mapping":[{"from":"id","to":"region"}]}`, "duplicate_field"},
 		{&table.Table{Columns: append(input.Columns, input.Columns...)}, "xf.project", selectID, "duplicate_field"},
 		{&table.Table{Columns: input.Columns, Rows: [][]any{{}}}, "xf.project", selectID, "invalid_row_width"},
 		{&table.Table{Columns: input.Columns, Rows: [][]any{{"sensitive", nil}}}, "xf.project", selectID, "invalid_row_width"},
@@ -191,4 +205,52 @@ func TestFieldListSample(t *testing.T) {
 
 	_, err := r.Preview(ctx, snap, "fields")
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestRenameSampleAndConsumer(t *testing.T) {
+	t.Parallel()
+
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot(
+		"xf.rename",
+		`{"table":"orders","mapping":[{"from":"id","to":"order_id"}]}`,
+	)
+
+	snap.SampleInputs = map[string][]byte{"src": []byte(`{
+		"name":"orders","row_count":1,"rows":[[7]],
+		"columns":[{"name":"id","type":"integer"}]
+	}`)}
+
+	for _, name := range []string{"order_id", "changed"} {
+		preview, err := r.Preview(t.Context(), snap, "fields")
+		require.NoError(t, err)
+		require.True(t, preview.Sampled)
+		require.Equal(t, name, preview.Tables[1].Columns[0].Name)
+		require.Equal(t, [][]any{{int64(7)}}, preview.Tables[1].Rows)
+
+		snap.DSL.Nodes[1].Properties = []byte(
+			`{"table":"orders","mapping":[{"from":"id","to":"changed"}]}`,
+		)
+	}
+
+	snap.DSL.Nodes[2] = dsl.Node{
+		ID: "next", Component: "xf.project", Inputs: []string{"fields"},
+		Properties: []byte(`{"table":"result","fields":["id"]}`),
+	}
+
+	_, err := r.Preview(t.Context(), snap, "next")
+
+	var failure *pipeline.NodeError
+
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "next", failure.NodeID)
+	require.Equal(t, "field_not_found", failure.Code)
+
+	snap.DSL.Nodes[2].Properties = []byte(
+		`{"table":"result","fields":["changed"]}`,
+	)
+
+	preview, err := r.Preview(t.Context(), snap, "next")
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{int64(7)}}, preview.Tables[1].Rows)
 }

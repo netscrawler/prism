@@ -21,6 +21,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.project': { table: 'orders', fields: ['paid'] },
   'xf.dropcol': { table: 'orders', fields: ['id'] },
   'xf.reorder': { table: 'orders', fields: ['paid', 'id'] },
+  'xf.rename': { table: 'orders', mapping: [{ from: 'id', to: 'order_id' }] },
   'qa.assert': { sql: 'select true ok', on_fail: 'warn' },
   'snk.report': { title: 'Итоги', formats: ['pdf'] },
 };
@@ -185,6 +186,7 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.project': ['Входная таблица', 'Выходная таблица'],
       'xf.dropcol': ['Входная таблица', 'Выходная таблица'],
       'xf.reorder': ['Входная таблица', 'Выходная таблица'],
+      'xf.rename': ['Входная таблица', 'Выходная таблица'],
       'qa.assert': ['SQL', 'При нарушении'],
       'snk.report': [
         'Заголовок',

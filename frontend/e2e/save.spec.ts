@@ -731,3 +731,96 @@ test('@D11.01.1 № 037 порядок полей после сохранени�
   await expect(field(page, 'Поле 2')).toHaveValue('id');
   await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
 });
+
+test('@D11.01.2 № 037 разовый импорт пар переименования', async ({ page }) => {
+  const operation = {
+    id: 'rename',
+    component: 'xf.rename',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', mapping: [{ from: 'id', to: 'order_id' }] },
+  };
+  let server = {
+    ...report,
+    nodes: [
+      { ...source, output: 'raw', properties: { query: 'select 1 as id, 2 as amount' } },
+      operation,
+      { ...output, inputs: [operation.id] },
+    ],
+  };
+  let revision = 1;
+  await page.route(path, async (route) => {
+    if (route.request().method() === 'PUT') {
+      server = route.request().postDataJSON().dsl;
+      revision++;
+    }
+    await respond(route, server, revision);
+  });
+  async function selectOperation() {
+    await page.goto('/reports/42/edit');
+    await button(page, 'Схема').click();
+    await button(page, 'Выбрать rename').click();
+  }
+  await selectOperation();
+  await button(page, 'Добавить пару').press('Enter');
+  await expect(field(page, 'Исходное имя 2')).toBeFocused();
+  await button(page, 'Удалить пару 2').press('Enter');
+  await expect(button(page, 'Удалить пару 1')).toBeFocused();
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(request.url(), request.postData() ?? ''));
+  const file = page.locator('input[type=file]');
+  await file.setInputFiles({
+    name: 'private-names.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('from,to\nid,ignored_private_name\namount,sum'),
+  });
+  await expect(field(page, 'Новое имя 2')).toHaveValue('sum');
+  await expect(file).toHaveValue('');
+  await field(page, 'Новое имя 2').fill('total');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(server.nodes[1]).toEqual({
+    ...operation,
+    properties: {
+      table: 'raw',
+      mapping: [
+        { from: 'id', to: 'order_id' },
+        { from: 'amount', to: 'total' },
+      ],
+    },
+  });
+  expect(requests.join(' ')).not.toMatch(/private-names|ignored_private_name|data:text\/csv/);
+  await selectOperation();
+  await expect(field(page, 'Новое имя 1')).toHaveValue('order_id');
+  await expect(field(page, 'Новое имя 2')).toHaveValue('total');
+  await expect(file).toHaveValue('');
+
+  await file.setInputFiles({
+    name: 'pairs.yaml',
+    mimeType: 'application/yaml',
+    buffer: Buffer.from('paid: status\t# private-comment'),
+  });
+  await expect(field(page, 'Новое имя 3')).toHaveValue('status');
+  await button(page, 'Удалить пару 3').click();
+
+  // Задерживаем только чтение следующего файла до ручной правки.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      await new Promise<void>((resolve) =>
+        window.addEventListener('finish-import', () => resolve(), { once: true }),
+      );
+      return read.call(this);
+    };
+  });
+  await file.setInputFiles({
+    name: 'delayed.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('paid,status'),
+  });
+  await field(page, 'Новое имя 1').fill('edited');
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-import')));
+  await expect(button(page, 'Импортировать пары')).toBeEnabled();
+  await expect(field(page, 'Новое имя 1')).toHaveValue('edited');
+  await expect(field(page, 'Новое имя 3')).toHaveCount(0);
+});

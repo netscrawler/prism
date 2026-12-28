@@ -16,7 +16,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 15)
+	require.Len(t, definitions, 16)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -210,4 +210,25 @@ func TestFieldLists(t *testing.T) {
 			)
 		}
 	}
+}
+
+func TestRename(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.rename")
+	require.True(t, ok)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	props := map[string]any{
+		"table":   "orders",
+		"mapping": []any{map[string]any{"from": "id", "to": "order_id"}},
+	}
+	require.NoError(t, schema.Validate(props))
+
+	props["mappingFile"] = "rename.csv"
+	require.Error(t, schema.Validate(props))
 }
