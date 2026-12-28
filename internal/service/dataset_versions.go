@@ -39,6 +39,16 @@ func (m *DatasetManager) Versions(
 		PageSize:   int64(limit),
 		PageOffset: int64(offset),
 	})
+
+	return datasetPage[DatasetVersion](row.Level, row.Items, row.Total, err)
+}
+
+func datasetPage[T any](
+	level string,
+	raw []byte,
+	total int64,
+	err error,
+) ([]T, int, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, 0, models.ErrNotFound
 	}
@@ -47,17 +57,17 @@ func (m *DatasetManager) Versions(
 		return nil, 0, err
 	}
 
-	if row.Level == datasetUse {
+	if level == datasetUse {
 		return nil, 0, auth.ErrPermissionDenied
 	}
 
-	var items []DatasetVersion
+	var items []T
 
-	if err := json.Unmarshal(row.Items, &items); err != nil {
+	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, 0, err
 	}
 
-	return items, int(row.Total), nil
+	return items, int(total), nil
 }
 
 // Version открывает конкретную публикацию без кода и закрытых настроек.

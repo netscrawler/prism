@@ -40,7 +40,7 @@ func (q *Queries) CreateDatasetDraft(ctx context.Context, arg CreateDatasetDraft
 }
 
 const getDatasetDraft = `-- name: GetDatasetDraft :one
-select id, owner_id, name, description, draft, revision from datasets where id = $1 and owner_id = $2
+select id, owner_id, name, description, draft, revision, archived from datasets where id = $1 and owner_id = $2
 `
 
 type GetDatasetDraftParams struct {
@@ -58,6 +58,7 @@ func (q *Queries) GetDatasetDraft(ctx context.Context, arg GetDatasetDraftParams
 		&i.Description,
 		&i.Draft,
 		&i.Revision,
+		&i.Archived,
 	)
 	return i, err
 }

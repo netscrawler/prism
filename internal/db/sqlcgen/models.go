@@ -222,12 +222,20 @@ type Dataset struct {
 	Description string
 	Draft       []byte
 	Revision    int64
+	Archived    bool
 }
 
 type DatasetConnection struct {
 	DatasetID    pgtype.UUID
 	ConnectionID pgtype.UUID
 	Approved     bool
+}
+
+type DatasetConsumer struct {
+	Kind       string
+	ConsumerID pgtype.UUID
+	DatasetID  pgtype.UUID
+	Version    int64
 }
 
 type DatasetGrant struct {

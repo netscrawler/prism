@@ -204,7 +204,10 @@ func (m *DatasetManager) writeDataset(
 		return m.AuditDenied(ctx, action)
 	}
 
-	if _, ok := errors.AsType[*models.VersionConflictError](err); ok {
+	if _, ok := errors.AsType[*models.VersionConflictError](
+		err,
+	); ok ||
+		errors.Is(err, ErrDatasetInUse) {
 		event.Result = audit.ResultConflict
 
 		return audit.WriteStandalone(ctx, m.pool, m.log, event, err)
@@ -238,7 +241,7 @@ func lockedDraft(
 		return DatasetDraft{}, 0, err
 	}
 
-	if row.Level != "edit" && row.Level != "manage" {
+	if row.Level != "edit" && row.Level != datasetManage {
 		return DatasetDraft{}, 0, auth.ErrPermissionDenied
 	}
 

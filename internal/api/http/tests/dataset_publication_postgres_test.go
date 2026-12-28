@@ -276,6 +276,40 @@ func TestPostgresDatasetPublicationAccess(t *testing.T) {
 	f.call(t, other, http.MethodPut, path+"/draft", initialDataset, tag, 204)
 }
 
+func (f scriptHTTPFixture) concurrentDatasetPosts(
+	t *testing.T,
+	first, firstTag, firstToken, second, secondTag, secondToken string,
+) []int {
+	t.Helper()
+
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	post := func(path, tag, token string) {
+		req := httptest.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			path,
+			nil,
+		)
+		req.Header.Set(httplib.Authorization, "Bearer "+token)
+		req.Header.Set(httplib.IfMatch, tag)
+
+		rec := httptest.NewRecorder()
+
+		<-start
+		f.mux.ServeHTTP(rec, req)
+
+		results <- rec.Code
+	}
+
+	go post(first, firstTag, firstToken)
+	go post(second, secondTag, secondToken)
+
+	close(start)
+
+	return []int{<-results, <-results}
+}
+
 func TestPostgresDatasetConcurrentPublication(t *testing.T) {
 	t.Parallel()
 
@@ -302,31 +336,16 @@ func TestPostgresDatasetConcurrentPublication(t *testing.T) {
 	ta = link(a, ta, b)
 	tb = link(b, tb, a)
 
-	start := make(chan struct{})
-	results := make(chan int, 2)
-	publish := func(path, tag, token string) {
-		req := httptest.NewRequestWithContext(
-			t.Context(),
-			http.MethodPost,
-			path+"/publish",
-			nil,
-		)
-		req.Header.Set(httplib.Authorization, "Bearer "+token)
-		req.Header.Set(httplib.IfMatch, tag)
-
-		rec := httptest.NewRecorder()
-
-		<-start
-		f.mux.ServeHTTP(rec, req)
-
-		results <- rec.Code
-	}
-
-	go publish(a, ta, owner)
-	go publish(b, tb, admin)
-
-	close(start)
-	require.ElementsMatch(t, []int{200, 422}, []int{<-results, <-results})
+	codes := f.concurrentDatasetPosts(
+		t,
+		a+"/publish",
+		ta,
+		owner,
+		b+"/publish",
+		tb,
+		admin,
+	)
+	require.ElementsMatch(t, []int{200, 422}, codes)
 
 	var versions int
 

@@ -130,6 +130,7 @@ func (q *Queries) ReadDatasetVersion(ctx context.Context, arg ReadDatasetVersion
 const resolveDatasetVersion = `-- name: ResolveDatasetVersion :one
 select dataset_id, version, name, description, definition, published_at from dataset_versions
 where dataset_id = $1 and ($2::bigint = 0 or version = $2)
+  and exists (select from datasets d where d.id=dataset_versions.dataset_id and not d.archived)
 order by version desc limit 1
 `
 

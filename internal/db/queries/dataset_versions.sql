@@ -12,6 +12,7 @@ select id, sqlc.arg(version)::bigint, name, description, draft from datasets whe
 -- name: ResolveDatasetVersion :one
 select * from dataset_versions
 where dataset_id = sqlc.arg(dataset_id) and (sqlc.arg(version)::bigint = 0 or version = sqlc.arg(version))
+  and exists (select from datasets d where d.id=dataset_versions.dataset_id and not d.archived)
 order by version desc limit 1;
 
 -- name: ListDatasetVersions :one

@@ -261,11 +261,51 @@ func (h *DatasetsHandler) SetConnection(
 	}
 }
 
+// Lifecycle архивирует или удаляет свободный набор по его текущей ревизии.
+func (h *DatasetsHandler) Lifecycle(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+	remove := r.Method == http.MethodDelete
+
+	revision, failure := httplib.ParseIfMatch(r, datasetResource, id.String())
+	if failure != nil {
+		if err := h.manager.CheckLifecycle(ctx, id, remove); err != nil {
+			failure = h.datasetError(r, id, err)
+		}
+
+		failure.WriteCtx(w, r)
+
+		return
+	}
+
+	if err := h.manager.Retire(ctx, id, revision, remove); err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	if !remove {
+		setDatasetETag(w, id, revision+1)
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *DatasetsHandler) datasetError(
 	r *http.Request,
 	id uuid.UUID,
 	err error,
 ) *httplib.HTTPError {
+	if errors.Is(err, service.ErrDatasetInUse) {
+		return httplib.NewHTTPError(
+			http.StatusConflict, "dataset_in_use", "dataset is in use",
+		)
+	}
+
 	if failure, ok := httperrors.FromDomain(err); ok {
 		return failure
 	}

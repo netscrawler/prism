@@ -16,6 +16,10 @@ import (
 type datasetWriteKey struct{}
 
 func datasetAction(r *http.Request) string {
+	if r.Method == http.MethodDelete {
+		return "dataset.delete"
+	}
+
 	name := path.Base(r.Pattern)
 	if name == "datasets" {
 		return "dataset.create"
@@ -31,7 +35,7 @@ func DecodeDatasetWrite(maxBody int64) httplib.Middleware {
 			ctx := r.Context()
 
 			switch datasetAction(r) {
-			case "dataset.publish":
+			case "dataset.publish", "dataset.archive", "dataset.delete":
 				n, err := io.Copy(io.Discard, io.LimitReader(r.Body, maxBody+1))
 				if n > maxBody {
 					httplib.NewHTTPError(http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds maximum allowed size").
@@ -41,7 +45,7 @@ func DecodeDatasetWrite(maxBody int64) httplib.Middleware {
 				}
 
 				if err != nil || n != 0 {
-					invalidReportBody(w, r, "publish requires an empty body")
+					invalidReportBody(w, r, "expected an empty body")
 
 					return
 				}
@@ -229,6 +233,23 @@ func (h *DatasetsHandler) Publish(w http.ResponseWriter, r *http.Request) {
 
 // ListVersions возвращает страницу истории без графов.
 func (h *DatasetsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
+	listDatasetItems(w, r, h, h.manager.Versions)
+}
+
+// ListConsumers возвращает страницу видимых потребителей.
+func (h *DatasetsHandler) ListConsumers(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	listDatasetItems(w, r, h, h.manager.Consumers)
+}
+
+func listDatasetItems[T any](
+	w http.ResponseWriter,
+	r *http.Request,
+	h *DatasetsHandler,
+	list func(context.Context, uuid.UUID, int, int) ([]T, int, error),
+) {
 	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
 		return
@@ -241,7 +262,7 @@ func (h *DatasetsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, total, err := h.manager.Versions(
+	items, total, err := list(
 		r.Context(),
 		id,
 		page.Limit,
@@ -259,7 +280,7 @@ func (h *DatasetsHandler) ListVersions(w http.ResponseWriter, r *http.Request) {
 		h.log,
 		http.StatusOK,
 		httplib.NewList(items, total),
-		"write dataset versions",
+		"write dataset items",
 	)
 }
 

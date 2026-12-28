@@ -4098,6 +4098,119 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      operationId: deleteDataset
+      summary: Удалить активный или архивированный набор данных
+      description: Для manage. Запрос без тела. Активные ссылки, включая скрытые, дают 409 dataset_in_use, устаревшая ревизия даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Набор удалён
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/archive:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: archiveDataset
+      summary: Архивировать набор данных
+      description: Для manage. Запрос без тела. Активные ссылки, включая скрытые, дают 409 dataset_in_use, устаревшая ревизия даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Набор исключён из каталога, новый ETag нужен для удаления
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/consumers:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listDatasetConsumers
+      summary: Доступные потребители набора
+      description: Начиная с view. Список прямых активных потребителей без дублей. Права проверяются до подсчёта и пагинации.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Доступные потребители набора
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DatasetConsumer"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/datasets/{id}/draft:
     parameters:
       - name: id
@@ -7877,6 +7990,15 @@ components:
       type: string
       enum: [use, view, edit, manage]
       description: Уровни в порядке расширения прав. Для viewer максимум view.
+    DatasetConsumer:
+      type: object
+      additionalProperties: false
+      required: [kind, id, name, href]
+      properties:
+        kind: {type: string, enum: [dataset, report, dashboard]}
+        id: {type: string, format: uuid}
+        name: {type: string}
+        href: {type: string, description: Ссылка на объект в кабинете}
     DatasetSummary:
       type: object
       additionalProperties: false
@@ -9261,6 +9383,7 @@ components:
         - ldap_immutable
         - invalid_kind
         - resource_in_use
+        - dataset_in_use
         - entity_key_conflict
         - connection_name_conflict
         - secret_name_conflict

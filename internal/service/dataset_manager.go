@@ -25,6 +25,7 @@ const (
 	datasetObject       = "dataset"
 	datasetNameField    = "name"
 	datasetUse          = "use"
+	datasetManage       = "manage"
 )
 
 // DatasetManager читает каталог и управляет доступом к наборам данных.
@@ -171,7 +172,7 @@ func readDatasetAccess(
 		return DatasetAccess{}, fmt.Errorf("read dataset access: %w", err)
 	}
 
-	if row.Level != "manage" {
+	if row.Level != datasetManage {
 		return DatasetAccess{}, auth.ErrPermissionDenied
 	}
 
