@@ -2145,3 +2145,60 @@ test('@D11.13.4 № 037 · алгоритм и имя хеша в пробе и 
   await expect(algorithm).toHaveValue('hash');
   await expect(result).toHaveValue('');
 });
+
+test('@D11.14.1 № 037 · поиск сохраняет режим, пробелы и переносы в пробе и отчёте', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'check',
+    component: 'xf.text.match',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', needle: '.', output_column: 'found' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const mode = page.getByRole('combobox', { name: 'Где искать', exact: true });
+  const input = page.getByRole('textbox', { name: 'Что искать', exact: true });
+  const result = field(page, 'Имя результата');
+  await expect(mode).toHaveValue('contains');
+  await expect(mode.locator('option')).toHaveText(['Содержит', 'Начинается с', 'Заканчивается на']);
+  await mode.selectOption('ends_with');
+  await mode.press('Tab');
+  await expect(input).toBeFocused();
+  await input.clear();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  const needle = ' .%🌐\n ';
+  await input.fill(needle);
+  await input.press('Tab');
+  await expect(result).toBeFocused();
+  await result.clear();
+  await expect(result).toHaveAttribute('placeholder', 'id_ends_with');
+  const expected = {
+    ...operation,
+    properties: { table: 'raw', column: 'id', mode: 'ends_with', needle },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'id_ends_with', type: 'boolean' },
+        ],
+        rows: [[1, false]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell').last()).toHaveText('false');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(mode).toHaveValue('ends_with');
+  await expect(input).toHaveValue(needle);
+  await expect(result).toHaveValue('');
+});

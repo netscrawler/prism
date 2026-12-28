@@ -177,6 +177,7 @@ const (
 	componentSplit     = "xf.split"
 	componentConcat    = "xf.concat"
 	componentFormat    = "xf.format"
+	componentTextMatch = "xf.text.match"
 	componentHash      = "xf.hash"
 	componentTrim      = "xf.trim"
 	componentCase      = "xf.case"
@@ -275,6 +276,7 @@ func New(
 		componentSplit:     executeColumns,
 		componentConcat:    executeColumns,
 		componentFormat:    executeColumns,
+		componentTextMatch: executeColumns,
 		componentHash:      executeColumns,
 		componentTrim:      executeColumns,
 		componentCase:      executeColumns,

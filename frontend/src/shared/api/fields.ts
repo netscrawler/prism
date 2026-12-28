@@ -76,6 +76,7 @@ const labels: Record<string, string> = {
   func: 'Функция',
   separator: 'Разделитель',
   suffix: 'Суффикс',
+  needle: 'Что искать',
   algorithm: 'Алгоритм',
   unit: 'Единица длины',
   start: 'Начальная позиция',
@@ -254,6 +255,8 @@ export function fieldLabel(
   if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
   if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.case')
     return object + ' · Регистр';
+  if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.text.match')
+    return object + ' · Где искать';
   if (path.endsWith('/properties/mode'))
     return (
       object + (nodes?.[i]?.component === 'xf.surrogatekey' ? ' · Тип ключа' : ' · Оставить строки')

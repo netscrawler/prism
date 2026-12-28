@@ -775,3 +775,21 @@ it('@D11.13.4 № 037 · хеш добавляет поле и сохраняе�
     'sha512 · недоступно',
   );
 });
+
+it('@D11.14.1 № 037 · поиск добавляет признак и сохраняет буквальный текст', () => {
+  const values = { table: 'orders', column: 'amount', needle: ' .%_\n ' };
+  const form = renderColumn('xf.text.match', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('value="contains" selected=""');
+  expect(form).toContain('amount_contains');
+  expect(form).toContain(' .%_\n </textarea>');
+  expect(form).not.toContain('заменит');
+  expect(renderColumn('xf.text.match', { ...values, mode: 'starts_with' })).toContain(
+    'amount_starts_with',
+  );
+  expect(renderColumn('xf.text.match', { ...values, mode: 'like' })).toContain('like · недоступно');
+  for (const needle of ['', 'a\0', '🌐'.repeat(1025)])
+    expect(renderColumn('xf.text.match', { ...values, needle })).toContain('role="alert"');
+  for (const needle of [' ', '🌐'.repeat(1024)])
+    expect(renderColumn('xf.text.match', { ...values, needle })).not.toContain('role="alert"');
+});

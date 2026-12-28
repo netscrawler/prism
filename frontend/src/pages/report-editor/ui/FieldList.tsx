@@ -351,7 +351,12 @@ function StringOperation(props: ListProps & { component: string }) {
   const outputHint = useId();
   const split = component === 'xf.split';
   const hash = component === 'xf.hash';
+  const match = component === 'xf.text.match';
+  const suffix = hash ? 'hash' : match ? String(properties.mode ?? 'contains') : undefined;
   function text(key: string, label: string, help: string) {
+    const value = String(properties[key] ?? '');
+    const invalid =
+      key === 'needle' && (!value || value.includes('\0') || [...value].length > 1024);
     return (
       <>
         <label>
@@ -359,12 +364,19 @@ function StringOperation(props: ListProps & { component: string }) {
           <textarea
             name={'/properties/' + key}
             rows={1}
+            required={key === 'needle'}
+            aria-invalid={invalid}
             aria-describedby={hint}
-            value={String(properties[key] ?? '')}
+            value={value}
             onChange={(e) => onChange(key, e.target.value)}
           />
         </label>
-        <p className={styles.help} id={hint}>
+        <p
+          className={invalid ? styles.error : styles.help}
+          role={invalid ? 'alert' : undefined}
+          id={hint}
+        >
+          {invalid ? 'Введите от 1 до 1024 символов без нулевого символа. ' : null}
           {help}
         </p>
       </>
@@ -410,6 +422,20 @@ function StringOperation(props: ListProps & { component: string }) {
           'Суффикс',
           'Пробелы и переносы строк учитываются. Для NULL получится только суффикс.',
         )}
+      {match && (
+        <>
+          {choice('mode', 'Где искать', {
+            contains: 'Содержит',
+            starts_with: 'Начинается с',
+            ends_with: 'Заканчивается на',
+          })}
+          {text(
+            'needle',
+            'Что искать',
+            'Буквальный поиск с учётом регистра, пробелов и переносов строк.',
+          )}
+        </>
+      )}
       {hash && (
         <>
           {choice('algorithm', 'Алгоритм', {
@@ -474,13 +500,20 @@ function StringOperation(props: ListProps & { component: string }) {
         <input
           name="/properties/output_column"
           aria-describedby={outputHint}
-          placeholder={hash && properties.column ? String(properties.column) + '_hash' : undefined}
+          placeholder={
+            suffix && properties.column ? String(properties.column) + '_' + suffix : undefined
+          }
           value={String(properties.output_column ?? '')}
           onChange={(e) => onChange('output_column', e.target.value || undefined)}
         />
       </label>
       <p className={styles.help} id={outputHint}>
-        {hash ? (
+        {match ? (
+          <>
+            Справа добавится логическое поле. По умолчанию к имени поля добавится _{suffix}. NULL
+            останется NULL.
+          </>
+        ) : hash ? (
           'Хеш добавится справа. По умолчанию к имени исходного поля добавляется _hash. Исходное поле сохранится.'
         ) : (
           <>

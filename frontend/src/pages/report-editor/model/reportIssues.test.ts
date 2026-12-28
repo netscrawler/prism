@@ -442,3 +442,13 @@ it('@D11.13.4 № 037 · ошибка алгоритма ведёт к полю 
     { path, label: 'Узел key · Алгоритм' },
   ]);
 });
+
+it('@D11.14.1 № 037 · ошибки поиска ведут к тексту и режиму', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'check', component: 'xf.text.match' }] });
+  for (const [key, label] of Object.entries({ needle: 'Что искать', mode: 'Где искать' })) {
+    const path = '/dsl/nodes/0/properties/' + key;
+    expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+      { path, label: 'Узел check · ' + label },
+    ]);
+  }
+});

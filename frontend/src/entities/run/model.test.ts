@@ -10,14 +10,20 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
-  expect(nodeOutcome({ ...hash, code: 'duplicate_field' })).toBe(
-    'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.',
-  );
-  expect(nodeOutcome({ ...hash, code: 'field_not_found' })).toBe(
-    'Поле не найдено. Выберите поле входной таблицы.',
-  );
-  expect(nodeOutcome({ ...hash, code: 'table_not_found' })).toBe(
-    'Таблица не найдена. Проверьте выход предыдущего узла.',
+  const match = { ...failed, component: 'xf.text.match' };
+  for (const node of [hash, match]) {
+    expect(nodeOutcome({ ...node, code: 'duplicate_field' })).toBe(
+      'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.',
+    );
+    expect(nodeOutcome({ ...node, code: 'field_not_found' })).toBe(
+      'Поле не найдено. Выберите поле входной таблицы.',
+    );
+    expect(nodeOutcome({ ...node, code: 'table_not_found' })).toBe(
+      'Таблица не найдена. Проверьте выход предыдущего узла.',
+    );
+  }
+  expect(nodeOutcome({ ...match, code: 'string_failed' })).toBe(
+    'Не удалось выполнить поиск. Проверьте поле и текст поиска.',
   );
   expect(nodeOutcome({ ...hash, code: 'string_failed' })).toBe(
     'Не удалось вычислить хеш. Проверьте поле и алгоритм.',

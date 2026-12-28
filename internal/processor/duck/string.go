@@ -1,6 +1,7 @@
 package duck
 
 import (
+	"cmp"
 	"context"
 	"database/sql/driver"
 	"errors"
@@ -11,12 +12,17 @@ import (
 	"prism/internal/export/table"
 )
 
+const (
+	matchContains = "contains"
+)
+
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
 type StringRule struct {
 	Operation    string   `json:"-"`
 	Table        string   `json:"table"`
 	Column       string   `json:"column"`
 	OutputColumn string   `json:"output_column"`
+	Needle       string   `json:"needle"`
 	Algorithm    string   `json:"algorithm"`
 	Separator    string   `json:"separator"`
 	Pattern      string   `json:"pattern"`
@@ -29,11 +35,18 @@ type StringRule struct {
 
 // AddedColumn возвращает имя нового поля или пустую строку для замены исходного.
 func (rule StringRule) AddedColumn() string {
-	if rule.Operation == "xf.hash" && rule.OutputColumn == "" {
+	if rule.OutputColumn != "" {
+		return rule.OutputColumn
+	}
+
+	switch rule.Operation {
+	case "xf.text.match":
+		return rule.Column + "_" + cmp.Or(rule.Mode, matchContains)
+	case "xf.hash":
 		return rule.Column + "_hash"
 	}
 
-	return rule.OutputColumn
+	return ""
 }
 
 // TransformString сохраняет физический тип результата для следующих SQL-узлов.
@@ -67,6 +80,14 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.text.match":
+		switch mode := cmp.Or(rule.Mode, matchContains); mode {
+		case matchContains, "starts_with", "ends_with":
+			return mode + "(" + value + " COLLATE C, ?)", []driver.NamedValue{
+				{Ordinal: 1, Value: rule.Needle},
+			}
+		}
+
 	case "xf.hash":
 		switch rule.Algorithm {
 		case "", "md5":

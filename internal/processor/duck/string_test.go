@@ -172,3 +172,45 @@ func TestHashField(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// @D11.14.1 № 037.
+func TestTextMatch(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"src",
+		`SELECT "t""ag" COLLATE NOCASE AS "t""ag", id FROM (VALUES
+ (' Я🌐''%_ ',42), (' я🌐''%_ ',3), (' Я🌐''XY ',4), ('',5), (NULL,6)) t("t""ag",id)`,
+	)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation: "xf.text.match",
+		Column:    `t"ag`,
+		Needle:    " Я🌐'%_ ",
+	}
+	out, err := s.TransformString(ctx, "matched", "src", rule)
+	require.NoError(t, err)
+
+	for i, want := range []any{true, false, false, false, nil} {
+		require.Equal(t, want, out.Rows[i][2])
+	}
+
+	rule.Column, rule.Mode, rule.Needle = "id", "ends_with", "2"
+	out, err = s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, true, out.Rows[0][2])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

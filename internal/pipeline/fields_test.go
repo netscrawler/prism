@@ -149,6 +149,11 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.text.match", `{"table":"Orders","column":"id","needle":"."}`, "table_not_found"},
+		{input, "xf.text.match", `{"table":"orders","column":"ID","needle":"."}`, "field_not_found"},
+		{input, "xf.text.match", `{"table":"orders","column":"id","needle":"sensitive","mode":"unknown"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.text.match", `{"table":"orders","column":"id","needle":".","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID_CONTAINS"}}}, "xf.text.match", `{"table":"orders","column":"id","needle":"."}`, "duplicate_field"},
 		{input, "xf.hash", `{"table":"orders","column":"id","algorithm":"sha512"}`, "string_failed"},
 		{input, "xf.hash", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID_HASH"}}}, "xf.hash", `{"table":"orders","column":"id"}`, "duplicate_field"},
@@ -381,6 +386,7 @@ func TestStringTransforms(t *testing.T) {
 		component, options, typ string
 		first, second           any
 	}{
+		{"xf.text.match", `,"needle":"🌐","mode":"contains"`, "BOOLEAN", true, nil},
 		{"xf.hash", `,"algorithm":"md5"`, "VARCHAR", "15f9fdc4dd8ce8046fcd05090a9aa2e6", nil},
 		{"xf.hash", `,"algorithm":"sha1"`, "VARCHAR", "cb005801e9da48569e94d6e5e2dcc47ba0e67650", nil},
 		{"xf.hash", `,"algorithm":"sha256"`, "VARCHAR", "ee18fac663001101ca5ea4d3782ab2223f6cc8ccd5e89630dea4fd105f2963a4", nil},
@@ -460,6 +466,16 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"[я🌐]"}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.text.match"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","needle":"🌐"}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"я🌐", true}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.hash"
 	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
@@ -614,4 +630,70 @@ func TestHashField(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, run.Nodes["fields"].Tables["result"].Rows)
 	require.Equal(t, out.Columns, run.Nodes["fields"].Tables["result"].Columns)
+}
+
+// @D11.14.1 № 037.
+func TestTextMatch(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		options, name        string
+		first, second, third bool
+	}{
+		{"", "tag_contains", true, true, true},
+		{`,"mode":"starts_with"`, "tag_starts_with", true, false, false},
+		{`,"mode":"ends_with"`, "tag_ends_with", false, true, false},
+	} {
+		snap := fieldSnapshot(
+			"xf.text.match",
+			`{"table":"orders","column":"tag","needle":"."`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			`SELECT * FROM (VALUES (1,'.A'),(2,'B.'),(3,'A.B'),(4,'AB'),(5,''),(6,NULL)) t(id,tag)`,
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(
+			t,
+			table.Column{Name: tc.name, Type: table.Boolean},
+			out.Columns[2],
+		)
+		require.Equal(t, [][]any{
+			{int64(1), ".A", tc.first},
+			{int64(2), "B.", tc.second},
+			{int64(3), "A.B", tc.third},
+			{int64(4), "AB", false},
+			{int64(5), "", false},
+			{int64(6), nil, nil},
+		}, out.Rows)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			"SELECT 1 AS id, '' AS tag WHERE FALSE",
+		)
+		run, err = r.Run(ctx, snap)
+		require.NoError(t, err)
+		require.Empty(t, run.Nodes["fields"].Tables["result"].Rows)
+		require.Equal(
+			t,
+			out.Columns,
+			run.Nodes["fields"].Tables["result"].Columns,
+		)
+	}
 }

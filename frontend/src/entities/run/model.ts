@@ -135,7 +135,7 @@ export function nodeOutcome(node: RunJournalNode) {
         ? node.message
         : 'Лимит в 100 000 пар превышен. Сократите входные таблицы.';
     }
-    if (node.component === 'xf.hash') {
+    if (node.component === 'xf.hash' || node.component === 'xf.text.match') {
       switch (node.code) {
         case 'duplicate_field':
           return 'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.';
@@ -144,7 +144,9 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
-          return 'Не удалось вычислить хеш. Проверьте поле и алгоритм.';
+          return node.component === 'xf.hash'
+            ? 'Не удалось вычислить хеш. Проверьте поле и алгоритм.'
+            : 'Не удалось выполнить поиск. Проверьте поле и текст поиска.';
       }
     }
     if (node.component === 'xf.format' && node.code === 'string_failed')

@@ -305,7 +305,7 @@ func (r *execution) physicalInput(
 	name := physicalName(input.producer)
 	switch r.nodes[input.producer].node.Component {
 	case componentSQL, componentSplit,
-		componentFormat, componentHash, componentConcat, componentTrim, componentCase, componentLength, componentSubstring,
+		componentFormat, componentTextMatch, componentHash, componentConcat, componentTrim, componentCase, componentLength, componentSubstring,
 		componentCast,
 		componentAddColumn,
 		componentUUID,

@@ -367,7 +367,7 @@ func projectRun(
 		switch {
 		case node.Code == "":
 			node.Message = ""
-		case node.Component == "xf.hash" && slices.Contains(
+		case (node.Component == "xf.hash" || node.Component == "xf.text.match") && slices.Contains(
 			[]string{
 				"duplicate_field",
 				"field_not_found",
@@ -376,7 +376,12 @@ func projectRun(
 			},
 			node.Code,
 		):
-			node.Message = "Field hashing failed"
+			if node.Component == "xf.hash" {
+				node.Message = "Field hashing failed"
+			} else {
+				node.Message = "Text search failed"
+			}
+
 		case node.Component != "xf.join.cross" || node.Code != "cross_join_limit" ||
 			!crossJoinLimitMessage.MatchString(node.Message):
 			node.Code, node.Message = safeRunJournalError(node.Code)

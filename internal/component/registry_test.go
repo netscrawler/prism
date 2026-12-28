@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 66)
+	require.Len(t, definitions, 67)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1051,4 +1051,31 @@ func TestStringTransforms(t *testing.T) {
 		props["extra"] = true
 		require.Error(t, schema.Validate(props))
 	}
+}
+
+// № 037 @D11.14.1.
+func TestTextMatch(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.text.match")
+	require.True(t, ok)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	props := map[string]any{"table": "orders", "column": "tags"}
+	require.Error(t, schema.Validate(props))
+
+	props["needle"] = " "
+	require.NoError(t, schema.Validate(props))
+
+	props["output_column"] = "found"
+	for _, mode := range []string{"contains", "starts_with", "ends_with"} {
+		props["mode"] = mode
+		require.NoError(t, schema.Validate(props))
+	}
+
+	props["extra"] = true
+	require.Error(t, schema.Validate(props))
 }

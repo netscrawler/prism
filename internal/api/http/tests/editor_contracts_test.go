@@ -328,6 +328,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.concat",
 		"xf.format",
 		"xf.hash",
+		"xf.text.match",
 		"xf.trim",
 		"xf.case",
 		"xf.length",

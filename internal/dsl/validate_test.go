@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
 		hashNode = `{"id":"pick","component":"xf.hash","inputs":["a"],"properties":{"table":"archived","column":"tags","algorithm":"sha256","output_column":"digest"}}`
 		fmtNode  = `{"id":"pick","component":"xf.format","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%04d"}}`
 		concat   = `{"id":"pick","component":"xf.concat","inputs":["a"],"properties":{"table":"archived","column":"tags","suffix":" "}}`
@@ -626,6 +627,20 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(fmtNode, "%04d", `\u0000`, 1), "pattern invalid_schema"},
 		{lua, strings.Replace(fmtNode, "pattern", "replacement", 1), "replacement unknown_field"},
 		{declared, strings.Replace(fmtNode, "archived", "orders", 1), "table unknown_table"},
+		// № 037 @D11.14.1.
+		{declared, match, ""},
+		{lua, strings.Replace(match, `" "`, `" \n "`, 1), ""},
+		{lua, strings.Replace(match, " ", strings.Repeat("🌐", 1024), 1), ""},
+		{lua, strings.Replace(match, " ", strings.Repeat("🌐", 1025), 1), "needle invalid_schema"},
+		{lua, strings.Replace(match, " ", "", 1), "needle invalid_schema"},
+		{lua, strings.Replace(match, " ", `x\u0000`, 1), "needle invalid_schema"},
+		{lua, strings.Replace(match, `" "`, "1", 1), "needle invalid_schema"},
+		{lua, strings.Replace(match, `"needle":" ",`, "", 1), "needle required_field"},
+		{lua, strings.Replace(match, "starts_with", "", 1), "mode invalid_schema"},
+		{lua, strings.Replace(match, "starts_with", "regex", 1), "mode invalid_schema"},
+		{declared, strings.Replace(match, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(match, "tags", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(match, "found", `x\u0000`, 1), "output_column invalid_schema"},
 		// № 037 @D11.13.4.
 		{lua, hashNode, ""},
 		{declared, hashNode, ""},

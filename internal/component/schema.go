@@ -416,6 +416,23 @@ func stringTransformSchema(name string) map[string]any {
 	switch name {
 	case "xf.split":
 		props["separator"] = map[string]any{schemaType: schemaString}
+	case "xf.text.match":
+		const defaultMode = "contains"
+
+		props["needle"] = map[string]any{
+			schemaType:  schemaString,
+			"minLength": 1,
+			"maxLength": 1024,
+			"pattern":   `^[^\x00]*$`,
+		}
+		props["mode"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    []string{defaultMode, "starts_with", "ends_with"},
+			schemaDefault: defaultMode,
+		}
+
+		return object(props, tableKey, columnKey, "needle")
+
 	case "xf.hash":
 		props["algorithm"] = map[string]any{
 			schemaType:    schemaString,
