@@ -177,19 +177,37 @@ func (s *Session) filterCondition(
 		return "", nil, err
 	}
 
-	group := comparisonGroup(typ)
-	args := make([]any, len(c.Values))
-	casts := make([]string, len(c.Values))
+	casts, args, err := s.typedValues(ctx, typ, c.Values)
+	if err != nil {
+		return "", nil, err
+	}
 
-	for i, value := range c.Values {
+	expr := filterSQL(column, typ, c.Op, casts)
+	if expr == "" {
+		return "", nil, errFilter
+	}
+
+	return expr, args, nil
+}
+
+func (s *Session) typedValues(
+	ctx context.Context,
+	typ string,
+	values []string,
+) ([]string, []any, error) {
+	group := comparisonGroup(typ)
+	args := make([]any, len(values))
+	casts := make([]string, len(values))
+
+	for i, value := range values {
 		if !fitsTimePrecision(typ, value) {
-			return "", nil, errFilter
+			return nil, nil, errFilter
 		}
 
 		if group == exactNumber {
 			d, ok := parseDecimal(strings.TrimSpace(value))
 			if !ok {
-				return "", nil, errFilter
+				return nil, nil, errFilter
 			}
 
 			value = d.String()
@@ -199,11 +217,6 @@ func (s *Session) filterCondition(
 		casts[i] = "CAST(? AS " + typ + ")"
 	}
 
-	expr := filterSQL(column, typ, c.Op, casts)
-	if expr == "" {
-		return "", nil, errFilter
-	}
-
 	if typ != typeVarchar {
 		if err := s.checkFilterValues(
 			ctx,
@@ -211,11 +224,11 @@ func (s *Session) filterCondition(
 			args,
 			group == exactNumber,
 		); err != nil {
-			return "", nil, err
+			return nil, nil, err
 		}
 	}
 
-	return expr, args, nil
+	return casts, args, nil
 }
 
 var timeFraction = regexp.MustCompile(`\.(\d+)\s*([a-zA-Z]*)`)

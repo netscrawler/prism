@@ -29,6 +29,7 @@ const (
 	fieldsKey     = "fields"
 	columnsKey    = "columns"
 	orderByKey    = "order_by"
+	groupByKey    = "group_by"
 	countKey      = "count"
 	fail          = "fail"
 	query         = "query"
@@ -277,10 +278,27 @@ func rankFilterSchema() map[string]any {
 
 	return object(map[string]any{
 		tableKey:   nonEmptyString(),
-		"group_by": uniqueFields(),
+		groupByKey: uniqueFields(),
 		orderByKey: requiredSortKeys(),
 		countKey:   count,
 	}, tableKey, orderByKey, countKey)
+}
+
+func fillSchema() map[string]any {
+	return object(map[string]any{
+		tableKey:   nonEmptyString(),
+		columnKey:  nonEmptyString(),
+		groupByKey: uniqueFields(),
+		orderByKey: requiredSortKeys(),
+	}, tableKey, columnKey, orderByKey)
+}
+
+func fillConstantSchema() map[string]any {
+	return object(map[string]any{
+		tableKey:  nonEmptyString(),
+		columnKey: nonEmptyString(),
+		"value":   map[string]any{schemaType: schemaString},
+	}, tableKey, columnKey, "value")
 }
 
 func sampleSchema() map[string]any {
@@ -322,7 +340,7 @@ func groupBySchema() map[string]any {
 
 	return object(map[string]any{
 		tableKey:       nonEmptyString(),
-		"group_by":     uniqueFields(),
+		groupByKey:     uniqueFields(),
 		"aggregations": aggregations,
 	}, tableKey, "aggregations")
 }

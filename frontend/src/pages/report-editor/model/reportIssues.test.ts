@@ -314,3 +314,23 @@ it('@D11.09.2 № 037 · отбор по группам требует поря�
     },
   ]);
 });
+
+it('@D11.09.3 № 037 · ошибки заполнения привязаны к полям', () => {
+  const draft = JSON.stringify({
+    nodes: [
+      { id: 'a', component: 'xf.fill_forward' },
+      { id: 'b', component: 'xf.fill_constant' },
+    ],
+  });
+  expect(
+    reportIssues(draft, [
+      { path: '/nodes/0/properties/order_by', code: 'invalid_schema' },
+      { path: '/nodes/0/properties/column', code: 'required_field' },
+      { path: '/nodes/1/properties/value', code: 'required_field' },
+    ]),
+  ).toMatchObject([
+    { label: 'Узел a · Ключи сортировки', message: 'Добавьте хотя бы один ключ сортировки.' },
+    { label: 'Узел a · Заполняемое поле' },
+    { label: 'Узел b · Константа' },
+  ]);
+});

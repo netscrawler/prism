@@ -61,6 +61,9 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.surrogatekey': { table: 'orders', fields: ['id'], column: 'surrogate_key' },
   'xf.uuid': { table: 'orders', column: 'row_id' },
   'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
+  'xf.fill_forward': { table: 'orders', column: 'amount', order_by: [{ column: 'id' }] },
+  'xf.fill_backward': { table: 'orders', column: 'amount', order_by: [{ column: 'id' }] },
+  'xf.fill_constant': { table: 'orders', column: 'amount', value: '0' },
   'xf.rank.filter': {
     table: 'orders',
     count: 2,
@@ -221,6 +224,7 @@ test('@F21 @R03 создание из каталога, доступность �
     if (component.kind === 'source') await expect(field('Подключение')).toHaveValue(choice);
     const form = page.getByRole('region', { name: 'Свойства компонента' });
     const tables = ['Таблица 1', 'Таблица 2', 'Выходная таблица'];
+    const fill = ['Входная таблица', 'Заполняемое поле', 'Поле сортировки 1', 'Выходная таблица'];
     const sides = ['Левая таблица', 'Правая таблица', 'Выходная таблица'];
     const expected: Record<string, string[]> = {
       'src.http': [
@@ -257,6 +261,9 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.surrogatekey': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.uuid': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.sort': ['Входная таблица', 'Выходная таблица'],
+      'xf.fill_forward': fill,
+      'xf.fill_backward': fill,
+      'xf.fill_constant': ['Входная таблица', 'Заполняемое поле', 'Константа', 'Выходная таблица'],
       'xf.rank.filter': [
         'Входная таблица',
         'Количество строк',

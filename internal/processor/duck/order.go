@@ -57,6 +57,39 @@ func (s *Session) Order(
 	indexed, position := indexedRows(relation, input)
 	query := "SELECT * FROM " + indexed
 
+	order, err := s.orderSQL(ctx, relation, position, input, rule)
+	if err != nil {
+		return nil, err
+	}
+
+	if rule.Count == nil {
+		return s.materializeRows(ctx, name, input, position, query+order)
+	}
+
+	count := *rule.Count
+	if !validRowNumber(count) {
+		return nil, errOrder
+	}
+
+	switch {
+	case rule.Rank:
+		query += " QUALIFY row_number() OVER (" + order + ") <= ? ORDER BY " + position
+
+	case rule.Skip:
+		query += order + " OFFSET ?"
+	default:
+		query += order + " LIMIT ?"
+	}
+
+	return s.materializeRows(ctx, name, input, position, query, int64(count))
+}
+
+func (s *Session) orderSQL(
+	ctx context.Context,
+	relation, position string,
+	input *table.Table,
+	rule OrderRule,
+) (string, error) {
 	checkField := func(field string) error {
 		index := slices.IndexFunc(
 			input.Columns,
@@ -77,11 +110,11 @@ func (s *Session) Order(
 		nulls := nullPositions[key.Nulls]
 
 		if direction == "" || nulls == "" {
-			return nil, errOrder
+			return "", errOrder
 		}
 
 		if err := checkField(key.Column); err != nil {
-			return nil, err
+			return "", err
 		}
 
 		parts = append(
@@ -95,37 +128,17 @@ func (s *Session) Order(
 		order = " ORDER BY " + strings.Join(append(parts, position), ", ")
 	}
 
-	if rule.Count == nil {
-		return s.materializeRows(ctx, name, input, position, query+order)
-	}
-
-	count := *rule.Count
-	if !validRowNumber(count) {
-		return nil, errOrder
-	}
-
-	switch {
-	case rule.Rank:
-		partition := ""
-		if len(rule.GroupBy) > 0 {
-			for _, field := range rule.GroupBy {
-				if err := checkField(field); err != nil {
-					return nil, err
-				}
+	if len(rule.GroupBy) > 0 {
+		for _, field := range rule.GroupBy {
+			if err := checkField(field); err != nil {
+				return "", err
 			}
-
-			partition = "PARTITION BY " + quotedFields(rule.GroupBy)
 		}
 
-		query += " QUALIFY row_number() OVER (" + partition + order + ") <= ? ORDER BY " + position
-
-	case rule.Skip:
-		query += order + " OFFSET ?"
-	default:
-		query += order + " LIMIT ?"
+		order = "PARTITION BY " + quotedFields(rule.GroupBy) + order
 	}
 
-	return s.materializeRows(ctx, name, input, position, query, int64(count))
+	return order, nil
 }
 
 func validRowNumber(n float64) bool {

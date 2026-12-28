@@ -151,6 +151,12 @@ func TestFieldListFailures(t *testing.T) {
 	}{
 		{input, "xf.project", `{"table":"Orders","fields":["id"]}`, "table_not_found"},
 		{&table.Table{}, "xf.sample", `{"table":"orders","count":0}`, "sample_failed"},
+		{input, "xf.fill_constant", `{"table":"Orders","column":"id","value":"x"}`, "table_not_found"},
+		{input, "xf.fill_constant", `{"table":"orders","column":"ID","value":""}`, "field_not_found"},
+		{input, "xf.fill_forward", `{"table":"orders","column":"id","order_by":[{"column":"ID"}]}`, "field_not_found"},
+		{input, "xf.fill_backward", `{"table":"orders","column":"id","group_by":["ID"],"order_by":[{"column":"id"}]}`, "field_not_found"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.fill_constant", `{"table":"orders","column":"id","value":"x"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id", Type: table.Integer}}, Rows: [][]any{{int64(1)}}}, "xf.fill_constant", `{"table":"orders","column":"id","value":"sensitive"}`, "fill_failed"},
 		{input, "xf.rank.filter", `{"table":"Orders","order_by":[{"column":"id"}],"count":1}`, "table_not_found"},
 		{input, "xf.rank.filter", `{"table":"orders","group_by":["ID"],"order_by":[{"column":"id"}],"count":1}`, "field_not_found"},
 		{input, "xf.rank.filter", `{"table":"orders","order_by":[{"column":"ID"}],"count":1}`, "field_not_found"},

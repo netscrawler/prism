@@ -75,6 +75,7 @@ func executeColumns(
 		componentTopN,
 		componentSkip,
 		componentRank,
+		componentFillPrev, componentFillNext, componentFillValue,
 		componentSample,
 		componentGroupBy,
 		componentCount:
@@ -321,6 +322,7 @@ func (r *execution) executeRows(
 	var (
 		group         duck.GroupRule
 		distinct      duck.DistinctRule
+		fill          duck.FillRule
 		order         duck.OrderRule
 		sample        duck.SampleRule
 		fields        []string
@@ -363,20 +365,30 @@ func (r *execution) executeRows(
 		err = json.Unmarshal(node.Properties, &distinct)
 		fields = slices.Concat(distinct.Columns, distinct.OrderBy)
 
+	case componentFillPrev, componentFillNext, componentFillValue:
+		code, message = "fill_failed", "Не удалось заполнить пропуски. Проверьте типы полей и значение."
+		err = json.Unmarshal(node.Properties, &fill)
+		fill.Backward = node.Component == componentFillNext
+		order = fill.OrderRule
+		fields = append(fields, fill.Column)
+
 	default:
 		code, message = "order_failed", "Не удалось упорядочить строки. Проверьте типы полей и количество строк."
 		err = json.Unmarshal(node.Properties, &order)
 		order.Skip = node.Component == componentSkip
 		order.Rank = node.Component == componentRank
-		fields = slices.Clone(order.GroupBy)
+	}
 
-		for _, key := range order.OrderBy {
-			fields = append(fields, key.Column)
-		}
+	fields = append(fields, order.GroupBy...)
+	for _, key := range order.OrderBy {
+		fields = append(fields, key.Column)
 	}
 
 	needsCount := node.Component == componentTopN || order.Skip || order.Rank
-	if err != nil || needsCount != (order.Count != nil) {
+	needsValue := node.Component == componentFillValue
+
+	if err != nil || needsCount != (order.Count != nil) ||
+		needsValue != (fill.Value != nil) {
 		return nodeOutput{}, &NodeError{
 			NodeID:  node.ID,
 			Code:    code,
@@ -406,6 +418,15 @@ func (r *execution) executeRows(
 	var output *table.Table
 
 	switch node.Component {
+	case componentFillPrev, componentFillNext, componentFillValue:
+		output, err = r.session.Fill(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			fill,
+		)
+
 	case componentGroupBy, componentCount:
 		output, err = r.session.GroupBy(
 			ctx,

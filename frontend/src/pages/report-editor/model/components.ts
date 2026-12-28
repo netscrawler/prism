@@ -38,6 +38,8 @@ export const setOperations: Record<string, string> = {
   'xf.except': 'Оставить строки первой таблицы, которых нет в остальных, без повторов.',
 };
 
+export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
+
 export const fieldLists = new Set([
   ...joins,
   'xf.map',
@@ -60,6 +62,8 @@ export const fieldLists = new Set([
   'xf.skip',
   'xf.sample',
   'xf.rank.filter',
+  ...orderedFills,
+  'xf.fill_constant',
   'xf.coalesce',
 ]);
 

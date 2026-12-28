@@ -133,11 +133,22 @@ export function fieldLabel(
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
   if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
+  if (path.endsWith('/properties/value') && nodes?.[i]?.component === 'xf.fill_constant')
+    return object + ' · Константа';
+  if (path.endsWith('/properties/column') && nodes?.[i]?.component?.startsWith('xf.fill_'))
+    return object + ' · Заполняемое поле';
   const order = /\/properties\/order_by(?:\/(\d+)(?:\/(column|direction|nulls))?)?$/.exec(path);
   if (
     order &&
     (order[2] ||
-      ['xf.sort', 'xf.topn', 'xf.skip', 'xf.rank.filter'].includes(nodes?.[i]?.component ?? ''))
+      [
+        'xf.sort',
+        'xf.topn',
+        'xf.skip',
+        'xf.rank.filter',
+        'xf.fill_forward',
+        'xf.fill_backward',
+      ].includes(nodes?.[i]?.component ?? ''))
   ) {
     if (!order[1]) return object + ' · Ключи сортировки';
     const names: Record<string, string> = {

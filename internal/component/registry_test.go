@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 40)
+	require.Len(t, definitions, 43)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -766,6 +766,38 @@ func TestRankFilter(t *testing.T) {
 
 	for _, invalid := range []any{-1, 0, 1.5, 2147483648, "2", nil} {
 		props["count"] = invalid
+		require.Error(t, schema.Validate(props))
+	}
+}
+
+// № 037 @D11.09.3.
+func TestFill(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"xf.fill_forward", "xf.fill_backward", "xf.fill_constant"} {
+		def, ok := component.Lookup(name)
+		require.True(t, ok, name)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		props := map[string]any{"table": "series", "column": "v"}
+		require.Error(t, schema.Validate(props))
+
+		if name == "xf.fill_constant" {
+			props["value"] = ""
+			require.NoError(t, schema.Validate(props))
+
+			props["group_by"] = []any{"sensor"}
+		} else {
+			props["order_by"] = []any{map[string]any{"column": "t"}}
+			require.NoError(t, schema.Validate(props))
+
+			props["value"] = "0"
+		}
+
 		require.Error(t, schema.Validate(props))
 	}
 }

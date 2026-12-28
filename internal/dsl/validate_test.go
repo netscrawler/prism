@@ -564,6 +564,8 @@ func TestFieldExpressions(t *testing.T) {
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
 		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
 		first    = `{"id":"pick","component":"xf.topn","inputs":["a"],"properties":{"table":"archived","count":10}}`
+		forward  = `{"id":"pick","component":"xf.fill_forward","inputs":["a"],"properties":{"table":"archived","column":"v","group_by":["sensor"],"order_by":[{"column":"t"}]}}`
+		constant = `{"id":"pick","component":"xf.fill_constant","inputs":["a"],"properties":{"table":"archived","column":"v","value":""}}`
 		rank     = `{"id":"pick","component":"xf.rank.filter","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"count":2e0,"order_by":[{"column":"amount"}]}}`
 		sample   = `{"id":"pick","component":"xf.sample","inputs":["a"],"properties":{"table":"archived","count":2.0,"seed":2e0}}`
 		skip     = `{"id":"pick","component":"xf.skip","inputs":["a"],"properties":{"table":"archived","count":0}}`
@@ -593,6 +595,18 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.09.3.
+		{lua, forward, ""},
+		{declared, strings.Replace(forward, "forward", "backward", 1), ""},
+		{declared, constant, ""},
+		{declared, strings.Replace(forward, "archived", "orders", 1), "table unknown_table"},
+		{check, constant, "table unknown_table"},
+		{lua, strings.Replace(forward, `"column":"v",`, "", 1), "column required_field"},
+		{lua, strings.Replace(forward, `,"order_by":[{"column":"t"}]`, "", 1), "order_by required_field"},
+		{lua, strings.Replace(forward, `{"column":"t"}`, "", 1), "order_by invalid_schema"},
+		{lua, strings.Replace(forward, `"sensor"`, `"sensor","sensor"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(constant, `,"value":""`, "", 1), "value required_field"},
+		{lua, strings.Replace(constant, `""`, "0", 1), "value invalid_schema"},
 		// № 037 @D11.09.2.
 		{lua, rank, ""},
 		{declared, strings.Replace(rank, `"group_by":["region"],`, "", 1), ""},

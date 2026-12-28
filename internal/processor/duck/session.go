@@ -289,6 +289,7 @@ func (s *Session) materialize(
 	name, query string,
 	views map[string]string,
 	decimalText bool,
+	args ...driver.NamedValue,
 ) (*table.Table, error) {
 	tx, err := s.begin(ctx)
 	if err != nil {
@@ -341,7 +342,7 @@ func (s *Session) materialize(
 			)
 		}
 
-		_, execErr := exec.ExecContext(ctx, nil)
+		_, execErr := exec.ExecContext(ctx, args)
 
 		return errors.Join(execErr, stmt.Close())
 	})

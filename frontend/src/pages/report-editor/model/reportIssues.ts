@@ -1,7 +1,7 @@
 import { atPointer, luaOutputConflict, parseSource } from '../../../entities/report-draft';
 import { fieldLabel, type FieldError } from '../../../shared/api';
 import { limitHint, type Schema } from './schema';
-import { identifierKey, type ReportValues } from './components';
+import { identifierKey, orderedFills, type ReportValues } from './components';
 
 export const reportNameHint =
   'Введите техническое имя длиной 1–64 символа. Допустимы A–Z, a–z, цифры 0–9, точка, дефис и подчёркивание. Например, sales_2026. Русское название укажите в поле «Заголовок».';
@@ -27,7 +27,12 @@ export function reportIssues(
     const order = /^\/nodes\/(\d+)\/properties\/(order_by|count)$/.exec(path);
     if (order && field.code === 'invalid_schema') {
       const component = nodes?.[Number(order[1])]?.component;
-      if (order[2] === 'order_by' && (component === 'xf.sort' || component === 'xf.rank.filter'))
+      if (
+        order[2] === 'order_by' &&
+        (component === 'xf.sort' ||
+          component === 'xf.rank.filter' ||
+          orderedFills.has(component ?? ''))
+      )
         message = 'Добавьте хотя бы один ключ сортировки.';
       if (order[2] === 'count' && component === 'xf.rank.filter')
         message = 'Введите целое число от 1 до 2 147 483 647.';

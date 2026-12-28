@@ -239,3 +239,12 @@ it('@D11.09.2 № 037 · начальный отбор по убыванию с 
     order_by: [{ column: '', direction: 'desc' }],
   });
 });
+
+it('@D11.09.3 № 037 · явная пустая константа и первый ключ порядка', () => {
+  for (const name of ['xf.fill_forward', 'xf.fill_backward', 'xf.fill_constant']) {
+    const draft = graph('{"schema_version":2,"nodes":[]}', [{ ...catalog[1]!, name }]).add(name);
+    expect(JSON.parse(draft).nodes[0].properties).toEqual(
+      name === 'xf.fill_constant' ? { value: '' } : { order_by: [{ column: '' }] },
+    );
+  }
+});

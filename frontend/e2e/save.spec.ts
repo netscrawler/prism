@@ -1558,3 +1558,66 @@ test('@D11.09.2 № 037 · отбор по группе сохраняет по�
   await expect(choice('Положение NULL 1')).toHaveValue('first');
   await expect(field(page, 'Поле сортировки 2')).toHaveValue('id');
 });
+
+for (const component of ['xf.fill_forward', 'xf.fill_backward']) {
+  test('@D11.09.3 № 037 · заполнение в группе ' + component, async ({ page }) => {
+    const operation = {
+      id: 'filled',
+      component,
+      inputs: [source.id],
+      output: 'orders',
+      properties: { table: 'raw', column: 'amount', order_by: [{ column: 'id' }] },
+    };
+    const { selectOperation, saved } = await fieldOperation(page, operation);
+    await button(page, 'Добавить ключ').press('Enter');
+    const group = field(page, 'Ключ 1');
+    await expect(group).toBeFocused();
+    await group.fill('id');
+    await button(page, 'Удалить ключ сортировки 1').press('Enter');
+    await expect(page.getByText('Добавьте хотя бы один ключ сортировки.')).toBeVisible();
+    await button(page, 'Добавить ключ сортировки').press('Enter');
+    await field(page, 'Поле сортировки 1').fill('amount');
+    const choice = (name: string) => page.getByRole('combobox', { name, exact: true });
+    await choice('Направление 1').selectOption('desc');
+    await choice('Положение NULL 1').selectOption('first');
+    await save(page);
+    await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+    expect(saved()).toEqual({
+      ...operation,
+      properties: {
+        ...operation.properties,
+        group_by: ['id'],
+        order_by: [{ column: 'amount', direction: 'desc', nulls: 'first' }],
+      },
+    });
+    await selectOperation();
+    await expect(group).toHaveValue('id');
+    await expect(field(page, 'Заполняемое поле')).toHaveValue('amount');
+    await expect(choice('Направление 1')).toHaveValue('desc');
+    await expect(choice('Положение NULL 1')).toHaveValue('first');
+  });
+}
+
+test('@D11.09.3 № 037 · константа сохраняет пустую строку и пробелы', async ({ page }) => {
+  const operation = {
+    id: 'filled',
+    component: 'xf.fill_constant',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'amount' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  await button(page, 'Использовать пустую строку').press('Enter');
+  const constant = page.getByRole('textbox', { name: 'Константа', exact: true });
+  for (const [revision, value] of [
+    [2, ''],
+    [3, '  0007  '],
+  ] as const) {
+    if (value) await constant.fill(value);
+    await save(page);
+    await expect(page.getByText('Версия ' + revision + ' · Ревизия ' + revision)).toBeVisible();
+    expect(saved()).toEqual({ ...operation, properties: { ...operation.properties, value } });
+    await selectOperation();
+    await expect(constant).toHaveValue(value);
+  }
+});

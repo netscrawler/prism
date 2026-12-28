@@ -1,12 +1,12 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { useId } from 'react';
+import { useId, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { Aggregations } from './Aggregations';
 import { RowOrder } from './RowOrder';
 import { FilterConditions } from './FilterConditions';
 import { FieldMap } from './FieldMap';
 import { Join } from './Join';
-import { comparisons, joins, setOperations, type context } from '../model/components';
+import { comparisons, joins, orderedFills, setOperations, type context } from '../model/components';
 import { NewColumn } from './NewColumn';
 import { CastRules } from './CastRules';
 import { RenamePairs } from './RenamePairs';
@@ -82,7 +82,9 @@ export function FieldList(props: FieldListProps) {
   const table = String(properties.table ?? '');
   const known = inputs.fieldsByTable.get(table) ?? [];
 
-  let Fields = Names;
+  let Fields: ComponentType<ListProps & { component: string }> = Names;
+  if (['xf.sort', 'xf.topn', 'xf.skip', 'xf.sample'].includes(component)) Fields = RowOrder;
+  if (orderedFills.has(component) || component === 'xf.fill_constant') Fields = Fill;
   if (component === 'xf.uuid') Fields = UUID;
   if (component === 'xf.surrogatekey') Fields = SurrogateKey;
   if (component === 'xf.count') Fields = Count;
@@ -112,14 +114,7 @@ export function FieldList(props: FieldListProps) {
           <option key={name} value={name} />
         ))}
       </datalist>
-      {['xf.sort', 'xf.topn', 'xf.skip', 'xf.sample'].includes(component) ? (
-        <RowOrder
-          component={component}
-          columns={columns}
-          properties={properties}
-          onChange={onChange}
-        />
-      ) : component === 'xf.addcol' || component === 'xf.coalesce' ? (
+      {component === 'xf.addcol' || component === 'xf.coalesce' ? (
         <NewColumn
           coalesce={component === 'xf.coalesce'}
           columns={columns}
@@ -127,7 +122,12 @@ export function FieldList(props: FieldListProps) {
           onChange={onChange}
         />
       ) : (
-        <Fields columns={columns} properties={properties} onChange={onChange} />
+        <Fields
+          component={component}
+          columns={columns}
+          properties={properties}
+          onChange={onChange}
+        />
       )}
     </>
   );
@@ -256,6 +256,54 @@ function ColumnName({ properties, onChange, help }: ListProps & { help?: string 
 function Count() {
   return (
     <p className={styles.help}>Поле row_count покажет количество всех строк входной таблицы.</p>
+  );
+}
+
+function Fill(props: ListProps & { component: string }) {
+  const { columns, component, properties, onChange } = props;
+  const direction = component === 'xf.fill_forward' ? 'предыдущее' : 'следующее';
+  return (
+    <>
+      <label>
+        Заполняемое поле
+        <input
+          required
+          list={columns}
+          name="/properties/column"
+          value={String(properties.column ?? '')}
+          onChange={(e) => onChange('column', e.target.value)}
+        />
+      </label>
+      {component === 'xf.fill_constant' ? (
+        <>
+          <label>
+            Константа
+            <textarea
+              name="/properties/value"
+              rows={1}
+              value={String(properties.value ?? '')}
+              onChange={(e) => onChange('value', e.target.value)}
+            />
+          </label>
+          {properties.value === undefined && (
+            <button onClick={() => onChange('value', '')}>Использовать пустую строку</button>
+          )}
+          <p className={styles.help}>
+            Константа заменяет NULL и должна соответствовать типу поля. В тексте сохраняются пробелы
+            и пустая строка.
+          </p>
+        </>
+      ) : (
+        <>
+          <p className={styles.help}>
+            Вместо NULL берётся ближайшее {direction} значение в группе по ключам сортировки. Если
+            его нет, NULL остаётся. Результат сохраняет порядок входа.
+          </p>
+          <Names {...props} property="group_by" />
+          <RowOrder {...props} />
+        </>
+      )}
+    </>
   );
 }
 

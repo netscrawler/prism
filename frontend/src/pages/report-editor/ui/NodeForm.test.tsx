@@ -582,3 +582,30 @@ it('@D11.09.2 № 037 · отбор по группе, пропущенное н
   expect(form).toContain('Добавить ключ сортировки');
   expect(renderColumn('xf.rank.filter', {})).toContain('Добавьте хотя бы один ключ сортировки.');
 });
+
+it('@D11.09.3 № 037 · заполнение в группе и константа', () => {
+  const values = { table: 'orders', column: 'amount' };
+  for (const [component, direction] of [
+    ['xf.fill_forward', 'предыдущее'],
+    ['xf.fill_backward', 'следующее'],
+  ] as const) {
+    const form = renderColumn(component, {
+      ...values,
+      group_by: ['id'],
+      order_by: [{ column: 'id' }],
+    });
+    expect(form).toContain(direction);
+    expect(form).toContain('name="/properties/group_by/0"');
+    expect(form).toMatch(/value="asc" selected="".*value="last" selected=""/);
+    expect(form).toContain('Добавить ключ сортировки');
+    expect(form).not.toContain('Количество строк');
+    expect(form).not.toContain('Константа');
+  }
+  const form = renderColumn('xf.fill_constant', { ...values, value: ' 0 ' });
+  expect(form).toContain('> 0 </textarea>');
+  expect(form).not.toContain('Ключи');
+  expect(renderColumn('xf.fill_constant', values)).toContain('Использовать пустую строку');
+  expect(renderColumn('xf.fill_constant', { ...values, value: '' })).not.toContain(
+    'Использовать пустую строку',
+  );
+});

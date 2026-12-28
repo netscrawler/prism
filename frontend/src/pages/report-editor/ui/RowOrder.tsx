@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { flushSync } from 'react-dom';
+import { orderedFills } from '../model/components';
 import { orderActions, removeAction } from './listActions';
 import styles from './NodeForm.module.css';
 
@@ -14,7 +15,8 @@ type Props = {
 
 export function RowOrder({ component, columns, properties, onChange }: Props) {
   const rank = component === 'xf.rank.filter';
-  const action = rank ? 'ключ сортировки' : 'ключ';
+  const fill = orderedFills.has(component);
+  const action = rank || fill ? 'ключ сортировки' : 'ключ';
   const keys = (properties.order_by ?? []) as Key[];
   const change = (next: Key[]) => onChange('order_by', next);
   function add() {
@@ -55,7 +57,7 @@ export function RowOrder({ component, columns, properties, onChange }: Props) {
     );
   }
 
-  const sort = component === 'xf.sort';
+  const sort = component === 'xf.sort' || fill;
   let hint = 'При равных ключах сохраняется порядок входных строк.';
   if (rank)
     hint =

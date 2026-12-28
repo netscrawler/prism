@@ -48,6 +48,12 @@ const orderBy = array({
   }),
   required: ['column'],
 });
+const fill = {
+  table: fieldList.table,
+  column: fieldList.table,
+  order_by: { ...orderBy, minItems: 1 },
+  group_by: names,
+};
 const take = {
   table: fieldList.table,
   order_by: orderBy,
@@ -184,6 +190,9 @@ const properties: Record<string, object> = {
   },
   'xf.sort': { table: fieldList.table, order_by: { ...orderBy, minItems: 1 } },
   'xf.topn': take,
+  'xf.fill_forward': fill,
+  'xf.fill_backward': fill,
+  'xf.fill_constant': { table: fieldList.table, column: fieldList.table, value: string },
   'xf.rank.filter': {
     table: take.table,
     group_by: names,
@@ -447,7 +456,8 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
             ...((isFieldList || isJoin || isSet) && {
               required: Object.keys(fields).filter(
                 (key) =>
-                  (key === 'order_by' && (name === 'xf.sort' || name === 'xf.rank.filter')) ||
+                  (key === 'order_by' &&
+                    (name === 'xf.sort' || name === 'xf.rank.filter' || fields === fill)) ||
                   ![
                     'op',
                     'on_error',

@@ -358,6 +358,9 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.skip",
 		"xf.sample",
 		"xf.rank.filter",
+		"xf.fill_forward",
+		"xf.fill_backward",
+		"xf.fill_constant",
 		"xf.groupby",
 		"xf.count":
 		var props struct {
