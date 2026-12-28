@@ -147,6 +147,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.base64',
         'xf.text.padding',
         'xf.text.reverse',
+        'xf.text.repeat',
         'xf.url.parse',
         'xf.hash',
         'xf.text.match',
@@ -164,6 +165,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.text.repeat')
+            return 'Не удалось повторить строку. Проверьте поле и число повторов. Предел результата — 1 МиБ на ячейку.';
           if (node.component === 'xf.text.reverse')
             return 'Не удалось развернуть строку. Проверьте исходное поле.';
           if (node.component === 'xf.text.padding')

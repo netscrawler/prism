@@ -960,3 +960,17 @@ it('@D11.15.5 № 037 · разворот строки предлагает по
   expect(manual).toContain('value="code"');
   expect(manual).toContain('value="reversed"');
 });
+
+it('@D11.15.6 № 037 · повтор строки различает пропуск числа повторов и ноль', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.text.repeat', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('Без имени он заменит');
+  expect(form).toContain('1 048 576 байт UTF-8');
+  expect(form).toContain('placeholder="2"');
+  expect(form).toContain('min="0"');
+  expect(form).toContain('max="1048576"');
+  const zero = renderColumn('xf.text.repeat', { ...values, table: 'other', count: 0 });
+  expect(zero).not.toContain('<option value="amount"');
+  expect(zero).toMatch(/name="\/properties\/count"[^>]*value="0"/);
+});

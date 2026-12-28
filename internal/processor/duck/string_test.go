@@ -670,3 +670,67 @@ func TestTextReverse(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// № 037 @D11.15.6.
+func TestTextRepeat(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"src",
+		"SELECT 42 AS id, * FROM (VALUES (' я🌐'), (''), (NULL)) t(code)",
+	)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.text.repeat", Column: "code"}
+	out, err := s.TransformString(ctx, "twice", "src", rule)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[][]any{{int64(42), " я🌐 я🌐"}, {int64(42), ""}, {int64(42), nil}},
+		out.Rows,
+	)
+
+	count := 0.0
+
+	rule.Count = &count
+	out, err = s.TransformString(ctx, "zero", "src", rule)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[][]any{{int64(42), ""}, {int64(42), ""}, {int64(42), nil}},
+		out.Rows,
+	)
+
+	rule.Column = "id"
+	count = 3
+	out, err = s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "424242", out.Rows[0][0])
+
+	_, err = s.Materialize(ctx, "unicode", "SELECT 'я' AS code")
+	require.NoError(t, err)
+
+	rule.Column = "code"
+	count = 1 << 19
+	out, err = s.TransformString(ctx, "boundary", "unicode", rule)
+	require.NoError(t, err)
+	require.Equal(t, strings.Repeat("я", 1<<19), out.Rows[0][0])
+
+	count++
+
+	_, err = s.TransformString(ctx, "overflow", "unicode", rule)
+	require.ErrorContains(t, err, "text too long")
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

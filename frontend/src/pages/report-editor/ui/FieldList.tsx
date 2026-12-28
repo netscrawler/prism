@@ -617,6 +617,29 @@ function StringOperation(props: ListProps & { component: string }) {
           characters: 'Символы',
           bytes: 'Байты UTF-8',
         })}
+      {component === 'xf.text.repeat' && (
+        <>
+          <label>
+            Число повторов
+            <input
+              name="/properties/count"
+              type="number"
+              min={0}
+              max={1048576}
+              placeholder="2"
+              aria-describedby={hint}
+              value={String(properties.count ?? '')}
+              onChange={(e) =>
+                onChange('count', e.target.value === '' ? undefined : e.target.valueAsNumber)
+              }
+            />
+          </label>
+          <p className={styles.help} id={hint}>
+            По умолчанию 2 повтора. При нуле получится пустая строка. NULL останется NULL. Предел
+            результата — 1 048 576 байт UTF-8 на ячейку.
+          </p>
+        </>
+      )}
       {component === 'xf.text.padding' && (
         <>
           <label>

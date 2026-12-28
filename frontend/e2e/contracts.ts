@@ -284,6 +284,7 @@ const properties: Record<string, object> = {
   'xf.format': { ...textField, pattern: string },
   'xf.concat': { ...textField, suffix: string },
   'xf.text.reverse': textField,
+  'xf.text.repeat': { ...textField, count: { ...take.count, maximum: 1048576, default: 2 } },
   'xf.trim': textField,
   'xf.case': { ...textField, mode: { enum: ['upper', 'lower', 'title'], default: 'upper' } },
   'xf.length': { ...textField, unit: { enum: ['characters', 'bytes'], default: 'characters' } },
@@ -608,6 +609,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.format',
                       'xf.concat',
                       'xf.text.reverse',
+                      'xf.text.repeat',
                       'xf.trim',
                       'xf.case',
                       'xf.length',
@@ -616,6 +618,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       ? [
                           'kind',
                           'algorithm',
+                          'count',
                           'group_index',
                           'group_names',
                           'replacement',

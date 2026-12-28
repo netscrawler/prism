@@ -2727,3 +2727,64 @@ test('@D11.15.5 № 037 разворот строки, замена поля и 
   await expect(column).toHaveValue('code');
   await expect(result).toHaveValue('');
 });
+
+test('@D11.15.6 № 037 ноль повторов, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'repeat',
+    component: 'xf.text.repeat',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', output_column: 'repeated' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select 1 as id, 'я🌐' as code",
+  );
+  const column = page.getByRole('combobox', { name: 'Поле', exact: true });
+  const count = page.getByRole('spinbutton', { name: 'Число повторов', exact: true });
+  const result = field(page, 'Имя результата');
+  await column.fill('code');
+  await column.press('Tab');
+  await expect(count).toBeFocused();
+  await expect(count).toHaveAccessibleDescription(/По умолчанию 2.*1 048 576 байт UTF-8/);
+  await count.fill('1048577');
+  const fields = [{ path: '/nodes/1/properties/count', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Число повторов' }).press('Enter');
+  await expect(count).toBeFocused();
+  await expect(count).toHaveAttribute('aria-invalid', 'true');
+  await count.fill('0');
+  await count.press('Tab');
+  await expect(result).toBeFocused();
+  await result.clear();
+  const expected = { ...operation, properties: { table: 'raw', column: 'code', count: 0 } };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'code', type: 'string' },
+        ],
+        rows: [[1, '']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('columnheader', { name: /code/ })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(column).toHaveValue('code');
+  await expect(count).toHaveValue('0');
+  await expect(result).toHaveValue('');
+});

@@ -564,3 +564,15 @@ it('@D11.15.4 № 037 · ошибки дополнения строки веду
     ]);
   }
 });
+
+it('@D11.15.6 № 037 · ошибка count ведёт к числу повторов', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'repeat', component: 'xf.text.repeat' }] });
+  const path = '/dsl/nodes/0/properties/count';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    {
+      path,
+      label: 'Узел repeat · Число повторов',
+      message: 'Введите целое число от 0 до 1 048 576.',
+    },
+  ]);
+});

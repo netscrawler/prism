@@ -42,6 +42,7 @@ type StringRule struct {
 	Side         string   `json:"side"`
 	Fill         string   `json:"fill"`
 	Unit         string   `json:"unit"`
+	Count        *float64 `json:"count"`
 	Start        *float64 `json:"start"`
 	Length       *float64 `json:"length"`
 }
@@ -164,6 +165,9 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 			{Ordinal: 1, Value: rule.Suffix},
 		}
 
+	case "xf.text.repeat":
+		return rule.repeat(value)
+
 	case "xf.text.reverse":
 		return "reverse(" + value + ")", nil
 	case "xf.trim":
@@ -187,28 +191,47 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 		}
 
 	case "xf.substring":
-		start := 1
-		if rule.Start != nil {
-			if !validRowNumber(*rule.Start) || *rule.Start < 1 {
-				return "", nil
-			}
-
-			start = int(*rule.Start)
-		}
-
-		expr := "substring(" + value + ", " + strconv.Itoa(start)
-		if rule.Length != nil {
-			if !validRowNumber(math.Abs(*rule.Length)) {
-				return "", nil
-			}
-
-			expr += ", " + strconv.Itoa(int(*rule.Length))
-		}
-
-		return expr + ")", nil
+		return rule.substring(value)
 	}
 
 	return "", nil
+}
+
+func (rule StringRule) substring(value string) (string, []driver.NamedValue) {
+	start := 1
+	if rule.Start != nil {
+		if !validRowNumber(*rule.Start) || *rule.Start < 1 {
+			return "", nil
+		}
+
+		start = int(*rule.Start)
+	}
+
+	expr := "substring(" + value + ", " + strconv.Itoa(start)
+	if rule.Length != nil {
+		if !validRowNumber(math.Abs(*rule.Length)) {
+			return "", nil
+		}
+
+		expr += ", " + strconv.Itoa(int(*rule.Length))
+	}
+
+	return expr + ")", nil
+}
+
+func (rule StringRule) repeat(value string) (string, []driver.NamedValue) {
+	count := 2
+	if rule.Count != nil {
+		if !validRowNumber(*rule.Count) || *rule.Count > 1<<20 {
+			return "", nil
+		}
+
+		count = int(*rule.Count)
+	}
+
+	n := strconv.Itoa(count)
+
+	return limitText("strlen("+value+") * "+n, "repeat("+value+", "+n+")"), nil
 }
 
 func (rule StringRule) padding(value string) (string, []driver.NamedValue) {
@@ -271,7 +294,7 @@ func (rule StringRule) urlParse(value string) (string, []driver.NamedValue) {
 	}
 }
 
-func limitReplacement(size, result string) string {
+func limitText(size, result string) string {
 	return "CASE WHEN " + size + " > 1048576 THEN error('text too long') ELSE " + result + " END"
 }
 
@@ -287,7 +310,7 @@ func (rule StringRule) textReplace(value string) (string, []driver.NamedValue) {
 
 	result := "replace(" + value + ", $1, $2)"
 
-	return limitReplacement(resultSize, result), []driver.NamedValue{
+	return limitText(resultSize, result), []driver.NamedValue{
 		{Ordinal: 1, Value: rule.Search},
 		{Ordinal: 2, Value: rule.Replacement},
 	}
@@ -323,7 +346,7 @@ func (rule StringRule) regexReplace(
 		add(`'\`+strconv.Itoa(i)+"'", count)
 	}
 
-	return limitReplacement(size, replace("$2")), []driver.NamedValue{
+	return limitText(size, replace("$2")), []driver.NamedValue{
 		{Ordinal: 1, Value: rule.Pattern},
 		{Ordinal: 2, Value: rule.Replacement},
 	}

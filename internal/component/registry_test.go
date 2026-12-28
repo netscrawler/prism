@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 76)
+	require.Len(t, definitions, 77)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1304,6 +1304,25 @@ func TestTextSimilarity(t *testing.T) {
 		props["algorithm"] = metric
 		require.NoError(t, schema.Validate(props))
 	}
+}
+
+// № 037 @D11.15.6.
+func TestTextRepeat(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.text.repeat")
+	require.True(t, ok)
+	require.Equal(t, "Повтор строки", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	properties, ok := def.Schema()["properties"].(map[string]any)
+	require.True(t, ok)
+
+	count, ok := properties["count"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, 2, count["default"])
 }
 
 // № 037 @D11.15.4.

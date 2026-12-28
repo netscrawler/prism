@@ -158,7 +158,9 @@ export function graph(text: string, catalog: EditorComponent[]) {
         properties.order_by = [{ column: '' }];
       if (component === 'xf.fill_constant') properties.value = '';
       if (component === 'xf.rank.filter') properties.order_by = [{ column: '', direction: 'desc' }];
-      if (['xf.topn', 'xf.skip', 'xf.sample', 'xf.rank.filter'].includes(component)) {
+      if (
+        ['xf.topn', 'xf.skip', 'xf.sample', 'xf.rank.filter', 'xf.text.repeat'].includes(component)
+      ) {
         properties.count = schema.properties?.count?.default;
       }
       const item = { id, component, connection, properties };

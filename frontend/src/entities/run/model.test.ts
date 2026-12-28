@@ -10,6 +10,10 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  const repeat = { ...failed, component: 'xf.text.repeat' };
+  expect(nodeOutcome({ ...repeat, code: 'string_failed' })).toBe(
+    'Не удалось повторить строку. Проверьте поле и число повторов. Предел результата — 1 МиБ на ячейку.',
+  );
   const reverse = { ...failed, component: 'xf.text.reverse' };
   expect(nodeOutcome({ ...reverse, code: 'string_failed' })).toBe(
     'Не удалось развернуть строку. Проверьте исходное поле.',
@@ -54,6 +58,7 @@ test('Причина отказа и действие не зависят от �
   for (const node of [
     base64,
     padding,
+    repeat,
     similarity,
     url,
     hash,

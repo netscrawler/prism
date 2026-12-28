@@ -69,6 +69,7 @@ export const stringOperations = new Set([
   'xf.text.base64',
   'xf.text.padding',
   'xf.text.reverse',
+  'xf.text.repeat',
   'xf.hash',
   'xf.format',
   'xf.concat',

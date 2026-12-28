@@ -460,6 +460,12 @@ func stringTransformSchema(name string) map[string]any {
 
 		return object(props, tableKey, columnKey, "needle")
 
+	case "xf.text.repeat":
+		count := rowInteger(2)
+
+		count[schemaMaximum] = 1_048_576
+		props[countKey] = count
+
 	case "xf.text.padding":
 		length := rowInteger(10)
 

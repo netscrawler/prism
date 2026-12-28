@@ -565,6 +565,7 @@ func TestFieldExpressions(t *testing.T) {
 		regex    = `{"id":"pick","component":"xf.regex.match","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%","output_column":"found"}}`
 		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
+		repeat   = `{"id":"pick","component":"xf.text.repeat","inputs":["a"],"properties":{"table":"archived","column":"body","count":0,"output_column":"repeated"}}`
 		reverse  = `{"id":"pick","component":"xf.text.reverse","inputs":["a"],"properties":{"table":"archived","column":"body","output_column":"reversed"}}`
 		padding  = `{"id":"pick","component":"xf.text.padding","inputs":["a"],"properties":{"table":"archived","column":"body","length":4,"side":"right","fill":" ","output_column":"padded"}}`
 		base64   = `{"id":"pick","component":"xf.text.base64","inputs":["a"],"properties":{"table":"archived","column":"body","mode":"decode","output_column":"original"}}`
@@ -745,6 +746,22 @@ func TestFieldExpressions(t *testing.T) {
 		{declared, strings.Replace(match, "archived", "orders", 1), "table unknown_table"},
 		{lua, strings.Replace(match, "tags", "  ", 1), "column invalid_schema"},
 		{lua, strings.Replace(match, "found", `x\u0000`, 1), "output_column invalid_schema"},
+		// № 037 @D11.15.6.
+		{declared, repeat, ""},
+		{lua, strings.Replace(repeat, `,"count":0,"output_column":"repeated"`, "", 1), ""},
+		{declared, strings.Replace(repeat, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(repeat, `"table":"archived",`, "", 1), "table required_field"},
+		{lua, strings.Replace(repeat, `"column":"body",`, "", 1), "column required_field"},
+		{lua, strings.Replace(repeat, "archived", `x\u0000`, 1), "table invalid_schema"},
+		{lua, strings.Replace(repeat, "body", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(repeat, "repeated", `x\u0000`, 1), "output_column invalid_schema"},
+		{lua, strings.Replace(repeat, "0", "1048576", 1), ""},
+		{lua, strings.Replace(repeat, "0", "1048577", 1), "count invalid_schema"},
+		{lua, strings.Replace(repeat, "0", "-1", 1), "count invalid_schema"},
+		{lua, strings.Replace(repeat, "0", "0.5", 1), "count invalid_schema"},
+		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
+		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
+		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
 		// № 037 @D11.15.5.
 		{declared, reverse, ""},
 		{lua, strings.Replace(reverse, `,"output_column":"reversed"`, "", 1), ""},
