@@ -51,9 +51,10 @@ func (c Config) Validate() error {
 // Session хранит таблицы одного запуска на одном соединении DuckDB.
 // Методы сессии вызываются последовательно.
 type Session struct {
-	db         *sql.DB
-	conn       *sql.Conn
-	registered map[string]bool
+	db            *sql.DB
+	conn          *sql.Conn
+	registered    map[string]bool
+	roundingReady bool
 }
 
 // NewSession открывает DuckDB в памяти и размещает временные файлы в workdir/duck.
@@ -150,7 +151,7 @@ var inputTypes = map[table.Type]string{
 	table.Integer:  typeBigInt,
 	table.Number:   typeDouble,
 	table.Boolean:  typeBoolean,
-	table.Date:     "DATE",
+	table.Date:     typeDate,
 	table.DateTime: "TIMESTAMPTZ",
 	table.Duration: "INTERVAL",
 }
@@ -279,6 +280,15 @@ func (s *Session) MaterializeWithViews(
 	name, query string,
 	views map[string]string,
 ) (*table.Table, error) {
+	return s.materialize(ctx, name, query, views, false)
+}
+
+func (s *Session) materialize(
+	ctx context.Context,
+	name, query string,
+	views map[string]string,
+	decimalText bool,
+) (*table.Table, error) {
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return nil, err
@@ -338,7 +348,7 @@ func (s *Session) MaterializeWithViews(
 		return nil, err
 	}
 
-	result, err := readTable(ctx, tx, quoted)
+	result, err := readTable(ctx, tx, quoted, decimalText)
 	if err != nil {
 		return nil, err
 	}

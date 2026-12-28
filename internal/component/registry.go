@@ -161,6 +161,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.cast": {
+		Name:        "xf.cast",
+		Kind:        Transform,
+		Title:       "Смена типов полей",
+		Description: "Меняет типы выбранных полей, сохраняя их имена и порядок.",
+		Schema:      castSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,

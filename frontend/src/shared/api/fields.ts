@@ -55,6 +55,11 @@ const labels: Record<string, string> = {
   columns: 'Столбцы',
   fields: 'Поля',
   mapping: 'Переименование полей',
+  casts: 'Смена типов полей',
+  column: 'Поле',
+  target_type: 'Тип',
+  rounding: 'Округление',
+  on_error: 'При ошибке',
   kind: 'Вид графика',
   table: 'Таблица',
   series: 'Ряды',
@@ -113,6 +118,11 @@ export function fieldLabel(
   const object =
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
+  const cast = /\/properties\/casts\/(\d+)\//.exec(path);
+  if (cast && label)
+    return (
+      object + ' · ' + (part === 'format' ? 'Формат даты' : label) + ' ' + (Number(cast[1]) + 1)
+    );
   const pair = /\/properties\/mapping\/(\d+)\/(from|to)$/.exec(path);
   if (pair)
     return (

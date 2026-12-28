@@ -295,24 +295,31 @@ func (r *execution) query(
 
 	views := make(map[string]string, len(inputs))
 	for _, alias := range slices.Sorted(maps.Keys(inputs)) {
-		input := inputs[alias]
-		node := r.nodes[input.producer]
-		name := physicalName(input.producer)
-
-		if node.node.Component == componentLua {
-			name += "_" + alias
-		}
-
-		if node.node.Component != componentSQL {
-			if err := r.session.Register(ctx, name, input.table); err != nil {
-				return nil, err
-			}
+		name, err := r.physicalInput(ctx, alias, inputs[alias])
+		if err != nil {
+			return nil, err
 		}
 
 		views[alias] = name
 	}
 
 	return r.session.MaterializeWithViews(ctx, physicalName(i), sql, views)
+}
+
+func (r *execution) physicalInput(
+	ctx context.Context,
+	alias string,
+	input inputTable,
+) (string, error) {
+	name := physicalName(input.producer)
+	switch r.nodes[input.producer].node.Component {
+	case componentSQL, componentCast:
+		return name, nil
+	case componentLua:
+		name += "_" + alias
+	}
+
+	return name, r.session.Register(ctx, name, input.table)
 }
 
 func sqlError(nodeID string, err error) *NodeError {

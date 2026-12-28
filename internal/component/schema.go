@@ -13,6 +13,8 @@ import (
 
 const (
 	cardUUID     = "card_uuid"
+	tableKey     = "table"
+	fail         = "fail"
 	query        = "query"
 	params       = "params"
 	sql          = "sql"
@@ -166,8 +168,8 @@ func fieldListSchema() map[string]any {
 	fields["uniqueItems"] = true
 
 	return object(
-		map[string]any{"table": nonEmptyString(), "fields": fields},
-		"table",
+		map[string]any{tableKey: nonEmptyString(), "fields": fields},
+		tableKey,
 		"fields",
 	)
 }
@@ -181,10 +183,34 @@ func renameSchema() map[string]any {
 	mapping["minItems"] = 1
 
 	return object(
-		map[string]any{"table": nonEmptyString(), "mapping": mapping},
-		"table",
+		map[string]any{tableKey: nonEmptyString(), "mapping": mapping},
+		tableKey,
 		"mapping",
 	)
+}
+
+func castSchema() map[string]any {
+	onError := map[string]any{schemaEnum: []string{"null", fail}}
+	casts := array(object(map[string]any{
+		"column": nonEmptyString(),
+		"target_type": map[string]any{schemaEnum: []string{
+			"string", "int32", "int64", "float32", "float64",
+			"bool", "date", "timestamp", "decimal", "json",
+		}},
+		"format": nonEmptyString(),
+		"rounding": map[string]any{schemaEnum: []string{
+			"half_away", "half_even", "trunc", "floor", "ceil",
+		}},
+		"on_error": onError,
+	}, "column", "target_type"))
+
+	casts["minItems"] = 1
+
+	return object(map[string]any{
+		tableKey:   nonEmptyString(),
+		"casts":    casts,
+		"on_error": onError,
+	}, tableKey, "casts")
 }
 
 func sqlSchema() map[string]any {
@@ -231,8 +257,8 @@ func assertSchema() map[string]any {
 	return object(map[string]any{
 		sql: nonEmptyString(),
 		"on_fail": map[string]any{
-			schemaEnum: []string{"fail", "warn"},
-			"default":  "fail",
+			schemaEnum: []string{fail, "warn"},
+			"default":  fail,
 		},
 	}, sql)
 }

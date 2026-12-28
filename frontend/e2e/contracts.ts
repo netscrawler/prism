@@ -13,6 +13,7 @@ const fieldList = {
   table: { ...string, minLength: 1 },
   fields: { ...array({ ...string, minLength: 1 }), minItems: 1, uniqueItems: true },
 };
+const onError = { enum: ['null', 'fail'] };
 const card = { card_uuid: string, params: pairs };
 const query = { query: string, params: pairs };
 const properties: Record<string, object> = {
@@ -52,6 +53,36 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.cast': {
+    table: fieldList.table,
+    on_error: onError,
+    casts: {
+      ...array({
+        ...object({
+          column: fieldList.table,
+          target_type: {
+            enum: [
+              'string',
+              'int32',
+              'int64',
+              'float32',
+              'float64',
+              'bool',
+              'date',
+              'timestamp',
+              'decimal',
+              'json',
+            ],
+          },
+          format: fieldList.table,
+          rounding: { enum: ['half_away', 'half_even', 'trunc', 'floor', 'ceil'] },
+          on_error: onError,
+        }),
+        required: ['column', 'target_type'],
+      }),
+      minItems: 1,
+    },
+  },
   'xf.rename': {
     table: fieldList.table,
     mapping: {
@@ -215,7 +246,7 @@ const layoutDefinitions = {
   },
 };
 export const catalog = Object.entries(properties).map(([name, fields]) => {
-  const isFieldList = fields === fieldList || name === 'xf.rename';
+  const isFieldList = fields === fieldList || name === 'xf.rename' || name === 'xf.cast';
   const source = name.startsWith('src.');
   const kind = source
     ? 'source'
@@ -233,7 +264,12 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
     properties_schema:
       name === 'snk.report'
         ? { ...object(fields), $defs: layoutDefinitions }
-        : { ...object(fields), ...(isFieldList && { required: Object.keys(fields) }) },
+        : {
+            ...object(fields),
+            ...(isFieldList && {
+              required: Object.keys(fields).filter((key) => key !== 'on_error'),
+            }),
+          },
     inputs: { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
     outputs: {
       count: source || (kind === 'transform' && name !== 'xf.lua') ? 1 : name === 'xf.lua' ? -1 : 0,

@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { flushSync } from 'react-dom';
 import type { context } from '../model/components';
+import { CastRules } from './CastRules';
 import { RenamePairs } from './RenamePairs';
 import { orderActions, removeAction } from './listActions';
 import styles from './NodeForm.module.css';
@@ -9,17 +10,21 @@ import styles from './NodeForm.module.css';
 const path = '/properties/fields';
 
 type Props = {
-  rename: boolean;
+  component: string;
   inputs: ReturnType<typeof context>;
   properties: Record<string, unknown>;
   onChange: (key: string, value: unknown) => void;
 };
 
-export function FieldList({ rename, inputs, properties, onChange }: Props) {
+export function FieldList({ component, inputs, properties, onChange }: Props) {
   const tables = useId();
   const columns = useId();
   const table = String(properties.table ?? '');
   const known = inputs.fieldsByTable.get(table) ?? [];
+
+  let Fields = Names;
+  if (component === 'xf.cast') Fields = CastRules;
+  if (component === 'xf.rename') Fields = RenamePairs;
 
   return (
     <>
@@ -43,11 +48,7 @@ export function FieldList({ rename, inputs, properties, onChange }: Props) {
           <option key={name} value={name} />
         ))}
       </datalist>
-      {rename ? (
-        <RenamePairs columns={columns} properties={properties} onChange={onChange} />
-      ) : (
-        <Names columns={columns} properties={properties} onChange={onChange} />
-      )}
+      <Fields columns={columns} properties={properties} onChange={onChange} />
     </>
   );
 }

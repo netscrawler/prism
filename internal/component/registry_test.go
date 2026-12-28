@@ -3,6 +3,7 @@ package component_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"testing"
 
 	"prism/internal/component"
@@ -16,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 16)
+	require.Len(t, definitions, 17)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -230,5 +231,40 @@ func TestRename(t *testing.T) {
 	require.NoError(t, schema.Validate(props))
 
 	props["mappingFile"] = "rename.csv"
+	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.02.1.
+func TestCast(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.cast")
+	require.True(t, ok)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	rule := map[string]any{
+		"column":      "amount",
+		"target_type": "decimal",
+		"rounding":    "half_away",
+	}
+	props := map[string]any{"table": "orders", "casts": []any{rule}}
+	require.NoError(t, schema.Validate(props))
+
+	for key, bad := range map[string]any{
+		"target_type": "variant", "column": "", "rounding": "auto",
+		"on_error": "reject", "format": "", "sql": "select 1",
+	} {
+		invalid := maps.Clone(rule)
+
+		invalid[key] = bad
+		props["casts"] = []any{invalid}
+		require.Error(t, schema.Validate(props), key)
+	}
+
+	props["casts"] = []any{}
 	require.Error(t, schema.Validate(props))
 }

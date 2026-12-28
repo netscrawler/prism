@@ -152,6 +152,7 @@ func (e *NodeError) LogValue() slog.Value {
 
 const (
 	componentSQL    = "xf.sql"
+	componentCast   = "xf.cast"
 	componentLua    = "xf.lua"
 	componentAssert = "qa.assert"
 )
@@ -199,6 +200,7 @@ func New(
 
 	executors := map[string]executor{
 		"xf.sql":     executeSQL,
+		"xf.cast":    executeCast,
 		"xf.project": executeFields,
 		"xf.dropcol": executeFields,
 		"xf.reorder": executeFields,

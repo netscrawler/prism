@@ -732,14 +732,7 @@ test('@D11.01.1 № 037 порядок полей после сохранени�
   await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
 });
 
-test('@D11.01.2 № 037 разовый импорт пар переименования', async ({ page }) => {
-  const operation = {
-    id: 'rename',
-    component: 'xf.rename',
-    inputs: [source.id],
-    output: 'orders',
-    properties: { table: 'raw', mapping: [{ from: 'id', to: 'order_id' }] },
-  };
+async function fieldOperation(page: Page, operation: { id: string }) {
   let server = {
     ...report,
     nodes: [
@@ -759,9 +752,21 @@ test('@D11.01.2 № 037 разовый импорт пар переименов�
   async function selectOperation() {
     await page.goto('/reports/42/edit');
     await button(page, 'Схема').click();
-    await button(page, 'Выбрать rename').click();
+    await button(page, 'Выбрать ' + operation.id).click();
   }
   await selectOperation();
+  return { selectOperation, saved: () => server.nodes[1] };
+}
+
+test('@D11.01.2 № 037 разовый импорт пар переименования', async ({ page }) => {
+  const operation = {
+    id: 'rename',
+    component: 'xf.rename',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', mapping: [{ from: 'id', to: 'order_id' }] },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
   await button(page, 'Добавить пару').press('Enter');
   await expect(field(page, 'Исходное имя 2')).toBeFocused();
   await button(page, 'Удалить пару 2').press('Enter');
@@ -779,7 +784,7 @@ test('@D11.01.2 № 037 разовый импорт пар переименов�
   await field(page, 'Новое имя 2').fill('total');
   await save(page);
   await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
-  expect(server.nodes[1]).toEqual({
+  expect(saved()).toEqual({
     ...operation,
     properties: {
       table: 'raw',
@@ -823,4 +828,56 @@ test('@D11.01.2 № 037 разовый импорт пар переименов�
   await expect(button(page, 'Импортировать пары')).toBeEnabled();
   await expect(field(page, 'Новое имя 1')).toHaveValue('edited');
   await expect(field(page, 'Новое имя 3')).toHaveCount(0);
+});
+
+test('@D11.02.1 № 037 смена типа, округление и ошибки после открытия схемы', async ({ page }) => {
+  const onError = page.getByRole('combobox', { name: 'При ошибке', exact: true });
+  const operation = {
+    id: 'cast',
+    component: 'xf.cast',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', casts: [{ column: 'id', target_type: 'int64' }] },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  await expect(onError).toHaveValue('null');
+  await expect(field(page, 'Округление 1')).toHaveValue('half_away');
+  await onError.selectOption('fail');
+  await button(page, 'Добавить правило').press('Enter');
+  await expect(field(page, 'Поле 2')).toBeFocused();
+  await field(page, 'Поле 2').fill('amount');
+  await field(page, 'Тип 2').selectOption('date');
+  await field(page, 'Формат даты 2').fill('%d/%m/%Y');
+  await field(page, 'Тип 2').selectOption('decimal');
+  await expect(field(page, 'Формат даты 2')).toHaveCount(0);
+  await field(page, 'Округление 2').selectOption('half_even');
+  await field(page, 'При ошибке 2').selectOption('null');
+  await field(page, 'Округление 1').selectOption('floor');
+  await field(page, 'Тип 1').selectOption('timestamp');
+  await expect(field(page, 'Округление 1')).toHaveCount(0);
+  await field(page, 'Формат даты 1').fill('%Y%m%d');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: {
+      table: 'raw',
+      on_error: 'fail',
+      casts: [
+        { column: 'id', target_type: 'timestamp', format: '%Y%m%d' },
+        { column: 'amount', target_type: 'decimal', rounding: 'half_even', on_error: 'null' },
+      ],
+    },
+  });
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+  await expect(onError).toHaveValue('fail');
+  await expect(field(page, 'При ошибке 1')).toHaveValue('');
+  await expect(field(page, 'Формат даты 1')).toHaveValue('%Y%m%d');
+  await expect(field(page, 'Тип 2')).toHaveValue('decimal');
+  await expect(field(page, 'Округление 2')).toHaveValue('half_even');
+  await expect(field(page, 'При ошибке 2')).toHaveValue('null');
+  await button(page, 'Удалить правило 2').press('Enter');
+  await expect(button(page, 'Удалить правило 1')).toBeFocused();
 });

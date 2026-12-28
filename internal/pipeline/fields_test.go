@@ -160,6 +160,12 @@ func TestFieldListFailures(t *testing.T) {
 		{&table.Table{Columns: append(input.Columns, input.Columns...)}, "xf.project", selectID, "duplicate_field"},
 		{&table.Table{Columns: input.Columns, Rows: [][]any{{}}}, "xf.project", selectID, "invalid_row_width"},
 		{&table.Table{Columns: input.Columns, Rows: [][]any{{"sensitive", nil}}}, "xf.project", selectID, "invalid_row_width"},
+		{input, "xf.cast", `{"table":"Orders","casts":[{"column":"id","target_type":"int32"}]}`, "table_not_found"},
+		{input, "xf.cast", `{"table":"orders","casts":[{"column":"ID","target_type":"int32"}]}`, "field_not_found"},
+		{input, "xf.cast", `{"table":"orders","casts":[{"column":"id","target_type":"int32"},{"column":"id","target_type":"string"}]}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.cast", `{"table":"orders","casts":[{"column":"id","target_type":"int32"}]}`, "duplicate_field"},
+		{input, "xf.cast", `{"table":"orders","on_error":"fail","casts":[{"column":"id","target_type":"int32"}]}`, "cast_failed"},
+		{input, "xf.cast", `{"table":"orders","casts":[{"column":"id","target_type":"int32","on_error":"fail"}]}`, "cast_failed"},
 	} {
 		r := fieldRunner(t, tc.data)
 		snap := fieldSnapshot(tc.component, tc.props)

@@ -485,3 +485,53 @@ func TestRename(t *testing.T) {
 		)
 	}
 }
+
+// № 037 @D11.02.1.
+func TestCast(t *testing.T) {
+	t.Parallel()
+
+	const (
+		cast     = `{"id":"pick","component":"xf.cast","inputs":["a"],"properties":{"table":"archived","on_error":"fail","casts":[{"column":"day","target_type":"date","format":"%d/%m/%Y","on_error":"null"},{"column":"id","target_type":"int64","rounding":"half_even"}]}}`
+		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
+		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
+		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+	)
+
+	for _, tc := range []struct{ input, old, replacement, want string }{
+		{lua, "", "", ""},
+		{declared, "", "", ""},
+		{check, "", "", "table unknown_table"},
+		{declared, "archived", "Archived", "table unknown_table"},
+		{lua, `"column":"id"`, `"column":"day"`, "casts/1/column duplicate_reference"},
+		{declared, "int64", "string", "casts/1/rounding invalid_schema"},
+		{lua, `"rounding":"half_even"`, `"format":"%Y"`, "casts/1/format invalid_schema"},
+		{declared, "int64", "variant", "casts/1/target_type invalid_schema"},
+		{declared, "fail", "skip", "on_error invalid_schema"},
+		{declared, `"casts"`, `"sql":"select 1","casts"`, "sql unknown_field"},
+	} {
+		node := strings.Replace(cast, tc.old, tc.replacement, 1)
+		raw := reportDocument(
+			sourceNode,
+			tc.input,
+			node,
+			sinkNode("pick", "pick"),
+		)
+		_, full := dsl.Validate(raw, dsl.ValidationContext{})
+		projected, _, _ := dsl.PreviewBranch(raw, "pick")
+		_, branch := dsl.ValidateBranch(projected)
+
+		for _, result := range []dsl.ValidationResult{full, branch} {
+			if tc.want == "" {
+				require.True(t, result.Valid, result.Fields)
+
+				continue
+			}
+
+			require.Equal(
+				t,
+				[]string{"/nodes/2/properties/" + tc.want},
+				fieldKeys(result.Fields),
+			)
+		}
+	}
+}

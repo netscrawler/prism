@@ -128,9 +128,10 @@ it('защищает ссылки options_from с неизвестным пол�
   }
 });
 
-it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename'])(
-  '@D11.01.1 @D11.01.2 № 037 · %s сохраняет порядок имён и предлагает поля только выбранной таблицы прямого входа',
+it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename', 'xf.cast'])(
+  '@D11.01.1 @D11.01.2 @D11.02.1 № 037 · %s сохраняет порядок имён и предлагает поля только выбранной таблицы прямого входа',
   (name) => {
+    const cast = name === 'xf.cast';
     const rename = name === 'xf.rename';
     const component = {
       ...sql,
@@ -139,9 +140,11 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename'])(
         type: 'object',
         properties: {
           table: { type: 'string' },
-          ...(rename
-            ? { mapping: { type: 'array', items: { type: 'object' } } }
-            : { fields: { type: 'array', items: { type: 'string' } } }),
+          ...(cast
+            ? { casts: { type: 'array', items: { type: 'object' } }, on_error: { type: 'string' } }
+            : rename
+              ? { mapping: { type: 'array', items: { type: 'object' } } }
+              : { fields: { type: 'array', items: { type: 'string' } } }),
         },
       },
     } as EditorComponent;
@@ -166,9 +169,17 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename'])(
             component: name,
             inputs: [input],
             output: 'result',
-            properties: rename
-              ? { table, mapping: [{ from: 'paid', to: 'id' }] }
-              : { table, fields: ['paid', 'id'] },
+            properties: cast
+              ? {
+                  table,
+                  casts: [
+                    { column: 'paid', target_type: 'date' },
+                    { column: 'id', target_type: 'int64' },
+                  ],
+                }
+              : rename
+                ? { table, mapping: [{ from: 'paid', to: 'id' }] }
+                : { table, fields: ['paid', 'id'] },
           },
         ],
       };
@@ -197,6 +208,15 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename'])(
     expect(manual).toContain('<option value="b"');
     expect(manual).toMatch(/value="archive".*value="paid".*value="id"/);
     expect(manual).toContain('value="result"');
+    if (cast) {
+      expect(manual).toContain('name="/properties/casts/0/format"');
+      expect(manual).not.toContain('name="/properties/casts/0/rounding"');
+      expect(manual).toContain('name="/properties/casts/1/rounding"');
+      expect(manual).not.toContain('name="/properties/casts/1/format"');
+      expect(manual).toContain('value="half_away" selected=""');
+      expect(manual).toContain('value="null" selected=""');
+      expect(manual).toContain('Добавить правило');
+    }
     if (rename) {
       expect(manual).toContain('name="/properties/mapping/0/from"');
       expect(manual).toContain('name="/properties/mapping/0/to"');

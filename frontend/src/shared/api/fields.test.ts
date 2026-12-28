@@ -57,3 +57,8 @@ it('@D11.01.2 указывает пару с ошибкой и не меняет
   expect(fieldLabel({ path: mapping + '0/from' }, nodes)).toBe('Узел orders · Исходное имя 1');
   expect(fieldLabel({ path: '/period/from' })).toBe('Документ');
 });
+
+it('@D11.02.1 указывает номер правила и ошибочную настройку смены типа', () => {
+  const path = '/dsl/nodes/0/properties/casts/1/rounding';
+  expect(fieldLabel({ path }, [{ id: 'cast' }])).toBe('Узел cast · Округление 2');
+});

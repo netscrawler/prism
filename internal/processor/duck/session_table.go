@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	typeDate    = "DATE"
 	typeVarchar = "VARCHAR"
 	typeBigInt  = "BIGINT"
 	typeDouble  = "DOUBLE"
@@ -35,7 +36,7 @@ func (s *Session) DistinctOptions(
 
 	relation := quoteIdentifier(name)
 
-	columns, selections, err := describe(ctx, tx, relation)
+	columns, selections, err := describe(ctx, tx, relation, false)
 	if err != nil {
 		return nil, err
 	}
@@ -62,8 +63,9 @@ func readTable(
 	ctx context.Context,
 	tx *sql.Tx,
 	quotedName string,
+	decimalText bool,
 ) (*table.Table, error) {
-	columns, selections, err := describe(ctx, tx, quotedName)
+	columns, selections, err := describe(ctx, tx, quotedName, decimalText)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +118,7 @@ func describe(
 	ctx context.Context,
 	tx *sql.Tx,
 	quotedName string,
+	decimalText bool,
 ) ([]table.Column, []string, error) {
 	rows, err := tx.QueryContext(ctx, "DESCRIBE "+quotedName)
 	if err != nil {
@@ -148,6 +151,10 @@ func describe(
 		kind, projection, err := outputType(sqlType, quoteIdentifier(name))
 		if err != nil {
 			return nil, nil, fmt.Errorf("duckdb: column %q: %w", name, err)
+		}
+
+		if decimalText && strings.HasPrefix(sqlType, "DECIMAL(") {
+			kind, projection = table.String, quoteIdentifier(name)+"::VARCHAR"
 		}
 
 		columns = append(columns, table.Column{Name: name, Type: kind})
@@ -184,7 +191,7 @@ func outputType(sqlType, column string) (table.Type, string, error) {
 		return table.Boolean, column, nil
 	case typeVarchar:
 		return table.String, column, nil
-	case "DATE":
+	case typeDate:
 		return table.Date, column, nil
 	case "TIMESTAMP",
 		"TIMESTAMP_S",

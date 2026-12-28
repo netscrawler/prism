@@ -249,7 +249,13 @@ func TestEditorComponents(t *testing.T) {
 		require.JSONEq(t, rules[def.Outputs], string(entry.Outputs), entry.Name)
 
 		if slices.Contains(
-			[]string{"xf.project", "xf.dropcol", "xf.reorder", "xf.rename"},
+			[]string{
+				"xf.project",
+				"xf.dropcol",
+				"xf.reorder",
+				"xf.rename",
+				"xf.cast",
+			},
 			entry.Name,
 		) {
 			require.JSONEq(
@@ -290,6 +296,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.dropcol",
 		"xf.reorder",
 		"xf.rename",
+		"xf.cast",
 		"xf.lua",
 		"xf.sql",
 		"qa.assert",

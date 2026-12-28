@@ -21,6 +21,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.project': { table: 'orders', fields: ['paid'] },
   'xf.dropcol': { table: 'orders', fields: ['id'] },
   'xf.reorder': { table: 'orders', fields: ['paid', 'id'] },
+  'xf.cast': { table: 'orders', casts: [{ column: 'id', target_type: 'int64' }] },
   'xf.rename': { table: 'orders', mapping: [{ from: 'id', to: 'order_id' }] },
   'qa.assert': { sql: 'select true ok', on_fail: 'warn' },
   'snk.report': { title: 'Итоги', formats: ['pdf'] },
@@ -186,6 +187,7 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.project': ['Входная таблица', 'Выходная таблица'],
       'xf.dropcol': ['Входная таблица', 'Выходная таблица'],
       'xf.reorder': ['Входная таблица', 'Выходная таблица'],
+      'xf.cast': ['Входная таблица', 'Выходная таблица'],
       'xf.rename': ['Входная таблица', 'Выходная таблица'],
       'qa.assert': ['SQL', 'При нарушении'],
       'snk.report': [
@@ -204,6 +206,10 @@ test('@F21 @R03 создание из каталога, доступность �
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.cast')
+      await expect(form.getByRole('combobox', { name: 'При ошибке', exact: true })).toHaveValue(
+        'null',
+      );
     if (component.name === 'xf.lua') {
       await button(page, 'Добавить таблицу').click();
       await field('Имя таблицы').fill('sales');

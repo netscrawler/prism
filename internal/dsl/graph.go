@@ -331,32 +331,23 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	}
 
 	switch node.Component {
-	case "xf.project", "xf.dropcol", "xf.reorder", "xf.rename":
+	case "xf.project", "xf.dropcol", "xf.reorder", "xf.rename", "xf.cast":
 		var props struct {
 			Table   string              `json:"table"`
 			Mapping []map[string]string `json:"mapping"`
+			Casts   []map[string]string `json:"casts"`
 		}
 
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
 
-		for _, key := range []string{"from", "to"} {
-			seen := make(map[string]bool, len(props.Mapping))
-			for i, pair := range props.Mapping {
-				if seen[pair[key]] {
-					g.issues = addIssue(
-						g.issues,
-						fieldsPath.AppendToken("mapping").
-							AppendToken(strconv.Itoa(i)).
-							AppendToken(key),
-						"duplicate_reference",
-						"Имя поля встречается несколько раз.",
-					)
-				}
-
-				seen[pair[key]] = true
-			}
-		}
+		g.checkFieldNames(
+			fieldsPath.AppendToken("mapping"),
+			props.Mapping,
+			"from",
+			"to",
+		)
+		g.checkCasts(fieldsPath.AppendToken("casts"), props.Casts)
 
 		input := g.inputs[index][0]
 		if g.definitions[input].Outputs < 0 && g.outputs[input] == nil {
@@ -378,6 +369,52 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		for _, issue := range def.Validate(node.Properties, g.tables[index]) {
 			issue.Path = string(path.AppendToken(propertiesKey)) + issue.Path
 			g.issues = append(g.issues, issue)
+		}
+	}
+}
+
+func (g *graph) checkFieldNames(
+	path jsontext.Pointer,
+	rules []map[string]string,
+	keys ...string,
+) {
+	for _, key := range keys {
+		seen := make(map[string]bool, len(rules))
+		for i, rule := range rules {
+			if seen[rule[key]] {
+				g.issues = addIssue(
+					g.issues,
+					path.AppendToken(strconv.Itoa(i)).AppendToken(key),
+					"duplicate_reference",
+					"Имя поля встречается несколько раз.",
+				)
+			}
+
+			seen[rule[key]] = true
+		}
+	}
+}
+
+func (g *graph) checkCasts(path jsontext.Pointer, casts []map[string]string) {
+	g.checkFieldNames(path, casts, "column")
+
+	for i, rule := range casts {
+		target := rule["target_type"]
+		field := path.AppendToken(strconv.Itoa(i))
+
+		if rule["format"] != "" && target != "date" && target != "timestamp" {
+			g.issues = addIssue(
+				g.issues, field.AppendToken("format"), "invalid_schema",
+				"Формат можно указать только для даты или даты со временем.",
+			)
+		}
+
+		if rule["rounding"] != "" && target != "int32" && target != "int64" &&
+			target != "decimal" {
+			g.issues = addIssue(
+				g.issues, field.AppendToken("rounding"), "invalid_schema",
+				"Округление доступно только для целых чисел и DECIMAL.",
+			)
 		}
 	}
 }
