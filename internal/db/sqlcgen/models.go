@@ -169,6 +169,15 @@ type DashboardVersion struct {
 	ReportRevision *int64
 }
 
+type Dataset struct {
+	ID          pgtype.UUID
+	OwnerID     pgtype.UUID
+	Name        string
+	Description string
+	Draft       []byte
+	Revision    int64
+}
+
 type DedupState struct {
 	ReportID  pgtype.UUID
 	Hash      string
