@@ -179,6 +179,7 @@ const (
 	componentFormat    = "xf.format"
 	componentTextMatch = "xf.text.match"
 	componentReplace   = "xf.text.replace"
+	componentMatchRE   = "xf.regex.match"
 	componentHash      = "xf.hash"
 	componentTrim      = "xf.trim"
 	componentCase      = "xf.case"
@@ -279,6 +280,7 @@ func New(
 		componentFormat:    executeColumns,
 		componentTextMatch: executeColumns,
 		componentReplace:   executeColumns,
+		componentMatchRE:   executeColumns,
 		componentHash:      executeColumns,
 		componentTrim:      executeColumns,
 		componentCase:      executeColumns,

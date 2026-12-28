@@ -465,3 +465,15 @@ it('@D11.14.2 № 037 · ошибки замены ведут к поиску и
     ]);
   }
 });
+
+it('@D11.14.3 № 037 · ошибка выражения ведёт к полю без подсказки для форматирования', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'check', component: 'xf.regex.match' }] });
+  const path = '/dsl/nodes/0/properties/pattern';
+  const { fields } = apiError({
+    error: { fields: [{ path, code: 'invalid_schema', message: 'private-marker' }] },
+    response: new Response(null, { status: 422 }),
+  });
+  expect(reportIssues(text, fields)).toMatchObject([
+    { path, label: 'Узел check · Регулярное выражение', message: expect.stringContaining('RE2') },
+  ]);
+});

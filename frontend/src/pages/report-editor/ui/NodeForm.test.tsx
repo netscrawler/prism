@@ -816,3 +816,16 @@ it('@D11.14.2 № 037 · замена допускает удаление и п�
       );
   }
 });
+
+it('@D11.14.3 № 037 · регулярное выражение сохраняет пробелы, переносы и экранирование', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.regex.match', { ...values, pattern: ' \\d+%\n ' });
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain(' \\d+%\n </textarea>');
+  expect(form).toContain('заменит');
+  expect(form).toContain('логический');
+  for (const pattern of ['', 'a\0', '🌐'.repeat(1025)])
+    expect(renderColumn('xf.regex.match', { ...values, pattern })).toContain('role="alert"');
+  for (const pattern of [' ', '🌐'.repeat(1024)])
+    expect(renderColumn('xf.regex.match', { ...values, pattern })).not.toContain('role="alert"');
+});

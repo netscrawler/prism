@@ -3,6 +3,7 @@ package dsl
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,11 @@ import (
 	"prism/internal/connection"
 	"prism/internal/export/table"
 	"prism/internal/params"
+)
+
+const (
+	regexMatchComponent = "xf.regex.match"
+	formatComponent     = "xf.format"
 )
 
 type tableOutput struct {
@@ -374,8 +380,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
-		"xf.text.match", "xf.text.replace",
-		"xf.split", "xf.hash", "xf.format", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
+		"xf.text.match", "xf.text.replace", regexMatchComponent,
+		"xf.split", "xf.hash", formatComponent, "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count":
@@ -401,10 +407,10 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		fieldsPath := path.AppendToken(propertiesKey)
 
 		switch node.Component {
-		case "xf.text.match", "xf.text.replace",
+		case "xf.text.match", "xf.text.replace", regexMatchComponent,
 			"xf.split",
 			"xf.concat",
-			"xf.format",
+			formatComponent,
 			"xf.hash",
 			"xf.trim",
 			"xf.case",
@@ -413,14 +419,11 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
 
-			if _, ok := component.PrintfPattern(props.Pattern); !ok {
-				g.issues = addIssue(
-					g.issues,
-					fieldsPath.AppendToken("pattern"),
-					"invalid_schema",
-					"Допустима одна подстановка, до 4096 байт в шаблоне и до 1024 для ширины и точности.",
-				)
-			}
+			g.checkPattern(
+				fieldsPath.AppendToken("pattern"),
+				node.Component,
+				props.Pattern,
+			)
 
 			if strings.ContainsRune(props.Suffix, 0) {
 				g.issues = addIssue(
@@ -518,6 +521,30 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		for _, issue := range def.Validate(node.Properties, g.tables[index]) {
 			issue.Path = string(path.AppendToken(propertiesKey)) + issue.Path
 			g.issues = append(g.issues, issue)
+		}
+	}
+}
+
+func (g *graph) checkPattern(path jsontext.Pointer, name, pattern string) {
+	switch name {
+	case regexMatchComponent:
+		if _, err := syntax.Parse(pattern, syntax.Perl); err != nil {
+			g.issues = addIssue(
+				g.issues,
+				path,
+				"invalid_schema",
+				"Проверьте синтаксис регулярного выражения.",
+			)
+		}
+
+	case formatComponent:
+		if _, ok := component.PrintfPattern(pattern); !ok {
+			g.issues = addIssue(
+				g.issues,
+				path,
+				"invalid_schema",
+				"Допустима одна подстановка, до 4096 байт в шаблоне и до 1024 для ширины и точности.",
+			)
 		}
 	}
 }

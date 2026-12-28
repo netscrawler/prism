@@ -356,7 +356,7 @@ function StringOperation(props: ListProps & { component: string }) {
   function text(key: string, label: string, help: string) {
     const value = String(properties[key] ?? '');
     const description = hint + key;
-    const required = key === 'needle' || key === 'search';
+    const required = key === 'needle' || key === 'search' || component === 'xf.regex.match';
     const invalid =
       (required && !value) ||
       ((required || key === 'replacement') && (value.includes('\0') || [...value].length > 1024));
@@ -442,6 +442,12 @@ function StringOperation(props: ListProps & { component: string }) {
           )}
         </>
       )}
+      {component === 'xf.regex.match' &&
+        text(
+          'pattern',
+          'Регулярное выражение',
+          'Поиск в любой части строки с учётом регистра. Для всей строки используйте ^ и $, для поиска без учёта регистра добавьте (?i) в начале. Результат логический, NULL сохраняется.',
+        )}
       {component === 'xf.text.replace' && (
         <>
           {text(

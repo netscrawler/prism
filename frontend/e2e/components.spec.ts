@@ -62,6 +62,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.lead': { ...edge, offset: 1 },
   'xf.lag': { ...edge, offset: 0 },
   'xf.split': { table: 'orders', column: 'tags', separator: '|', output_column: 'parts' },
+  'xf.regex.match': { table: 'orders', column: 'tags', pattern: '^A[0-9]+' },
   'xf.text.replace': { table: 'orders', column: 'tags', search: ' . ', replacement: '-' },
   'xf.text.match': { table: 'orders', column: 'tags', needle: ' . ', mode: 'starts_with' },
   'xf.hash': { table: 'orders', column: 'tags', algorithm: 'sha1' },
@@ -227,7 +228,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -305,6 +306,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.lead': [...windowFields, 'Поле', 'Смещение'],
       'xf.lag': [...windowFields, 'Поле', 'Смещение'],
       'xf.split': ['Входная таблица', 'Поле', 'Разделитель', 'Имя результата'],
+      'xf.regex.match': [...aggregateFields, 'Регулярное выражение'],
       'xf.text.replace': [...aggregateFields, 'Что искать', 'Чем заменить'],
       'xf.text.match': [...aggregateFields, 'Что искать'],
       'xf.hash': aggregateFields,

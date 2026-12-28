@@ -551,7 +551,7 @@ func TestCast(t *testing.T) {
 	}
 }
 
-// № 037 @D11.02.2.
+// № 037 @D11.02.2 @D11.14.3.
 func TestFieldExpressions(t *testing.T) {
 	t.Parallel()
 
@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		regex    = `{"id":"pick","component":"xf.regex.match","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%","output_column":"found"}}`
 		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
 		hashNode = `{"id":"pick","component":"xf.hash","inputs":["a"],"properties":{"table":"archived","column":"tags","algorithm":"sha256","output_column":"digest"}}`
@@ -628,6 +629,23 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(fmtNode, "%04d", `\u0000`, 1), "pattern invalid_schema"},
 		{lua, strings.Replace(fmtNode, "pattern", "replacement", 1), "replacement unknown_field"},
 		{declared, strings.Replace(fmtNode, "archived", "orders", 1), "table unknown_table"},
+		// № 037 @D11.14.3.
+		{declared, regex, ""},
+		{lua, strings.Replace(regex, "%", " ", 1), ""},
+		{lua, strings.Replace(regex, "%", ` (?i)A\\d+\n `, 1), ""},
+		{lua, strings.Replace(regex, "%", strings.Repeat("🌐", 1024), 1), ""},
+		{lua, strings.Replace(regex, "%", strings.Repeat("🌐", 1025), 1), "pattern invalid_schema"},
+		{lua, strings.Replace(regex, "%", "", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(regex, "%", `x\u0000`, 1), "pattern invalid_schema"},
+		{lua, strings.Replace(regex, "%", "[private-marker", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(regex, "%", `(x)\\1`, 1), "pattern invalid_schema"},
+		{lua, strings.Replace(regex, `"%"`, "1", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(regex, `"pattern":"%",`, "", 1), "pattern required_field"},
+		{declared, strings.Replace(regex, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(regex, "tags", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(regex, "archived", `x\u0000`, 1), "table invalid_schema"},
+		{lua, strings.Replace(regex, "found", `x\u0000`, 1), "output_column invalid_schema"},
+
 		// № 037 @D11.14.2.
 		{declared, replace, ""},
 		{lua, strings.Replace(replace, `"replacement":"!",`, "", 1), ""},
@@ -906,6 +924,7 @@ func TestFieldExpressions(t *testing.T) {
 				[]string{"/nodes/2/properties/" + tc.want},
 				fieldKeys(result.Fields),
 			)
+			require.NotContains(t, result.Fields[0].Message, "private-marker")
 		}
 	}
 }

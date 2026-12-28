@@ -2251,3 +2251,37 @@ test('@D11.14.2 № 037 · замена сохраняет переносы и �
     properties: { table: 'raw', column: 'id', search: '1', replacement: '' },
   });
 });
+
+test('@D11.14.3 № 037 · проба и повторное открытие сохраняют регулярное выражение', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'check',
+    component: 'xf.regex.match',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', pattern: '^1$', output_column: 'found' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const input = page.getByRole('textbox', { name: 'Регулярное выражение', exact: true });
+  await expect(input).toHaveAccessibleDescription(/в любой части строки с учётом регистра/);
+  await input.clear();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  const pattern = ' \\d+%\n ';
+  await input.fill(pattern);
+  await input.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.clear();
+  const updated = { ...operation, properties: { table: 'raw', column: 'id', pattern } };
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(updated);
+  await selectOperation();
+  await expect(input).toHaveValue(pattern);
+  await expect(result).toHaveValue('');
+  await mock(page, { tables: [] });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(updated);
+});

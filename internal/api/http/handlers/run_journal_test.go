@@ -45,45 +45,38 @@ func TestCrossJoinLimitJournal(t *testing.T) {
 	}
 }
 
-// № 037 @D11.13.4 @D11.14.1 @D11.14.2.
+// № 037 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3.
 func TestStringFieldJournal(t *testing.T) {
 	t.Parallel()
 
-	for _, code := range []string{"duplicate_field", "field_not_found", "table_not_found", "string_failed"} {
-		entry := store.RunJournalEntry{Nodes: []models.RunNodeTelemetry{
-			{Component: "xf.hash", Code: code, Message: "private-marker"},
-			{Component: "xf.sql", Code: code, Message: "private-marker"},
-			{Component: "xf.hash", Code: "unknown", Message: "private-marker"},
-			{Component: "xf.text.match", Code: code, Message: "private-marker"},
-			{
-				Component: "xf.text.match",
-				Code:      "unknown",
-				Message:   "private-marker",
-			},
-			{
-				Component: "xf.text.replace",
-				Code:      code,
-				Message:   "private-marker",
-			},
-			{
-				Component: "xf.text.replace",
-				Code:      "unknown",
-				Message:   "private-marker",
-			},
-		}}
-		require.IsType(t, dto.RunViewer{}, projectRun(entry, false, ""))
+	for component, message := range map[string]string{
+		"xf.hash":         "Field hashing failed",
+		"xf.text.match":   "Text search failed",
+		"xf.text.replace": "Text replacement failed",
+		"xf.regex.match":  "Regex search failed",
+	} {
+		for _, code := range []string{"duplicate_field", "field_not_found", "table_not_found", "string_failed"} {
+			entry := store.RunJournalEntry{Nodes: []models.RunNodeTelemetry{
+				{Component: component, Code: code, Message: "private-marker"},
+				{Component: "xf.sql", Code: code, Message: "private-marker"},
+				{
+					Component: component,
+					Code:      "unknown",
+					Message:   "private-marker",
+				},
+			}}
+			require.IsType(t, dto.RunViewer{}, projectRun(entry, false, ""))
 
-		full, ok := projectRun(entry, true, "").(dto.RunFull)
-		require.True(t, ok)
-		require.Equal(t, code, full.Nodes[0].Code)
-		require.Equal(t, "Field hashing failed", full.Nodes[0].Message)
-		require.Equal(t, runFailedCode, full.Nodes[1].Code)
-		require.Equal(t, runFailedCode, full.Nodes[2].Code)
-		require.Equal(t, code, full.Nodes[3].Code)
-		require.Equal(t, "Text search failed", full.Nodes[3].Message)
-		require.Equal(t, runFailedCode, full.Nodes[4].Code)
-		require.Equal(t, code, full.Nodes[5].Code)
-		require.Equal(t, "Text replacement failed", full.Nodes[5].Message)
-		require.Equal(t, runFailedCode, full.Nodes[6].Code)
+			full, ok := projectRun(entry, true, "").(dto.RunFull)
+			require.True(t, ok)
+			require.Len(t, full.Nodes, 3)
+			require.Equal(t, code, full.Nodes[0].Code, component)
+			require.Equal(t, message, full.Nodes[0].Message)
+
+			for _, node := range full.Nodes[1:] {
+				require.Equal(t, runFailedCode, node.Code)
+				require.Equal(t, "Report execution failed", node.Message)
+			}
+		}
 	}
 }

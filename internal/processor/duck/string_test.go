@@ -287,3 +287,58 @@ func TestTextReplace(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "sizes", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// @D11.14.3 № 037.
+func TestRegexMatch(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"src",
+		`SELECT tag COLLATE NOCASE AS tag, 42 AS id FROM (VALUES
+ (' Я🌐''. '),(' я🌐''. '),(' Я🌐''x '),(''),(NULL)) t(tag)`,
+	)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name, pattern string
+		want          []any
+	}{
+		{"partial", `Я🌐'\.`, []any{true, false, false, false, nil}},
+		{"fold", `(?i)^ Я🌐'\. $`, []any{true, true, false, false, nil}},
+		{"empty", "^$", []any{false, false, false, true, nil}},
+	} {
+		rule := duck.StringRule{
+			Operation: "xf.regex.match",
+			Column:    "tag",
+			Pattern:   tc.pattern,
+		}
+		out, transformErr := s.TransformString(ctx, tc.name, "src", rule)
+		require.NoError(t, transformErr)
+
+		for i, want := range tc.want {
+			require.Equal(t, want, out.Rows[i][0], tc.name)
+		}
+	}
+
+	rule := duck.StringRule{
+		Operation: "xf.regex.match",
+		Column:    "id",
+		Pattern:   `^\d{2}$`,
+	}
+	out, err := s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, true, out.Rows[0][1])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

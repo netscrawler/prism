@@ -155,6 +155,11 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.regex.match", `{"table":"Orders","column":"id","pattern":"."}`, "table_not_found"},
+		{input, "xf.regex.match", `{"table":"orders","column":"ID","pattern":"."}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.regex.match", `{"table":"orders","column":"id","pattern":".","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.regex.match", `{"table":"orders","column":"id","pattern":"."}`, "duplicate_field"},
+		{input, "xf.regex.match", `{"table":"orders","column":"id","pattern":"(?<sensitive>A)"}`, "string_failed"},
 		{input, "xf.text.replace", `{"table":"Orders","column":"id","search":"."}`, "table_not_found"},
 		{input, "xf.text.replace", `{"table":"orders","column":"ID","search":"."}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.text.replace", `{"table":"orders","column":"id","search":".","output_column":"ID"}`, "duplicate_field"},
@@ -396,6 +401,7 @@ func TestStringTransforms(t *testing.T) {
 		component, options, typ string
 		first, second           any
 	}{
+		{"xf.regex.match", `,"pattern":"я. +$"`, "BOOLEAN", true, nil},
 		{"xf.text.replace", `,"search":"🌐","replacement":"!"`, "VARCHAR", " я!  ", nil},
 		{"xf.text.match", `,"needle":"🌐","mode":"contains"`, "BOOLEAN", true, nil},
 		{"xf.hash", `,"algorithm":"md5"`, "VARCHAR", "15f9fdc4dd8ce8046fcd05090a9aa2e6", nil},
@@ -477,6 +483,16 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"[я🌐]"}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.regex.match"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","pattern":"^я."}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{true}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.text.replace"
 	snap.DSL.Nodes[1].Properties = []byte(
@@ -770,6 +786,64 @@ func TestTextReplace(t *testing.T) {
 			"src",
 			"orders",
 			"SELECT 1 AS id, '' AS code WHERE FALSE",
+		)
+		run, err = r.Run(ctx, snap)
+		require.NoError(t, err)
+		require.Empty(t, run.FinalTables["next"].Rows)
+		require.Equal(t, out.Columns, run.FinalTables["next"].Columns)
+	}
+}
+
+// @D11.14.3 № 037.
+func TestRegexMatch(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		option, name string
+		rows         [][]any
+	}{
+		{"", "tag", [][]any{
+			{int64(1), true}, {int64(2), false}, {int64(3), false}, {int64(4), false}, {int64(5), nil},
+		}},
+		{`,"output_column":"found"`, "found", [][]any{
+			{int64(1), "xA12!", true}, {int64(2), "a12", false}, {int64(3), "A", false}, {int64(4), "", false}, {int64(5), nil, nil},
+		}},
+	} {
+		snap := fieldSnapshot(
+			"xf.regex.match",
+			`{"table":"orders","column":"tag","pattern":"A[0-9]+"`+tc.option+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			`SELECT * FROM (VALUES (1,'xA12!'),(2,'a12'),(3,'A'),(4,''),(5,NULL)) t(id,tag)`,
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(
+			t,
+			table.Column{Name: tc.name, Type: table.Boolean},
+			out.Columns[len(out.Columns)-1],
+		)
+		require.Equal(t, tc.rows, out.Rows)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			"SELECT 1 AS id, '' AS tag WHERE FALSE",
 		)
 		run, err = r.Run(ctx, snap)
 		require.NoError(t, err)

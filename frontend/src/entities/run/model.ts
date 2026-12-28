@@ -135,7 +135,9 @@ export function nodeOutcome(node: RunJournalNode) {
         ? node.message
         : 'Лимит в 100 000 пар превышен. Сократите входные таблицы.';
     }
-    if (['xf.hash', 'xf.text.match', 'xf.text.replace'].includes(node.component)) {
+    if (
+      ['xf.hash', 'xf.text.match', 'xf.text.replace', 'xf.regex.match'].includes(node.component)
+    ) {
       switch (node.code) {
         case 'duplicate_field':
           return 'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.';
@@ -144,6 +146,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.regex.match')
+            return 'Не удалось выполнить поиск. Проверьте поле и регулярное выражение.';
           if (node.component === 'xf.text.replace')
             return 'Не удалось заменить текст. Проверьте поле и сократите замену, чтобы результат не превышал 1 МиБ на ячейку.';
           return node.component === 'xf.hash'

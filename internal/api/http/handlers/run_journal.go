@@ -365,6 +365,7 @@ func projectRun(
 		"xf.hash":         "Field hashing failed",
 		"xf.text.match":   "Text search failed",
 		"xf.text.replace": "Text replacement failed",
+		"xf.regex.match":  "Regex search failed",
 	}
 	nodes := make([]models.RunNodeTelemetry, 0, len(entry.Nodes))
 

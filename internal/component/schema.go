@@ -425,6 +425,11 @@ func stringTransformSchema(name string) map[string]any {
 	switch name {
 	case "xf.split":
 		props["separator"] = map[string]any{schemaType: schemaString}
+	case "xf.regex.match":
+		props["pattern"] = literalTextSchema(1)
+
+		return object(props, tableKey, columnKey, "pattern")
+
 	case "xf.text.replace":
 		props["search"] = literalTextSchema(1)
 		props["replacement"] = literalTextSchema(0)

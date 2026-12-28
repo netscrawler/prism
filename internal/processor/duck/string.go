@@ -82,6 +82,11 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.regex.match":
+		return "regexp_matches(" + value + " COLLATE C, ?)", []driver.NamedValue{
+			{Ordinal: 1, Value: rule.Pattern},
+		}
+
 	case "xf.text.replace":
 		if rule.Search == "" {
 			return "", nil

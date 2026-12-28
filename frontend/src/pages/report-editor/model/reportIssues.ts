@@ -23,6 +23,15 @@ export function reportIssues(
     const label = fieldLabel(field, nodes, parameters);
     let message = field.message ?? 'Проверьте значение.';
     const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
+    const pattern = /^\/nodes\/(\d+)\/properties\/pattern$/.exec(path);
+    if (pattern) {
+      const component = nodes?.[Number(pattern[1])]?.component;
+      if (component === 'xf.regex.match')
+        message = 'Проверьте синтаксис RE2. Введите от 1 до 1024 символов без нулевого символа.';
+      if (component === 'xf.format')
+        message =
+          'Укажите шаблон до 4096 байт без нулевого символа. Допустима одна подстановка с шириной и точностью до 1024.';
+    }
     if (field.code === 'format_empty') {
       const match = /^\/nodes\/(\d+)\/properties\/formats\/(\d+)$/.exec(path);
       const formats = match && nodes?.[Number(match[1])]?.properties?.formats;
