@@ -13,6 +13,8 @@ type Props = {
 };
 
 export function RowOrder({ component, columns, properties, onChange }: Props) {
+  const rank = component === 'xf.rank.filter';
+  const action = rank ? 'ключ сортировки' : 'ключ';
   const keys = (properties.order_by ?? []) as Key[];
   const change = (next: Key[]) => onChange('order_by', next);
   function add() {
@@ -26,7 +28,7 @@ export function RowOrder({ component, columns, properties, onChange }: Props) {
         {label}
         <input
           type="number"
-          min={0}
+          min={rank ? 1 : 0}
           max={2147483647}
           required={key === 'count'}
           name={'/properties/' + key}
@@ -54,17 +56,20 @@ export function RowOrder({ component, columns, properties, onChange }: Props) {
   }
 
   const sort = component === 'xf.sort';
+  let hint = 'При равных ключах сохраняется порядок входных строк.';
+  if (rank)
+    hint =
+      'При равных значениях выбираются более ранние строки. Результат сохраняет порядок входа.';
+  if (!keys.length)
+    hint =
+      sort || rank
+        ? 'Добавьте хотя бы один ключ сортировки.'
+        : 'Без ключей результат зависит от порядка строк источника.';
   return (
     <>
       {!sort && count}
       <h3>Ключи сортировки</h3>
-      <p className={styles.help}>
-        {keys.length
-          ? 'При равных ключах сохраняется порядок входных строк.'
-          : sort
-            ? 'Добавьте хотя бы один ключ сортировки.'
-            : 'Без ключей результат зависит от порядка строк источника.'}
-      </p>
+      <p className={styles.help}>{hint}</p>
       {keys.map((key, index) => {
         const base = path + '/' + index;
         const number = index + 1;
@@ -121,14 +126,14 @@ export function RowOrder({ component, columns, properties, onChange }: Props) {
               />
             </label>
             <div className={styles.field}>
-              <button aria-label={'Поднять ключ ' + number} {...order.up}>
+              <button aria-label={'Поднять ' + action + ' ' + number} {...order.up}>
                 <ArrowUp size={14} />
               </button>
-              <button aria-label={'Опустить ключ ' + number} {...order.down}>
+              <button aria-label={'Опустить ' + action + ' ' + number} {...order.down}>
                 <ArrowDown size={14} />
               </button>
               <button
-                aria-label={'Удалить ключ ' + number}
+                aria-label={'Удалить ' + action + ' ' + number}
                 {...removeAction(path, index, keys.length, () =>
                   change(keys.filter((_, i) => i !== index)),
                 )}
@@ -145,7 +150,7 @@ export function RowOrder({ component, columns, properties, onChange }: Props) {
         );
       })}
       <button id={'add-' + path} data-field={path} onClick={add}>
-        <Plus size={14} /> Добавить ключ
+        <Plus size={14} /> Добавить {action}
       </button>
     </>
   );

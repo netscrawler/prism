@@ -177,11 +177,18 @@ func validateHTTP(properties []byte, _ []string) []layout.FieldError {
 	return issues
 }
 
-func requiredFields() map[string]any {
+func uniqueFields() map[string]any {
 	fields := array(nonEmptyString())
 
-	fields["minItems"] = 1
 	fields["uniqueItems"] = true
+
+	return fields
+}
+
+func requiredFields() map[string]any {
+	fields := uniqueFields()
+
+	fields["minItems"] = 1
 
 	return fields
 }
@@ -195,9 +202,7 @@ func fieldListSchema() map[string]any {
 }
 
 func distinctSchema() map[string]any {
-	fields := array(nonEmptyString())
-
-	fields["uniqueItems"] = true
+	fields := uniqueFields()
 
 	schema := object(map[string]any{
 		tableKey:   nonEmptyString(),
@@ -233,14 +238,18 @@ func sortKeys() map[string]any {
 	}, columnKey))
 }
 
-func sortSchema() map[string]any {
+func requiredSortKeys() map[string]any {
 	keys := sortKeys()
 
 	keys["minItems"] = 1
 
+	return keys
+}
+
+func sortSchema() map[string]any {
 	return object(map[string]any{
 		tableKey:   nonEmptyString(),
-		orderByKey: keys,
+		orderByKey: requiredSortKeys(),
 	}, tableKey, orderByKey)
 }
 
@@ -259,6 +268,19 @@ func sliceSchema() map[string]any {
 		orderByKey: sortKeys(),
 		countKey:   rowInteger(100),
 	}, tableKey, countKey)
+}
+
+func rankFilterSchema() map[string]any {
+	count := rowInteger(10)
+
+	count["minimum"] = 1
+
+	return object(map[string]any{
+		tableKey:   nonEmptyString(),
+		"group_by": uniqueFields(),
+		orderByKey: requiredSortKeys(),
+		countKey:   count,
+	}, tableKey, orderByKey, countKey)
 }
 
 func sampleSchema() map[string]any {
@@ -294,17 +316,13 @@ func groupBySchema() map[string]any {
 	}
 	metric["then"] = map[string]any{requiredKey: []string{columnKey}}
 
-	keys := array(nonEmptyString())
-
-	keys["uniqueItems"] = true
-
 	aggregations := array(metric)
 
 	aggregations["minItems"] = 1
 
 	return object(map[string]any{
 		tableKey:       nonEmptyString(),
-		"group_by":     keys,
+		"group_by":     uniqueFields(),
 		"aggregations": aggregations,
 	}, tableKey, "aggregations")
 }

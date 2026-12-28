@@ -306,6 +306,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.topn",
 		"xf.skip",
 		"xf.sample",
+		"xf.rank.filter",
 		"xf.groupby",
 		"xf.count",
 		"xf.join",

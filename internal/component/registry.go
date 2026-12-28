@@ -260,6 +260,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.rank.filter": {
+		Name:        "xf.rank.filter",
+		Kind:        Transform,
+		Title:       "Первые N строк в группе",
+		Description: "Отбирает первые строки каждой группы по заданным ключам и сохраняет порядок входа.",
+		Schema:      rankFilterSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.sample": {
 		Name:        "xf.sample",
 		Kind:        Transform,

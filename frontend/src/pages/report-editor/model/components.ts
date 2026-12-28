@@ -59,6 +59,7 @@ export const fieldLists = new Set([
   'xf.topn',
   'xf.skip',
   'xf.sample',
+  'xf.rank.filter',
   'xf.coalesce',
 ]);
 

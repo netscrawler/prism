@@ -12,9 +12,11 @@ import (
 
 // OrderRule задаёт порядок и необязательное число первых строк для отбора или пропуска.
 type OrderRule struct {
+	GroupBy []string   `json:"group_by"`
 	OrderBy []OrderKey `json:"order_by"`
 	// JSON Schema считает 2.0 и 2e0 целыми числами.
 	Count *float64 `json:"count"`
+	Rank  bool     `json:"-"`
 	Skip  bool     `json:"-"`
 }
 
@@ -46,26 +48,39 @@ func (s *Session) Order(
 		return nil, errOrder
 	}
 
+	if rule.Rank &&
+		(rule.Count == nil || *rule.Count < 1 || len(rule.OrderBy) == 0) {
+		return nil, errOrder
+	}
+
 	relation := "memory.main." + quoteIdentifier(source)
 	indexed, position := indexedRows(relation, input)
 	query := "SELECT * FROM " + indexed
 
-	parts := make([]string, 0, len(rule.OrderBy)+1)
-	for _, key := range rule.OrderBy {
+	checkField := func(field string) error {
 		index := slices.IndexFunc(
 			input.Columns,
-			func(c table.Column) bool { return c.Name == key.Column },
+			func(c table.Column) bool { return c.Name == field },
 		)
+		if index < 0 || strings.ContainsRune(field, 0) {
+			return errOrder
+		}
+
+		_, err := s.comparableType(ctx, relation, input, index)
+
+		return err
+	}
+
+	parts := make([]string, 0, len(rule.OrderBy)+1)
+	for _, key := range rule.OrderBy {
 		direction := directions[key.Direction]
 		nulls := nullPositions[key.Nulls]
 
-		if index < 0 || strings.ContainsRune(key.Column, 0) ||
-			direction == "" ||
-			nulls == "" {
+		if direction == "" || nulls == "" {
 			return nil, errOrder
 		}
 
-		if _, err := s.comparableType(ctx, relation, input, index); err != nil {
+		if err := checkField(key.Column); err != nil {
 			return nil, err
 		}
 
@@ -75,12 +90,13 @@ func (s *Session) Order(
 		)
 	}
 
+	order := ""
 	if len(parts) > 0 {
-		query += " ORDER BY " + strings.Join(append(parts, position), ", ")
+		order = " ORDER BY " + strings.Join(append(parts, position), ", ")
 	}
 
 	if rule.Count == nil {
-		return s.materializeRows(ctx, name, input, position, query)
+		return s.materializeRows(ctx, name, input, position, query+order)
 	}
 
 	count := *rule.Count
@@ -88,10 +104,25 @@ func (s *Session) Order(
 		return nil, errOrder
 	}
 
-	if rule.Skip {
-		query += " OFFSET ?"
-	} else {
-		query += " LIMIT ?"
+	switch {
+	case rule.Rank:
+		partition := ""
+		if len(rule.GroupBy) > 0 {
+			for _, field := range rule.GroupBy {
+				if err := checkField(field); err != nil {
+					return nil, err
+				}
+			}
+
+			partition = "PARTITION BY " + quotedFields(rule.GroupBy)
+		}
+
+		query += " QUALIFY row_number() OVER (" + partition + order + ") <= ? ORDER BY " + position
+
+	case rule.Skip:
+		query += order + " OFFSET ?"
+	default:
+		query += order + " LIMIT ?"
 	}
 
 	return s.materializeRows(ctx, name, input, position, query, int64(count))

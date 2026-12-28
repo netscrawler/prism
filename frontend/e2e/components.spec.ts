@@ -61,6 +61,12 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.surrogatekey': { table: 'orders', fields: ['id'], column: 'surrogate_key' },
   'xf.uuid': { table: 'orders', column: 'row_id' },
   'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
+  'xf.rank.filter': {
+    table: 'orders',
+    count: 2,
+    group_by: ['region'],
+    order_by: [{ column: 'amount' }],
+  },
   'xf.topn': { table: 'orders', count: 10 },
   'xf.skip': { table: 'orders', count: 0 },
   'xf.sample': { table: 'orders', count: 2, seed: 42 },
@@ -251,6 +257,12 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.surrogatekey': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.uuid': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.sort': ['Входная таблица', 'Выходная таблица'],
+      'xf.rank.filter': [
+        'Входная таблица',
+        'Количество строк',
+        'Поле сортировки 1',
+        'Выходная таблица',
+      ],
       'xf.topn': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
       'xf.skip': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
       'xf.sample': ['Входная таблица', 'Количество строк', 'Зерно выборки', 'Выходная таблица'],
@@ -294,6 +306,16 @@ test('@F21 @R03 создание из каталога, доступность �
       await expect(form.getByText('Укажите поля ключа.')).toBeVisible();
     }
     if (component.name === 'xf.uuid') await expect(field('Новое поле')).toHaveValue('row_id');
+    if (component.name === 'xf.rank.filter') {
+      await expect(field('Количество строк')).toHaveValue('10');
+      await expect(form.getByRole('combobox', { name: 'Направление 1', exact: true })).toHaveValue(
+        'desc',
+      );
+      await expect(
+        form.getByRole('combobox', { name: 'Положение NULL 1', exact: true }),
+      ).toHaveValue('last');
+      await expect(form.getByText(/Без ключей группировки/)).toBeVisible();
+    }
     if (component.name === 'xf.sample') {
       await expect(field('Количество строк')).toHaveValue('100');
       await expect(field('Зерно выборки')).toHaveValue('0');

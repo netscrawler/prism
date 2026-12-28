@@ -184,6 +184,12 @@ const properties: Record<string, object> = {
   },
   'xf.sort': { table: fieldList.table, order_by: { ...orderBy, minItems: 1 } },
   'xf.topn': take,
+  'xf.rank.filter': {
+    table: take.table,
+    group_by: names,
+    order_by: { ...orderBy, minItems: 1 },
+    count: { ...take.count, minimum: 1, default: 10 },
+  },
   'xf.skip': take,
   'xf.sample': { table: take.table, count: take.count, seed: { ...take.count, default: 0 } },
   'xf.distinct': { table: fieldList.table, columns: names, order_by: names },
@@ -441,7 +447,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
             ...((isFieldList || isJoin || isSet) && {
               required: Object.keys(fields).filter(
                 (key) =>
-                  name === 'xf.sort' ||
+                  (key === 'order_by' && (name === 'xf.sort' || name === 'xf.rank.filter')) ||
                   ![
                     'op',
                     'on_error',

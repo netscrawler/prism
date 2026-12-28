@@ -74,6 +74,7 @@ func executeColumns(
 		componentSort,
 		componentTopN,
 		componentSkip,
+		componentRank,
 		componentSample,
 		componentGroupBy,
 		componentCount:
@@ -366,14 +367,15 @@ func (r *execution) executeRows(
 		code, message = "order_failed", "Не удалось упорядочить строки. Проверьте типы полей и количество строк."
 		err = json.Unmarshal(node.Properties, &order)
 		order.Skip = node.Component == componentSkip
+		order.Rank = node.Component == componentRank
+		fields = slices.Clone(order.GroupBy)
 
 		for _, key := range order.OrderBy {
 			fields = append(fields, key.Column)
 		}
 	}
 
-	needsCount := node.Component == componentTopN ||
-		node.Component == componentSkip
+	needsCount := node.Component == componentTopN || order.Skip || order.Rank
 	if err != nil || needsCount != (order.Count != nil) {
 		return nodeOutput{}, &NodeError{
 			NodeID:  node.ID,

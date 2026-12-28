@@ -568,3 +568,17 @@ it('@D11.09.1 № 037 · выборка допускает нули и не пр
   expect(form).toContain('порядок строк');
   expect(form).not.toContain('Ключи сортировки');
 });
+
+it('@D11.09.2 № 037 · отбор по группе, пропущенное направление и пустые ключи', () => {
+  const form = renderColumn('xf.rank.filter', {
+    table: 'orders',
+    count: 1,
+    group_by: ['client'],
+    order_by: [{ column: 'amount' }],
+  });
+  expect(form).toContain('name="/properties/group_by/0"');
+  expect(form).toMatch(/min="1".*name="\/properties\/count"/);
+  expect(form).toMatch(/value="asc" selected="".*value="last" selected=""/);
+  expect(form).toContain('Добавить ключ сортировки');
+  expect(renderColumn('xf.rank.filter', {})).toContain('Добавьте хотя бы один ключ сортировки.');
+});

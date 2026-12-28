@@ -299,3 +299,18 @@ it('@D11.07 · правки основной таблицы, ключей и и�
     errors[3],
   ]);
 });
+
+it('@D11.09.2 № 037 · отбор по группам требует порядок и хотя бы одну строку', () => {
+  const draft = JSON.stringify({ nodes: [{ id: 'ranked', component: 'xf.rank.filter' }] });
+  const errors = ['order_by', 'count'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(draft, errors)).toMatchObject([
+    { label: 'Узел ranked · Ключи сортировки', message: 'Добавьте хотя бы один ключ сортировки.' },
+    {
+      label: 'Узел ranked · Количество строк',
+      message: 'Введите целое число от 1 до 2 147 483 647.',
+    },
+  ]);
+});

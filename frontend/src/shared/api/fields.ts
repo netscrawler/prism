@@ -136,7 +136,8 @@ export function fieldLabel(
   const order = /\/properties\/order_by(?:\/(\d+)(?:\/(column|direction|nulls))?)?$/.exec(path);
   if (
     order &&
-    (order[2] || ['xf.sort', 'xf.topn', 'xf.skip'].includes(nodes?.[i]?.component ?? ''))
+    (order[2] ||
+      ['xf.sort', 'xf.topn', 'xf.skip', 'xf.rank.filter'].includes(nodes?.[i]?.component ?? ''))
   ) {
     if (!order[1]) return object + ' · Ключи сортировки';
     const names: Record<string, string> = {

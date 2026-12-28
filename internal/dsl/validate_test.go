@@ -564,6 +564,7 @@ func TestFieldExpressions(t *testing.T) {
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
 		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
 		first    = `{"id":"pick","component":"xf.topn","inputs":["a"],"properties":{"table":"archived","count":10}}`
+		rank     = `{"id":"pick","component":"xf.rank.filter","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"count":2e0,"order_by":[{"column":"amount"}]}}`
 		sample   = `{"id":"pick","component":"xf.sample","inputs":["a"],"properties":{"table":"archived","count":2.0,"seed":2e0}}`
 		skip     = `{"id":"pick","component":"xf.skip","inputs":["a"],"properties":{"table":"archived","count":0}}`
 		distinct = `{"id":"pick","component":"xf.distinct","inputs":["a"],"properties":{"table":"archived","columns":["client"],"order_by":["amount"]}}`
@@ -592,6 +593,18 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.09.2.
+		{lua, rank, ""},
+		{declared, strings.Replace(rank, `"group_by":["region"],`, "", 1), ""},
+		{declared, strings.Replace(rank, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(rank, `"count":2e0,`, "", 1), "count required_field"},
+		{lua, strings.Replace(rank, "2e0", "0", 1), "count invalid_schema"},
+		{lua, strings.Replace(rank, `"region"`, `"region","region"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(rank, `,"order_by":[{"column":"amount"}]`, "", 1), "order_by required_field"},
+		{lua, strings.Replace(rank, `{"column":"amount"}`, "", 1), "order_by invalid_schema"},
+		{lua, strings.Replace(rank, `"amount"`, `"amount","direction":"up"`, 1), "order_by/0/direction invalid_schema"},
+		{lua, strings.Replace(rank, `"amount"`, `"amount","nulls":"end"`, 1), "order_by/0/nulls invalid_schema"},
+		{lua, strings.Replace(rank, `"amount"`, `"amount","sql":"x"`, 1), "order_by/0/sql unknown_field"},
 		// № 037 @D11.09.1.
 		{lua, sample, ""},
 		{declared, strings.Replace(sample, `,"seed":2e0`, "", 1), ""},

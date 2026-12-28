@@ -173,6 +173,7 @@ const (
 	componentMap       = "xf.map"
 	componentSort      = "xf.sort"
 	componentTopN      = "xf.topn"
+	componentRank      = "xf.rank.filter"
 	componentSkip      = "xf.skip"
 	componentSample    = "xf.sample"
 	componentLua       = "xf.lua"
@@ -244,6 +245,7 @@ func New(
 		componentSort:      executeColumns,
 		componentTopN:      executeColumns,
 		componentSkip:      executeColumns,
+		componentRank:      executeColumns,
 		componentSample:    executeColumns,
 		"xf.project":       executeFields,
 		"xf.dropcol":       executeFields,

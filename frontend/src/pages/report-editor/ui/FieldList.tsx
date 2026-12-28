@@ -87,6 +87,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.surrogatekey') Fields = SurrogateKey;
   if (component === 'xf.count') Fields = Count;
   if (component === 'xf.groupby') Fields = Group;
+  if (component === 'xf.rank.filter') Fields = RankFilter;
   if (component === 'xf.distinct') Fields = Distinct;
   if (component === 'xf.filter') Fields = FilterConditions;
   if (component === 'xf.compare') Fields = Compare;
@@ -255,6 +256,16 @@ function ColumnName({ properties, onChange, help }: ListProps & { help?: string 
 function Count() {
   return (
     <p className={styles.help}>Поле row_count покажет количество всех строк входной таблицы.</p>
+  );
+}
+
+function RankFilter(props: ListProps) {
+  return (
+    <>
+      <p className={styles.help}>Без ключей группировки отбор идёт по всей таблице.</p>
+      <Names {...props} property="group_by" />
+      <RowOrder {...props} component="xf.rank.filter" />
+    </>
   );
 }
 

@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 39)
+	require.Len(t, definitions, 40)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -736,4 +736,36 @@ func TestMapComponent(t *testing.T) {
 
 	props["lookups"] = lookups
 	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.09.2.
+func TestRankFilter(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.rank.filter")
+	require.True(t, ok)
+	require.Equal(t, "Первые N строк в группе", def.Title)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	require.Equal(t, json.Number("10"), *schema.Properties["count"].Default)
+
+	props := map[string]any{
+		"table":    "orders",
+		"order_by": []any{map[string]any{"column": "amount"}},
+		"count":    1,
+	}
+	require.NoError(t, schema.Validate(props))
+
+	props["group_by"] = []any{"region", "city"}
+	props["count"] = 2147483647
+	require.NoError(t, schema.Validate(props))
+
+	for _, invalid := range []any{-1, 0, 1.5, 2147483648, "2", nil} {
+		props["count"] = invalid
+		require.Error(t, schema.Validate(props))
+	}
 }

@@ -70,6 +70,17 @@ func TestOrderPrecision(t *testing.T) {
 		require.Error(t, err)
 	}
 
+	one := 1.0
+	for _, group := range []string{"items", "missing"} {
+		_, err = s.Order(ctx, "bad", "no_rows", empty, duck.OrderRule{
+			Rank:    true,
+			GroupBy: []string{group},
+			OrderBy: rule.OrderBy,
+			Count:   &one,
+		})
+		require.Error(t, err)
+	}
+
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 

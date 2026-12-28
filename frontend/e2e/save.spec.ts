@@ -1514,3 +1514,47 @@ test('@D11.09.1 № 037 · выборка сохраняет нулевые ра
   await expect(count).toHaveValue('0');
   await expect(seed).toHaveValue('0');
 });
+
+test('@D11.09.2 № 037 · отбор по группе сохраняет порядок и условия', async ({ page }) => {
+  const operation = {
+    id: 'ranked',
+    component: 'xf.rank.filter',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', count: 10, order_by: [{ column: 'id' }] },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const count = field(page, 'Количество строк');
+  const group = field(page, 'Ключ 1');
+  const choice = (name: string) => page.getByRole('combobox', { name, exact: true });
+  await expect(choice('Направление 1')).toHaveValue('asc');
+  await button(page, 'Добавить ключ').press('Enter');
+  await expect(group).toBeFocused();
+  await group.fill('id');
+  await count.fill('0');
+  await expect(count).not.toHaveJSProperty('validationMessage', '');
+  await count.fill('2');
+  await button(page, 'Добавить ключ сортировки').press('Enter');
+  await field(page, 'Поле сортировки 2').fill('amount');
+  await choice('Направление 2').selectOption('desc');
+  await choice('Положение NULL 2').selectOption('first');
+  await button(page, 'Поднять ключ сортировки 2').press('Enter');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: {
+      table: 'raw',
+      count: 2,
+      group_by: ['id'],
+      order_by: [{ column: 'amount', direction: 'desc', nulls: 'first' }, { column: 'id' }],
+    },
+  });
+  await selectOperation();
+  await expect(group).toHaveValue('id');
+  await expect(count).toHaveValue('2');
+  await expect(field(page, 'Поле сортировки 1')).toHaveValue('amount');
+  await expect(choice('Направление 1')).toHaveValue('desc');
+  await expect(choice('Положение NULL 1')).toHaveValue('first');
+  await expect(field(page, 'Поле сортировки 2')).toHaveValue('id');
+});

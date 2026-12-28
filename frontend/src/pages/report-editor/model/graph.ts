@@ -141,7 +141,8 @@ export function graph(text: string, catalog: EditorComponent[]) {
         properties.column = schema.properties?.column?.default;
       if (component === 'xf.surrogatekey') properties.mode = schema.properties?.mode?.default;
       if (component === 'xf.sample') properties.seed = schema.properties?.seed?.default;
-      if (component === 'xf.topn' || component === 'xf.skip' || component === 'xf.sample') {
+      if (component === 'xf.rank.filter') properties.order_by = [{ column: '', direction: 'desc' }];
+      if (['xf.topn', 'xf.skip', 'xf.sample', 'xf.rank.filter'].includes(component)) {
         properties.count = schema.properties?.count?.default;
       }
       const item = { id, component, connection, properties };

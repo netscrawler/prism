@@ -151,6 +151,12 @@ func TestFieldListFailures(t *testing.T) {
 	}{
 		{input, "xf.project", `{"table":"Orders","fields":["id"]}`, "table_not_found"},
 		{&table.Table{}, "xf.sample", `{"table":"orders","count":0}`, "sample_failed"},
+		{input, "xf.rank.filter", `{"table":"Orders","order_by":[{"column":"id"}],"count":1}`, "table_not_found"},
+		{input, "xf.rank.filter", `{"table":"orders","group_by":["ID"],"order_by":[{"column":"id"}],"count":1}`, "field_not_found"},
+		{input, "xf.rank.filter", `{"table":"orders","order_by":[{"column":"ID"}],"count":1}`, "field_not_found"},
+		{input, "xf.rank.filter", `{"table":"orders","order_by":[{"column":"id"}],"count":0}`, "order_failed"},
+		{input, "xf.rank.filter", `{"table":"orders","count":1}`, "order_failed"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.rank.filter", `{"table":"orders","order_by":[{"column":"id"}],"count":1}`, "duplicate_field"},
 		{input, "xf.sample", `{"table":"Orders","count":1}`, "table_not_found"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.sample", `{"table":"orders","count":1}`, "duplicate_field"},
 		{input, "xf.sample", `{"table":"orders","count":1,"seed":-1}`, "sample_failed"},

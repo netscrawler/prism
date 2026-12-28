@@ -226,3 +226,16 @@ it('@D11.09.1 № 037 · размер и зерно выборки берутс�
   const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(component.name);
   expect(JSON.parse(draft).nodes[0].properties).toEqual({ count: 10, seed: 42 });
 });
+
+it('@D11.09.2 № 037 · начальный отбор по убыванию с количеством из каталога', () => {
+  const component = {
+    ...catalog[1]!,
+    name: 'xf.rank.filter',
+    properties_schema: { properties: { count: { default: 3 } } },
+  };
+  const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(component.name);
+  expect(JSON.parse(draft).nodes[0].properties).toEqual({
+    count: 3,
+    order_by: [{ column: '', direction: 'desc' }],
+  });
+});

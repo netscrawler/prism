@@ -24,13 +24,14 @@ export function reportIssues(
       if (typeof format === 'string')
         message = `Формат ${format.toUpperCase()} не поддерживает ни одного блока отчёта.`;
     }
-    const sort = /^\/nodes\/(\d+)\/properties\/order_by$/.exec(path);
-    if (
-      sort &&
-      nodes?.[Number(sort[1])]?.component === 'xf.sort' &&
-      field.code === 'invalid_schema'
-    )
-      message = 'Добавьте хотя бы один ключ сортировки.';
+    const order = /^\/nodes\/(\d+)\/properties\/(order_by|count)$/.exec(path);
+    if (order && field.code === 'invalid_schema') {
+      const component = nodes?.[Number(order[1])]?.component;
+      if (order[2] === 'order_by' && (component === 'xf.sort' || component === 'xf.rank.filter'))
+        message = 'Добавьте хотя бы один ключ сортировки.';
+      if (order[2] === 'count' && component === 'xf.rank.filter')
+        message = 'Введите целое число от 1 до 2 147 483 647.';
+    }
     if (properties) message = limitHint(properties, path) ?? message;
     if (field.code === 'invalid_schema' && path === '/name') message = reportNameHint;
     if ((label === 'Документ' || field.code === 'unknown_field') && !message.includes('JSON'))
