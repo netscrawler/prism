@@ -233,7 +233,7 @@ type executor func(context.Context, *execution, int, map[string]inputTable) (nod
 // Runner хранит реестр исполнителей и общий лимит источников для своих запусков.
 type Runner struct {
 	// ReadDataset получает таблицу опубликованного набора для узла отчёта.
-	ReadDataset func(context.Context, uuid.UUID, dsl.Node, []params.Decl, params.Values) (*table.Table, error)
+	ReadDataset func(context.Context, uuid.UUID, dsl.Node, []params.Decl, params.Values) (*table.Table, string, error)
 	config      Config
 	executors   map[string]executor
 	engine      *evaluator.Engine

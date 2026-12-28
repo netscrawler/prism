@@ -10,6 +10,11 @@ import (
 	"prism/internal/export/table"
 )
 
+const (
+	// DatasetStaleWarning не раскрывает причину сбоя и реквизиты источника.
+	DatasetStaleWarning = "Не удалось обновить набор данных. Использован последний успешный результат."
+)
+
 // LoadDatasetDependencies фиксирует зависимости выбранного выхода и проверок набора.
 // Возвращает ID необходимых узлов src.dataset в порядке графа.
 func (s *Snapshot) LoadDatasetDependencies(

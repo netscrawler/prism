@@ -103,6 +103,10 @@ func (n graphNode) finishTelemetry(
 			}
 		}
 
+	case n.result.Status == Warned && n.node.Component == component.DatasetSource:
+		record.Code = "dataset_stale"
+		record.Message = DatasetStaleWarning
+
 	case n.result.Status == Warned:
 		record.Code = "assertion_failed"
 		record.Message = "Проверка данных не пройдена."

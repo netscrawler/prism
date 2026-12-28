@@ -144,6 +144,7 @@ func newDatasetQueryFixture(t *testing.T) datasetQueryFixture {
 		runner,
 		store.RunSnapshots{Connections: provider, Location: time.UTC},
 		10*time.Second,
+		t.TempDir(),
 	)
 
 	return datasetQueryFixture{
@@ -483,6 +484,7 @@ func TestPostgresReportDatasetSource(t *testing.T) {
 		runner,
 		store.RunSnapshots{Location: time.UTC},
 		10*time.Second,
+		t.TempDir(),
 	)
 
 	runner.ReadDataset = manager.ReadDataset

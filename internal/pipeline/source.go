@@ -41,7 +41,7 @@ func sourceExecutor(
 		}
 
 		if node.Component == dsl.DatasetSource && r.runner.ReadDataset != nil {
-			data, err := r.runner.ReadDataset(
+			data, warning, err := r.runner.ReadDataset(
 				ctx,
 				r.datasetActor,
 				node,
@@ -56,7 +56,11 @@ func sourceExecutor(
 				)
 			}
 
-			return singleOutput(node.EffectiveOutput(), data), nil
+			out := singleOutput(node.EffectiveOutput(), data)
+
+			out.warning = warning
+
+			return out, nil
 		}
 
 		if fetcher == nil {

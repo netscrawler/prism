@@ -236,6 +236,7 @@ func newGraphRunner(
 		runner,
 		snapshots,
 		cfg.Jobs.RunTimeout,
+		cfg.Storage.Path,
 	)
 
 	runner.ReadDataset = datasets.ReadDataset

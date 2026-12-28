@@ -27,6 +27,7 @@ func TestValidateDataset(t *testing.T) {
 
 	dataset, result := dsl.ValidateDataset([]byte(raw), dsl.ValidationContext{})
 	require.True(t, result.Valid, "%+v", result.Fields)
+	require.Nil(t, dataset.Cache)
 	require.Len(t, dataset.Parameters, 1)
 	require.Len(t, dataset.Nodes, 6)
 	require.Equal(
@@ -123,5 +124,36 @@ func TestDatasetSource(t *testing.T) {
 			)
 			require.False(t, result.Valid, change[1])
 		}
+	}
+}
+
+func TestDatasetCache(t *testing.T) {
+	t.Parallel()
+
+	const prefix = `{"schema_version":2,"nodes":[` + sourceNode + `],"outputs":[` + ordersOutput + `],"cache":`
+
+	for _, tc := range []struct {
+		raw  string
+		want *dsl.DatasetCache
+	}{
+		{`{"ttl_seconds":1}`, &dsl.DatasetCache{TTLSeconds: 1}},
+		{`{"ttl_seconds":60,"on_error":"block"}`, &dsl.DatasetCache{TTLSeconds: 60, OnError: "block"}},
+		{`{"ttl_seconds":60,"on_error":"last_success","max_age_seconds":61}`, &dsl.DatasetCache{TTLSeconds: 60, OnError: "last_success", MaxAgeSeconds: 61}},
+		{`{}`, nil},
+		{`{"ttl_seconds":0}`, nil},
+		{`{"ttl_seconds":1.5}`, nil},
+		{`{"ttl_seconds":2147483648}`, nil},
+		{`{"ttl_seconds":60,"on_error":"other"}`, nil},
+		{`{"ttl_seconds":60,"max_age_seconds":61}`, nil},
+		{`{"ttl_seconds":60,"on_error":"last_success"}`, nil},
+		{`{"ttl_seconds":60,"on_error":"last_success","max_age_seconds":60}`, nil},
+		{`{"ttl_seconds":60,"on_error":"last_success","max_age_seconds":2147483648}`, nil},
+	} {
+		d, result := dsl.ValidateDataset(
+			[]byte(prefix+tc.raw+"}"),
+			dsl.ValidationContext{},
+		)
+		require.Equal(t, tc.want != nil, result.Valid, tc.raw)
+		require.Equal(t, tc.want, d.Cache, tc.raw)
 	}
 }

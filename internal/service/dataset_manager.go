@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"time"
 
 	"prism/internal/audit"
@@ -41,6 +42,7 @@ type DatasetManager struct {
 	snapshots store.RunSnapshots
 	timeout   time.Duration
 	queries   singleflight.Group
+	resultDir string
 }
 
 // NewDatasetManager создаёт сервис каталога наборов данных.
@@ -50,11 +52,17 @@ func NewDatasetManager(
 	runner *pipeline.Runner,
 	snapshots store.RunSnapshots,
 	timeout time.Duration,
+	storagePath string,
 ) *DatasetManager {
-	return &DatasetManager{
+	m := &DatasetManager{
 		pool: pool, q: sqlcgen.New(pool), log: log,
 		runner: runner, snapshots: snapshots, timeout: timeout,
 	}
+	if storagePath != "" {
+		m.resultDir = filepath.Join(storagePath, "datasets")
+	}
+
+	return m
 }
 
 // DatasetItem содержит метаданные набора и доступную часть карточки.

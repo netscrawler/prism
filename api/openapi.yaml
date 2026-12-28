@@ -4429,7 +4429,9 @@ paths:
       description: >-
         Требует use для всех наборов цепочки. Каждый набор должен иметь разрешения на свои подключения.
         Без version выбирается последняя публикация. Проверки доступа повторяются перед выдачей.
-        Одновременные одинаковые запросы выполняются совместно без хранения результата.
+        Одновременные одинаковые запросы выполняются совместно. По умолчанию результат не хранится.
+        Если публикация включает кеш, при достижении TTL следующий запрос обновляет результат.
+        При сбое политика last_success разрешает вернуть прежние данные с предупреждением до предельного возраста.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -8091,11 +8093,33 @@ components:
         not: {required: [graph]}
       else:
         required: [graph]
+    DatasetCache:
+      description: Кеш отдельной комбинации параметров. По умолчанию при сбое обновления выдача блокируется.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [ttl_seconds]
+          properties:
+            ttl_seconds: {type: integer, minimum: 1, maximum: 2147483647}
+            on_error: {type: string, const: block}
+        - type: object
+          additionalProperties: false
+          required: [ttl_seconds, on_error, max_age_seconds]
+          properties:
+            ttl_seconds: {type: integer, minimum: 1, maximum: 2147483646}
+            on_error: {type: string, const: last_success}
+            max_age_seconds:
+              type: integer
+              minimum: 2
+              maximum: 2147483647
+              description: Предельный возраст с момента успешной записи. Должен превышать ttl_seconds.
     DatasetGraph:
       type: object
       additionalProperties: false
       required: [schema_version, nodes, outputs]
       properties:
+        cache:
+          $ref: "#/components/schemas/DatasetCache"
         schema_version: {type: integer}
         nodes:
           type: array
@@ -8165,6 +8189,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DatasetColumn"
+        warning:
+          type: string
+          minLength: 1
+          description: При сбое обновления набор или один из его источников использовал последний успешный результат.
         rows:
           type: array
           description: Значения ячеек в порядке columns.
@@ -8183,6 +8211,8 @@ components:
           additionalProperties: false
           required: [schema_version, nodes, outputs]
           properties:
+            cache:
+              $ref: "#/components/schemas/DatasetCache"
             schema_version: {type: integer, const: 2}
             parameters:
               type: array

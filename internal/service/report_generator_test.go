@@ -272,6 +272,7 @@ func TestPostgresPublicDatasetSource(t *testing.T) {
 		runner,
 		store.RunSnapshots{Location: time.UTC},
 		10*time.Second,
+		t.TempDir(),
 	)
 
 	runner.ReadDataset = manager.ReadDataset

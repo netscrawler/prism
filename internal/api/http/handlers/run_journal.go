@@ -454,6 +454,8 @@ func safeRunJournalError(code string) (string, string) {
 		return code, "Failed to fetch source data"
 	case "lua_failed", "lua_outputs_mismatch":
 		return code, "Lua transformation failed"
+	case "dataset_stale":
+		return code, "Dataset refresh failed. Using the last successful result."
 	case "assertion_failed":
 		return code, "Report assertion failed"
 	case "evaluation_failed":

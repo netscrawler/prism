@@ -3,6 +3,7 @@ package dsl
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"math"
 	"slices"
 	"strconv"
 	"sync"
@@ -17,10 +18,18 @@ import (
 // Dataset задаёт граф набора и таблицы, доступные его потребителям.
 type Dataset struct {
 	SchemaVersion int             `json:"schema_version"`
+	Cache         *DatasetCache   `json:"cache,omitempty"`
 	Parameters    []params.Decl   `json:"parameters,omitempty"`
 	Nodes         []Node          `json:"nodes"`
 	Outputs       []DatasetOutput `json:"outputs"`
 	XUI           jsontext.Value  `json:"x-ui,omitempty"`
+}
+
+// DatasetCache задаёт срок хранения и политику выдачи при сбое обновления.
+type DatasetCache struct {
+	TTLSeconds    int    `json:"ttl_seconds"`
+	OnError       string `json:"on_error,omitempty"`
+	MaxAgeSeconds int    `json:"max_age_seconds,omitzero"`
 }
 
 // DatasetOutput выбирает одну именованную таблицу узла.
@@ -33,6 +42,8 @@ type DatasetOutput struct {
 const (
 	// DatasetSource обозначает опубликованную таблицу набора в графе отчёта или набора.
 	DatasetSource = component.DatasetSource
+	// DatasetLastSuccess разрешает выдачу последнего успеха при сбое обновления.
+	DatasetLastSuccess = "last_success"
 )
 
 var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
@@ -47,7 +58,20 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 		"node":   schema{typeKey: stringType, patternKey: NodeIDPattern},
 		tableKey: schema{typeKey: stringType, minLengthKey: 1},
 	}, "node", tableKey)
+	seconds := schema{
+		typeKey:    integerType,
+		minimumKey: 1,
+		maximumKey: math.MaxInt32,
+	}
 	root := objectSchema(schema{
+		"cache": objectSchema(schema{
+			"ttl_seconds": seconds,
+			"on_error": schema{
+				typeKey: stringType,
+				enumKey: []string{"block", DatasetLastSuccess},
+			},
+			"max_age_seconds": seconds,
+		}, "ttl_seconds"),
 		"schema_version": schema{typeKey: integerType, constKey: Version},
 		"parameters": schema{
 			typeKey:  arrayType,
@@ -91,6 +115,26 @@ func ValidateDataset(
 	}
 
 	g := validateGraph(d.Nodes, d.Parameters, ctx)
+	if c := d.Cache; c != nil {
+		switch {
+		case c.OnError == DatasetLastSuccess && c.MaxAgeSeconds <= c.TTLSeconds:
+			g.issues = addIssue(
+				g.issues,
+				"/cache/max_age_seconds",
+				"invalid_cache_age",
+				"Предельный возраст данных должен превышать срок действия кеша.",
+			)
+
+		case c.OnError != DatasetLastSuccess && c.MaxAgeSeconds != 0:
+			g.issues = addIssue(
+				g.issues,
+				"/cache/max_age_seconds",
+				"invalid_cache_age",
+				"Предельный возраст задаётся только для выдачи последнего успеха.",
+			)
+		}
+	}
+
 	for i, node := range d.Nodes {
 		if node.Component == reportOutput {
 			g.issues = addIssue(

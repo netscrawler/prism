@@ -3,10 +3,11 @@ package service
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
+	"time"
 
 	"prism/internal/auth"
 	"prism/internal/connection"
@@ -36,6 +37,7 @@ type DatasetResult struct {
 	Version int            `json:"version"`
 	Table   string         `json:"table"`
 	Columns []table.Column `json:"columns"`
+	Warning string         `json:"warning,omitempty"`
 	Rows    [][]any        `json:"rows"`
 }
 
@@ -43,7 +45,7 @@ type datasetRun struct {
 	root         *dataset.Plan
 	publications map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node
 	graphs       map[*dataset.Plan]pipeline.Snapshot
-	sources      *strings.Builder
+	needed       map[*dataset.Plan][]string
 	ready        <-chan singleflight.Result
 }
 
@@ -99,9 +101,8 @@ func (m *DatasetManager) planDataset(
 	query DatasetQuery,
 ) (datasetRun, error) {
 	run := datasetRun{
-		publications: make(map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node),
-		graphs:       make(map[*dataset.Plan]pipeline.Snapshot),
-		sources:      new(strings.Builder),
+		graphs: make(map[*dataset.Plan]pipeline.Snapshot),
+		needed: make(map[*dataset.Plan][]string),
 	}
 
 	err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
@@ -125,29 +126,14 @@ func (m *DatasetManager) planDataset(
 					return dataset.Publications{}, err
 				}
 
-				pub, err := resolve(id, version)
-				if err != nil {
-					return dataset.Publications{}, err
-				}
-
-				number := pub.Latest
-				if version != nil {
-					number = *version
-				}
-
-				key := sqlcgen.ResolveDatasetVersionParams{
-					DatasetID: accessUUID(id),
-					Version:   int64(number),
-				}
-
-				run.publications[key] = pub.Versions[number].Nodes
-
-				return pub, nil
+				return resolve(id, version)
 			},
 		)
 		if err != nil {
 			return err
 		}
+
+		run.publications = datasetPublications(root)
 
 		for key, nodes := range run.publications {
 			if checkErr := store.CheckDatasetConnections(
@@ -209,17 +195,9 @@ func (r datasetRun) prepare(
 		return err
 	}
 
-	// Под тем же именем могло появиться другое подключение.
-	for _, entry := range snap.Connections {
-		fmt.Fprintf(
-			r.sources,
-			"/%s/%d",
-			uuid.UUID(entry.ID.Bytes),
-			entry.Revision,
-		)
-	}
-
+	r.needed[p] = needed
 	r.graphs[p] = snap
+
 	for _, node := range needed {
 		child := p.Inputs[node]
 		if err := r.prepare(ctx, q, s, child); err != nil {
@@ -230,95 +208,217 @@ func (r datasetRun) prepare(
 	return nil
 }
 
+// Разрешения проверяются даже для веток, не участвующих в расчёте выхода.
+func datasetPublications(
+	root *dataset.Plan,
+) map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node {
+	pubs := make(map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node)
+
+	var visit func(*dataset.Plan)
+
+	visit = func(p *dataset.Plan) {
+		key := sqlcgen.ResolveDatasetVersionParams{
+			DatasetID: accessUUID(p.ID),
+			Version:   int64(p.Selection.Version),
+		}
+		if _, ok := pubs[key]; ok {
+			return
+		}
+
+		pubs[key] = p.Definition.Nodes
+		for _, child := range p.Inputs {
+			visit(child)
+		}
+	}
+	visit(root)
+
+	return pubs
+}
+
+func (r datasetRun) connections() []connection.Entry {
+	var entries []connection.Entry
+
+	seen := make(map[*dataset.Plan]bool)
+
+	var visit func(*dataset.Plan)
+
+	visit = func(p *dataset.Plan) {
+		if seen[p] {
+			return
+		}
+
+		seen[p] = true
+		entries = append(entries, r.graphs[p].Connections...)
+
+		for _, id := range r.needed[p] {
+			visit(p.Inputs[id])
+		}
+	}
+	visit(r.root)
+
+	return entries
+}
+
 func (r datasetRun) key() string {
-	// Длина ключа индекса не зависит от числа подключений.
-	return fmt.Sprintf(
-		"%x",
-		sha256.Sum256([]byte(r.root.Key+r.sources.String())),
-	)
+	sources := sha256.New()
+	fmt.Fprint(sources, r.root.Key)
+
+	for _, entry := range r.connections() {
+		fmt.Fprintf(
+			sources,
+			"/%s/%d",
+			uuid.UUID(entry.ID.Bytes),
+			entry.Revision,
+		)
+	}
+
+	return hex.EncodeToString(sources.Sum(nil))
+}
+
+type datasetValue struct {
+	data       *table.Table
+	staleUntil time.Time
 }
 
 func (m *DatasetManager) startDataset(
 	run datasetRun,
 ) <-chan singleflight.Result {
-	return m.queries.DoChan(
-		run.key(),
-		func() (any, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
-			defer cancel()
+	key := run.key()
 
-			return m.computeDataset(
-				ctx,
-				run,
-				run.root,
-				make(map[*dataset.Plan]*table.Table),
-			)
-		},
-	)
+	return m.queries.DoChan(key, func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
+		defer cancel()
+
+		if run.root.Definition.Cache != nil {
+			return m.cachedDataset(ctx, run, key)
+		}
+
+		return m.computeDataset(ctx, run, make(map[*dataset.Plan]datasetValue))
+	})
 }
 
 func (m *DatasetManager) computeDataset(
 	ctx context.Context,
 	run datasetRun,
-	p *dataset.Plan,
-	done map[*dataset.Plan]*table.Table,
-) (*table.Table, error) {
-	inputs := make(map[string]*table.Table, len(p.Inputs))
-	for id, child := range p.Inputs {
-		if _, ok := run.graphs[child]; !ok {
-			continue
-		}
+	done map[*dataset.Plan]datasetValue,
+) (datasetValue, error) {
+	p := run.root
+	inputs := make(map[string]*table.Table, len(run.needed[p]))
 
-		if done[child] == nil {
-			data, err := m.computeDataset(ctx, run, child, done)
-			if err != nil {
-				return nil, err
+	var value datasetValue
+
+	for _, id := range run.needed[p] {
+		child := p.Inputs[id]
+		input, ok := done[child]
+
+		if !ok {
+			nested := run
+
+			nested.root = child
+
+			var err error
+
+			if child.Definition.Cache != nil {
+				nested.publications = datasetPublications(child)
+				input, err = awaitDataset(ctx, m.startDataset(nested))
+			} else {
+				input, err = m.computeDataset(ctx, nested, done)
 			}
 
-			done[child] = data
+			if err != nil {
+				return datasetValue{}, err
+			}
+
+			done[child] = input
 		}
 
-		inputs[id] = done[child]
+		if !input.staleUntil.IsZero() &&
+			(value.staleUntil.IsZero() || input.staleUntil.Before(value.staleUntil)) {
+			value.staleUntil = input.staleUntil
+		}
+
+		inputs[id] = input.data
 	}
 
-	return m.runner.RunDataset(ctx, run.graphs[p], p.Selection.Output, inputs)
+	data, err := m.runner.RunDataset(
+		ctx,
+		run.graphs[p],
+		p.Selection.Output,
+		inputs,
+	)
+
+	value.data = data
+
+	return value, err
+}
+
+func awaitDataset(
+	ctx context.Context,
+	ready <-chan singleflight.Result,
+) (datasetValue, error) {
+	select {
+	case <-ctx.Done():
+		return datasetValue{}, ctx.Err()
+	case result := <-ready:
+		if result.Err != nil {
+			return datasetValue{}, result.Err
+		}
+
+		value, ok := result.Val.(datasetValue)
+		if !ok || value.data == nil {
+			return datasetValue{}, errors.New("missing dataset result")
+		}
+
+		return value, nil
+	}
 }
 
 func (m *DatasetManager) waitDataset(
 	ctx context.Context,
 	run datasetRun,
 ) (DatasetResult, error) {
-	select {
-	case <-ctx.Done():
-		return DatasetResult{}, ctx.Err()
-	case result := <-run.ready:
-		if result.Err != nil {
-			return DatasetResult{}, result.Err
-		}
-
-		err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-			return run.recheck(ctx, q)
-		})
-		if err != nil {
-			return DatasetResult{}, err
-		}
-
-		data, ok := result.Val.(*table.Table)
-		if !ok || data == nil {
-			return DatasetResult{}, errors.New("missing dataset result")
-		}
-
-		return DatasetResult{
-			Version: run.root.Selection.Version,
-			Table:   run.root.Selection.Output.Table,
-			Columns: data.Columns,
-			Rows:    data.Rows,
-		}, nil
+	value, err := awaitDataset(ctx, run.ready)
+	if err != nil {
+		return DatasetResult{}, err
 	}
+
+	return m.deliverDataset(ctx, run, value)
+}
+
+func (m *DatasetManager) deliverDataset(
+	ctx context.Context,
+	run datasetRun,
+	value datasetValue,
+) (DatasetResult, error) {
+	err := m.datasetTx(
+		ctx,
+		func(q *sqlcgen.Queries) error { return run.recheck(ctx, q) },
+	)
+	if err != nil {
+		return DatasetResult{}, err
+	}
+
+	var warning string
+
+	if !value.staleUntil.IsZero() {
+		if !time.Now().Before(value.staleUntil) {
+			return DatasetResult{}, errors.New("dataset result expired")
+		}
+
+		warning = pipeline.DatasetStaleWarning
+	}
+
+	return DatasetResult{
+		Version: run.root.Selection.Version,
+		Table:   run.root.Selection.Output.Table,
+		Columns: value.data.Columns,
+		Rows:    value.data.Rows,
+		Warning: warning,
+	}, nil
 }
 
 func (r datasetRun) recheck(ctx context.Context, q *sqlcgen.Queries) error {
-	for key, nodes := range r.publications {
+	for key := range r.publications {
 		if err := store.CheckDatasetUse(
 			ctx,
 			q,
@@ -327,7 +427,16 @@ func (r datasetRun) recheck(ctx context.Context, q *sqlcgen.Queries) error {
 		); err != nil {
 			return err
 		}
+	}
 
+	return r.checkSources(ctx, q)
+}
+
+func (r datasetRun) checkSources(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+) error {
+	for key, nodes := range r.publications {
 		if _, err := q.ResolveDatasetVersion(ctx, key); err != nil {
 			return err
 		}
@@ -342,22 +451,20 @@ func (r datasetRun) recheck(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 	}
 
-	for _, snap := range r.graphs {
-		for _, entry := range snap.Connections {
-			stamp, stampErr := q.GetConnectionStamp(
-				ctx,
-				sqlcgen.GetConnectionStampParams{
-					Kind: string(entry.Kind),
-					Name: entry.Name,
-				},
-			)
-			if stampErr != nil {
-				return stampErr
-			}
+	for _, entry := range r.connections() {
+		stamp, stampErr := q.GetConnectionStamp(
+			ctx,
+			sqlcgen.GetConnectionStampParams{
+				Kind: string(entry.Kind),
+				Name: entry.Name,
+			},
+		)
+		if stampErr != nil {
+			return stampErr
+		}
 
-			if stamp.ID != entry.ID || stamp.Revision != entry.Revision {
-				return models.ErrNotFound
-			}
+		if stamp.ID != entry.ID || stamp.Revision != entry.Revision {
+			return models.ErrNotFound
 		}
 	}
 
@@ -371,20 +478,20 @@ func (m *DatasetManager) ReadDataset(
 	node dsl.Node,
 	decls []params.Decl,
 	values params.Values,
-) (*table.Table, error) {
+) (*table.Table, string, error) {
 	if actor == uuid.Nil {
-		return nil, models.ErrNotFound
+		return nil, "", models.ErrNotFound
 	}
 
 	var src dataset.Source
 
 	if err := json.Unmarshal(node.Properties, &src); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	raw, err := src.Bind(decls, values)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	ctx = auth.WithPrincipal(ctx, auth.Principal{AccountID: actor})
@@ -395,8 +502,11 @@ func (m *DatasetManager) ReadDataset(
 		Params:  raw,
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	return &table.Table{Columns: result.Columns, Rows: result.Rows}, nil
+	return &table.Table{
+		Columns: result.Columns,
+		Rows:    result.Rows,
+	}, result.Warning, nil
 }

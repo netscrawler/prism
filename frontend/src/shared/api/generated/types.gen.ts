@@ -467,7 +467,23 @@ export type DatasetDetail = {
     graph?: DatasetGraph;
 };
 
+/**
+ * Кеш отдельной комбинации параметров. По умолчанию при сбое обновления выдача блокируется.
+ */
+export type DatasetCache = {
+    ttl_seconds: number;
+    on_error?: 'block';
+} | {
+    ttl_seconds: number;
+    on_error: 'last_success';
+    /**
+     * Предельный возраст с момента успешной записи. Должен превышать ttl_seconds.
+     */
+    max_age_seconds: number;
+};
+
 export type DatasetGraph = {
+    cache?: DatasetCache;
     schema_version: number;
     nodes: Array<{
         id: string;
@@ -514,6 +530,10 @@ export type DatasetResult = {
     table: string;
     columns: Array<DatasetColumn>;
     /**
+     * При сбое обновления набор или один из его источников использовал последний успешный результат.
+     */
+    warning?: string;
+    /**
      * Значения ячеек в порядке columns.
      */
     rows: Array<Array<string | number | boolean | null>>;
@@ -523,6 +543,7 @@ export type DatasetDraft = {
     name: string;
     description?: string;
     definition: {
+        cache?: DatasetCache;
         schema_version: 2;
         /**
          * Объявления параметров DSL отчёта.

@@ -669,6 +669,7 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 			runner,
 			store.RunSnapshots{Connections: sources, Location: time.UTC},
 			time.Minute,
+			t.TempDir(),
 		),
 		log,
 	)

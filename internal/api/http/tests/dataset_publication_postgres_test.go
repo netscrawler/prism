@@ -445,7 +445,9 @@ func TestPostgresDatasetQuery(t *testing.T) {
 	const (
 		operation = "POST /api/v1/datasets/{id}/query"
 		input     = `{"table":"sales"}`
-		body      = `{"name":"Sales","definition":{"schema_version":2,"nodes":[` + datasetSource + `,
+		body      = `{"name":"Sales","definition":{"schema_version":2,
+		"cache":{"ttl_seconds":60,"on_error":"last_success","max_age_seconds":3600},
+		"nodes":[` + datasetSource + `,
 		{"id":"sales","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select value from orders where value = 'second'"}},
 		{"id":"empty","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select value from orders where false"}},
 		{"id":"invalid","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select 1/0 as value from orders"}}],
@@ -515,4 +517,23 @@ func TestPostgresDatasetQuery(t *testing.T) {
 			rec.Body.String(),
 		)
 	}
+
+	// Отказ записи нового результата не затрагивает сохранённые строки.
+	_, err = f.pool.Exec(t.Context(), `
+		update dataset_results set created_at = now() - interval '2 minutes';
+		alter table dataset_results add constraint "SECRET" check (false) not valid`)
+	require.NoError(t, err)
+
+	var stale struct {
+		Warning string     `json:"warning"`
+		Rows    [][]string `json:"rows"`
+	}
+
+	require.NoError(t, json.Unmarshal(query(input, 200).Body.Bytes(), &stale))
+	require.NotEmpty(t, stale.Warning)
+	require.Equal(t, [][]string{{"second"}}, stale.Rows)
+
+	_, err = f.pool.Exec(t.Context(), "delete from dataset_grants")
+	require.NoError(t, err)
+	query(input, 404)
 }

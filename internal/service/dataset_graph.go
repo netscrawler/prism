@@ -10,7 +10,8 @@ import (
 // DatasetGraph содержит только открытые поля. Код узлов, значения параметров
 // и произвольные настройки редактора могут содержать секреты.
 type DatasetGraph struct {
-	SchemaVersion int `json:"schema_version"`
+	SchemaVersion int               `json:"schema_version"`
+	Cache         *dsl.DatasetCache `json:"cache,omitempty"`
 	Nodes         []struct {
 		ID         string   `json:"id"`
 		Component  string   `json:"component"`

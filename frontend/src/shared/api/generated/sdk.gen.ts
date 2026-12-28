@@ -2065,7 +2065,7 @@ export const getDatasetVersion = <ThrowOnError extends boolean = false>(options:
 /**
  * Выполнить набор и получить одну таблицу
  *
- * Требует use для всех наборов цепочки. Каждый набор должен иметь разрешения на свои подключения. Без version выбирается последняя публикация. Проверки доступа повторяются перед выдачей. Одновременные одинаковые запросы выполняются совместно без хранения результата.
+ * Требует use для всех наборов цепочки. Каждый набор должен иметь разрешения на свои подключения. Без version выбирается последняя публикация. Проверки доступа повторяются перед выдачей. Одновременные одинаковые запросы выполняются совместно. По умолчанию результат не хранится. Если публикация включает кеш, при достижении TTL следующий запрос обновляет результат. При сбое политика last_success разрешает вернуть прежние данные с предупреждением до предельного возраста.
  */
 export const queryDataset = <ThrowOnError extends boolean = false>(options: Options<QueryDatasetData, ThrowOnError>): RequestResult<QueryDatasetResponses, QueryDatasetErrors, ThrowOnError> => (options.client ?? client).post<QueryDatasetResponses, QueryDatasetErrors, ThrowOnError>({
     security: [
