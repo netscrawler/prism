@@ -565,6 +565,7 @@ func TestFieldExpressions(t *testing.T) {
 		regex    = `{"id":"pick","component":"xf.regex.match","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%","output_column":"found"}}`
 		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
+		similar  = `{"id":"pick","component":"xf.text.similarity","inputs":["a"],"properties":{"table":"archived","left_column":"lhs","right_column":"rhs","algorithm":"jaccard","output_column":"score"}}`
 		urlNode  = `{"id":"pick","component":"xf.url.parse","inputs":["a"],"properties":{"table":"archived","column":"url","kind":"path","output_column":"page"}}`
 		hashNode = `{"id":"pick","component":"xf.hash","inputs":["a"],"properties":{"table":"archived","column":"tags","algorithm":"sha256","output_column":"digest"}}`
 		fmtNode  = `{"id":"pick","component":"xf.format","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%04d"}}`
@@ -741,6 +742,21 @@ func TestFieldExpressions(t *testing.T) {
 		{declared, strings.Replace(match, "archived", "orders", 1), "table unknown_table"},
 		{lua, strings.Replace(match, "tags", "  ", 1), "column invalid_schema"},
 		{lua, strings.Replace(match, "found", `x\u0000`, 1), "output_column invalid_schema"},
+		// № 037 @D11.15.2.
+		{declared, similar, ""},
+		{lua, strings.Replace(similar, `,"algorithm":"jaccard","output_column":"score"`, "", 1), ""},
+		{declared, strings.Replace(similar, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(similar, `"table":"archived",`, "", 1), "table required_field"},
+		{lua, strings.Replace(similar, `"left_column":"lhs",`, "", 1), "left_column required_field"},
+		{lua, strings.Replace(similar, `"right_column":"rhs",`, "", 1), "right_column required_field"},
+		{lua, strings.Replace(similar, "archived", " ", 1), "table invalid_schema"},
+		{lua, strings.Replace(similar, "lhs", `x\u0000`, 1), "left_column invalid_schema"},
+		{lua, strings.Replace(similar, "rhs", " ", 1), "right_column invalid_schema"},
+		{lua, strings.Replace(similar, "score", "", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(similar, "score", `x\u0000`, 1), "output_column invalid_schema"},
+		{lua, strings.Replace(similar, "jaccard", "", 1), "algorithm invalid_schema"},
+		{lua, strings.Replace(similar, "jaccard", "private-marker", 1), "algorithm invalid_schema"},
+		{lua, strings.Replace(similar, "algorithm", "column", 1), "column unknown_field"},
 		// № 037 @D11.15.1.
 		{declared, urlNode, ""},
 		{lua, strings.Replace(urlNode, `,"kind":"path","output_column":"page"`, "", 1), ""},

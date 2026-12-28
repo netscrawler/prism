@@ -362,13 +362,14 @@ func projectRun(
 	}
 
 	stringErrors := map[string]string{
-		"xf.url.parse":     "URL parsing failed",
-		"xf.hash":          "Field hashing failed",
-		"xf.text.match":    "Text search failed",
-		"xf.text.replace":  "Text replacement failed",
-		"xf.regex":         "Regex replacement failed",
-		"xf.regex.extract": "Regex extraction failed",
-		"xf.regex.match":   "Regex search failed",
+		"xf.text.similarity": "Text similarity failed",
+		"xf.url.parse":       "URL parsing failed",
+		"xf.hash":            "Field hashing failed",
+		"xf.text.match":      "Text search failed",
+		"xf.text.replace":    "Text replacement failed",
+		"xf.regex":           "Regex replacement failed",
+		"xf.regex.extract":   "Regex extraction failed",
+		"xf.regex.match":     "Regex search failed",
 	}
 	nodes := make([]models.RunNodeTelemetry, 0, len(entry.Nodes))
 

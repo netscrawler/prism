@@ -383,7 +383,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.first",
 		"xf.last",
 		"xf.text.match", "xf.text.replace", regexMatchComponent, regexExtractComponent, regexReplaceComponent,
-		"xf.url.parse",
+		"xf.url.parse", "xf.text.similarity",
 		"xf.split", "xf.hash", formatComponent, "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
@@ -397,6 +397,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			Pattern       string              `json:"pattern"`
 			Replacement   string              `json:"replacement"`
 			Separator     string              `json:"separator"`
+			LeftColumn    string              `json:"left_column"`
+			RightColumn   string              `json:"right_column"`
 			TimeColumn    string              `json:"time_column"`
 			SessionColumn string              `json:"session_column"`
 			SeqColumn     string              `json:"seq_column"`
@@ -413,6 +415,17 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		fieldsPath := path.AppendToken(propertiesKey)
 
 		switch node.Component {
+		case "xf.text.similarity":
+			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
+			g.checkFieldName(
+				fieldsPath.AppendToken("left_column"),
+				props.LeftColumn,
+			)
+			g.checkFieldName(
+				fieldsPath.AppendToken("right_column"),
+				props.RightColumn,
+			)
+
 		case "xf.text.match",
 			"xf.text.replace",
 			regexMatchComponent,
@@ -474,13 +487,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 				)
 			}
 
-			for i, field := range props.GroupBy {
-				g.checkFieldName(
-					fieldsPath.AppendToken("group_by").
-						AppendToken(strconv.Itoa(i)),
-					field,
-				)
-			}
+			g.checkFieldList(fieldsPath.AppendToken("group_by"), props.GroupBy)
 		}
 
 		if props.OutputColumn != "" {
@@ -493,13 +500,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		if node.Component == "xf.uuid" || node.Component == "xf.surrogatekey" {
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
 
-			for i, field := range props.Fields {
-				g.checkFieldName(
-					fieldsPath.AppendToken("fields").
-						AppendToken(strconv.Itoa(i)),
-					field,
-				)
-			}
+			g.checkFieldList(fieldsPath.AppendToken("fields"), props.Fields)
 		}
 
 		g.checkFieldNames(
@@ -680,6 +681,12 @@ func (g *graph) checkSetTables(index int, path jsontext.Pointer) {
 	}
 
 	g.checkInputTables(index, tables)
+}
+
+func (g *graph) checkFieldList(path jsontext.Pointer, fields []string) {
+	for i, field := range fields {
+		g.checkFieldName(path.AppendToken(strconv.Itoa(i)), field)
+	}
 }
 
 func (g *graph) checkFieldName(path jsontext.Pointer, value string) {

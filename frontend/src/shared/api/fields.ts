@@ -69,6 +69,8 @@ const labels: Record<string, string> = {
   tables: 'Входные таблицы',
   match_by: 'Сопоставление столбцов',
   keys: 'Пары ключей',
+  left_column: 'Левое поле',
+  right_column: 'Правое поле',
   left: 'Левое поле',
   right: 'Правое поле',
   op: 'Сравнение',

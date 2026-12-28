@@ -72,6 +72,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.regex.match': { table: 'orders', column: 'tags', pattern: '^A[0-9]+' },
   'xf.text.replace': { table: 'orders', column: 'tags', search: ' . ', replacement: '-' },
   'xf.text.match': { table: 'orders', column: 'tags', needle: ' . ', mode: 'starts_with' },
+  'xf.text.similarity': { table: 'orders', left_column: 'a', right_column: 'b' },
   'xf.url.parse': { table: 'orders', column: 'tags', kind: 'path' },
   'xf.hash': { table: 'orders', column: 'tags', algorithm: 'sha1' },
   'xf.format': { table: 'orders', column: 'tags', pattern: '[%s]' },
@@ -236,7 +237,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -324,6 +325,13 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.regex.match': [...aggregateFields, 'Регулярное выражение'],
       'xf.text.replace': [...aggregateFields, 'Что искать', 'Чем заменить'],
       'xf.text.match': [...aggregateFields, 'Что искать'],
+      'xf.text.similarity': [
+        'Входная таблица',
+        'Левое поле',
+        'Правое поле',
+        'Имя результата',
+        'Выходная таблица',
+      ],
       'xf.url.parse': aggregateFields,
       'xf.hash': aggregateFields,
       'xf.format': [...aggregateFields, 'Шаблон'],
@@ -410,9 +418,9 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       await expect(form.getByRole('combobox', { name: 'Часть URL', exact: true })).toHaveValue(
         'host',
       );
-    if (component.name === 'xf.hash')
+    if (component.name === 'xf.hash' || component.name === 'xf.text.similarity')
       await expect(form.getByRole('combobox', { name: 'Алгоритм', exact: true })).toHaveValue(
-        'md5',
+        component.name === 'xf.hash' ? 'md5' : 'levenshtein',
       );
     if (component.name === 'xf.length')
       await expect(form.getByRole('combobox', { name: 'Единица длины', exact: true })).toHaveValue(

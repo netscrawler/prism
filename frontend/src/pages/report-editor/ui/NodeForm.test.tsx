@@ -893,3 +893,25 @@ it('@D11.15.1 № 037 · разбор URL добавляет выбранную 
     'domain · недоступно',
   );
 });
+
+it('@D11.15.2 № 037 · два текстовых поля и имя результата для каждой метрики', () => {
+  const values = { table: 'orders', left_column: 'a', right_column: 'b' };
+  const form = renderColumn('xf.text.similarity', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('value="levenshtein" selected=""');
+  expect(form).toContain('a_b_levenshtein_score');
+  expect(form).toContain('1024');
+  expect(form).not.toContain('заменит');
+  for (const algorithm of ['damerau_levenshtein', 'jaccard', 'jaro_winkler']) {
+    const selected = renderColumn('xf.text.similarity', { ...values, algorithm });
+    expect(selected).toContain('value="' + algorithm + '" selected=""');
+    expect(selected).toContain('a_b_' + algorithm + '_score');
+  }
+  const manual = renderColumn('xf.text.similarity', {
+    ...values,
+    table: 'other',
+    algorithm: 'unknown',
+  });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('unknown · недоступно');
+});

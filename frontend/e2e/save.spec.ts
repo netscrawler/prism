@@ -732,12 +732,17 @@ test('@D11.01.1 № 037 порядок полей после сохранени�
   await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
 });
 
-async function fieldOperation(page: Page, operation: { id: string }, second?: typeof source) {
+async function fieldOperation(
+  page: Page,
+  operation: { id: string },
+  second?: typeof source,
+  query = 'select 1 as id, 2 as amount',
+) {
   let server = {
     evaluation: 'true',
     ...report,
     nodes: [
-      { ...source, output: 'raw', properties: { query: 'select 1 as id, 2 as amount' } },
+      { ...source, output: 'raw', properties: { query } },
       operation,
       ...(second ? [second] : []),
       { ...output, inputs: [operation.id] },
@@ -2444,5 +2449,83 @@ test('@D11.15.1 № 037 · выбор части URL, проба и повтор
   expect(saved()).toEqual(expected);
   await selectOperation();
   await expect(kind).toHaveValue('path');
+  await expect(result).toHaveValue('');
+});
+
+test('@D11.15.2 № 037 сходство строк, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'similarity',
+    component: 'xf.text.similarity',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', left_column: 'a', right_column: 'a', output_column: 'score' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select 'ааб' as a, 'а' as b",
+  );
+  const left = page.getByRole('combobox', { name: 'Левое поле', exact: true });
+  const right = page.getByRole('combobox', { name: 'Правое поле', exact: true });
+  const list = await left.getAttribute('list');
+  expect(list).toBeTruthy();
+  await expect(right).toHaveAttribute('list', list!);
+  const algorithm = page.getByRole('combobox', { name: 'Алгоритм', exact: true });
+  await expect(algorithm).toHaveValue('levenshtein');
+  await expect(algorithm.locator('option')).toHaveText([
+    'Левенштейн',
+    'Дамерау — Левенштейн',
+    'Жаккар',
+    'Джаро — Винклер',
+  ]);
+  await expect(algorithm).toHaveAccessibleDescription(/меньше расстояние.*1024/);
+  const fields = [{ path: '/nodes/1/properties/right_column', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Правое поле' }).press('Enter');
+  await expect(right).toBeFocused();
+  await expect(right).toHaveAttribute('aria-invalid', 'true');
+  await right.fill('b');
+  await right.press('Tab');
+  await expect(algorithm).toBeFocused();
+  await algorithm.selectOption('jaccard');
+  await expect(algorithm).toHaveAccessibleDescription(/от 0 до 1/);
+  await algorithm.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.clear();
+  await expect(result).toHaveAttribute('placeholder', 'a_b_jaccard_score');
+  const expected = {
+    ...operation,
+    properties: { table: 'raw', left_column: 'a', right_column: 'b', algorithm: 'jaccard' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'a', type: 'string' },
+          { name: 'b', type: 'string' },
+          { name: 'a_b_jaccard_score', type: 'number' },
+        ],
+        rows: [['ааб', 'а', 0.5]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('columnheader', { name: /a_b_jaccard_score/ })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(left).toHaveValue('a');
+  await expect(right).toHaveValue('b');
+  await expect(algorithm).toHaveValue('jaccard');
   await expect(result).toHaveValue('');
 });

@@ -527,3 +527,18 @@ it('@D11.15.1 № 037 · ошибка выбора части URL ведёт к 
     { path, label: 'Узел page · Часть URL' },
   ]);
 });
+
+it('@D11.15.2 № 037 · ошибки сравнения ведут к соответствующим полям', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'score', component: 'xf.text.similarity' }] });
+  for (const [key, label] of Object.entries({
+    left_column: 'Левое поле',
+    right_column: 'Правое поле',
+    algorithm: 'Алгоритм',
+    output_column: 'Имя результата',
+  })) {
+    const path = '/dsl/nodes/0/properties/' + key;
+    expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+      { path, label: 'Узел score · ' + label },
+    ]);
+  }
+});

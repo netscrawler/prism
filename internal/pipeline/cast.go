@@ -16,13 +16,24 @@ type columnProperties struct {
 	duck.AddColumnRule
 	duck.FilterRule
 
-	text   duck.StringRule
-	Fields []string        `json:"fields"`
-	Casts  []duck.CastRule `json:"casts"`
+	similarity duck.SimilarityRule
+	text       duck.StringRule
+	Fields     []string        `json:"fields"`
+	Casts      []duck.CastRule `json:"casts"`
 }
 
 func (props *columnProperties) decode(node dsl.Node) error {
 	switch node.Component {
+	case componentSimilar:
+		err := json.Unmarshal(node.Properties, &props.similarity)
+
+		props.Table = props.similarity.Table
+		props.Column = props.similarity.AddedColumn()
+		props.Left = props.similarity.LeftColumn
+		props.Right = props.similarity.RightColumn
+
+		return err
+
 	case componentSplit,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentURLParse, componentHash, componentConcat,
@@ -181,13 +192,7 @@ func executeColumns(
 	case props.text.Operation != "":
 		code, message = "string_failed", "Не удалось преобразовать строку. Проверьте поле и настройки."
 	case !casting:
-		code = "expression_failed"
-		message = "Не удалось добавить поле. Проверьте значения и настройки."
-
-		if node.Component == componentCompare {
-			code = "comparison_failed"
-			message = "Не удалось сравнить поля. Проверьте совместимость типов."
-		}
+		code, message = addColumnError(node.Component)
 
 		if _, exists := positions[duck.IdentifierKey(props.Column)]; exists {
 			return fail("duplicate_field", "Имя нового поля уже занято.")
@@ -243,6 +248,14 @@ func executeColumns(
 	var output *table.Table
 
 	switch {
+	case node.Component == componentSimilar:
+		output, err = r.session.Similarity(
+			ctx,
+			physicalName(i),
+			source,
+			props.similarity,
+		)
+
 	case props.text.Operation != "":
 		output, err = r.session.TransformString(
 			ctx,
@@ -289,6 +302,17 @@ func executeColumns(
 	}
 
 	return singleOutput(node.EffectiveOutput(), output), nil
+}
+
+func addColumnError(component string) (string, string) {
+	switch component {
+	case componentSimilar:
+		return "string_failed", "Проверьте, что оба поля текстовые и каждое значение содержит не более 1024 символов."
+	case componentCompare:
+		return "comparison_failed", "Не удалось сравнить поля. Проверьте совместимость типов."
+	default:
+		return "expression_failed", "Не удалось добавить поле. Проверьте значения и настройки."
+	}
 }
 
 func restoreColumns(

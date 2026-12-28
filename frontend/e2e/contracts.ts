@@ -253,6 +253,16 @@ const properties: Record<string, object> = {
     mode: { enum: ['contains', 'starts_with', 'ends_with'], default: 'contains' },
     needle: { ...string, minLength: 1, maxLength: 1024, pattern: '^[^\\x00]*$' },
   },
+  'xf.text.similarity': {
+    table: fieldList.table,
+    left_column: fieldList.table,
+    right_column: fieldList.table,
+    algorithm: {
+      enum: ['levenshtein', 'damerau_levenshtein', 'jaccard', 'jaro_winkler'],
+      default: 'levenshtein',
+    },
+    output_column: fieldList.table,
+  },
   'xf.url.parse': {
     ...textField,
     kind: { enum: ['scheme', 'host', 'port', 'path', 'query', 'fragment'], default: 'host' },
@@ -579,6 +589,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.regex',
                       'xf.regex.match',
                       'xf.regex.extract',
+                      'xf.text.similarity',
                       'xf.url.parse',
                       'xf.hash',
                       'xf.format',

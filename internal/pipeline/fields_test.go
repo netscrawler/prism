@@ -180,6 +180,14 @@ func TestFieldListFailures(t *testing.T) {
 		{input, "xf.text.match", `{"table":"orders","column":"id","needle":"sensitive","mode":"unknown"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.text.match", `{"table":"orders","column":"id","needle":".","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID_CONTAINS"}}}, "xf.text.match", `{"table":"orders","column":"id","needle":"."}`, "duplicate_field"},
+		{input, "xf.text.similarity", `{"table":"Orders","left_column":"id","right_column":"id"}`, "table_not_found"},
+		{input, "xf.text.similarity", `{"table":"orders","left_column":"ID","right_column":"id"}`, "field_not_found"},
+		{input, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"ID"}`, "field_not_found"},
+		{large, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id"}`, "string_failed"},
+		{&table.Table{Columns: []table.Column{{Name: "id", Type: table.Integer}}}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id"}`, "string_failed"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id"}`, "duplicate_field"},
+		{&table.Table{Columns: input.Columns}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "a"}, {Name: "b"}, {Name: "A_B_LEVENSHTEIN_SCORE"}}}, "xf.text.similarity", `{"table":"orders","left_column":"a","right_column":"b"}`, "duplicate_field"},
 		{input, "xf.url.parse", `{"table":"Orders","column":"id"}`, "table_not_found"},
 		{input, "xf.url.parse", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{input, "xf.url.parse", `{"table":"orders","column":"id","kind":"sensitive"}`, "string_failed"},
@@ -551,6 +559,16 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"я🌐", true}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.text.similarity"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","left_column":"tag","right_column":"tag"}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"я🌐", int64(0)}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.url.parse"
 	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
@@ -1104,5 +1122,64 @@ func TestURLParse(t *testing.T) {
 			out.Columns,
 			run.Nodes["fields"].Tables["result"].Columns,
 		)
+	}
+}
+
+// № 037 @D11.15.2.
+func TestTextSimilarity(t *testing.T) {
+	t.Parallel()
+
+	const source = `SELECT * FROM (VALUES (1,'аб','ба'),(2,'🐈',''),(3,'',''),(4,NULL,'кот'),(5,'кот','кот')) t(id,a,b)`
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		options, name, typ string
+		want               []any
+	}{
+		{"", "a_b_levenshtein_score", "BIGINT", []any{int64(2), int64(1), int64(0), nil, int64(0)}},
+		{`,"algorithm":"damerau_levenshtein","output_column":"score"`, "score", "BIGINT", []any{int64(1), int64(1), int64(0), nil, int64(0)}},
+		{`,"algorithm":"jaccard","output_column":"score"`, "score", "DOUBLE", []any{1., 0., 1., nil, 1.}},
+		{`,"algorithm":"jaro_winkler","output_column":"score"`, "score", "DOUBLE", []any{0., 0., 1., nil, 1.}},
+	} {
+		snap := fieldSnapshot(
+			"xf.text.similarity",
+			`{"table":"names","left_column":"a","right_column":"b"`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode("src", "names", source)
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT typeof(first("+tc.name+")) FROM result",
+			"fields",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		for _, rows := range []int{5, 0} {
+			preview, err := r.Preview(ctx, snap, "fields")
+			require.NoError(t, err)
+
+			run, err := r.Run(ctx, snap)
+			require.NoError(t, err)
+
+			in := run.Nodes["src"].Tables["names"]
+			out := run.Nodes["fields"].Tables["result"]
+			require.Equal(t, out.Columns, preview.Tables[1].Columns)
+			require.Equal(t, out.Rows, preview.Tables[1].Rows)
+			require.Len(t, out.Rows, rows)
+			require.Len(t, out.Columns, 4)
+			require.Equal(t, in.Columns, out.Columns[:3])
+			require.Equal(t, tc.name, out.Columns[3].Name)
+			require.Equal(t, tc.typ, run.FinalTables["next"].Rows[0][0])
+
+			for i, row := range out.Rows {
+				require.Equal(t, in.Rows[i], row[:3])
+				require.Equal(t, tc.want[i], row[3])
+			}
+
+			snap.DSL.Nodes[0] = sqlNode("src", "names", source+" WHERE FALSE")
+		}
 	}
 }

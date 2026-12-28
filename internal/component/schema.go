@@ -460,6 +460,24 @@ func stringTransformSchema(name string) map[string]any {
 
 		return object(props, tableKey, columnKey, "needle")
 
+	case "xf.text.similarity":
+		delete(props, columnKey)
+
+		props["left_column"] = nonEmptyString()
+		props["right_column"] = nonEmptyString()
+		props["algorithm"] = map[string]any{
+			schemaType: schemaString,
+			schemaEnum: []string{
+				"levenshtein",
+				"damerau_levenshtein",
+				"jaccard",
+				"jaro_winkler",
+			},
+			schemaDefault: "levenshtein",
+		}
+
+		return object(props, tableKey, "left_column", "right_column")
+
 	case "xf.url.parse":
 		props["kind"] = map[string]any{
 			schemaType: schemaString,

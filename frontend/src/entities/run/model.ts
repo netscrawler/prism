@@ -137,6 +137,7 @@ export function nodeOutcome(node: RunJournalNode) {
     }
     if (
       [
+        'xf.text.similarity',
         'xf.url.parse',
         'xf.hash',
         'xf.text.match',
@@ -154,6 +155,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.text.similarity')
+            return 'Не удалось сравнить строки. Проверьте, что оба поля текстовые и каждое значение содержит не более 1024 символов.';
           if (node.component === 'xf.url.parse')
             return 'Не удалось разобрать URL. Проверьте поле и выбранную часть URL.';
           if (node.component === 'xf.regex')

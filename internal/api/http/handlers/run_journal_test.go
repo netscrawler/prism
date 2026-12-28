@@ -50,13 +50,14 @@ func TestStringFieldJournal(t *testing.T) {
 	t.Parallel()
 
 	for component, message := range map[string]string{
-		"xf.url.parse":     "URL parsing failed",
-		"xf.hash":          "Field hashing failed",
-		"xf.text.match":    "Text search failed",
-		"xf.text.replace":  "Text replacement failed",
-		"xf.regex":         "Regex replacement failed",
-		"xf.regex.extract": "Regex extraction failed",
-		"xf.regex.match":   "Regex search failed",
+		"xf.text.similarity": "Text similarity failed",
+		"xf.url.parse":       "URL parsing failed",
+		"xf.hash":            "Field hashing failed",
+		"xf.text.match":      "Text search failed",
+		"xf.text.replace":    "Text replacement failed",
+		"xf.regex":           "Regex replacement failed",
+		"xf.regex.extract":   "Regex extraction failed",
+		"xf.regex.match":     "Regex search failed",
 	} {
 		for _, code := range []string{"duplicate_field", "field_not_found", "table_not_found", "string_failed"} {
 			entry := store.RunJournalEntry{Nodes: []models.RunNodeTelemetry{

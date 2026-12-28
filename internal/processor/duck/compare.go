@@ -34,14 +34,9 @@ func (s *Session) comparisonSQL(
 	}
 
 	left, right := quoteIdentifier(rule.Left), quoteIdentifier(rule.Right)
-	// Физические типы нужны даже на пустом входе. В Go DECIMAL может быть строкой.
-	query := "SELECT typeof(first(" + left + ")), typeof(first(" + right + ")) FROM memory.main." + quoteIdentifier(
-		source,
-	) + " WHERE false"
 
-	var a, b string
-
-	if err := s.conn.QueryRowContext(ctx, query).Scan(&a, &b); err != nil {
+	a, b, err := s.comparisonTypes(ctx, source, left, right)
+	if err != nil {
 		return "", err
 	}
 
@@ -55,6 +50,24 @@ func (s *Session) comparisonSQL(
 	}
 
 	return left + " " + op + " " + right, nil
+}
+
+func (s *Session) comparisonTypes(
+	ctx context.Context,
+	source, left, right string,
+) (string, string, error) {
+	// Физические типы нужны даже на пустом входе. В Go DECIMAL может быть строкой.
+	query := "SELECT typeof(first(" + left + ")), typeof(first(" + right + ")) FROM memory.main." + quoteIdentifier(
+		source,
+	) + " WHERE false"
+
+	var a, b string
+
+	if err := s.conn.QueryRowContext(ctx, query).Scan(&a, &b); err != nil {
+		return "", "", err
+	}
+
+	return a, b, nil
 }
 
 func comparisonGroup(typ string) string {

@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 72)
+	require.Len(t, definitions, 73)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1243,4 +1243,36 @@ func TestRegexExtract(t *testing.T) {
 
 	props["unknown"] = 1
 	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.15.2.
+func TestTextSimilarity(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.text.similarity")
+	require.True(t, ok)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	properties, ok := def.Schema()["properties"].(map[string]any)
+	require.True(t, ok)
+
+	algorithm, ok := properties["algorithm"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "levenshtein", algorithm["default"])
+
+	schema := compileSchema(t, def)
+	props := map[string]any{
+		"table":        "orders",
+		"left_column":  "a",
+		"right_column": "b",
+	}
+	require.NoError(t, schema.Validate(props))
+
+	props["output_column"] = "score"
+	for _, metric := range []string{"levenshtein", "damerau_levenshtein", "jaccard", "jaro_winkler"} {
+		props["algorithm"] = metric
+		require.NoError(t, schema.Validate(props))
+	}
 }

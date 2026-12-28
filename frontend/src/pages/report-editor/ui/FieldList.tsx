@@ -330,16 +330,22 @@ const windowFunctions = {
   max: 'Максимум',
 };
 
-function SourceColumn({ columns, properties, onChange }: ListProps) {
+function SourceColumn({
+  columns,
+  properties,
+  onChange,
+  field = 'column',
+  label = 'Поле',
+}: ListProps & { field?: string; label?: string }) {
   return (
     <label>
-      Поле
+      {label}
       <input
         required
         list={columns}
-        name="/properties/column"
-        value={String(properties.column ?? '')}
-        onChange={(e) => onChange('column', e.target.value)}
+        name={'/properties/' + field}
+        value={String(properties[field] ?? '')}
+        onChange={(e) => onChange(field, e.target.value)}
       />
     </label>
   );
@@ -354,10 +360,20 @@ function StringOperation(props: ListProps & { component: string }) {
   const hash = component === 'xf.hash';
   const match = component === 'xf.text.match';
   const url = component === 'xf.url.parse';
+  const similarity = component === 'xf.text.similarity';
   let suffix: string | undefined;
   if (hash) suffix = 'hash';
   if (match) suffix = String(properties.mode ?? 'contains');
   if (url) suffix = String(properties.kind ?? 'host');
+  let placeholder =
+    suffix && properties.column ? String(properties.column) + '_' + suffix : undefined;
+  if (similarity && properties.left_column && properties.right_column)
+    placeholder = [
+      properties.left_column,
+      properties.right_column,
+      properties.algorithm ?? 'levenshtein',
+      'score',
+    ].join('_');
   function text(key: string, label: string, help: string) {
     const value = String(properties[key] ?? '');
     const description = hint + key;
@@ -407,7 +423,7 @@ function StringOperation(props: ListProps & { component: string }) {
         <select
           name={'/properties/' + key}
           value={current}
-          aria-describedby={hash || url ? hint : undefined}
+          aria-describedby={hash || url || similarity ? hint : undefined}
           onChange={(e) => onChange(key, e.target.value)}
         >
           {!Object.hasOwn(options, current) && (
@@ -426,7 +442,26 @@ function StringOperation(props: ListProps & { component: string }) {
   }
   return (
     <>
-      <SourceColumn {...props} />
+      {similarity ? (
+        <>
+          <SourceColumn {...props} field="left_column" label="Левое поле" />
+          <SourceColumn {...props} field="right_column" label="Правое поле" />
+          {choice('algorithm', 'Алгоритм', {
+            levenshtein: 'Левенштейн',
+            damerau_levenshtein: 'Дамерау — Левенштейн',
+            jaccard: 'Жаккар',
+            jaro_winkler: 'Джаро — Винклер',
+          })}
+          <p className={styles.help} id={hint}>
+            {properties.algorithm === 'jaccard' || properties.algorithm === 'jaro_winkler'
+              ? 'Сходство от 0 до 1. Чем выше значение, тем ближе строки.'
+              : 'Чем меньше расстояние, тем ближе строки. 0 означает совпадение.'}{' '}
+            Оба поля должны быть текстовыми, до 1024 символов в каждом значении.
+          </p>
+        </>
+      ) : (
+        <SourceColumn {...props} />
+      )}
       {split &&
         text(
           'separator',
@@ -599,15 +634,15 @@ function StringOperation(props: ListProps & { component: string }) {
         <input
           name="/properties/output_column"
           aria-describedby={outputHint}
-          placeholder={
-            suffix && properties.column ? String(properties.column) + '_' + suffix : undefined
-          }
+          placeholder={placeholder}
           value={String(properties.output_column ?? '')}
           onChange={(e) => onChange('output_column', e.target.value || undefined)}
         />
       </label>
       <p className={styles.help} id={outputHint}>
-        {match || url ? (
+        {similarity ? (
+          'Справа добавится число. По умолчанию имя состоит из имён полей, алгоритма и слова score через подчёркивания. NULL останется NULL.'
+        ) : match || url ? (
           <>
             Справа добавится {url ? 'текстовое' : 'логическое'} поле. По умолчанию к имени поля
             добавится _{suffix}. NULL останется NULL.
