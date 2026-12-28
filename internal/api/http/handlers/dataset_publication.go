@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"path"
 
@@ -13,7 +15,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type datasetWriteKey struct{}
+type datasetBodyKey struct{}
 
 func datasetAction(r *http.Request) string {
 	if r.Method == http.MethodDelete {
@@ -28,8 +30,8 @@ func datasetAction(r *http.Request) string {
 	return "dataset." + name
 }
 
-// DecodeDatasetWrite проверяет синтаксис тела и размер до аутентификации.
-func DecodeDatasetWrite(maxBody int64) httplib.Middleware {
+// DecodeDatasetBody проверяет синтаксис тела и размер до аутентификации.
+func DecodeDatasetBody(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -50,7 +52,26 @@ func DecodeDatasetWrite(maxBody int64) httplib.Middleware {
 					return
 				}
 
-				ctx = context.WithValue(ctx, datasetWriteKey{}, (*int)(nil))
+				ctx = context.WithValue(ctx, datasetBodyKey{}, (*int)(nil))
+
+			case "dataset.query":
+				body := decodeReportActionBody[service.DatasetQuery](
+					w,
+					r,
+					maxBody,
+				)
+				if body == nil {
+					return
+				}
+
+				if body.Version != nil &&
+					(*body.Version < 1 || *body.Version > math.MaxInt32) {
+					common.InvalidVersion().WriteCtx(w, r)
+
+					return
+				}
+
+				ctx = context.WithValue(ctx, datasetBodyKey{}, body)
 
 			case "dataset.rollback":
 				body := decodeReportActionBody[struct {
@@ -68,7 +89,7 @@ func DecodeDatasetWrite(maxBody int64) httplib.Middleware {
 
 				ctx = context.WithValue(
 					ctx,
-					datasetWriteKey{},
+					datasetBodyKey{},
 					new(int(body.Version)),
 				)
 
@@ -82,11 +103,51 @@ func DecodeDatasetWrite(maxBody int64) httplib.Middleware {
 					return
 				}
 
-				ctx = context.WithValue(ctx, datasetWriteKey{}, body)
+				ctx = context.WithValue(ctx, datasetBodyKey{}, body)
 			}
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
+	}
+}
+
+// Query возвращает выбранную таблицу опубликованной версии.
+func (h *DatasetsHandler) Query(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	input, ok := r.Context().Value(datasetBodyKey{}).(*service.DatasetQuery)
+	if !ok {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	data, err := h.manager.Query(r.Context(), id, *input)
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	if data.Rows == nil {
+		data.Rows = [][]any{}
+	}
+
+	// DuckDB может вернуть NaN и Inf. Не отправляем 200 до проверки всей таблицы.
+	body, err := json.Marshal(data)
+	if err != nil {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	w.Header().Set(httplib.ContentType, "application/json")
+
+	if _, err := w.Write(body); err != nil {
+		h.log.WarnContext(r.Context(), "write dataset result", "error", err)
 	}
 }
 
@@ -127,7 +188,7 @@ func (h *DatasetsHandler) writeTarget(
 
 // Create создаёт личный набор с первой ревизией черновика.
 func (h *DatasetsHandler) Create(w http.ResponseWriter, r *http.Request) {
-	input, ok := r.Context().Value(datasetWriteKey{}).(*service.DatasetDraft)
+	input, ok := r.Context().Value(datasetBodyKey{}).(*service.DatasetDraft)
 	if !ok {
 		httplib.ErrInternal.WriteCtx(w, r)
 
@@ -177,7 +238,7 @@ func (h *DatasetsHandler) SaveDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input, ok := r.Context().Value(datasetWriteKey{}).(*service.DatasetDraft)
+	input, ok := r.Context().Value(datasetBodyKey{}).(*service.DatasetDraft)
 	if !ok {
 		httplib.ErrInternal.WriteCtx(w, r)
 
@@ -206,7 +267,7 @@ func (h *DatasetsHandler) Publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rollback, ok := r.Context().Value(datasetWriteKey{}).(*int)
+	rollback, ok := r.Context().Value(datasetBodyKey{}).(*int)
 	if !ok {
 		httplib.ErrInternal.WriteCtx(w, r)
 

@@ -4417,6 +4417,54 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/query:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: queryDataset
+      summary: Выполнить набор и получить одну таблицу
+      description: >-
+        Требует use для всех наборов цепочки. Каждый набор должен иметь разрешения на свои подключения.
+        Без version выбирается последняя публикация. Проверки доступа повторяются перед выдачей.
+        Одновременные одинаковые запросы выполняются совместно без хранения результата.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatasetQuery"
+      responses:
+        "200":
+          description: Выполнить набор и получить одну таблицу
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/datasets/{id}/rollback:
     parameters:
       - name: id
@@ -8079,12 +8127,43 @@ components:
           type: array
           description: Для публикации требуется хотя бы одна колонка. Имена в таблице уникальны.
           items:
-            type: object
-            additionalProperties: false
-            required: [name, type]
-            properties:
-              name: {type: string, minLength: 1}
-              type: {type: string, enum: [string, integer, number, boolean, date, datetime, duration]}
+            $ref: "#/components/schemas/DatasetColumn"
+    DatasetColumn:
+      type: object
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name: {type: string, minLength: 1}
+        type: {type: string, enum: [string, integer, number, boolean, date, datetime, duration]}
+    DatasetQuery:
+      type: object
+      additionalProperties: false
+      required: [table]
+      properties:
+        table: {type: string, minLength: 1}
+        version:
+          $ref: "#/components/schemas/ReportVersionNumber"
+        params:
+          type: object
+          additionalProperties: {type: [string, number, boolean]}
+    DatasetResult:
+      type: object
+      additionalProperties: false
+      required: [version, table, columns, rows]
+      properties:
+        version:
+          $ref: "#/components/schemas/ReportVersionNumber"
+        table: {type: string, minLength: 1}
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/DatasetColumn"
+        rows:
+          type: array
+          description: Значения ячеек в порядке columns.
+          items:
+            type: array
+            items: {type: [string, number, boolean, "null"]}
     DatasetDraft:
       type: object
       additionalProperties: false

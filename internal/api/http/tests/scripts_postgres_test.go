@@ -9,13 +9,19 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	http2 "prism/internal/api/http"
 	"prism/internal/api/http/handlers"
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/pipeline"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
+	"prism/internal/store"
 	"prism/internal/testpostgres"
 	"prism/internal/web"
 
@@ -644,8 +650,26 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 	deps := testWeb(log)
 
 	deps.Sessions = auth.NewSessions(pool)
+
+	sources, err := connection.NewProvider(t.Context(), sqlcgen.New(pool), nil)
+	require.NoError(t, err)
+
+	runner, err := pipeline.New(
+		pipeline.Config{Workdir: t.TempDir(), Log: log},
+		map[string]collector.SourceFetcher{
+			"src.postgres": previewSource{value: "second", extra: "third"},
+		},
+	)
+	require.NoError(t, err)
+
 	deps.Datasets = handlers.NewDatasetsHandler(
-		service.NewDatasetManager(pool, log),
+		service.NewDatasetManager(
+			pool,
+			log,
+			runner,
+			store.RunSnapshots{Connections: sources, Location: time.UTC},
+			time.Minute,
+		),
 		log,
 	)
 	deps.Scripts = handlers.NewScriptsHandler(

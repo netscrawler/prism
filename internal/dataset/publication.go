@@ -17,7 +17,8 @@ import (
 type Source struct {
 	Consumer
 
-	ID uuid.UUID `json:"dataset_id"`
+	ID     uuid.UUID `json:"dataset_id"`
+	nodeID string
 }
 
 // Sources читает прямые ссылки из проверенного графа набора.
@@ -35,10 +36,17 @@ func Sources(d dsl.Dataset) ([]Source, error) {
 			return nil, fmt.Errorf("источник набора %q: %w", node.ID, err)
 		}
 
+		src.nodeID = node.ID
+
 		sources = append(sources, src)
 	}
 
 	return sources, nil
+}
+
+type version struct {
+	id     uuid.UUID
+	number int
 }
 
 // ErrIncompatible отличает нарушение контракта от ошибки чтения источника.
@@ -67,11 +75,6 @@ func ValidatePublication(
 
 	if err := checkOutputs(outputs, candidate.Outputs); err != nil {
 		return fmt.Errorf("%w: %w", ErrIncompatible, err)
-	}
-
-	type version struct {
-		id     uuid.UUID
-		number int
 	}
 
 	deps := make(map[version][]version)

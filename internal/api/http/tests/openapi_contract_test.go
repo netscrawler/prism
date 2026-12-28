@@ -858,6 +858,7 @@ func TestOpenAPI_RequestLimits(t *testing.T) {
 		name, path, operation, body, code string
 		status                            int
 	}{
+		{"duplicate query keys", dataset + "/query", "POST " + datasetPath + "/{id}/query", `{"params":{"a":1,"a":2}}`, "invalid_json", http.StatusBadRequest},
 		{"duplicate draft keys", datasetPath, "POST " + datasetPath, `{"definition":{"nodes":[],"nodes":[]}}`, "invalid_json", http.StatusBadRequest},
 		{"publish body over limit", dataset + "/publish", "POST " + datasetPath + "/{id}/publish", strings.Repeat("x", 1025), "body_too_large", http.StatusRequestEntityTooLarge},
 		{"missing rollback version", dataset + "/rollback", "POST " + datasetPath + "/{id}/rollback", `{}`, "invalid_version", http.StatusBadRequest},

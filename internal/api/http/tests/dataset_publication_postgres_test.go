@@ -438,3 +438,81 @@ func TestPostgresDatasetPublishedWarning(t *testing.T) {
 	current := f.call(t, owner, http.MethodGet, path, "", "", 200)
 	require.NotContains(t, current.Body.String(), "connection_warning")
 }
+
+func TestPostgresDatasetQuery(t *testing.T) {
+	t.Parallel()
+
+	const (
+		operation = "POST /api/v1/datasets/{id}/query"
+		input     = `{"table":"sales"}`
+		body      = `{"name":"Sales","definition":{"schema_version":2,"nodes":[` + datasetSource + `,
+		{"id":"sales","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select value from orders where value = 'second'"}},
+		{"id":"empty","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select value from orders where false"}},
+		{"id":"invalid","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select 1/0 as value from orders"}}],
+		"outputs":[{"node":"sales","table":"sales","columns":[{"name":"value","type":"string"}]},
+		{"node":"empty","table":"empty","columns":[{"name":"value","type":"string"}]},
+		{"node":"invalid","table":"invalid","columns":[{"name":"value","type":"number"}]}]}}`
+	)
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	conn := f.datasetConnection(t, ownerID)
+	path, tag := f.createDataset(t, owner, body)
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		path+"/connections/"+conn,
+		"",
+		httplib.ETag("connection", conn, 1),
+		204,
+	)
+	f.call(t, owner, http.MethodPost, path+"/publish", "", tag, 200)
+
+	query := func(body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		rec := f.call(
+			t,
+			viewer,
+			http.MethodPost,
+			path+"/query",
+			body,
+			"",
+			status,
+		)
+		validateOpenAPIResponse(t, operation, rec)
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		require.NotContains(t, rec.Body.String(), "SECRET")
+
+		return rec
+	}
+	query(input, 404)
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		`insert into dataset_grants(dataset_id,level) select id,'use' from datasets`,
+	)
+	require.NoError(t, err)
+
+	query(`{"table":"sales","version":0}`, 400)
+	query(`{"table":"sales","version":2147483648}`, 400)
+	query(`{"table":"sales","version":2147483647}`, 404)
+	query(`{"table":"orders"}`, 422)
+	query(`{"table":"sales","params":{"unknown":"SECRET"}}`, 422)
+
+	query(`{"table":"invalid"}`, 500)
+
+	empty := query(`{"table":"empty"}`, 200)
+	require.Contains(t, empty.Body.String(), `"rows":[]`)
+
+	for _, request := range []string{input, `{"table":"sales","version":1}`} {
+		rec := query(request, 200)
+		require.JSONEq(
+			t,
+			`{"version":1,"table":"sales","columns":[{"name":"value","type":"string"}],"rows":[["second"]]}`,
+			rec.Body.String(),
+		)
+	}
+}

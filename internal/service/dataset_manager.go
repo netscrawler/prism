@@ -6,18 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/models"
+	"prism/internal/pipeline"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -30,14 +34,27 @@ const (
 
 // DatasetManager читает каталог и управляет доступом к наборам данных.
 type DatasetManager struct {
-	pool *pgxpool.Pool
-	q    *sqlcgen.Queries
-	log  *slog.Logger
+	pool      *pgxpool.Pool
+	q         *sqlcgen.Queries
+	log       *slog.Logger
+	runner    *pipeline.Runner
+	snapshots store.RunSnapshots
+	timeout   time.Duration
+	queries   singleflight.Group
 }
 
 // NewDatasetManager создаёт сервис каталога наборов данных.
-func NewDatasetManager(pool *pgxpool.Pool, log *slog.Logger) *DatasetManager {
-	return &DatasetManager{pool: pool, q: sqlcgen.New(pool), log: log}
+func NewDatasetManager(
+	pool *pgxpool.Pool,
+	log *slog.Logger,
+	runner *pipeline.Runner,
+	snapshots store.RunSnapshots,
+	timeout time.Duration,
+) *DatasetManager {
+	return &DatasetManager{
+		pool: pool, q: sqlcgen.New(pool), log: log,
+		runner: runner, snapshots: snapshots, timeout: timeout,
+	}
 }
 
 // DatasetItem содержит метаданные набора и доступную часть карточки.

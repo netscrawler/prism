@@ -351,6 +351,12 @@ func New(
 	}, nil
 }
 
+type runTarget struct {
+	node    string
+	dataset bool
+	inputs  map[string]*table.Table
+}
+
 type execution struct {
 	runner       *Runner
 	runID        uuid.UUID
@@ -363,6 +369,7 @@ type execution struct {
 	scripts      map[string]string
 	secrets      map[string]collector.SourceSecret
 	preview      bool
+	dataset      bool
 	sampleInputs map[string][]byte
 }
 
@@ -376,13 +383,13 @@ type graphNode struct {
 
 // Unstarted возвращает состояния узлов при остановке до открытия рабочей БД.
 func (r *Runner) Unstarted(ctx context.Context, snap Snapshot) *Result {
-	var target *string
+	var target *runTarget
 
 	if snap.OptionsParam != "" {
 		if source := snap.DSL.ParameterOptions(
 			snap.OptionsParam,
 		); source != nil {
-			target = &source.Node
+			target = &runTarget{node: source.Node}
 		}
 	}
 
@@ -408,7 +415,7 @@ func (r *Runner) Run(
 func (r *Runner) run(
 	ctx context.Context,
 	snap Snapshot,
-	target *string,
+	target *runTarget,
 ) (result *Result, err error) {
 	if snap.RunTime.IsZero() {
 		snap.RunTime = time.Now()
@@ -422,7 +429,7 @@ func (r *Runner) run(
 			return nil, errors.New("parameter has no options source")
 		}
 
-		target = &optionsSource.Node
+		target = &runTarget{node: optionsSource.Node}
 	}
 
 	nodes, result, err := plan(snap.DSL.Nodes, target, snap.ViewNode)
@@ -490,6 +497,7 @@ func (r *Runner) run(
 		values["period_to"] = snap.Period.To
 	}
 
+	dataset := target != nil && target.dataset
 	run := execution{
 		runner:  r,
 		runID:   snap.RunID,
@@ -503,10 +511,18 @@ func (r *Runner) run(
 		paramRow: parameterTable(snap),
 		scripts:  snap.Scripts,
 		secrets:  snap.Secrets,
-		preview:  target != nil && snap.OptionsParam == "",
+		preview:  target != nil && !dataset && snap.OptionsParam == "",
+		dataset:  dataset,
 	}
+
 	if run.preview {
 		run.sampleInputs = snap.SampleInputs
+	}
+
+	if dataset {
+		if bindErr := bindDatasetInputs(nodes, target.inputs); bindErr != nil {
+			return result, bindErr
+		}
 	}
 
 	if collectErr := run.collect(ctx); collectErr != nil {
@@ -515,6 +531,10 @@ func (r *Runner) run(
 
 	if processErr := run.process(ctx); processErr != nil {
 		return result, processErr
+	}
+
+	if dataset {
+		return result, nil
 	}
 
 	if optionsSource != nil {
@@ -548,7 +568,7 @@ func (r *Runner) run(
 
 func plan(
 	nodes []dsl.Node,
-	target *string,
+	target *runTarget,
 	viewNode string,
 ) ([]graphNode, *Result, error) {
 	result := &Result{
@@ -557,6 +577,9 @@ func plan(
 	}
 	indexes := make(map[string]int, len(nodes))
 	planned := make([]graphNode, len(nodes))
+
+	dataset := target != nil && target.dataset
+	checks := (target == nil || dataset) && viewNode == ""
 
 	var needed []int
 
@@ -568,6 +591,13 @@ func plan(
 		}
 
 		def, ok := component.Lookup(node.Component)
+		if dataset && node.Component == dsl.DatasetSource {
+			def, ok = component.Def{
+				Name: dsl.DatasetSource,
+				Kind: component.Source,
+			}, true
+		}
+
 		if !ok {
 			return nil, nil, errors.New("graph has an unknown component")
 		}
@@ -586,8 +616,8 @@ func plan(
 			node: node, kind: def.Kind, result: state, telemetry: telemetry,
 		}
 
-		if target == nil &&
-			(def.Kind == component.Sink || (viewNode == "" && def.Kind == component.Check)) {
+		if target == nil && def.Kind == component.Sink ||
+			checks && def.Kind == component.Check {
 			needed = append(needed, i)
 		}
 	}
@@ -600,7 +630,7 @@ func plan(
 	}
 
 	if target != nil {
-		index, ok := indexes[*target]
+		index, ok := indexes[target.node]
 		if !ok {
 			return nil, nil, errors.New("graph has no preview target")
 		}

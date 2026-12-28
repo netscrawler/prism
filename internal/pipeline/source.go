@@ -70,16 +70,16 @@ func sourceExecutor(
 			)
 		}
 
-		if r.preview {
+		if r.preview || r.dataset {
 			// A source can return request credentials, including in its column names.
-			redactPreviewSource(output, req)
+			redactSource(output, req)
 		}
 
 		return singleOutput(node.EffectiveOutput(), output), nil
 	}
 }
 
-func redactPreviewSource(data *table.Table, req collector.SourceRequest) {
+func redactSource(data *table.Table, req collector.SourceRequest) {
 	values := append(req.Connection.Credentials(), req.Grafana.Credentials()...)
 
 	if req.BoundSecret != nil {

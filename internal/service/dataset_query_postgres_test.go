@@ -1,0 +1,265 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"prism/internal/auth"
+	"prism/internal/collector"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/export/table"
+	"prism/internal/models"
+	"prism/internal/pipeline"
+	"prism/internal/processor/duck"
+	"prism/internal/store"
+	"prism/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+type datasetCollector struct {
+	calls   atomic.Int32
+	release chan error
+}
+
+func (f *datasetCollector) FetchSource(
+	ctx context.Context,
+	_ collector.SourceRequest,
+) (*table.Table, error) {
+	n := f.calls.Add(1)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case err := <-f.release:
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return &table.Table{
+		Columns: []table.Column{{Name: "id", Type: table.Integer}},
+		Rows:    [][]any{{int64(n)}},
+	}, nil
+}
+
+func TestPostgresDatasetQuery(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	owner := localAccountContext(t, pool, auth.RoleEditor)
+	viewer := localAccountContext(t, pool, auth.RoleViewer)
+	root, child := uuid.New(), uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := pool.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		`insert into connections(id,name,kind,properties,updated_by_id,updated_by_login,revision) values($1,'pg','postgres','{}',$2,'owner',1)`,
+		uuid.New(),
+		accessActor(owner),
+	)
+	exec(
+		`insert into datasets(id,owner_id,name,description,draft) values($1,$3,'root','','{}'),($2,$3,'child','','{}')`,
+		root,
+		child,
+		accessActor(owner),
+	)
+	exec(
+		`insert into dataset_connections select $1,id,true from connections where name='pg'`,
+		child,
+	)
+	exec(
+		`insert into dataset_grants(dataset_id,account_id,level) values($1,$3,'use'),($2,$3,'use')`,
+		root,
+		child,
+		accessActor(viewer),
+	)
+
+	publish := func(id uuid.UUID, version int, graph string) {
+		exec(
+			`insert into dataset_versions(dataset_id,version,name,description,definition) values($1,$2,'test','',$3)`,
+			id,
+			version,
+			graph,
+		)
+	}
+
+	const graph = `{"schema_version":2,"nodes":[{"id":"orders","component":"src.postgres","connection":"pg","properties":{"query":"select 1"}}],"outputs":[{"node":"orders","table":"orders","columns":[{"name":"id","type":"integer"}]}]}`
+
+	publish(child, 1, graph)
+	publish(
+		root,
+		1,
+		fmt.Sprintf(
+			`{"schema_version":2,"parameters":[{"name":"amount","type":"integer","default":1}],
+ "nodes":[{"id":"nested","component":"src.dataset","properties":{"dataset_id":%q,"table":"orders"}},
+ {"id":"sales","component":"xf.sql","inputs":["nested"],"properties":{"sql":"select id + amount as total from nested, _params"}}],
+ "outputs":[{"node":"sales","table":"sales","columns":[{"name":"total","type":"integer"}]}]}`,
+			child,
+		),
+	)
+
+	f := &datasetCollector{release: make(chan error, 4)}
+	runner, err := pipeline.New(
+		pipeline.Config{
+			Workdir:           t.TempDir(),
+			DuckDB:            duck.Config{Threads: 1},
+			SourceParallelism: 1,
+		},
+		map[string]collector.SourceFetcher{"src.postgres": f},
+	)
+	require.NoError(t, err)
+
+	provider, err := connection.NewProvider(t.Context(), sqlcgen.New(pool), nil)
+	require.NoError(t, err)
+
+	m := NewDatasetManager(
+		pool,
+		slog.Default(),
+		runner,
+		store.RunSnapshots{Connections: provider, Location: time.UTC},
+		10*time.Second,
+	)
+	query := DatasetQuery{Table: "sales"}
+	start := func(ctx context.Context, query DatasetQuery) datasetRun {
+		t.Helper()
+
+		run, startErr := m.beginDataset(ctx, root, query)
+		require.NoError(t, startErr)
+
+		return run
+	}
+	first := start(viewer, query)
+	second := start(owner, query)
+	cancelled, cancel := context.WithCancel(owner)
+	third := start(cancelled, query)
+
+	cancel()
+
+	_, err = m.waitDataset(cancelled, third)
+	require.ErrorIs(t, err, context.Canceled)
+
+	f.release <- nil
+
+	for _, req := range []struct {
+		ctx context.Context
+		run datasetRun
+	}{{viewer, first}, {owner, second}} {
+		result, waitErr := m.waitDataset(req.ctx, req.run)
+		require.NoError(t, waitErr)
+		require.Equal(t, [][]any{{int64(2)}}, result.Rows)
+	}
+
+	require.EqualValues(t, 1, f.calls.Load())
+
+	first = start(viewer, query)
+	second = start(owner, query)
+
+	exec("delete from dataset_grants where dataset_id=$1", child)
+
+	_, err = m.Query(viewer, root, query)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	f.release <- nil
+
+	_, err = m.waitDataset(viewer, first)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	result, err := m.waitDataset(owner, second)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{int64(3)}}, result.Rows)
+
+	first = start(owner, query)
+	second = start(
+		owner,
+		DatasetQuery{
+			Table:  "sales",
+			Params: map[string]json.RawMessage{"amount": json.RawMessage("2")},
+		},
+	)
+
+	publish(child, 2, graph)
+
+	third = start(owner, query)
+
+	for range 3 {
+		f.release <- nil
+	}
+
+	for _, run := range []datasetRun{first, second, third} {
+		_, err = m.waitDataset(owner, run)
+		require.NoError(t, err)
+	}
+
+	require.EqualValues(t, 5, f.calls.Load())
+
+	f.release <- errors.New("source failed")
+
+	_, err = m.Query(owner, root, query)
+	require.Error(t, err)
+
+	f.release <- nil
+
+	_, err = m.Query(owner, root, query)
+	require.NoError(t, err)
+	require.EqualValues(t, 7, f.calls.Load())
+
+	first = start(owner, query)
+
+	exec("update connections set revision=revision+1 where name='pg'")
+
+	second = start(owner, query)
+
+	f.release <- nil
+
+	f.release <- nil
+
+	_, err = m.waitDataset(owner, first)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	_, err = m.waitDataset(owner, second)
+	require.NoError(t, err)
+	require.EqualValues(t, 9, f.calls.Load())
+
+	first = start(owner, query)
+
+	exec("update dataset_connections set approved=false")
+
+	f.release <- nil
+
+	_, err = m.waitDataset(owner, first)
+	require.ErrorIs(t, err, models.ErrNotFound)
+
+	_, err = m.Query(owner, root, query)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	require.EqualValues(t, 10, f.calls.Load())
+
+	// Другой выход не вычисляем, но его разрешения относятся ко всей публикации.
+	publish(root, 2, fmt.Sprintf(`{"schema_version":2,"nodes":[
+ {"id":"nested","component":"src.dataset","properties":{"dataset_id":%q,"table":"orders"}},
+ {"id":"sales","component":"xf.sql","properties":{"sql":"select 1 as total"}}],
+ "outputs":[{"node":"sales","table":"sales","columns":[{"name":"total","type":"integer"}]},
+ {"node":"nested","table":"nested","columns":[{"name":"id","type":"integer"}]}]}`, child))
+
+	_, err = m.Query(owner, root, query)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	exec("update dataset_connections set approved=true")
+
+	first = start(owner, query)
+
+	exec("update dataset_connections set approved=false")
+
+	_, err = m.waitDataset(owner, first)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	require.EqualValues(t, 10, f.calls.Load())
+}

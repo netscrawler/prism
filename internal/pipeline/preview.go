@@ -41,7 +41,7 @@ func (r *Runner) Preview(
 	snap Snapshot,
 	nodeID string,
 ) (PreviewResult, error) {
-	run, err := r.run(ctx, snap, &nodeID)
+	run, err := r.run(ctx, snap, &runTarget{node: nodeID})
 
 	var result PreviewResult
 

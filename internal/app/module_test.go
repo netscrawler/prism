@@ -8,6 +8,7 @@ import (
 
 	"prism/internal/config"
 	"prism/internal/postgres"
+	"prism/internal/store"
 	"prism/internal/web"
 
 	"github.com/stretchr/testify/require"
@@ -65,6 +66,8 @@ func TestWebDeps(t *testing.T) {
 				fxtest.NewLifecycle(t),
 				time.UTC,
 				nil,
+				nil,
+				store.RunSnapshots{},
 			)
 			require.NoError(t, err)
 			require.NotNil(t, sessions)

@@ -39,16 +39,20 @@ func (s *Snapshot) LoadDependencies(
 	provider connection.Provider,
 	scripts ScriptLoader,
 ) error {
+	var target *runTarget
+
 	if s.OptionsParam != "" {
 		source := s.DSL.ParameterOptions(s.OptionsParam)
 		if source == nil {
 			return errors.New("parameter has no options source")
 		}
 
-		return s.loadDependencies(ctx, provider, scripts, &source.Node)
+		target = &runTarget{node: source.Node}
 	}
 
-	return s.loadDependencies(ctx, provider, scripts, nil)
+	_, err := s.loadDependencies(ctx, provider, scripts, target)
+
+	return err
 }
 
 // LoadPreviewDependencies фиксирует зависимости выбранного узла и его предков.
@@ -58,18 +62,25 @@ func (s *Snapshot) LoadPreviewDependencies(
 	scripts ScriptLoader,
 	nodeID string,
 ) error {
-	return s.loadDependencies(ctx, provider, scripts, &nodeID)
+	_, err := s.loadDependencies(
+		ctx,
+		provider,
+		scripts,
+		&runTarget{node: nodeID},
+	)
+
+	return err
 }
 
 func (s *Snapshot) loadDependencies(
 	ctx context.Context,
 	provider connection.Provider,
 	scripts ScriptLoader,
-	target *string,
-) error {
+	target *runTarget,
+) ([]string, error) {
 	nodes, _, err := plan(s.DSL.Nodes, target, s.ViewNode)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	connections := snapshotConnections{
@@ -79,12 +90,17 @@ func (s *Snapshot) loadDependencies(
 	texts := make(map[string]string)
 	secrets := make(map[string]struct{})
 
+	var datasetNodes []string
+
 	for _, node := range nodes {
 		if node.result.Status == Pruned {
 			continue
 		}
 
 		switch {
+		case node.node.Component == dsl.DatasetSource:
+			datasetNodes = append(datasetNodes, node.node.ID)
+
 		case node.kind == component.Source:
 			def, _ := component.Lookup(node.node.Component)
 
@@ -95,7 +111,7 @@ func (s *Snapshot) loadDependencies(
 				def.Connection,
 			)
 			if err != nil {
-				return err
+				return nil, err
 			}
 
 			if node.node.Component == "src.http" {
@@ -105,7 +121,7 @@ func (s *Snapshot) loadDependencies(
 					node.node.Properties,
 					&props,
 				); err != nil {
-					return sourceError(
+					return nil, sourceError(
 						node.node.ID,
 						"Некорректные свойства источника.",
 						err,
@@ -120,7 +136,7 @@ func (s *Snapshot) loadDependencies(
 
 		case node.node.Component == componentLua:
 			if err := loadScript(ctx, node, scripts, texts); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
@@ -129,7 +145,7 @@ func (s *Snapshot) loadDependencies(
 	s.Scripts = texts
 	s.SecretNames = slices.Sorted(maps.Keys(secrets))
 
-	return nil
+	return datasetNodes, nil
 }
 
 func loadScript(

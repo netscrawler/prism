@@ -492,8 +492,9 @@ func registerDatasetRoutes(
 		r.Get(detail+"/access", auth.PermReportsWrite, h.GetAccess)
 	})
 	r.Group("", func(r *common.PermRouter) {
-		r.Use(handlers.DecodeDatasetWrite(maxBody))
+		r.Use(handlers.DecodeDatasetBody(maxBody))
 		r.Use(session...)
+		r.Post(detail+"/query", auth.PermReportsRead, h.Query)
 		r.Use(h.AuditDenied)
 		r.Post(list, auth.PermReportsWrite, h.Create)
 		r.Post(detail+"/archive", auth.PermReportsWrite, h.Lifecycle)
