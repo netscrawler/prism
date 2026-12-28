@@ -24,6 +24,7 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
   const known = inputs.fieldsByTable.get(table) ?? [];
 
   let Fields = Names;
+  if (component === 'xf.compare') Fields = Compare;
   if (component === 'xf.cast') Fields = CastRules;
   if (component === 'xf.rename') Fields = RenamePairs;
 
@@ -59,6 +60,59 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
       ) : (
         <Fields columns={columns} properties={properties} onChange={onChange} />
       )}
+    </>
+  );
+}
+
+const comparisons = {
+  eq: '= Равно',
+  neq: '≠ Не равно',
+  lt: '< Меньше',
+  le: '≤ Меньше или равно',
+  gt: '> Больше',
+  ge: '≥ Больше или равно',
+};
+
+function Compare({
+  columns,
+  properties,
+  onChange,
+}: Pick<Props, 'properties' | 'onChange'> & { columns: string }) {
+  const op = String(properties.op ?? 'eq');
+  function field(key: 'left' | 'right' | 'column', label: string) {
+    return (
+      <label>
+        {label}
+        <input
+          required
+          name={'/properties/' + key}
+          list={key === 'column' ? undefined : columns}
+          value={String(properties[key] ?? '')}
+          onChange={(e) => onChange(key, e.target.value)}
+        />
+      </label>
+    );
+  }
+  return (
+    <>
+      {field('left', 'Левое поле')}
+      <label>
+        Сравнение
+        <select name="/properties/op" value={op} onChange={(e) => onChange('op', e.target.value)}>
+          {!Object.hasOwn(comparisons, op) && (
+            <option disabled value={op}>
+              {op} · недоступно
+            </option>
+          )}
+          {Object.entries(comparisons).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {field('right', 'Правое поле')}
+      {field('column', 'Новое поле')}
     </>
   );
 }

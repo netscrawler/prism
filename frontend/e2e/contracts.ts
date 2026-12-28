@@ -89,6 +89,13 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.compare': {
+    table: fieldList.table,
+    left: fieldList.table,
+    op: { enum: ['eq', 'neq', 'lt', 'le', 'gt', 'ge'], default: 'eq' },
+    right: fieldList.table,
+    column: fieldList.table,
+  },
   'xf.addcol': { ...result, expression },
   'xf.coalesce': {
     ...result,
@@ -297,7 +304,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
             ...(name === 'xf.addcol' && { $defs: expressionDefs }),
             ...(isFieldList && {
               required: Object.keys(fields).filter(
-                (key) => key !== 'on_error' && key !== 'rounding',
+                (key) => key !== 'op' && key !== 'on_error' && key !== 'rounding',
               ),
             }),
           },

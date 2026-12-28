@@ -155,6 +155,7 @@ const (
 	componentCast      = "xf.cast"
 	componentAddColumn = "xf.addcol"
 	componentCoalesce  = "xf.coalesce"
+	componentCompare   = "xf.compare"
 	componentLua       = "xf.lua"
 	componentAssert    = "qa.assert"
 )
@@ -205,6 +206,7 @@ func New(
 		componentCast:      executeColumns,
 		componentAddColumn: executeColumns,
 		componentCoalesce:  executeColumns,
+		componentCompare:   executeColumns,
 		"xf.project":       executeFields,
 		"xf.dropcol":       executeFields,
 		"xf.reorder":       executeFields,

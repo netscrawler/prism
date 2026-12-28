@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 19)
+	require.Len(t, definitions, 20)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -311,4 +311,40 @@ func TestFieldExpressions(t *testing.T) {
 			require.Error(t, schema.Validate(invalid), key)
 		}
 	}
+}
+
+// № 037 @D11.02.3.
+func TestCompare(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.compare")
+	require.True(t, ok)
+	require.Equal(t, "Сравнение полей", def.Title)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	props := map[string]any{
+		"table": "orders", "left": "amount", "right": "limit", "column": "over",
+	}
+	require.NoError(t, schema.Validate(props))
+
+	for key := range props {
+		invalid := maps.Clone(props)
+		delete(invalid, key)
+		require.Error(t, schema.Validate(invalid), key)
+
+		invalid[key] = ""
+		require.Error(t, schema.Validate(invalid), key)
+	}
+
+	for _, op := range []string{"eq", "neq", "lt", "le", "gt", "ge"} {
+		props["op"] = op
+		require.NoError(t, schema.Validate(props), op)
+	}
+
+	props["target_type"] = "bool"
+	require.Error(t, schema.Validate(props))
 }

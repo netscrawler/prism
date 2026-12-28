@@ -188,6 +188,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.compare": {
+		Name:        "xf.compare",
+		Kind:        Transform,
+		Title:       "Сравнение полей",
+		Description: "Сравнивает два поля в каждой строке и добавляет логическое поле.",
+		Schema:      compareSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,

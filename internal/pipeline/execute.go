@@ -313,7 +313,11 @@ func (r *execution) physicalInput(
 ) (string, error) {
 	name := physicalName(input.producer)
 	switch r.nodes[input.producer].node.Component {
-	case componentSQL, componentCast, componentAddColumn, componentCoalesce:
+	case componentSQL,
+		componentCast,
+		componentAddColumn,
+		componentCoalesce,
+		componentCompare:
 		return name, nil
 	case componentLua:
 		name += "_" + alias

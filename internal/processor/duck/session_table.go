@@ -19,6 +19,7 @@ const (
 	typeDate    = "DATE"
 	typeVarchar = "VARCHAR"
 	typeBigInt  = "BIGINT"
+	typeFloat   = "FLOAT"
 	typeDouble  = "DOUBLE"
 	typeBoolean = "BOOLEAN"
 )
@@ -173,7 +174,7 @@ func outputType(sqlType, column string) (table.Type, string, error) {
 		sqlType == "JSON":
 		return table.String, "to_json(" + column + ")::VARCHAR", nil
 	case strings.HasPrefix(sqlType, "DECIMAL("),
-		sqlType == "HUGEINT", sqlType == "UHUGEINT", sqlType == "FLOAT", sqlType == typeDouble:
+		sqlType == "HUGEINT", sqlType == "UHUGEINT", sqlType == typeFloat, sqlType == typeDouble:
 		return table.Number, column + "::DOUBLE", nil
 	}
 

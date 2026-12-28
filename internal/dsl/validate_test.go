@@ -544,6 +544,7 @@ func TestFieldExpressions(t *testing.T) {
 		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
 		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
 		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+		compare  = `{"id":"pick","component":"xf.compare","inputs":["a"],"properties":{"table":"archived","left":"amount","op":"gt","right":"limit","column":"over"}}`
 		field    = `{"column":"id"}`
 		value    = `{"type":"decimal","value":"1.23445"}`
 		node     = `{"id":"pick","component":"xf.%s","inputs":["a"],"properties":{"table":"archived","column":"total","target_type":"decimal","rounding":"half_even","on_error":"fail",%s}}`
@@ -565,6 +566,13 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.02.3.
+		{lua, compare, ""},
+		{declared, compare, ""},
+		{declared, strings.Replace(compare, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(compare, "gt", "sql", 1), "op invalid_schema"},
+		{lua, strings.Replace(compare, "limit", "", 1), "right invalid_schema"},
+		{lua, strings.Replace(compare, `"left"`, `"target_type":"bool","left"`, 1), "target_type unknown_field"},
 		{lua, add(deep), ""},
 		{declared, add(wide), ""},
 		{lua, fill(strings.Repeat(field+",", 31) + value), ""},

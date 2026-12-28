@@ -27,6 +27,7 @@ export const fieldLists = new Set([
   'xf.rename',
   'xf.cast',
   'xf.addcol',
+  'xf.compare',
   'xf.coalesce',
 ]);
 

@@ -83,3 +83,15 @@ it('@D11.02.2 объясняет ошибки конструктора без п
     'Выберите поле, константу или операцию.',
   ]);
 });
+
+it('@D11.02.3 указывает сторону сравнения и оператор', () => {
+  for (const [key, label] of Object.entries({
+    left: 'Левое поле',
+    right: 'Правое поле',
+    op: 'Сравнение',
+  })) {
+    expect(fieldLabel({ path: '/dsl/nodes/0/properties/' + key }, [{ id: 'compare' }])).toBe(
+      'Узел compare · ' + label,
+    );
+  }
+});

@@ -228,10 +228,41 @@ it.each(['xf.project', 'xf.dropcol', 'xf.reorder', 'xf.rename', 'xf.cast'])(
   },
 );
 
+function renderColumn(name: string, properties: Record<string, unknown>) {
+  const component = { ...sql, name, properties_schema: { type: 'object', properties: {} } };
+  const draft = {
+    schema_version: 2,
+    nodes: [report.nodes[0]!, { id: 'calc', component: name, inputs: ['a'], properties }],
+  };
+  const { nodes } = graph(JSON.stringify(draft), [lua, component]);
+  return renderToStaticMarkup(
+    <NodeForm
+      node={nodes[1]!}
+      nodes={nodes}
+      report={draft}
+      component={component}
+      dictionaries={{} as EditorDictionaries}
+      readOnly={false}
+      onChange={vi.fn()}
+    />,
+  );
+}
+
+it('@D11.02.3 № 037 · два поля используют подсказки выбранной таблицы', () => {
+  const values = { left: 'amount', right: 'limit', column: 'over' };
+  const form = renderColumn('xf.compare', { ...values, table: 'orders' });
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('value="eq" selected=""');
+  for (const op of ['neq', 'lt', 'le', 'gt', 'ge']) expect(form).toContain('value="' + op + '"');
+  const manual = renderColumn('xf.compare', { ...values, table: 'other', op: 'unknown' });
+  expect(manual).toContain('unknown · недоступно');
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toMatch(/value="amount".*value="limit".*value="over"/);
+});
+
 it.each(['xf.addcol', 'xf.coalesce'])(
   '@D11.02.2 № 037 · %s восстанавливает операнды и подсказки',
   (name) => {
-    const component = { ...sql, name, properties_schema: { type: 'object', properties: {} } };
     const price = { column: 'amount' };
     const fee = { type: 'decimal', value: '1.23445' };
     const properties = {
@@ -248,22 +279,7 @@ it.each(['xf.addcol', 'xf.coalesce'])(
           }
         : { values: [price, fee] }),
     };
-    const draft = {
-      schema_version: 2,
-      nodes: [report.nodes[0]!, { id: 'calc', component: name, inputs: ['a'], properties }],
-    };
-    const { nodes } = graph(JSON.stringify(draft), [lua, component]);
-    const html = renderToStaticMarkup(
-      <NodeForm
-        node={nodes[1]!}
-        nodes={nodes}
-        report={draft}
-        component={component}
-        dictionaries={{} as EditorDictionaries}
-        readOnly={false}
-        onChange={vi.fn()}
-      />,
-    );
+    const html = renderColumn(name, properties);
     expect(html).toContain('<option value="amount"');
     expect(html).toContain('>1.23445</textarea>');
     expect(html).toContain('value="half_away" selected=""');

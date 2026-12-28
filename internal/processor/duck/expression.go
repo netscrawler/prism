@@ -24,6 +24,9 @@ type AddColumnRule struct {
 	OnError    string       `json:"on_error"`
 	Expression *Expression  `json:"expression"`
 	Values     []Expression `json:"values"`
+	Left       string       `json:"left"`
+	Op         string       `json:"op"`
+	Right      string       `json:"right"`
 }
 
 // Expression задаёт поле, типизированную константу или бинарную операцию.
@@ -46,6 +49,29 @@ func (s *Session) AddColumn(
 		return nil, errors.New("duckdb: invalid result column")
 	}
 
+	expr, err := s.columnSQL(ctx, source, rule)
+	if err != nil {
+		return nil, err
+	}
+
+	query := "SELECT *, " + expr + " AS " + quoteIdentifier(
+		rule.Column,
+	) + " FROM memory.main." + quoteIdentifier(
+		source,
+	)
+
+	return s.materialize(ctx, name, query, nil, true)
+}
+
+func (s *Session) columnSQL(
+	ctx context.Context,
+	source string,
+	rule AddColumnRule,
+) (string, error) {
+	if rule.Left != "" {
+		return s.comparisonSQL(ctx, source, rule)
+	}
+
 	var (
 		value string
 		err   error
@@ -58,10 +84,10 @@ func (s *Session) AddColumn(
 	}
 
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
-	expr, err := s.castExpression(
+	return s.castExpression(
 		value,
 		CastRule{
 			TargetType: rule.TargetType,
@@ -69,17 +95,6 @@ func (s *Session) AddColumn(
 			OnError:    rule.OnError,
 		},
 	)
-	if err != nil {
-		return nil, err
-	}
-
-	query := "SELECT *, " + expr + " AS " + quoteIdentifier(
-		rule.Column,
-	) + " FROM memory.main." + quoteIdentifier(
-		source,
-	)
-
-	return s.materialize(ctx, name, query, nil, true)
 }
 
 func (s *Session) coalesceSQL(rule AddColumnRule) (string, error) {

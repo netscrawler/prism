@@ -989,3 +989,42 @@ test('@D11.02.2 № 037 порядок заполнения NULL с клавиа
     'Нет данных\nПроверьте источник',
   );
 });
+
+test('@D11.02.3 № 037 сравнение полей с клавиатуры и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'compare',
+    component: 'xf.compare',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', left: 'id', right: 'amount', column: 'same' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const op = page.getByRole('combobox', { name: 'Сравнение', exact: true });
+  await expect(op).toHaveValue('eq');
+  const left = field(page, 'Левое поле');
+  const right = field(page, 'Правое поле');
+  const suggestions = (input: HTMLInputElement) => input.list?.id;
+  const list = await left.evaluate(suggestions);
+  expect(list).toBeTruthy();
+  expect(await right.evaluate(suggestions)).toBe(list);
+  await left.fill('amount');
+  await left.press('Tab');
+  await expect(op).toBeFocused();
+  await op.press('End');
+  await expect(op).toHaveValue('ge');
+  await op.press('Tab');
+  await expect(right).toBeFocused();
+  await right.fill('id');
+  await field(page, 'Новое поле').fill('enough');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: { table: 'raw', left: 'amount', op: 'ge', right: 'id', column: 'enough' },
+  });
+  await selectOperation();
+  await expect(left).toHaveValue('amount');
+  await expect(op).toHaveValue('ge');
+  await expect(right).toHaveValue('id');
+  await expect(field(page, 'Новое поле')).toHaveValue('enough');
+});

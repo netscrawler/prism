@@ -90,6 +90,11 @@ func executeColumns(
 		code = "expression_failed"
 		message = "Не удалось добавить поле. Проверьте значения и настройки."
 
+		if node.Component == componentCompare {
+			code = "comparison_failed"
+			message = "Не удалось сравнить поля. Проверьте совместимость типов."
+		}
+
 		if _, exists := positions[strings.Map(lowerASCII, props.Column)]; exists {
 			return fail("duplicate_field", "Имя нового поля уже занято.")
 		}
@@ -126,9 +131,16 @@ func executeColumns(
 
 	// При регистрации DuckDB сокращает длительности и время до микросекунд.
 	// Для нетронутых полей оставляем исходное представление, включая точные суммы.
+	var timeOperands []int
+
 	for j, changed := range selected {
 		if changed {
 			continue
+		}
+
+		if node.Component == componentCompare &&
+			isTimeOperand(columns[j], props.AddColumnRule) {
+			timeOperands = append(timeOperands, j)
 		}
 
 		output.Columns[j] = columns[j]
@@ -137,6 +149,15 @@ func executeColumns(
 	for k, row := range input.table.Rows {
 		if err := ctx.Err(); err != nil {
 			return nodeOutput{}, err
+		}
+
+		for _, j := range timeOperands {
+			if table.ValueKey(output.Rows[k][j]) != table.ValueKey(row[j]) {
+				return fail(
+					code,
+					"При сравнении теряется точность времени или длительности. Округлите значения до микросекунд.",
+				)
+			}
 		}
 
 		for j, changed := range selected {
@@ -149,10 +170,22 @@ func executeColumns(
 	return singleOutput(node.EffectiveOutput(), output), nil
 }
 
+func isTimeOperand(col table.Column, rule duck.AddColumnRule) bool {
+	return (col.Type == table.DateTime || col.Type == table.Duration) &&
+		(col.Name == rule.Left || col.Name == rule.Right)
+}
+
 func knownOperands(
 	rule duck.AddColumnRule,
 	lookup func(string) (int, bool),
 ) bool {
+	if rule.Left != "" {
+		_, left := lookup(rule.Left)
+		_, right := lookup(rule.Right)
+
+		return left && right
+	}
+
 	var check func(*duck.Expression) bool
 
 	check = func(expr *duck.Expression) bool {

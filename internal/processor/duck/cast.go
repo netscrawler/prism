@@ -40,7 +40,7 @@ var castTargets = map[string]string{
 	int32Target:     "INTEGER",
 	int64Target:     typeBigInt,
 	decimalTarget:   "DECIMAL(18,4)",
-	float32Target:   "FLOAT",
+	float32Target:   typeFloat,
 	float64Target:   typeDouble,
 	dateTarget:      typeDate,
 	timestampTarget: "TIMESTAMP",

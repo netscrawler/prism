@@ -337,7 +337,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.rename",
 		"xf.cast",
 		"xf.addcol",
-		"xf.coalesce":
+		"xf.coalesce",
+		"xf.compare":
 		var props struct {
 			Table      string              `json:"table"`
 			Mapping    []map[string]string `json:"mapping"`

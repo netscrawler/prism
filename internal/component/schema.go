@@ -14,6 +14,7 @@ import (
 const (
 	cardUUID     = "card_uuid"
 	tableKey     = "table"
+	columnKey    = "column"
 	fail         = "fail"
 	query        = "query"
 	params       = "params"
@@ -198,7 +199,7 @@ func fieldTypeSchema() map[string]any {
 
 func fieldProperties() map[string]any {
 	return map[string]any{
-		"column":      nonEmptyString(),
+		columnKey:     nonEmptyString(),
 		"target_type": fieldTypeSchema(),
 		"rounding": map[string]any{schemaEnum: []string{
 			"half_away", "half_even", "trunc", "floor", "ceil",
@@ -212,7 +213,7 @@ func castSchema() map[string]any {
 
 	rule["format"] = nonEmptyString()
 
-	casts := array(object(rule, "column", "target_type"))
+	casts := array(object(rule, columnKey, "target_type"))
 
 	casts["minItems"] = 1
 
@@ -225,7 +226,7 @@ func castSchema() map[string]any {
 
 func operands() []map[string]any {
 	return []map[string]any{
-		object(map[string]any{"column": nonEmptyString()}, "column"),
+		object(map[string]any{columnKey: nonEmptyString()}, columnKey),
 		object(map[string]any{
 			schemaType: fieldTypeSchema(),
 			"value":    map[string]any{schemaType: schemaString},
@@ -248,7 +249,7 @@ func addColumnSchema() map[string]any {
 	props[tableKey] = nonEmptyString()
 	props["expression"] = ref
 
-	schema := object(props, tableKey, "column", "target_type", "expression")
+	schema := object(props, tableKey, columnKey, "target_type", "expression")
 
 	schema["$id"] = "urn:prism:xf.addcol"
 	schema["$defs"] = map[string]any{
@@ -269,7 +270,20 @@ func coalesceSchema() map[string]any {
 	props[tableKey] = nonEmptyString()
 	props["values"] = values
 
-	return object(props, tableKey, "column", "target_type", "values")
+	return object(props, tableKey, columnKey, "target_type", "values")
+}
+
+func compareSchema() map[string]any {
+	return object(map[string]any{
+		tableKey: nonEmptyString(),
+		"left":   nonEmptyString(),
+		"op": map[string]any{
+			schemaEnum: []string{"eq", "neq", "lt", "le", "gt", "ge"},
+			"default":  "eq",
+		},
+		"right":   nonEmptyString(),
+		columnKey: nonEmptyString(),
+	}, tableKey, "left", "right", columnKey)
 }
 
 func sqlSchema() map[string]any {
