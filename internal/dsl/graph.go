@@ -39,7 +39,7 @@ type graph struct {
 
 func validateGraph(
 	nodes []Node, parameters []params.Decl, ctx ValidationContext,
-) []FieldError {
+) graph {
 	g := graph{
 		nodes:       nodes,
 		definitions: make([]component.Def, len(nodes)),
@@ -71,7 +71,7 @@ func validateGraph(
 		g.checkDashboardFilters(parameters)
 	}
 
-	return g.issues
+	return g
 }
 
 func (g *graph) checkOptionSources(parameters []params.Decl, branch bool) {

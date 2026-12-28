@@ -1,0 +1,138 @@
+package dsl
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+	"strconv"
+	"sync"
+
+	"prism/internal/params"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+// Dataset задаёт граф набора и таблицы, доступные его потребителям.
+type Dataset struct {
+	SchemaVersion int             `json:"schema_version"`
+	Parameters    []params.Decl   `json:"parameters,omitempty"`
+	Nodes         []Node          `json:"nodes"`
+	Outputs       []DatasetOutput `json:"outputs"`
+	XUI           jsontext.Value  `json:"x-ui,omitempty"`
+}
+
+// DatasetOutput выбирает одну именованную таблицу узла.
+type DatasetOutput struct {
+	Node  string `json:"node"`
+	Table string `json:"table"`
+}
+
+var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
+	output := objectSchema(schema{
+		"node":  schema{typeKey: stringType, patternKey: NodeIDPattern},
+		"table": schema{typeKey: stringType, minLengthKey: 1},
+	}, "node", "table")
+	root := objectSchema(schema{
+		"schema_version": schema{typeKey: integerType, constKey: Version},
+		"parameters": schema{
+			typeKey:  arrayType,
+			itemsKey: parameterSchema(),
+		},
+		nodesKey: nodesSchema(),
+		"outputs": schema{
+			typeKey:    arrayType,
+			"minItems": 1,
+			itemsKey:   output,
+		},
+		"x-ui": schema{typeKey: objectType},
+	}, "schema_version", nodesKey, "outputs")
+	_, compiled := compileSchema(root)
+
+	return compiled
+})
+
+// ValidateDataset проверяет полный граф набора и ссылки на выходные таблицы.
+func ValidateDataset(
+	raw []byte,
+	ctx ValidationContext,
+) (Dataset, ValidationResult) {
+	var d Dataset
+
+	if err := json.Unmarshal(
+		raw,
+		&d,
+		json.RejectUnknownMembers(true),
+		strictTypes,
+	); err != nil {
+		return Dataset{}, NewValidationResult([]FieldError{decodeError(err)})
+	}
+
+	if issue := checkEnvelope(d.SchemaVersion, d.XUI); issue != nil {
+		return Dataset{}, NewValidationResult([]FieldError{*issue})
+	}
+
+	if issues := validateSchema(raw, datasetSchema()); len(issues) > 0 {
+		return Dataset{}, NewValidationResult(issues)
+	}
+
+	g := validateGraph(d.Nodes, d.Parameters, ctx)
+	for i, node := range d.Nodes {
+		if node.Component == reportOutput {
+			g.issues = addIssue(
+				g.issues,
+				nodePath(i).AppendToken(componentKey),
+				"invalid_dataset_component",
+				"Узел отчёта недоступен в наборе данных.",
+			)
+		}
+	}
+
+	for _, issue := range params.ValidateDeclarations(d.Parameters) {
+		g.issues = append(g.issues, FieldError(issue))
+	}
+
+	g.checkDatasetOutputs(d.Outputs)
+
+	if len(g.issues) > 0 {
+		return Dataset{}, NewValidationResult(g.issues)
+	}
+
+	return d, NewValidationResult(nil)
+}
+
+func (g *graph) checkDatasetOutputs(outputs []DatasetOutput) {
+	seen := make(map[string]bool, len(outputs))
+	for i, out := range outputs {
+		path := jsontext.Pointer("/outputs").AppendToken(strconv.Itoa(i))
+		node, ok := g.indexes[out.Node]
+
+		switch {
+		case !ok:
+			g.issues = addIssue(
+				g.issues,
+				path.AppendToken("node"),
+				"unknown_output_node",
+				"Узел не найден.",
+			)
+
+		case seen[out.Table]:
+			g.issues = addIssue(
+				g.issues,
+				path.AppendToken("table"),
+				"table_name_conflict",
+				"Имя выходной таблицы уже используется.",
+			)
+
+		case !slices.ContainsFunc(g.outputs[node], func(t tableOutput) bool { return t.name == out.Table }):
+			g.issues = addIssue(
+				g.issues,
+				path.AppendToken("table"),
+				"unknown_output_table",
+				"Узел не объявляет такую таблицу.",
+			)
+
+		default:
+			seen[out.Table] = true
+		}
+	}
+}

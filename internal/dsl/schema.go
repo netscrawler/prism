@@ -51,10 +51,10 @@ const (
 var (
 	reportComponents = component.All()
 	reportSchema     = sync.OnceValues(
-		func() ([]byte, *jsonschema.Schema) { return compileReportSchema(false) },
+		func() ([]byte, *jsonschema.Schema) { return compileSchema(buildReportSchema(false)) },
 	)
 	branchSchema = sync.OnceValues(
-		func() ([]byte, *jsonschema.Schema) { return compileReportSchema(true) },
+		func() ([]byte, *jsonschema.Schema) { return compileSchema(buildReportSchema(true)) },
 	)
 )
 
@@ -65,8 +65,8 @@ func JSONSchema() []byte {
 	return bytes.Clone(raw)
 }
 
-func compileReportSchema(branch bool) ([]byte, *jsonschema.Schema) {
-	raw, err := json.Marshal(buildReportSchema(branch))
+func compileSchema(root schema) ([]byte, *jsonschema.Schema) {
+	raw, err := json.Marshal(root)
 	if err != nil {
 		panic(fmt.Errorf("encode report schema: %w", err))
 	}
@@ -89,15 +89,19 @@ func compileReportSchema(branch bool) ([]byte, *jsonschema.Schema) {
 	return raw, compiled
 }
 
-func buildReportSchema(branch bool) schema {
+func nodesSchema() schema {
 	variants := make([]schema, 0, len(reportComponents))
 	for _, def := range reportComponents {
 		variants = append(variants, buildNodeSchema(def))
 	}
 
-	nodes := schema{
+	return schema{
 		typeKey: arrayType, itemsKey: schema{oneOfKey: variants},
 	}
+}
+
+func buildReportSchema(branch bool) schema {
+	nodes := nodesSchema()
 	namePattern := `^[A-Za-z0-9_.-]{1,64}$`
 
 	if branch {

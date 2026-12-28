@@ -42,45 +42,17 @@ func Validate(raw []byte, ctx ValidationContext) (Report, ValidationResult) {
 		return Report{}, NewValidationResult([]FieldError{issue})
 	}
 
-	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err != nil {
-		return Report{}, NewValidationResult([]FieldError{decodeError(err)})
-	}
-
-	nodes, ok := schemaValue(instance, nodesKey).([]any)
-	if !ok {
-		nodes = nil
-	}
-
-	if issues := expressionLimits(nodes); len(issues) > 0 {
-		return Report{}, NewValidationResult(issues)
-	}
-
 	schemaFor := reportSchema
 	if ctx.branch {
 		schemaFor = branchSchema
 	}
 
 	_, compiled := schemaFor()
-	if err := compiled.Validate(instance); err != nil {
-		if cause, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
-			issues := schemaIssues(nil, nodes, cause)
-			if len(issues) > 0 {
-				return Report{}, NewValidationResult(issues)
-			}
-		}
-
-		return Report{}, NewValidationResult(
-			[]FieldError{
-				{
-					Code:    "invalid_schema",
-					Message: "Описание не соответствует схеме.",
-				},
-			},
-		)
+	if issues := validateSchema(raw, compiled); len(issues) > 0 {
+		return Report{}, NewValidationResult(issues)
 	}
 
-	issues := validateGraph(report.Nodes, report.Parameters, ctx)
+	issues := validateGraph(report.Nodes, report.Parameters, ctx).issues
 	if len(issues) == 0 && len(report.Recipients) > 0 &&
 		!hasDeliveryFormat(report.Nodes) {
 		issues = addIssue(
@@ -106,6 +78,40 @@ func Validate(raw []byte, ctx ValidationContext) (Report, ValidationResult) {
 	}
 
 	return report, NewValidationResult(nil)
+}
+
+func validateSchema(raw []byte, compiled *jsonschema.Schema) []FieldError {
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return []FieldError{decodeError(err)}
+	}
+
+	nodes, ok := schemaValue(instance, nodesKey).([]any)
+	if !ok {
+		nodes = nil
+	}
+
+	if issues := expressionLimits(nodes); len(issues) > 0 {
+		return issues
+	}
+
+	if err := compiled.Validate(instance); err != nil {
+		if cause, ok := errors.AsType[*jsonschema.ValidationError](err); ok {
+			issues := schemaIssues(nil, nodes, cause)
+			if len(issues) > 0 {
+				return issues
+			}
+		}
+
+		return []FieldError{
+			{
+				Code:    "invalid_schema",
+				Message: "Описание не соответствует схеме.",
+			},
+		}
+	}
+
+	return nil
 }
 
 func hasDeliveryFormat(nodes []Node) bool {
