@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -52,8 +54,21 @@ func (f *datasetCollector) FetchSource(
 	}, nil
 }
 
-func TestPostgresDatasetQuery(t *testing.T) {
-	t.Parallel()
+type datasetQueryFixture struct {
+	manager       *DatasetManager
+	collector     *datasetCollector
+	owner, viewer context.Context
+	root, child   uuid.UUID
+	exec          func(string, ...any)
+	publish       func(uuid.UUID, int, string)
+}
+
+const (
+	ordersGraph = `{"schema_version":2,"nodes":[{"id":"orders","component":"src.postgres","connection":"pg","properties":{"query":"select 1"}}],"outputs":[{"node":"orders","table":"orders","columns":[{"name":"id","type":"integer"}]}]}`
+)
+
+func newDatasetQueryFixture(t *testing.T) datasetQueryFixture {
+	t.Helper()
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
 	owner := localAccountContext(t, pool, auth.RoleEditor)
@@ -96,9 +111,7 @@ func TestPostgresDatasetQuery(t *testing.T) {
 		)
 	}
 
-	const graph = `{"schema_version":2,"nodes":[{"id":"orders","component":"src.postgres","connection":"pg","properties":{"query":"select 1"}}],"outputs":[{"node":"orders","table":"orders","columns":[{"name":"id","type":"integer"}]}]}`
-
-	publish(child, 1, graph)
+	publish(child, 1, ordersGraph)
 	publish(
 		root,
 		1,
@@ -132,6 +145,21 @@ func TestPostgresDatasetQuery(t *testing.T) {
 		store.RunSnapshots{Connections: provider, Location: time.UTC},
 		10*time.Second,
 	)
+
+	return datasetQueryFixture{
+		manager: m, collector: f, owner: owner, viewer: viewer,
+		root: root, child: child, exec: exec, publish: publish,
+	}
+}
+
+func TestPostgresDatasetQuery(t *testing.T) {
+	t.Parallel()
+
+	fixture := newDatasetQueryFixture(t)
+	m, f := fixture.manager, fixture.collector
+	owner, viewer := fixture.owner, fixture.viewer
+	root, child := fixture.root, fixture.child
+	exec, publish := fixture.exec, fixture.publish
 	query := DatasetQuery{Table: "sales"}
 	start := func(ctx context.Context, query DatasetQuery) datasetRun {
 		t.Helper()
@@ -148,7 +176,7 @@ func TestPostgresDatasetQuery(t *testing.T) {
 
 	cancel()
 
-	_, err = m.waitDataset(cancelled, third)
+	_, err := m.waitDataset(cancelled, third)
 	require.ErrorIs(t, err, context.Canceled)
 
 	f.release <- nil
@@ -190,7 +218,7 @@ func TestPostgresDatasetQuery(t *testing.T) {
 		},
 	)
 
-	publish(child, 2, graph)
+	publish(child, 2, ordersGraph)
 
 	third = start(owner, query)
 
@@ -264,6 +292,149 @@ func TestPostgresDatasetQuery(t *testing.T) {
 	_, err = m.waitDataset(owner, first)
 	require.ErrorIs(t, err, models.ErrNotFound)
 	require.EqualValues(t, 10, f.calls.Load())
+}
+
+func TestPostgresDatasetResults(t *testing.T) {
+	t.Parallel()
+
+	f := newDatasetQueryFixture(t)
+	dir := t.TempDir()
+	sales := DatasetQuery{Table: "sales"}
+	orders := DatasetQuery{Table: "orders"}
+	amount := func(value string) DatasetQuery {
+		return DatasetQuery{
+			Table: "sales",
+			Params: map[string]json.RawMessage{
+				"amount": json.RawMessage(value),
+			},
+		}
+	}
+	refresh := func(id uuid.UUID, query DatasetQuery) error {
+		f.collector.release <- nil
+
+		return f.manager.RefreshResult(f.owner, dir, id, query)
+	}
+	check := func(query DatasetQuery, total int64) {
+		t.Helper()
+
+		got, err := f.manager.StoredResult(f.viewer, dir, f.root, query)
+		require.NoError(t, err)
+		require.Equal(t, DatasetResult{
+			Version: 1, Table: "sales",
+			Columns: []table.Column{{Name: "total", Type: table.Integer}},
+			Rows:    [][]any{{total}},
+		}, got)
+	}
+	missing := func(id uuid.UUID, query DatasetQuery) {
+		t.Helper()
+
+		got, err := f.manager.StoredResult(f.viewer, dir, id, query)
+		require.ErrorIs(t, err, models.ErrNotFound)
+		require.Empty(t, got)
+	}
+
+	require.NoError(t, refresh(f.root, sales))
+	check(amount("1"), 2)
+	require.NoError(t, refresh(f.root, amount("10")))
+
+	done := make(chan error, 1)
+	go func() {
+		done <- f.manager.RefreshResult(f.owner, dir, f.root, sales)
+	}()
+
+	require.Eventually(t, func() bool {
+		return f.collector.calls.Load() == 3
+	}, 5*time.Second, time.Millisecond)
+	check(sales, 2)
+
+	f.collector.release <- nil
+
+	require.NoError(t, <-done)
+	check(sales, 4)
+	check(amount("10"), 12)
+	missing(f.root, amount("20"))
+	require.EqualValues(t, 3, f.collector.calls.Load())
+
+	// Отложенное ограничение отвергает уже выполненный INSERT при COMMIT.
+	f.exec(
+		`create function reject_write() returns trigger language plpgsql as $$
+		begin raise exception 'reject result'; end $$;
+		create constraint trigger reject_write after insert on dataset_results
+		deferrable initially deferred for each row execute procedure reject_write()`,
+	)
+	require.ErrorContains(t, refresh(f.root, sales), "reject result")
+	f.exec("drop trigger reject_write on dataset_results")
+
+	files, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, files, 3)
+	check(sales, 4)
+
+	require.NoError(t, refresh(f.child, orders))
+
+	direct, err := f.manager.StoredResult(f.viewer, dir, f.child, orders)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{int64(5)}}, direct.Rows)
+	f.exec("update dataset_connections set approved=false")
+	missing(f.child, orders)
+	missing(f.root, sales)
+	f.exec("update dataset_connections set approved=true")
+	check(sales, 4)
+
+	f.exec(
+		`insert into dataset_versions(dataset_id,version,name,description,definition)
+		select dataset_id,2,name,description,definition from dataset_versions where dataset_id=$1`,
+		f.root,
+	)
+	missing(f.root, sales)
+
+	version := 1
+
+	sales.Version = &version
+	check(sales, 4)
+	f.exec("delete from dataset_grants where dataset_id=$1", f.child)
+	missing(f.root, sales)
+	f.exec(
+		"insert into dataset_grants(dataset_id,account_id,level) values($1,$2,'use')",
+		f.child,
+		accessActor(f.viewer),
+	)
+	check(sales, 4)
+	f.publish(f.child, 2, ordersGraph)
+	missing(f.root, sales)
+	require.EqualValues(t, 5, f.collector.calls.Load())
+}
+
+func TestPostgresDatasetResultMismatch(t *testing.T) {
+	t.Parallel()
+
+	f := newDatasetQueryFixture(t)
+	dir := t.TempDir()
+	query := DatasetQuery{Table: "sales"}
+
+	for range 2 {
+		f.collector.release <- nil
+
+		require.NoError(t, f.manager.RefreshResult(f.owner, dir, f.root, query))
+	}
+
+	var current, previous string
+
+	err := f.manager.pool.QueryRow(f.owner, `select file_id::text, lag(file_id::text) over (order by id)
+		from dataset_results order by id desc limit 1`).
+		Scan(&current, &previous)
+	require.NoError(t, err)
+	require.NoError(
+		t,
+		os.Rename(
+			filepath.Join(dir, previous+".parquet"),
+			filepath.Join(dir, current+".parquet"),
+		),
+	)
+
+	got, err := f.manager.StoredResult(f.viewer, dir, f.root, query)
+	require.ErrorContains(t, err, "checksum")
+	require.Empty(t, got)
 }
 
 func TestPostgresReportDatasetSource(t *testing.T) {

@@ -78,7 +78,20 @@ func NewSession(
 		return nil, fmt.Errorf("duckdb: create temp directory: %w", err)
 	}
 
-	db, err := sql.Open("duckdb", "")
+	session, err := openSession(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+
+	if err := session.configure(ctx, tempDir, cfg); err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+
+	return session, nil
+}
+
+func openSession(ctx context.Context, dsn string) (*Session, error) {
+	db, err := sql.Open("duckdb", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("duckdb: open database: %w", err)
 	}
@@ -88,12 +101,7 @@ func NewSession(
 		return nil, errors.Join(err, db.Close())
 	}
 
-	session := &Session{db: db, conn: conn, registered: make(map[string]bool)}
-	if err := session.configure(ctx, tempDir, cfg); err != nil {
-		return nil, errors.Join(err, session.Close())
-	}
-
-	return session, nil
+	return &Session{db: db, conn: conn, registered: make(map[string]bool)}, nil
 }
 
 func (s *Session) configure(
@@ -164,6 +172,15 @@ func (s *Session) Register(
 	name string,
 	data *table.Table,
 ) error {
+	return s.register(ctx, name, data, inputTypes)
+}
+
+func (s *Session) register(
+	ctx context.Context,
+	name string,
+	data *table.Table,
+	types map[table.Type]string,
+) error {
 	if s.registered[name] {
 		return nil
 	}
@@ -174,7 +191,7 @@ func (s *Session) Register(
 
 	definitions := make([]string, len(data.Columns))
 	for i, col := range data.Columns {
-		sqlType, ok := inputTypes[col.Type]
+		sqlType, ok := types[col.Type]
 		if !ok {
 			return fmt.Errorf(
 				"duckdb: unsupported input type %q for column %q",
@@ -212,7 +229,7 @@ func (s *Session) Register(
 		}
 
 		return errors.Join(
-			appendRows(ctx, appender, data),
+			appendRows(ctx, appender, data, types),
 			appender.CloseWithCancel(ctx),
 		)
 	}); err != nil {
@@ -236,6 +253,7 @@ func appendRows(
 	ctx context.Context,
 	appender *duckdb.Appender,
 	data *table.Table,
+	types map[table.Type]string,
 ) error {
 	values := make([]driver.Value, len(data.Columns))
 	for i, row := range data.Rows {
@@ -253,8 +271,24 @@ func appendRows(
 		}
 
 		for j, value := range row {
-			if duration, ok := value.(time.Duration); ok {
-				value = duckdb.Interval{Micros: duration.Microseconds()}
+			switch v := value.(type) {
+			case time.Duration:
+				if types[table.Duration] == typeBigInt {
+					value = int64(v)
+				} else {
+					value = duckdb.Interval{Micros: v.Microseconds()}
+				}
+
+			case time.Time:
+				if data.Columns[j].Type == table.DateTime &&
+					types[table.DateTime] == typeVarchar {
+					encoded, err := v.UTC().MarshalText()
+					if err != nil {
+						return err
+					}
+
+					value = string(encoded)
+				}
 			}
 
 			values[j] = value

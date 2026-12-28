@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,6 +83,21 @@ func (m *DatasetManager) beginDataset(
 	id uuid.UUID,
 	query DatasetQuery,
 ) (datasetRun, error) {
+	run, err := m.planDataset(ctx, id, query)
+	if err != nil {
+		return datasetRun{}, err
+	}
+
+	run.ready = m.startDataset(run)
+
+	return run, nil
+}
+
+func (m *DatasetManager) planDataset(
+	ctx context.Context,
+	id uuid.UUID,
+	query DatasetQuery,
+) (datasetRun, error) {
 	run := datasetRun{
 		publications: make(map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node),
 		graphs:       make(map[*dataset.Plan]pipeline.Snapshot),
@@ -148,13 +164,8 @@ func (m *DatasetManager) beginDataset(
 
 		return run.prepare(ctx, q, m.snapshots, root)
 	})
-	if err != nil {
-		return datasetRun{}, err
-	}
 
-	run.ready = m.startDataset(run)
-
-	return run, nil
+	return run, err
 }
 
 func queryError(err error) error {
@@ -219,11 +230,19 @@ func (r datasetRun) prepare(
 	return nil
 }
 
+func (r datasetRun) key() string {
+	// Длина ключа индекса не зависит от числа подключений.
+	return fmt.Sprintf(
+		"%x",
+		sha256.Sum256([]byte(r.root.Key+r.sources.String())),
+	)
+}
+
 func (m *DatasetManager) startDataset(
 	run datasetRun,
 ) <-chan singleflight.Result {
 	return m.queries.DoChan(
-		run.root.Key+run.sources.String(),
+		run.key(),
 		func() (any, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
 			defer cancel()
