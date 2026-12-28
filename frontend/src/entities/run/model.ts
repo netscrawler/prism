@@ -151,6 +151,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.slug',
         'xf.text.strip_html',
         'xf.text.tocolumns',
+        'xf.dt.parse',
         'xf.url.parse',
         'xf.hash',
         'xf.text.match',
@@ -168,6 +169,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.dt.parse')
+            return 'Не удалось разобрать дату и время. Проверьте поле и формат.';
           if (node.component === 'xf.text.tocolumns')
             return 'Не удалось разбить текст на поля. Проверьте поле и разделитель.';
           if (node.component === 'xf.text.strip_html')

@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 80)
+	require.Len(t, definitions, 81)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1087,6 +1087,28 @@ func TestStringTransforms(t *testing.T) {
 		props["extra"] = true
 		require.Error(t, schema.Validate(props))
 	}
+}
+
+// № 037 @D11.16.1.
+func TestDateTimeParse(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.parse")
+	require.True(t, ok)
+	require.Equal(t, "Разбор даты и времени", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	properties, ok := def.Schema()["properties"].(map[string]any)
+	require.True(t, ok)
+
+	format, ok := properties["format"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "%Y-%m-%d", format["default"])
+	require.Equal(t, []string{
+		"%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y",
+		"%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M:%S%z",
+	}, format["enum"])
 }
 
 // № 037 @D11.15.3.

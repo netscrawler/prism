@@ -589,3 +589,11 @@ it('@D11.15.9 № 037 · ошибки разделителя, имён и уда
     { label: 'Узел parts · Удалить исходное поле' },
   ]);
 });
+
+it('@D11.16.1 № 037 · ошибка формата ведёт к выбору образца даты', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'day', component: 'xf.dt.parse' }] });
+  const path = '/dsl/nodes/0/properties/format';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел day · Формат' },
+  ]);
+});

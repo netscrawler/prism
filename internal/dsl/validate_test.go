@@ -566,6 +566,7 @@ func TestFieldExpressions(t *testing.T) {
 		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
 		repeat   = `{"id":"pick","component":"xf.text.repeat","inputs":["a"],"properties":{"table":"archived","column":"body","count":0,"output_column":"repeated"}}`
+		parse    = `{"id":"pick","component":"xf.dt.parse","inputs":["a"],"properties":{"table":"archived","column":"body","format":"%d.%m.%Y","output_column":"result"}}`
 		slug     = `{"id":"pick","component":"xf.text.slug","inputs":["a"],"properties":{"table":"archived","column":"body","output_column":"result"}}`
 		parts    = `{"id":"pick","component":"xf.text.tocolumns","inputs":["a"],"properties":{"table":"archived","column":"body","delimiter":" ","output_columns":"lat, lon","drop_source":true}}`
 		strip    = `{"id":"pick","component":"xf.text.strip_html","inputs":["a"],"properties":{"table":"archived","column":"body","output_column":"result"}}`
@@ -765,6 +766,13 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.16.1.
+		{declared, parse, ""},
+		{lua, strings.Replace(parse, `,"format":"%d.%m.%Y","output_column":"result"`, "", 1), ""},
+		{declared, strings.Replace(parse, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(parse, "%d.%m.%Y", "%Q", 1), "format invalid_schema"},
+		{lua, strings.Replace(parse, "body", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(parse, "result", `x\u0000`, 1), "output_column invalid_schema"},
 		// № 037 @D11.15.7.
 		{declared, slug, ""},
 		{lua, strings.Replace(slug, `,"output_column":"result"`, "", 1), ""},

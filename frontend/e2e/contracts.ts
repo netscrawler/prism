@@ -284,6 +284,20 @@ const properties: Record<string, object> = {
   'xf.format': { ...textField, pattern: string },
   'xf.concat': { ...textField, suffix: string },
   'xf.text.reverse': textField,
+  'xf.dt.parse': {
+    ...textField,
+    format: {
+      enum: [
+        '%Y-%m-%d',
+        '%d.%m.%Y',
+        '%d/%m/%Y',
+        '%Y-%m-%d %H:%M:%S',
+        '%Y-%m-%dT%H:%M:%S%z',
+        '%Y-%m-%d %H:%M:%S%z',
+      ],
+      default: '%Y-%m-%d',
+    },
+  },
   'xf.text.slug': textField,
   'xf.text.strip_html': textField,
   'xf.text.tocolumns': {
@@ -618,6 +632,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.format',
                       'xf.concat',
                       'xf.text.reverse',
+                      'xf.dt.parse',
                       'xf.text.slug',
                       'xf.text.strip_html',
                       'xf.text.repeat',
@@ -627,6 +642,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.substring',
                     ].includes(name)
                       ? [
+                          'format',
                           'kind',
                           'algorithm',
                           'count',

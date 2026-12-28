@@ -418,6 +418,14 @@ func literalTextSchema(minimum int) map[string]any {
 	}
 }
 
+// DateTimeFormats перечисляет форматы xf.dt.parse. Первый используется по умолчанию.
+func DateTimeFormats() []string {
+	return []string{
+		"%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y",
+		"%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M:%S%z",
+	}
+}
+
 func stringTransformSchema(name string) map[string]any {
 	props := map[string]any{
 		tableKey:     nonEmptyString(),
@@ -425,6 +433,15 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
+	case "xf.dt.parse":
+		formats := DateTimeFormats()
+
+		props["format"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    formats,
+			schemaDefault: formats[0],
+		}
+
 	case "xf.text.tocolumns":
 		delete(props, outputColKey)
 

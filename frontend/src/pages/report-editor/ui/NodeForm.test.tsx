@@ -1007,3 +1007,19 @@ it('@D11.15.9 № 037 · разбиение на поля сохраняет р�
   ])
     expect(renderColumn('xf.text.tocolumns', { ...values, ...invalid })).toContain('role="alert"');
 });
+
+it('@D11.16.1 № 037 · дата по умолчанию, локальное время и момент со смещением', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.dt.parse', values);
+  expect(form).toContain('name="/properties/format"');
+  expect(form).toContain('value="%Y-%m-%d" selected=""');
+  expect(form).toContain('28.12.2026');
+  expect(form).toContain('28/12/2026');
+  expect(form).toContain('2026-12-28 00:15:00');
+  expect(form).toContain('2026-12-28 00:15:00+03:00');
+  expect(form).toContain('заменит');
+  expect(renderColumn('xf.dt.parse', { ...values, format: '%Y-%m-%dT%H:%M:%S%z' })).toContain(
+    'value="%Y-%m-%dT%H:%M:%S%z" selected="">2026-12-28T00:15:00+03:00',
+  );
+  expect(renderColumn('xf.dt.parse', { ...values, format: '%Q' })).toContain('%Q · недоступно');
+});

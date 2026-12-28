@@ -364,6 +364,7 @@ func projectRun(
 	stringErrors := map[string]string{
 		"xf.text.padding":    "Text padding failed",
 		"xf.text.reverse":    "Text reversal failed",
+		"xf.dt.parse":        "Date and time parsing failed",
 		"xf.text.slug":       "Slug conversion failed",
 		"xf.text.strip_html": "HTML tag removal failed",
 		"xf.text.tocolumns":  "Text to columns failed",

@@ -33,6 +33,7 @@ type StringRule struct {
 	Needle       string   `json:"needle"`
 	Algorithm    string   `json:"algorithm"`
 	Separator    string   `json:"separator"`
+	Format       string   `json:"format"`
 	Pattern      string   `json:"pattern"`
 	GroupIndex   float64  `json:"group_index"`
 	GroupNames   string   `json:"group_names"`
@@ -148,6 +149,9 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.dt.parse":
+		return dateTimeSQL(value, rule.Format), nil
+
 	case "xf.text.padding":
 		return rule.padding(value)
 
@@ -232,6 +236,38 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	}
 
 	return "", nil
+}
+
+// try_strptime принимает неполные числа, epoch и infinity, а также смещения вроде +99:99.
+var dateTimePattern = strings.NewReplacer(
+	"%Y", "[0-9]{4}", "%m", "[0-9]{2}", "%d", "[0-9]{2}", ".", "[.]",
+	"%H", "[0-9]{2}", "%M", "[0-9]{2}", "%S", "[0-9]{2}",
+	"%z", "[+-]([01][0-9]|2[0-3]):[0-5][0-9]",
+)
+
+func dateTimeSQL(value, format string) string {
+	formats := component.DateTimeFormats()
+
+	format = cmp.Or(format, formats[0])
+
+	if !slices.Contains(formats, format) {
+		return ""
+	}
+
+	valid := "regexp_full_match(" + value + ", '" + dateTimePattern.Replace(
+		format,
+	) + "')"
+	expr := "try_strptime(" + value + ", '" + format + "')"
+
+	switch {
+	case strings.HasSuffix(format, "%z"):
+		// После сдвига в UTC год должен помещаться в JSON.
+		valid += " AND " + expr + " BETWEEN TIMESTAMPTZ '0000-01-01 00:00:00+00' AND TIMESTAMPTZ '9999-12-31 23:59:59+00'"
+	case !strings.Contains(format, "%H"):
+		expr += "::DATE"
+	}
+
+	return "CASE WHEN " + valid + " THEN " + expr + " END"
 }
 
 func slugSQL(value string) string {

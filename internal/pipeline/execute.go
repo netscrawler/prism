@@ -304,7 +304,7 @@ func (r *execution) physicalInput(
 ) (string, error) {
 	name := physicalName(input.producer)
 	switch r.nodes[input.producer].node.Component {
-	case componentSQL, componentSplit, componentToColumns,
+	case componentSQL, componentSplit, componentToColumns, componentDTParse,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentSimilar, componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
 		componentStripHTML, componentURLParse, componentHash, componentConcat, componentTrim, componentCase, componentLength, componentSubstring,

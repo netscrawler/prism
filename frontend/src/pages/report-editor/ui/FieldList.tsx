@@ -357,6 +357,7 @@ function StringOperation(props: ListProps & { component: string }) {
   const outputHint = useId();
   const split = component === 'xf.split';
   const extract = component === 'xf.regex.extract';
+  const parseDate = component === 'xf.dt.parse';
   const hash = component === 'xf.hash';
   const match = component === 'xf.text.match';
   const url = component === 'xf.url.parse';
@@ -427,7 +428,7 @@ function StringOperation(props: ListProps & { component: string }) {
         <select
           name={'/properties/' + key}
           value={current}
-          aria-describedby={hash || url || similarity || base64 ? hint : undefined}
+          aria-describedby={parseDate || hash || url || similarity || base64 ? hint : undefined}
           onChange={(e) => onChange(key, e.target.value)}
         >
           {!Object.hasOwn(options, current) && (
@@ -493,6 +494,22 @@ function StringOperation(props: ListProps & { component: string }) {
           'Разделитель',
           'Пробелы и переносы строк учитываются. Оставьте пустым, чтобы разбить по символам.',
         )}
+      {parseDate && (
+        <>
+          {choice('format', 'Формат', {
+            '%Y-%m-%d': '2026-12-28',
+            '%d.%m.%Y': '28.12.2026',
+            '%d/%m/%Y': '28/12/2026',
+            '%Y-%m-%d %H:%M:%S': '2026-12-28 00:15:00',
+            '%Y-%m-%dT%H:%M:%S%z': '2026-12-28T00:15:00+03:00',
+            '%Y-%m-%d %H:%M:%S%z': '2026-12-28 00:15:00+03:00',
+          })}
+          <p className={styles.help} id={hint}>
+            Без смещения время остаётся местным. Для точного момента укажите смещение ±ЧЧ:ММ. Если
+            значение не подходит, получится NULL.
+          </p>
+        </>
+      )}
       {component === 'xf.concat' &&
         text(
           'suffix',

@@ -2879,3 +2879,65 @@ test('@D11.15.9 № 037 разбиение на поля, проба и повт
   await expect(names).toHaveValue('lat, lon');
   await expect(drop).toBeChecked();
 });
+
+test('@D11.16.1 № 037 · исправление формата, проба момента и повторное открытие', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'parsed',
+    component: 'xf.dt.parse',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'code', format: '%Q' },
+  };
+  const raw = '2026-12-28T00:15:00+03:00';
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    `select '${raw}' as code`,
+  );
+  const format = page.getByRole('combobox', { name: 'Формат', exact: true });
+  await expect(format).toHaveValue('%Q');
+  const fields = [{ path: '/nodes/1/properties/format', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Формат' }).press('Enter');
+  await expect(format).toBeFocused();
+  await expect(format).toHaveAttribute('aria-invalid', 'true');
+  await format.selectOption({ label: raw });
+  await expect(format).toHaveAccessibleDescription(/смещение.*NULL/);
+  await format.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.fill('moment');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, format: '%Y-%m-%dT%H:%M:%S%z', output_column: 'moment' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'code', type: 'string' },
+          { name: 'moment', type: 'datetime' },
+        ],
+        rows: [[raw, '2026-12-27T21:15:00Z']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: raw, exact: true })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(format).toHaveValue(expected.properties.format);
+  await expect(result).toHaveValue('moment');
+});

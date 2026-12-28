@@ -36,7 +36,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 
 		return err
 
-	case componentSplit, componentToColumns,
+	case componentSplit, componentToColumns, componentDTParse,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
 		componentStripHTML, componentURLParse, componentHash, componentConcat,

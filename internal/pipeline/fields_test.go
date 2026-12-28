@@ -156,6 +156,10 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.dt.parse", `{"table":"Orders","column":"id"}`, "table_not_found"},
+		{input, "xf.dt.parse", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{input, "xf.dt.parse", `{"table":"orders","column":"id","format":"sensitive"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.parse", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{input, "xf.text.tocolumns", `{"table":"Orders","column":"id","delimiter":" ","output_columns":"a,b"}`, "table_not_found"},
 		{input, "xf.text.tocolumns", `{"table":"orders","column":"ID","delimiter":" ","output_columns":"a,b"}`, "field_not_found"},
 		{input, "xf.text.tocolumns", `{"table":"orders","column":"id","delimiter":" ","output_columns":"sensitive\u0000"}`, "string_failed"},
@@ -1509,6 +1513,7 @@ func TestTextFieldTransforms(t *testing.T) {
 		{"xf.text.reverse", reverse, "", columns, [][]any{
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
+		{"xf.dt.parse", "(1, 42)", "", []table.Column{columns[0], {Name: "code", Type: table.Date}}, [][]any{{int64(1), nil}}},
 		{"xf.text.reverse", reverse, `,"output_column":"reversed"`, append(columns, table.Column{Name: "reversed", Type: table.String}), [][]any{
 			{int64(1), " яА", "Ая "},
 			{int64(2), "яé👩‍💻👍🏽", "👍🏽👩‍💻éя"},
@@ -1616,6 +1621,76 @@ func TestTextToColumnsDrop(t *testing.T) {
 			t,
 			[][]any{{int64(1), time.Nanosecond, "x", "y"}},
 			out.Rows,
+		)
+	}
+}
+
+// @D11.16.1 № 037.
+func TestDateTimeParse(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	day := time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)
+	local := day.Add(15 * time.Minute)
+	instant := local.Add(-3 * time.Hour)
+
+	for _, tc := range []struct {
+		options, input, sqlType string
+		want                    time.Time
+	}{
+		{"", "2024-02-29", "DATE", day},
+		{`,"format":"%d.%m.%Y"`, "29.02.2024", "DATE", day},
+		{`,"format":"%d/%m/%Y"`, "29/02/2024", "DATE", day},
+		{`,"format":"%Y-%m-%d %H:%M:%S"`, "2024-02-29 00:15:00", "TIMESTAMP", local},
+		{`,"format":"%Y-%m-%dT%H:%M:%S%z"`, "2024-02-29T00:15:00+03:00", "TIMESTAMP WITH TIME ZONE", instant},
+		{`,"format":"%Y-%m-%d %H:%M:%S%z"`, "2024-02-29 00:15:00+03:00", "TIMESTAMP WITH TIME ZONE", instant},
+	} {
+		snap := fieldSnapshot(
+			"xf.dt.parse",
+			`{"table":"orders","column":"raw","output_column":"parsed"`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			"SELECT * FROM (VALUES ('"+tc.input+"'), ('2023-02-29'), (NULL), "+
+				"('epoch'), ('infinity'), ('1-2-3'), ('2024-02-29 1:5:4')) t(raw)",
+		)
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT typeof(parsed), parsed FROM result WHERE parsed IS NOT NULL",
+			"fields",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(
+			t,
+			[][]any{
+				{tc.input, tc.want},
+				{"2023-02-29", nil},
+				{nil, nil},
+				{"epoch", nil},
+				{"infinity", nil},
+				{"1-2-3", nil},
+				{"2024-02-29 1:5:4", nil},
+			},
+			out.Rows,
+		)
+		require.Equal(
+			t,
+			[][]any{{tc.sqlType, tc.want}},
+			run.FinalTables["next"].Rows,
 		)
 	}
 }
