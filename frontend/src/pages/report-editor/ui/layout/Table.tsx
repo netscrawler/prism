@@ -1,3 +1,4 @@
+import { ColumnField, columnIssue } from './ColumnField';
 import { escapeSegment } from '../reveal';
 import { Trash2 } from 'lucide-react';
 import { ItemActions } from './ItemActions';
@@ -72,18 +73,7 @@ export function Table(props: BlockProps) {
     set([key, lists[key].length], value);
   }
   function fieldInput(label: string, path: (string | number)[], value: string) {
-    return (
-      <label>
-        {label}
-        <input
-          name={path.join('/')}
-          required
-          list="block-fields"
-          value={value ?? ''}
-          onChange={(event) => set(path, event.target.value, true)}
-        />
-      </label>
-    );
+    return <ColumnField editor={props} label={label} path={path} value={value} />;
   }
   function options(values: string[], current?: string) {
     return (
@@ -381,38 +371,42 @@ export function Table(props: BlockProps) {
           }
         />
       </label>
-      <label>
-        Группировать по
-        <input
-          list="block-fields"
-          name="group_by"
-          value={group_by ?? ''}
-          onChange={(e) => set(['group_by'], e.target.value || undefined, true)}
-        />
-      </label>
-      {Object.entries(totals).map(([name, value]) => (
-        <div key={name} className={styles.bar}>
-          <span>{name}</span>
-          <select
-            name={'totals/' + escapeSegment(name)}
-            aria-label={'Итог по ' + name}
-            value={value}
-            onChange={(e) => set(['totals', name], e.target.value)}
-          >
-            {options(functions, value)}
-          </select>
-          <button
-            aria-label={'Удалить итог по ' + name}
-            onClick={() => set(['totals', name], undefined)}
-          >
-            <Trash2 size={15} />
-          </button>
-        </div>
-      ))}
-      <label>
-        Поле итога
-        <input list="block-fields" value={field} onChange={(e) => setField(e.target.value)} />
-      </label>
+      <ColumnField
+        editor={props}
+        label="Группировать по"
+        path={['group_by']}
+        value={group_by}
+        optional
+      />
+      {Object.entries(totals).map(([name, value]) => {
+        const issue = columnIssue(props.fieldsByTable.get(String(block.table)), name);
+        return (
+          <div key={name} className={styles.bar}>
+            <span>{name}</span>
+            <select
+              name={'totals/' + escapeSegment(name)}
+              aria-label={'Итог по ' + name}
+              aria-invalid={!!issue}
+              value={value}
+              onChange={(e) => set(['totals', name], e.target.value)}
+            >
+              {options(functions, value)}
+            </select>
+            <button
+              aria-label={'Удалить итог по ' + name}
+              onClick={() => set(['totals', name], undefined)}
+            >
+              <Trash2 size={15} />
+            </button>
+            {issue && (
+              <span role="alert" className={styles.error}>
+                {issue}
+              </span>
+            )}
+          </div>
+        );
+      })}
+      <ColumnField editor={props} label="Поле итога" value={field} optional onChange={setField} />
       {Object.hasOwn(totals, field) && <p>Итог для этого поля уже добавлен.</p>}
       <label>
         Функция итога

@@ -58,6 +58,40 @@ export function chartFields(
   }
 }
 
+export function axisDefaults(block: ChartBlock, types?: Map<string, string>): ChartBlock {
+  const fields = chartFields(block);
+  if (!types?.size || !fields.includes('x')) return {};
+  const numbers: string[] = [];
+  const dates: string[] = [];
+  const categories: string[] = [];
+  for (const [name, type] of types) {
+    if (name === block.split_by || name === block.size) continue;
+    if (type === 'number' || type === 'integer') numbers.push(name);
+    if (type === 'date' || type === 'datetime') dates.push(name);
+    if (type === 'string' || type === 'boolean') categories.push(name);
+  }
+  const patch: ChartBlock = {};
+  if (fields.includes('y')) {
+    const pair = block.kind === 'heatmap' ? [...dates, ...categories] : numbers;
+    const free = pair.filter((name) => name !== block.x && name !== block.y);
+    if (!block.x && !block.y && free.length === 2) [patch.x, patch.y] = free;
+    else if (free.length === 1 && block.x && !block.y) patch.y = free[0];
+    else if (free.length === 1 && block.y && !block.x) patch.x = free[0];
+    if (block.kind !== 'heatmap') return patch;
+  } else {
+    const candidates = dates.length ? dates : categories;
+    if (!block.x && candidates.length === 1) patch.x = candidates[0];
+  }
+  const measures = numbers.filter((name) => name !== block.x && name !== block.y);
+  if (measures.length === 1) {
+    const field = measures[0]!;
+    if (fields.includes('value') && !block.value) patch.value = field;
+    if (fields.includes('series') && !block.series?.length)
+      patch.series = [block.kind === 'combo' ? { field, as: 'bar', axis: 'left' } : { field }];
+  }
+  return patch;
+}
+
 export function changeChart(block: ChartBlock, kind: string, split?: boolean) {
   const fields = chartFields(block, kind, split);
   const changes: Record<string, unknown> = { kind };

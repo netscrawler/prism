@@ -9,6 +9,7 @@ const rows = [
 ];
 const output = {
   id: 'result',
+  inputs: ['data'],
   component: 'snk.report',
   properties: {
     title: 'Итоги',
@@ -21,7 +22,7 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: true });
 async function open(page: Page, archived = false) {
   await contracts(page);
-  await openEditor(page, [output, other], archived);
+  await openEditor(page, [output, other, { id: 'data', component: 'src.http' }], archived);
   await expect(button(page, 'Макет')).toBeVisible();
   await button(page, 'Макет').click();
 }

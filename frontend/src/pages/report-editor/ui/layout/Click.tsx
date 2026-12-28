@@ -1,3 +1,4 @@
+import { ColumnField } from './ColumnField';
 import { escapeSegment } from '../reveal';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -60,15 +61,8 @@ function useDestination(name: string | undefined, current?: string) {
   };
 }
 
-export function Click({
-  block,
-  set,
-  fieldTypes,
-  report,
-  readOnly,
-  fieldsByTable,
-  defs,
-}: BlockProps) {
+export function Click(props: BlockProps) {
+  const { block, set, fieldTypes, report, readOnly, fieldsByTable, defs } = props;
   const {
     action = '',
     param = '',
@@ -110,31 +104,19 @@ export function Click({
         ? 'Параметр «' + key + '» не объявлен.'
         : fieldIssue(types, value, available.get(key));
     return (
-      <div key={key}>
-        <label>
-          {filter ? 'Поле фильтра' : 'Поле для ' + key}
-          <input
-            list="block-fields"
-            name={filter ? 'on_click/field' : 'on_click/params/' + escapeSegment(key)}
-            required={filter}
-            value={value}
-            aria-invalid={!!issue}
-            placeholder={filter ? 'Имя поля' : 'Не передавать'}
-            onChange={(e) =>
-              set(
-                filter ? ['on_click', 'field'] : ['on_click', 'params', key],
-                e.target.value || undefined,
-                true,
-              )
-            }
-          />
-        </label>
-        {issue && (
-          <span className={styles.error} role="alert">
-            Блок «{String(block.id)}». {issue}
-          </span>
-        )}
-      </div>
+      <ColumnField
+        key={key}
+        editor={props}
+        label={filter ? 'Поле фильтра' : 'Поле для ' + key}
+        path={filter ? ['on_click', 'field'] : ['on_click', 'params', escapeSegment(key)]}
+        optional={!filter}
+        value={value}
+        issue={issue}
+        placeholder={filter ? 'Имя поля' : 'Не передавать'}
+        onChange={(next) =>
+          set(filter ? ['on_click', 'field'] : ['on_click', 'params', key], next || undefined, true)
+        }
+      />
     );
   }
   return (

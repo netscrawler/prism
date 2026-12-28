@@ -1,3 +1,4 @@
+import charts from '../../internal/export/layout/testdata/valid/charts.json' with { type: 'json' };
 import { ownerRights } from './report-rights';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { contracts } from './contracts';
@@ -600,4 +601,59 @@ test('@B07 № 109 проверка описания и подтверждени
   expect(saved).toBeUndefined();
   await button(page, 'Сохранить версию').click();
   await expect.poll(() => saved).toEqual({ ...dsl, title: 'Новая смена' });
+});
+
+test('@E03 №031, 032 замена всех ролей 14 видов, запись и повторное открытие', async ({ page }) => {
+  test.setTimeout(120000);
+  const names = ['day', 'region', 'country', 'revenue', 'orders'];
+  const columns = names.map((name, i) => ({
+    name,
+    type: i === 0 ? 'date' : i < 3 ? 'string' : 'integer',
+  }));
+  const transform = {
+    id: 'calc',
+    component: 'xf.lua',
+    inputs: [source.id],
+    properties: {
+      script_name: 'sales',
+      outputs: ['data', 'single'].map((name) => ({ name, columns })),
+    },
+  };
+  const nodes = [source, transform, { ...output, inputs: ['calc'], properties: charts }];
+  let saved: object | undefined;
+  await page.route(path, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postDataJSON().dsl;
+    return respond(r, saved ?? { ...report, nodes }, saved ? 2 : 1);
+  });
+  await page.goto('/reports/42/edit');
+  await button(page, 'Макет').click();
+  await expect(button(page, 'Отменить')).toBeDisabled();
+  for (const { blocks } of charts.layout.rows)
+    for (const chart of blocks) {
+      await page.getByRole('button', { name: new RegExp('^Блок ' + chart.id + ' ·') }).click();
+      const fields = page.locator('input[role=combobox][name]');
+      expect(await fields.count()).toBeGreaterThan(0);
+      for (const input of await fields.all()) {
+        const original = (await input.inputValue()) || 'region';
+        const position = names.indexOf(original);
+        expect(position).toBeGreaterThanOrEqual(0);
+        await input.fill('old');
+        await input.press('ArrowDown');
+        await expect(page.getByRole('listbox')).toBeVisible();
+        for (let i = 0; i <= position; i++) await input.press('ArrowDown');
+        await input.press('Enter');
+        await expect(input).toHaveValue(original);
+      }
+    }
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  await page.reload();
+  await button(page, 'JSON').click();
+  const expected = structuredClone(charts);
+  Object.assign(expected.layout.rows[2]!.blocks[0]!, { split_by: 'region' });
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue()).nodes.at(-1).properties).toEqual(
+    expected,
+  );
+  await button(page, 'Макет').click();
+  await expect(button(page, 'Отменить')).toBeDisabled();
 });

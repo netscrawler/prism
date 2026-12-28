@@ -1,7 +1,50 @@
 import { expect, it, vi } from 'vitest';
-import { changeChart, chartFields } from './chart';
+import { axisDefaults, changeChart, chartFields } from './chart';
 import { layout } from './rows';
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
+
+const sales = new Map([
+  ['region', 'string'],
+  ['day', 'date'],
+  ['paid', 'integer'],
+]);
+
+it.each(['line', 'area', 'bar', 'combo'])('@E03 №031 %s выбирает дату и меру', (kind) => {
+  const series = kind === 'combo' ? { field: 'paid', as: 'bar', axis: 'left' } : { field: 'paid' };
+  expect(axisDefaults({ kind }, sales)).toEqual({ x: 'day', series: [series] });
+  expect(axisDefaults({ kind, x: 'region', series: [{ field: 'old' }] }, sales)).toEqual({});
+});
+
+it('@E03 №031 учитывает группировку, неоднозначность и отсутствие схемы', () => {
+  const line = { kind: 'line', split_by: 'region' };
+  expect(axisDefaults(line, sales)).toEqual({ x: 'day', value: 'paid' });
+  expect(axisDefaults(line)).toEqual({});
+  expect(axisDefaults(line, new Map())).toEqual({});
+  const orders = new Map(sales).set('sent', 'number');
+  expect(axisDefaults(line, orders)).toEqual({ x: 'day' });
+  expect(axisDefaults(line, orders.set('time', 'datetime'))).toEqual({});
+});
+
+it.each(['scatter', 'bubble'])('@E03 №031 %s сохраняет ручную ось в числовой паре', (kind) => {
+  const pair = new Map(sales).set('sent', 'number');
+  expect(axisDefaults({ kind }, pair)).toEqual({ x: 'paid', y: 'sent' });
+  expect(axisDefaults({ kind, y: 'paid' }, pair)).toEqual({ x: 'sent' });
+  expect(axisDefaults({ kind, x: 'sent' }, pair)).toEqual({ y: 'paid' });
+  expect(axisDefaults({ kind }, pair.set('pending', 'number'))).toEqual({});
+});
+
+it('@E03 №031 у тепловой карты две категории и числовое значение', () => {
+  expect(axisDefaults({ kind: 'heatmap' }, sales)).toEqual({
+    x: 'day',
+    y: 'region',
+    value: 'paid',
+  });
+});
+
+it.each(['pie', 'doughnut', 'funnel', 'treemap', 'gauge', 'radar', 'sankey'])(
+  '@E03 №031 %s без привязок X и Y',
+  (kind) => expect(axisDefaults({ kind }, sales)).toEqual({}),
+);
 
 it('переносит серии при смене вида и предупреждает о потере осей', () => {
   const line = {

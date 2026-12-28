@@ -275,6 +275,21 @@
 .panel .bar button {
   padding: 0 6px;
 }
+.column {
+  position: relative;
+}
+.column > svg {
+  position: absolute;
+  bottom: 8px;
+  right: 6px;
+  pointer-events: none;
+}
+.column input[role='combobox'] {
+  padding-right: 26px;
+}
+.panel [aria-invalid='true'] {
+  border-color: var(--bad);
+}
 .layout .error,
 .error {
   color: var(--bad);

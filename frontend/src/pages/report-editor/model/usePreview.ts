@@ -1,6 +1,6 @@
 import { useEffectEvent, useCallback, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useBeforeSessionCheck } from '../../../entities/session';
+import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import { reportHeaders, type Base } from '../../../entities/report-draft';
 import type { ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
@@ -66,6 +66,9 @@ export function usePreview(
   const draft = useRef<string>(undefined);
   const requested = useRef(new Map<string, SourceRequest>());
   const schemas = useRef(previewSchemas());
+  const { state } = useSessionState();
+  // При отказе проверка сеанса может размонтировать редактор раньше обработчика ответа.
+  const [restoreSchemas] = useState(!state.failure);
   const client = useQueryClient();
   // Проверка сеанса размонтирует редактор. Сохраняем ввод и ссылки на пробы без строк.
   useBeforeSessionCheck(() => {
@@ -95,14 +98,14 @@ export function usePreview(
     if (saved && saved.base === base) {
       draft.current = saved.draft;
       requested.current = saved.requested;
-      schemas.current = saved.schemas;
+      if (restoreSchemas) schemas.current = saved.schemas;
       remember(saved.values);
     }
     return () => {
       request.current?.controller.abort();
       request.current = null;
     };
-  }, [base, version, reset, client]);
+  }, [base, version, reset, client, restoreSchemas]);
 
   useLayoutEffect(() => {
     const expires = attempt?.result?.expires;

@@ -283,3 +283,47 @@ test('@E02 № 033 замена графика сохраняет размеры
   await button(page, 'Повторить').click();
   await expect(type).toHaveValue('text');
 });
+
+test('@E03 № 032 замена привязки, отдельный вход мини-графика и динамическое поле', async ({
+  page,
+}) => {
+  await open(page);
+  await button(page, /^Блок value ·/).click();
+  const field = page.getByLabel('Поле метрики', { exact: true });
+  const source = page.getByLabel('Входная таблица');
+  await source.selectOption('params');
+  await expect(field).toHaveValue('rate');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('alert').filter({ hasText: 'Поле «rate»' })).toBeVisible();
+  await field.click();
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['за месяц']);
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(field).toHaveValue('за месяц');
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  await page.getByLabel('Таблица мини-графика').selectOption('sales');
+  await page.getByLabel('Поле X').click();
+  await page.getByRole('option', { name: 'rate', exact: true }).click();
+  await expect(page.getByLabel('Поле X')).toHaveValue('rate');
+  await source.selectOption('sales');
+  await expect(page.getByRole('combobox', { name: 'Поле X' })).toHaveCount(0);
+  await expect(button(page, 'Получить выборку')).toBeDisabled();
+  await source.selectOption('trend');
+  await field.fill('custom');
+  await source.selectOption('За  месяц');
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('listbox')).toHaveCount(0);
+  await button(page, /^Блок data ·/).click();
+  await button(page, 'Добавить столбец').click();
+  await page.getByLabel('Поле столбца').click();
+  await page.getByRole('option', { name: 'rate', exact: true }).click();
+  await expect(page.getByLabel('Поле столбца')).toHaveValue('rate');
+  await page.getByLabel('Поле итога').click();
+  await page.getByRole('option', { name: 'rate', exact: true }).click();
+  await button(page, 'Добавить итог').click();
+  await source.selectOption('params');
+  await expect(page.getByLabel('Итог по rate', { exact: true })).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
+});

@@ -265,3 +265,13 @@ it('@E02 № 139 названия копий вкладок различимы',
   const more = read(copy.duplicate({ tab: 0 }));
   expect(new Set(more.tabs!.map((t) => t.title)).size).toBe(3);
 });
+
+it('@E03 №146 недоступная таблица мини-графика на другой вкладке блокирует выборку', () => {
+  const model = read(
+    report(
+      '"tabs":[{"id":"a","title":"A","rows":[]},{"id":"b","title":"B","rows":[{"blocks":[{"id":"sales","type":"metric","w":6,"table":"data","spark":{"table":"trend"}}]}]}]',
+    ),
+  );
+  expect(model.inputHint(['data'])).toContain('мини-графика');
+  expect(model.inputHint(['data', 'trend'])).toBeUndefined();
+});

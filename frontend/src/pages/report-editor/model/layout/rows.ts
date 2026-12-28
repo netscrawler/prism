@@ -31,6 +31,18 @@ export const blockTypes: Record<string, string> = {
   heading: 'Заголовок',
   divider: 'Разделитель',
 };
+function needsTable(type: string) {
+  return ['chart', 'table', 'metric'].includes(type);
+}
+
+export function tableIssue(block: Record<string, unknown>, tables: string[]) {
+  if (!needsTable(String(block.type))) return;
+  if (!tables.length) return 'Подключите вход на вкладке «Схема».';
+  if (!block.table) return 'Выберите таблицу.';
+  if (!tables.includes(String(block.table)))
+    return 'Выберите таблицу вместо недоступной «' + String(block.table) + '».';
+}
+
 export const maxHeight = 480;
 export const minHeight = (type: string) => (type === 'chart' ? 160 : 24);
 
@@ -258,6 +270,21 @@ export function layout(text: string, index: number) {
   }
 
   return {
+    inputHint(tables: string[]) {
+      for (const row of tabs?.flatMap((t) => t.rows) ?? rows!) {
+        for (const block of row.blocks) {
+          const issue = tableIssue(block, tables);
+          if (issue) return 'Блок «' + block.id + '». ' + issue;
+          const spark = block.spark as { table?: string } | undefined;
+          if (
+            block.type === 'metric' &&
+            spark &&
+            (!spark.table || spark.table === block.table || !tables.includes(spark.table))
+          )
+            return 'Блок «' + block.id + '». Выберите таблицу мини-графика.';
+        }
+      }
+    },
     sample: {
       key: sampleKey(root, text, index),
       layout: raw(source),
@@ -291,12 +318,16 @@ export function layout(text: string, index: number) {
       return insert({ tab: tabs.length }, tabSource('[]'));
     },
     place,
-    addBlock(p: Place, type: string) {
+    addBlock(p: Place, type: string, tables: string[] = []) {
       check(Object.hasOwn(blockTypes, type));
       const plan = place(p);
       const initial = type === 'heading' || type === 'divider' ? 12 : 6;
       const w = Math.min(initial, plan.available || 12);
-      return putBlock(plan, JSON.stringify({ id: fresh(type), type, w, text: initialText(type) }));
+      const table = needsTable(type) && tables.length === 1 ? tables[0] : undefined;
+      return putBlock(
+        plan,
+        JSON.stringify({ id: fresh(type), type, w, table, text: initialText(type) }),
+      );
     },
     changeType(p: Place, type: string) {
       check(Object.hasOwn(blockTypes, type));
@@ -306,7 +337,7 @@ export function layout(text: string, index: number) {
       if (block.type === type) return { text, lost };
       const keep = ['id', 'type', 'w'];
       if ((block.height_px ?? 0) >= minHeight(type)) keep.push('height_px');
-      if (['chart', 'table', 'metric'].includes(type)) keep.push('table');
+      if (needsTable(type)) keep.push('table');
       if (type === 'chart' || type === 'table') keep.push('title', 'on_click');
       if (type === 'heading' || type === 'text') keep.push('text');
       const changes: Record<string, unknown> = Object.create(null);

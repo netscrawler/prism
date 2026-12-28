@@ -68,7 +68,7 @@ async function open(
     tables: [
       {
         name: 'data',
-        ...(sampled && { input_node_id: 'data' }),
+        input_node_id: 'data',
         columns: [
           { name: 'region', type: 'string' },
           { name: 'amount', type: 'integer' },
@@ -183,8 +183,10 @@ for (const tabs of [false, true]) {
   );
 }
 
-test('@R20 пустая выборка, ошибка, исправление и отзыв прав', async ({ page }) => {
+test('@E03 №134 @R20 пустая выборка, ошибка, исправление и отзыв прав', async ({ page }) => {
   const requests = await open(page, { empty: true });
+  const column = page.getByRole('combobox', { name: 'Поле столбца' }).first();
+  await expect(column).toHaveValue('region');
   await expect(page.getByText(/Нет строк/).first()).toBeVisible();
   await expect(frame(page).getByRole('columnheader')).toHaveText('Продажи');
   const title = page.getByLabel('Заголовок таблицы');
@@ -205,6 +207,7 @@ test('@R20 пустая выборка, ошибка, исправление и 
   await expect(page.getByRole('alert').filter({ hasText: 'Недостаточно прав' })).toBeVisible();
   await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(0);
   await expect(title).toHaveValue('Отзыв');
+  await expect(column).toHaveCount(0);
   expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(1);
 });
 
@@ -553,4 +556,125 @@ test('@E02 № 029 перенос из палитры в центр выбран
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
   await page.mouse.up();
   await expect(button(page, 'Разместить ниже')).toBeVisible();
+});
+
+for (const inputs of [[], ['src_http'], ['src_http', 'summary']]) {
+  test('@E03 №146 вход до запроса · ' + inputs.length, async ({ page }) => {
+    await contracts(page);
+    const layout = {
+      page: { orientation: 'portrait' },
+      ...(inputs.length === 2
+        ? { tabs: [{ id: 'one', title: 'Первая', rows: [] }] }
+        : { rows: [] }),
+    };
+    await openEditor(page, [
+      ...inputs.map((id) => ({ id, component: 'src.http' })),
+      {
+        id: 'out',
+        component: 'snk.report',
+        inputs,
+        properties: { title: 'Orders', formats: ['html'], layout },
+      },
+    ]);
+    await button(page, 'Макет').click();
+    await button(page, 'Добавить · Таблица').click();
+    await expect(page.getByLabel('Входная таблица')).toHaveValue(
+      inputs.length === 1 ? 'src_http' : '',
+    );
+    if (inputs.length !== 1) {
+      await expect(page.getByLabel('Входная таблица')).toHaveAttribute('aria-invalid', 'true');
+      await expect(button(page, 'Получить выборку')).toBeDisabled();
+      await expect(
+        page
+          .getByRole('status')
+          .filter({ hasText: inputs.length ? 'Выберите таблицу' : 'Подключите вход' }),
+      ).toBeVisible();
+    }
+    await button(page, 'Отменить').click();
+    await expect(page.getByLabel('Входная таблица')).toHaveCount(0);
+  });
+}
+
+test('@E03 №134, 032, 031 Orders, смена схемы и ручная замена осей', async ({ page }) => {
+  const tables = [
+    {
+      name: 'data',
+      columns: [
+        { name: 'day', type: 'date' },
+        ...['paid', 'sent', 'pending'].map((name) => ({ name, type: 'integer' })),
+      ],
+    },
+    {
+      name: 'summary',
+      columns: [
+        { name: 'paid', type: 'string' },
+        { name: 'amount', type: 'integer' },
+        { name: 'count', type: 'number' },
+      ],
+    },
+  ].map((t) => ({ ...t, input_node_id: t.name, row_count: 0, rows: [] }));
+  const requests = await mock(page, { tables, html: report('Orders').html, script_hashes: [] });
+  await page.route(render, (r) => r.fulfill({ json: report('Orders') }));
+  await contracts(page);
+  await openEditor(page, [
+    ...tables.map(({ name: id }) => ({ id, component: 'src.http' })),
+    {
+      id: 'out',
+      component: 'snk.report',
+      inputs: ['data', 'summary'],
+      properties: {
+        title: 'Orders',
+        formats: ['html'],
+        layout: { page: { orientation: 'portrait' }, rows: baseRows },
+      },
+    },
+  ]);
+  await button(page, 'Макет').click();
+  await button(page, 'Получить выборку').click();
+  await expect(page.getByText(/data · Нет строк/)).toBeVisible();
+  await button(page, 'Добавить · График').click();
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await page.getByRole('combobox', { name: 'Входная таблица', exact: true }).selectOption('data');
+  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).selectOption('line');
+  const x = field('Поле X');
+  await x.click();
+  const options = page.getByRole('listbox').getByRole('option');
+  await expect(options).toHaveText(['day', 'paid', 'sent', 'pending']);
+  await page.keyboard.press('Escape');
+  await expect(x).toHaveValue('day');
+  await expect(field('Поле серии')).toHaveCount(0);
+  await page
+    .getByRole('combobox', { name: 'Входная таблица', exact: true })
+    .selectOption('summary');
+  await expect(x).toHaveAttribute('aria-invalid', 'true');
+  await x.click();
+  await expect(options).toHaveText(['paid', 'amount', 'count']);
+  await options.first().click();
+  await expect(x).toHaveValue('paid');
+  await button(page, 'Добавить · График').click();
+  await button(page, 'Разместить ниже').click();
+  await page
+    .getByRole('combobox', { name: 'Входная таблица', exact: true })
+    .selectOption('summary');
+  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).selectOption('scatter');
+  await expect(x).toHaveValue('amount');
+  await expect(field('Поле Y')).toHaveValue('count');
+  await x.click();
+  await options.first().click();
+  const next = page.waitForResponse('**/artifacts/*');
+  await button(page, 'Получить выборку').click();
+  await next;
+  await expect(x).toHaveValue('paid');
+  await expect(field('Поле Y')).toHaveValue('count');
+  await page.getByRole('combobox', { name: 'Вид графика', exact: true }).selectOption('pie');
+  await button(page, 'Сменить').click();
+  await expect(x).toHaveCount(0);
+  await expect(field('Поле Y')).toHaveCount(0);
+  await button(page, 'Отменить').click();
+  await button(page, 'JSON').click();
+  const doc = JSON.parse(await field('JSON отчёта').inputValue());
+  expect(
+    doc.nodes.at(-1).properties.layout.rows.flatMap((r: (typeof baseRows)[number]) => r.blocks),
+  ).toContainEqual(expect.objectContaining({ kind: 'scatter', x: 'paid', y: 'count' }));
+  expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(2);
 });

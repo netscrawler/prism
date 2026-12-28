@@ -1,10 +1,11 @@
+import { ColumnField } from './ColumnField';
 import { useState } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { Format } from './Format';
 import type { BlockProps } from './fields';
 
 export function Metric(props: BlockProps) {
-  const { block, set, tables, fieldsByTable, defs } = props;
+  const { block, set, tables, defs } = props;
   const [remove, setRemove] = useState(false);
   const spark = block.spark as { table: string; x: string; y: string } | undefined;
   const sources = tables.filter((table) => table !== block.table);
@@ -19,16 +20,7 @@ export function Metric(props: BlockProps) {
   }
   return (
     <>
-      <label>
-        Поле метрики
-        <input
-          required
-          list="block-fields"
-          name="field"
-          value={String(block.field ?? '')}
-          onChange={(e) => set(['field'], e.target.value, true)}
-        />
-      </label>
+      <ColumnField editor={props} label="Поле метрики" path={['field']} value={block.field} />
       <p>
         Метрика требует ровно одну строку. Пустая таблица или несколько строк вызовут ошибку при
         построении отчёта.
@@ -44,16 +36,14 @@ export function Metric(props: BlockProps) {
       <Format {...props} value={block} path={[]} />
       <fieldset>
         <legend>Сравнение</legend>
-        <label>
-          Поле сравнения
-          <input
-            list="block-fields"
-            placeholder="Число из той же строки"
-            name="compare"
-            value={String(block.compare ?? '')}
-            onChange={(e) => set(['compare'], e.target.value || undefined, true)}
-          />
-        </label>
+        <ColumnField
+          editor={props}
+          label="Поле сравнения"
+          path={['compare']}
+          value={block.compare}
+          optional
+          placeholder="Число из той же строки"
+        />
         <label>
           Хорошее направление
           <select
@@ -76,6 +66,7 @@ export function Metric(props: BlockProps) {
           Таблица мини-графика
           <select
             name="spark/table"
+            aria-invalid={!!unavailable}
             value={spark?.table ?? ''}
             onChange={(e) => choose(e.target.value)}
           >
@@ -100,23 +91,16 @@ export function Metric(props: BlockProps) {
         {!sources.length && <p>Подключите ещё одну входную таблицу для мини-графика.</p>}
         {spark && (
           <>
-            <datalist id="spark-fields">
-              {fieldsByTable.get(spark.table)?.map((field) => (
-                <option key={field} value={field} />
-              ))}
-            </datalist>
             {(['x', 'y'] as const).map((axis) => (
-              <label key={axis}>
-                Поле {axis.toUpperCase()}
-                <input
-                  required
-                  list="spark-fields"
-                  name={'spark/' + axis}
-                  value={spark[axis] ?? ''}
-                  placeholder={axis === 'y' ? 'Числовое поле' : undefined}
-                  onChange={(e) => set(['spark', axis], e.target.value, true)}
-                />
-              </label>
+              <ColumnField
+                key={axis}
+                editor={props}
+                label={'Поле ' + axis.toUpperCase()}
+                path={['spark', axis]}
+                table={unavailable ? '' : spark.table}
+                value={spark[axis]}
+                placeholder={axis === 'y' ? 'Числовое поле' : undefined}
+              />
             ))}
             {remove && (
               <Confirm

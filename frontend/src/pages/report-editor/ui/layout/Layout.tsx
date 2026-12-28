@@ -22,6 +22,7 @@ import {
   blockTypes as types,
   free,
   layout,
+  tableIssue,
   minHeight,
   maxHeight,
   type Block,
@@ -33,6 +34,7 @@ import type { useNodePreview } from '../../model/usePreview';
 import { PreviewParameters, PreviewError } from '../Preview';
 import { PreviewFrame } from '../PreviewFrame';
 import { validFields, type BlockProps } from './fields';
+import { axisDefaults } from '../../model/layout/chart';
 import { Chart } from './Chart';
 import { blockHeight, frameHeight, useResize } from './useResize';
 import { Click } from './Click';
@@ -307,7 +309,7 @@ export default function Layout({
     });
   }
   function add(kind: string, target = at) {
-    place(target, undefined, () => model.addBlock(target, kind));
+    place(target, undefined, () => model.addBlock(target, kind, inputs.tables));
   }
   function move(from: Place, to: Place) {
     const change = () => model.move(from, to);
@@ -410,6 +412,7 @@ export default function Layout({
   function convert() {
     commit(() => model.convert(), { tab: 0 });
   }
+  const inputHint = model.inputHint(inputs.tables);
   const editable = !readOnly && (!tabs || !!active);
   const empty = !rows.some((line) => line.blocks.length);
   return (
@@ -445,11 +448,16 @@ export default function Layout({
         <div className={styles.toolbar}>
           <h3>Структурный макет</h3>
           {!readOnly && (
-            <button disabled={!preview.start} onClick={() => void preview.start?.(model.sample)}>
+            <button
+              disabled={!preview.start || !!inputHint}
+              onClick={() => void preview.start?.(model.sample)}
+            >
               Получить выборку
             </button>
           )}
-          <span role="status">{[sample.status, preview.hint].filter(Boolean).join(' · ')}</span>
+          <span role="status">
+            {[sample.status, inputHint, preview.hint].filter(Boolean).join(' · ')}
+          </span>
           {!readOnly && (
             <button
               onClick={() =>
@@ -793,8 +801,11 @@ export default function Layout({
 function BlockFields(props: BlockProps) {
   const { block, readOnly, tables, set } = props;
   const table = String(block.table ?? '');
-  const fields = props.fieldsByTable.get(table) ?? [];
-  const missing = table && !tables.includes(table);
+  function selectTable(next: string) {
+    if (block.type !== 'chart') return set(['table'], next);
+    props.patch([], { table: next, ...axisDefaults(block, props.fieldTypes.get(next)) });
+  }
+  const issue = tableIssue(block, tables);
   if (!validFields(block, props.defs))
     return <p role="alert">Проверьте поля блока «{String(block.id)}» в JSON.</p>;
   if (block.type === 'heading' || block.type === 'text') return <Text {...props} />;
@@ -802,11 +813,18 @@ function BlockFields(props: BlockProps) {
     <fieldset disabled={readOnly}>
       <label>
         Входная таблица
-        <select name="table" value={table} onChange={(e) => set(['table'], e.target.value)}>
+        <select
+          name="table"
+          aria-invalid={!!issue}
+          aria-describedby={issue ? 'table-issue' : undefined}
+          required
+          value={table}
+          onChange={(e) => selectTable(e.target.value)}
+        >
           <option disabled value="">
             Выберите таблицу
           </option>
-          {missing && (
+          {table && issue && (
             <option disabled value={table}>
               {table}
             </option>
@@ -818,17 +836,11 @@ function BlockFields(props: BlockProps) {
           ))}
         </select>
       </label>
-      {missing && (
-        <p role="alert">
-          Блок «{String(block.id)}» ссылается на недоступную таблицу «{table}».
+      {issue && (
+        <p role="alert" id="table-issue" className={styles.error}>
+          Блок «{String(block.id)}». {issue}
         </p>
       )}
-      {!tables.length && <p>Подключите вход на вкладке «Схема».</p>}
-      <datalist id="block-fields">
-        {fields.map((f) => (
-          <option key={f} value={f} />
-        ))}
-      </datalist>
       {block.type === 'metric' ? (
         <Metric {...props} />
       ) : (

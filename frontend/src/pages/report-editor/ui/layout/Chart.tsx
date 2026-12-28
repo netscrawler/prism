@@ -1,7 +1,14 @@
+import { ColumnField } from './ColumnField';
 import { ItemActions } from './ItemActions';
 import { useState } from 'react';
 import { Confirm } from '../../../../shared/ui/Confirm';
-import { chartNames, chartFields, changeChart, type ChartBlock } from '../../model/layout/chart';
+import {
+  axisDefaults,
+  chartNames,
+  chartFields,
+  changeChart,
+  type ChartBlock,
+} from '../../model/layout/chart';
 import type { BlockProps } from './fields';
 import { Format } from './Format';
 
@@ -39,7 +46,7 @@ const common = [
 ];
 
 export function Chart(props: BlockProps) {
-  const { block, set, patch, dictionaries, fieldsByTable, readOnly, defs } = props;
+  const { block, set, patch, dictionaries, readOnly, defs } = props;
   const { kind = '', series = [], thresholds = [], formats = {} } = block as ChartBlock;
   const fields = chartFields(block);
   const grouped = fields.includes('split_by');
@@ -58,7 +65,6 @@ export function Chart(props: BlockProps) {
   const kinds =
     defs.block?.oneOf?.find((item) => item.then?.properties?.kind)?.then?.properties?.kind?.enum ??
     [];
-  const known = fieldsByTable.get(String(block.table));
   if (
     kind &&
     (!Object.hasOwn(chartNames, kind) ||
@@ -68,8 +74,11 @@ export function Chart(props: BlockProps) {
     return <p role="alert">Проверьте поля графика «{String(block.id)}» в JSON.</p>;
 
   function change(next: string, split?: boolean) {
-    if (!kind) return set(['kind'], next);
     const update = changeChart(block, next, split);
+    Object.assign(
+      update.changes,
+      axisDefaults({ ...block, ...update.changes }, props.fieldTypes.get(String(block.table))),
+    );
     if (update.losses.length) setPending(update);
     else patch([], update.changes);
   }
@@ -108,28 +117,16 @@ export function Chart(props: BlockProps) {
     );
   }
   function binding(label: string, path: (number | string)[], value: unknown, optional = false) {
-    const name = String(value ?? '');
     return (
-      <div key={label}>
-        <label>
-          {label}
-          <input
-            name={path.join('/')}
-            list="block-fields"
-            required={!optional}
-            placeholder={optional ? 'Необязательно' : undefined}
-            value={name}
-            onChange={(e) =>
-              set(path, optional && !e.target.value ? undefined : e.target.value, true)
-            }
-          />
-        </label>
-        {name && known?.length && !known.includes(name) ? (
-          <p role="alert">
-            Блок «{String(block.id)}». Поле «{name}» отсутствует в таблице.
-          </p>
-        ) : null}
-      </div>
+      <ColumnField
+        key={label}
+        editor={props}
+        label={label}
+        path={path}
+        value={value}
+        optional={optional}
+        placeholder={optional ? 'Необязательно' : undefined}
+      />
     );
   }
   function number(label: string, path: (number | string)[], value: unknown) {

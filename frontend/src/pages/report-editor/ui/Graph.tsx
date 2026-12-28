@@ -248,7 +248,12 @@ function Workspace({
   if (showLayout) {
     if (warning) return <p role="alert">{warning} Проверьте документ на вкладке «JSON».</p>;
     if (!active) return <p>Добавьте выход snk.report на вкладке «Схема».</p>;
-    const { tables, fieldsByTable, fieldTypes } = context(model.report, nodes, active);
+    const { tables, fieldsByTable, fieldTypes } = context(
+      model.report,
+      nodes,
+      active,
+      nodePreview.columns,
+    );
     const schema = catalog.find((c) => c.name === active.component)?.properties_schema as Schema;
     const hints = [
       ...tables.flatMap((name) => {
