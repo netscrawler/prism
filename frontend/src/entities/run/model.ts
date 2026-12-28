@@ -149,6 +149,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.reverse',
         'xf.text.repeat',
         'xf.text.slug',
+        'xf.text.strip_html',
         'xf.url.parse',
         'xf.hash',
         'xf.text.match',
@@ -166,6 +167,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.text.strip_html')
+            return 'Не удалось удалить HTML-теги. Проверьте исходное поле.';
           if (node.component === 'xf.text.slug')
             return 'Не удалось преобразовать значение в slug. Проверьте исходное поле.';
           if (node.component === 'xf.text.repeat')

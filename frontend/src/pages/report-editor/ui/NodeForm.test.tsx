@@ -946,8 +946,8 @@ it('@D11.15.4 № 037 · длина и заполнитель считаются
   expect(manual).toContain('future · недоступно');
 });
 
-it.each(['xf.text.reverse', 'xf.text.slug'])(
-  '@D11.15.5 @D11.15.7 № 037 · %s предлагает поля выбранной таблицы и ручной ввод',
+it.each(['xf.text.reverse', 'xf.text.slug', 'xf.text.strip_html'])(
+  '@D11.15.5 @D11.15.7 @D11.15.8 № 037 · %s предлагает поля выбранной таблицы и ручной ввод',
   (component) => {
     const values = { table: 'orders', column: 'amount' };
     const form = renderColumn(component, values);

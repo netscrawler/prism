@@ -183,6 +183,7 @@ const (
 	componentReverse   = "xf.text.reverse"
 	componentRepeat    = "xf.text.repeat"
 	componentSlug      = "xf.text.slug"
+	componentStripHTML = "xf.text.strip_html"
 	componentBase64    = "xf.text.base64"
 	componentURLParse  = "xf.url.parse"
 	componentReplace   = "xf.text.replace"
@@ -293,6 +294,7 @@ func New(
 		componentReverse:   executeColumns,
 		componentRepeat:    executeColumns,
 		componentSlug:      executeColumns,
+		componentStripHTML: executeColumns,
 		componentBase64:    executeColumns,
 		componentURLParse:  executeColumns,
 		componentReplace:   executeColumns,

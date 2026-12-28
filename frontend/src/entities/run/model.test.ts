@@ -10,6 +10,10 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  const stripHTML = { ...failed, component: 'xf.text.strip_html' };
+  expect(nodeOutcome({ ...stripHTML, code: 'string_failed' })).toBe(
+    'Не удалось удалить HTML-теги. Проверьте исходное поле.',
+  );
   const slug = { ...failed, component: 'xf.text.slug' };
   expect(nodeOutcome({ ...slug, code: 'string_failed' })).toBe(
     'Не удалось преобразовать значение в slug. Проверьте исходное поле.',
@@ -64,6 +68,7 @@ test('Причина отказа и действие не зависят от �
     padding,
     repeat,
     slug,
+    stripHTML,
     similarity,
     url,
     hash,

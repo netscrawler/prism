@@ -51,11 +51,12 @@ func (c Config) Validate() error {
 // Session хранит таблицы одного запуска на одном соединении DuckDB.
 // Методы сессии вызываются последовательно.
 type Session struct {
-	db            *sql.DB
-	conn          *sql.Conn
-	registered    map[string]bool
-	roundingReady bool
-	expressionID  int
+	db             *sql.DB
+	conn           *sql.Conn
+	registered     map[string]bool
+	roundingReady  bool
+	stripHTMLReady bool
+	expressionID   int
 }
 
 // NewSession открывает DuckDB в памяти и размещает временные файлы в workdir/duck.

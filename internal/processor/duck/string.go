@@ -80,14 +80,23 @@ func (s *Session) TransformString(
 		args []driver.NamedValue
 	)
 
-	if rule.Operation == "xf.text.base64" {
+	switch rule.Operation {
+	case "xf.text.strip_html":
+		if err := s.enableStripHTML(); err != nil {
+			return nil, err
+		}
+
+		expr = "prism_strip_html(" + field + "::VARCHAR)"
+
+	case "xf.text.base64":
 		var err error
 
 		expr, err = s.base64SQL(ctx, source, field, rule.Mode)
 		if err != nil {
 			return nil, err
 		}
-	} else {
+
+	default:
 		expr, args = rule.expression(field)
 	}
 

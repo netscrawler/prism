@@ -779,3 +779,58 @@ func TestTextSlug(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// @D11.15.8 № 037.
+func TestTextStripHTML(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "src", `SELECT * FROM (VALUES
+ ('<p>А &amp; Б</p><p>В<br>Г</p>'),
+ ('<script>x()</script><style>b{}</style>'),
+ ('<b title="a > b">2 < 3 > 1</b><!--x-->'),
+ ('&lt;b&gt; &#65; &amp;lt;'),
+ ('<p>А<b>Б</b></p><div>В<br><br>Г  <br>Д</div>'),
+ ('  А&nbsp;<br/>Б<br>&#8195;В '),
+ ('<table><tr><th>А</th><td>Б</td></tr></table>'),
+ (E'X\r\n<br>Y'),
+ ('A<SCRIPT/>if (x < 2) {}</SCRIPT>B<style>hidden'),
+ ('<b></b>'), (''), (NULL)) t(note)`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.text.strip_html", Column: "note"}
+	out, err := s.TransformString(ctx, "plain", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{
+		{"А & Б В Г"},
+		{""},
+		{"2 < 3 > 1"},
+		{"<b> A &lt;"},
+		{"АБ В Г  Д"},
+		{"  А\u00a0Б\u2003В "},
+		{"А Б"},
+		{"X\r\nY"},
+		{"AB"},
+		{""},
+		{""},
+		{nil},
+	}, out.Rows)
+
+	_, err = s.Materialize(ctx, "num", "SELECT 120 AS note")
+	require.NoError(t, err)
+
+	out, err = s.TransformString(ctx, "numeric", "num", rule)
+	require.NoError(t, err)
+	require.Equal(t, "120", out.Rows[0][0])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

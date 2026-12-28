@@ -198,6 +198,11 @@ func TestFieldListFailures(t *testing.T) {
 		{input, "xf.text.slug", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{input, "xf.text.slug", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.slug", `{"table":"orders","column":"id"}`, "duplicate_field"},
+		{input, "xf.text.strip_html", `{"table":"orders","column":"id","output_column":"sensitive\u0000"}`, "string_failed"},
+		{input, "xf.text.strip_html", `{"table":"Orders","column":"id"}`, "table_not_found"},
+		{input, "xf.text.strip_html", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{input, "xf.text.strip_html", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.strip_html", `{"table":"orders","column":"id"}`, "duplicate_field"},
 		{input, "xf.text.reverse", `{"table":"orders","column":"id","output_column":"sensitive\u0000"}`, "string_failed"},
 		{input, "xf.text.reverse", `{"table":"Orders","column":"id"}`, "table_not_found"},
 		{input, "xf.text.reverse", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -533,9 +538,10 @@ func TestStringSample(t *testing.T) {
 	require.Equal(t, [][]any{{int64(2)}}, preview.Tables[1].Rows)
 
 	for component, want := range map[string]string{
-		"xf.text.repeat":  "я🌐я🌐",
-		"xf.text.reverse": "🌐я",
-		"xf.text.slug":    "ya",
+		"xf.text.repeat":     "я🌐я🌐",
+		"xf.text.reverse":    "🌐я",
+		"xf.text.slug":       "ya",
+		"xf.text.strip_html": "я🌐",
 	} {
 		snap.DSL.Nodes[1].Component = component
 		preview, err = r.Preview(t.Context(), snap, "fields")
@@ -664,7 +670,7 @@ func TestStringEmpty(t *testing.T) {
 			Columns: []table.Column{{Name: "tag", Type: table.Integer}},
 		},
 	)
-	for _, component := range []string{"xf.format", "xf.concat", "xf.trim", "xf.text.reverse", "xf.text.repeat", "xf.text.slug", "xf.case", "xf.length", "xf.substring"} {
+	for _, component := range []string{"xf.format", "xf.concat", "xf.trim", "xf.text.reverse", "xf.text.repeat", "xf.text.slug", "xf.text.strip_html", "xf.case", "xf.length", "xf.substring"} {
 		snap := fieldSnapshot(component, `{"table":"orders","column":"tag"}`)
 		run, err := r.Run(t.Context(), snap)
 		require.NoError(t, err)
@@ -1430,8 +1436,8 @@ func TestNumericPadding(t *testing.T) {
 	)
 }
 
-// № 037 @D11.15.5 @D11.15.6 @D11.15.7.
-func TestTextReverseRepeatAndSlug(t *testing.T) {
+// № 037 @D11.15.5 @D11.15.6 @D11.15.7 @D11.15.8.
+func TestTextFieldTransforms(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -1442,6 +1448,7 @@ func TestTextReverseRepeatAndSlug(t *testing.T) {
 	}
 
 	const (
+		strip   = "(1,'<p>А &amp; Б</p><p>В<br>Г</p>'),(2,'<script>x()</script><style>b{}</style>'),(3,'2 < 3 > 1'),(4,NULL)"
 		slug    = "(1,'Щука и ёж!'),(2,'Отчёт за 2026'),(3,'!!!'),(4,NULL)"
 		reverse = "(1,' яА'),(2,'яé👩‍💻👍🏽'),(3,''),(4,NULL)"
 		repeat  = "(1,' я🌐'),(2,''),(3,NULL)"
@@ -1452,6 +1459,15 @@ func TestTextReverseRepeatAndSlug(t *testing.T) {
 		columns                    []table.Column
 		rows                       [][]any
 	}{
+		{"xf.text.strip_html", strip, "", columns, [][]any{
+			{int64(1), "А & Б В Г"}, {int64(2), ""}, {int64(3), "2 < 3 > 1"}, {int64(4), nil},
+		}},
+		{"xf.text.strip_html", strip, `,"output_column":"plain"`, append(columns, table.Column{Name: "plain", Type: table.String}), [][]any{
+			{int64(1), "<p>А &amp; Б</p><p>В<br>Г</p>", "А & Б В Г"},
+			{int64(2), "<script>x()</script><style>b{}</style>", ""},
+			{int64(3), "2 < 3 > 1", "2 < 3 > 1"},
+			{int64(4), nil, nil},
+		}},
 		{"xf.text.slug", slug, "", columns, [][]any{
 			{int64(1), "shchuka-i-ezh"}, {int64(2), "otchet-za-2026"}, {int64(3), ""}, {int64(4), nil},
 		}},
@@ -1513,6 +1529,7 @@ func TestTextReverseRepeatAndSlug(t *testing.T) {
 	}{
 		{"xf.text.reverse", "", "120", "021"},
 		{"xf.text.slug", "", "120", "120"},
+		{"xf.text.strip_html", "", "120", "120"},
 		{"xf.text.repeat", `,"count":3`, "42", "424242"},
 	} {
 		snap := fieldSnapshot(

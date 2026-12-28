@@ -71,6 +71,7 @@ export const stringOperations = new Set([
   'xf.text.reverse',
   'xf.text.repeat',
   'xf.text.slug',
+  'xf.text.strip_html',
   'xf.hash',
   'xf.format',
   'xf.concat',

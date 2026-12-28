@@ -365,6 +365,7 @@ func projectRun(
 		"xf.text.padding":    "Text padding failed",
 		"xf.text.reverse":    "Text reversal failed",
 		"xf.text.slug":       "Slug conversion failed",
+		"xf.text.strip_html": "HTML tag removal failed",
 		"xf.text.repeat":     "Text repetition failed",
 		"xf.text.base64":     "Base64 conversion failed",
 		"xf.text.similarity": "Text similarity failed",

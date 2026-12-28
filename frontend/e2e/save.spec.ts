@@ -2675,6 +2675,12 @@ test('@D11.15.4 № 037 дополнение строки, проба и пов�
 for (const [title, operationID, input, expectedText] of [
   ['@D11.15.5 № 037 разворот строки', 'reverse', 'я👩‍💻', '👩‍💻я'],
   ['@D11.15.7 № 037 преобразование в slug', 'slug', 'Отчёт за 2026', 'otchet-za-2026'],
+  [
+    '@D11.15.8 № 037 удаление HTML-тегов',
+    'strip_html',
+    '<p>А &amp; Б</p><p>В<br>Г</p>',
+    'А & Б В Г',
+  ],
 ] as const) {
   test(`${title}, замена поля и повторное открытие`, async ({ page }) => {
     const operation = {
