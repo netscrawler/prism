@@ -57,6 +57,15 @@ export const windowOperations: Record<string, string> = {
 
 export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
 
+export const stringOperations = new Set([
+  'xf.split',
+  'xf.concat',
+  'xf.trim',
+  'xf.case',
+  'xf.length',
+  'xf.substring',
+]);
+
 export const fieldLists = new Set([
   ...joins,
   'xf.map',
@@ -83,7 +92,7 @@ export const fieldLists = new Set([
   ...orderedFills,
   ...windowAggregates,
   ...Object.keys(windowOperations),
-  'xf.split',
+  ...stringOperations,
   'xf.sessionize',
   'xf.approx.quantile',
   'xf.fill_constant',
@@ -150,7 +159,7 @@ export function unsupported(
       (defs ||
         path.startsWith('history/') ||
         path === 'live/cache_ttl_minutes' ||
-        /\/properties\/(count|seed|buckets|offset)$/.test(path))
+        /\/properties\/(count|seed|buckets|offset|start|length)$/.test(path))
     )
       return;
     const types = Array.isArray(schema.type) ? schema.type : [schema.type ?? 'string'];

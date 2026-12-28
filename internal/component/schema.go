@@ -47,6 +47,8 @@ const (
 	schemaObject  = "object"
 	requiredKey   = "required"
 	schemaEnum    = "enum"
+	schemaMinimum = "minimum"
+	schemaMaximum = "maximum"
 )
 
 func object(properties map[string]any, required ...string) map[string]any {
@@ -260,8 +262,8 @@ func sortSchema() map[string]any {
 func rowInteger(initial int) map[string]any {
 	return map[string]any{
 		schemaType:    "integer",
-		"minimum":     0,
-		"maximum":     math.MaxInt32,
+		schemaMinimum: 0,
+		schemaMaximum: math.MaxInt32,
 		schemaDefault: initial,
 	}
 }
@@ -277,7 +279,7 @@ func sliceSchema() map[string]any {
 func rankFilterSchema() map[string]any {
 	count := rowInteger(10)
 
-	count["minimum"] = 1
+	count[schemaMinimum] = 1
 
 	return object(map[string]any{
 		tableKey:   nonEmptyString(),
@@ -391,27 +393,58 @@ func windowSchema(name string) map[string]any {
 
 		offset := rowInteger(1)
 
-		offset["maximum"] = 100000
+		offset[schemaMaximum] = 100000
 		add("offset", offset)
 
 	case "xf.ntile":
 		buckets := rowInteger(4)
 
-		buckets["minimum"] = 1
-		buckets["maximum"] = 100000
+		buckets[schemaMinimum] = 1
+		buckets[schemaMaximum] = 100000
 		add("buckets", buckets)
 	}
 
 	return object(props, required...)
 }
 
-func splitSchema() map[string]any {
-	return object(map[string]any{
+func stringTransformSchema(name string) map[string]any {
+	props := map[string]any{
 		tableKey:     nonEmptyString(),
 		columnKey:    nonEmptyString(),
-		"separator":  map[string]any{schemaType: schemaString},
 		outputColKey: nonEmptyString(),
-	}, tableKey, columnKey)
+	}
+	switch name {
+	case "xf.split":
+		props["separator"] = map[string]any{schemaType: schemaString}
+	case "xf.concat":
+		props["suffix"] = map[string]any{schemaType: schemaString}
+	case "xf.case":
+		props["mode"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    []string{"upper", "lower", "title"},
+			schemaDefault: "upper",
+		}
+
+	case "xf.length":
+		props["unit"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    []string{"characters", "bytes"},
+			schemaDefault: "characters",
+		}
+
+	case "xf.substring":
+		start := rowInteger(1)
+
+		start[schemaMinimum] = 1
+		props["start"] = start
+		props["length"] = map[string]any{
+			schemaType:    "integer",
+			schemaMinimum: -math.MaxInt32,
+			schemaMaximum: math.MaxInt32,
+		}
+	}
+
+	return object(props, tableKey, columnKey)
 }
 
 func sessionizeSchema() map[string]any {
@@ -448,8 +481,8 @@ func approxQuantileSchema() map[string]any {
 		groupByKey:   uniqueFields(),
 		"quantile": map[string]any{
 			schemaType:    "number",
-			"minimum":     0,
-			"maximum":     1,
+			schemaMinimum: 0,
+			schemaMaximum: 1,
 			schemaDefault: 0.5,
 		},
 	}, tableKey, columnKey, "quantile", outputColKey)

@@ -358,15 +358,24 @@ var definitions = map[string]Def{
 		"xf.last", "Последнее значение",
 		"Берёт значение поля из последней строки группы.",
 	),
-	"xf.split": {
-		Name:        "xf.split",
-		Kind:        Transform,
-		Title:       "Разбить в список",
-		Description: "Делит значение поля по разделителю или по символам и возвращает список частей.",
-		Schema:      splitSchema,
-		Inputs:      InputRule{Min: 1, Max: 1},
-		Outputs:     1,
-	},
+	"xf.split": stringTransform(
+		"xf.split",
+		"Разбить в список",
+		"Делит значение поля по разделителю или по символам и возвращает список частей.",
+	),
+	"xf.concat": stringTransform(
+		"xf.concat",
+		"Добавить суффикс",
+		"Дописывает текст в конец значения. Для NULL возвращает только суффикс.",
+	),
+	"xf.trim": stringTransform("xf.trim", "Убрать пробелы по краям",
+		"Удаляет пробелы в начале и конце строки."),
+	"xf.case": stringTransform("xf.case", "Изменить регистр",
+		"Меняет регистр текста или начинает каждое слово с заглавной буквы."),
+	"xf.length": stringTransform("xf.length", "Длина строки",
+		"Считает символы или байты UTF-8."),
+	"xf.substring": stringTransform("xf.substring", "Подстрока",
+		"Извлекает часть строки по начальной позиции и длине в символах."),
 	"xf.sessionize": {
 		Name:        "xf.sessionize",
 		Kind:        Transform,
@@ -525,6 +534,18 @@ func window(name, title, description string) Def {
 		Title:       title,
 		Description: description,
 		Schema:      func() map[string]any { return windowSchema(name) },
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	}
+}
+
+func stringTransform(name, title, description string) Def {
+	return Def{
+		Name:        name,
+		Kind:        Transform,
+		Title:       title,
+		Description: description,
+		Schema:      func() map[string]any { return stringTransformSchema(name) },
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	}

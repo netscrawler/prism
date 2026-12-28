@@ -403,3 +403,21 @@ it('@D11.13.1 № 037 · ошибка разделителя ведёт к по�
     { path, label: 'Узел parts · Разделитель' },
   ]);
 });
+
+it('@D11.13.2 № 037 · ошибки указывают на параметры строковых операций', () => {
+  const nodes = ['concat', 'case', 'length', 'substring'].map((id) => ({
+    id,
+    component: 'xf.' + id,
+  }));
+  const fields = ['suffix', 'mode', 'unit', 'start', 'length'].map((key, i) => ({
+    path: '/dsl/nodes/' + Math.min(i, 3) + '/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(JSON.stringify({ nodes }), fields)).toMatchObject([
+    { label: 'Узел concat · Суффикс' },
+    { label: 'Узел case · Регистр' },
+    { label: 'Узел length · Единица длины' },
+    { label: 'Узел substring · Начальная позиция' },
+    { label: 'Узел substring · Длина' },
+  ]);
+});

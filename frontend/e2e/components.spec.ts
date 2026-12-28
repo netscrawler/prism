@@ -62,6 +62,11 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.lead': { ...edge, offset: 1 },
   'xf.lag': { ...edge, offset: 0 },
   'xf.split': { table: 'orders', column: 'tags', separator: '|', output_column: 'parts' },
+  'xf.concat': { table: 'orders', column: 'tags', suffix: ' ! ' },
+  'xf.trim': { table: 'orders', column: 'tags' },
+  'xf.case': { table: 'orders', column: 'tags', mode: 'title' },
+  'xf.length': { table: 'orders', column: 'tags', unit: 'bytes' },
+  'xf.substring': { table: 'orders', column: 'tags', start: 5, length: -2 },
   'xf.sessionize': { table: 'orders', time_column: 'ts', gap: 30 },
   'xf.aggwin': aggregate,
   'xf.approx.quantile': {
@@ -218,7 +223,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -296,6 +301,11 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 № 037 создание из ка
       'xf.lead': [...windowFields, 'Поле', 'Смещение'],
       'xf.lag': [...windowFields, 'Поле', 'Смещение'],
       'xf.split': ['Входная таблица', 'Поле', 'Разделитель', 'Имя результата'],
+      'xf.concat': [...aggregateFields, 'Суффикс'],
+      'xf.trim': aggregateFields,
+      'xf.case': aggregateFields,
+      'xf.length': aggregateFields,
+      'xf.substring': [...aggregateFields, 'Начальная позиция', 'Длина'],
       'xf.sessionize': [
         'Входная таблица',
         'Время события',
@@ -362,6 +372,14 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 № 037 создание из ка
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.case')
+      await expect(form.getByRole('combobox', { name: 'Регистр', exact: true })).toHaveValue(
+        'upper',
+      );
+    if (component.name === 'xf.length')
+      await expect(form.getByRole('combobox', { name: 'Единица длины', exact: true })).toHaveValue(
+        'characters',
+      );
     if (component.name === 'xf.sessionize') {
       await expect(field('Порог паузы')).toHaveValue('30');
       await expect(

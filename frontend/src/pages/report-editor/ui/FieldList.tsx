@@ -11,6 +11,7 @@ import {
   joins,
   orderedFills,
   setOperations,
+  stringOperations,
   subtotals,
   windowAggregates,
   windowOperations,
@@ -100,7 +101,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
   if (windowAggregates.has(component)) Fields = WindowAggregate;
   if (Object.hasOwn(windowOperations, component)) Fields = WindowOperation;
-  if (component === 'xf.split') Fields = Split;
+  if (stringOperations.has(component)) Fields = StringOperation;
   if (component === 'xf.sessionize') Fields = Sessionize;
   if (component === 'xf.approx.quantile') Fields = ApproxQuantile;
   if (component === 'xf.rank.filter') Fields = RankFilter;
@@ -344,26 +345,97 @@ function SourceColumn({ columns, properties, onChange }: ListProps) {
   );
 }
 
-function Split(props: ListProps) {
-  const { properties, onChange } = props;
-  const separatorHint = useId();
+function StringOperation(props: ListProps & { component: string }) {
+  const { component, properties, onChange } = props;
+  const hint = useId();
   const outputHint = useId();
+  const split = component === 'xf.split';
+  const literal = split ? 'separator' : 'suffix';
+  function choice(key: string, label: string, options: Record<string, string>) {
+    const current = String(properties[key] ?? Object.keys(options)[0]);
+    return (
+      <label>
+        {label}
+        <select
+          name={'/properties/' + key}
+          value={current}
+          onChange={(e) => onChange(key, e.target.value)}
+        >
+          {!Object.hasOwn(options, current) && (
+            <option disabled value={current}>
+              {current} · недоступно
+            </option>
+          )}
+          {Object.entries(options).map(([value, title]) => (
+            <option key={value} value={value}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   return (
     <>
       <SourceColumn {...props} />
-      <label>
-        Разделитель
-        <textarea
-          name="/properties/separator"
-          rows={1}
-          aria-describedby={separatorHint}
-          value={String(properties.separator ?? '')}
-          onChange={(e) => onChange('separator', e.target.value)}
-        />
-      </label>
-      <p className={styles.help} id={separatorHint}>
-        Пробелы и переносы строк учитываются. Оставьте пустым, чтобы разбить по символам.
-      </p>
+      {(split || component === 'xf.concat') && (
+        <>
+          <label>
+            {split ? 'Разделитель' : 'Суффикс'}
+            <textarea
+              name={'/properties/' + literal}
+              rows={1}
+              aria-describedby={hint}
+              value={String(properties[literal] ?? '')}
+              onChange={(e) => onChange(literal, e.target.value)}
+            />
+          </label>
+          <p className={styles.help} id={hint}>
+            Пробелы и переносы строк учитываются.{' '}
+            {split
+              ? 'Оставьте пустым, чтобы разбить по символам.'
+              : 'Для NULL получится только суффикс.'}
+          </p>
+        </>
+      )}
+      {component === 'xf.case' &&
+        choice('mode', 'Регистр', {
+          upper: 'Верхний',
+          lower: 'Нижний',
+          title: 'Каждое слово с заглавной буквы',
+        })}
+      {component === 'xf.length' &&
+        choice('unit', 'Единица длины', {
+          characters: 'Символы',
+          bytes: 'Байты UTF-8',
+        })}
+      {component === 'xf.substring' && (
+        <>
+          <div className={styles.keyPair}>
+            {['start', 'length'].map((key) => (
+              <label key={key}>
+                {key === 'start' ? 'Начальная позиция' : 'Длина'}
+                <input
+                  name={'/properties/' + key}
+                  type="number"
+                  min={key === 'start' ? 1 : -2147483647}
+                  max={2147483647}
+                  aria-describedby={hint}
+                  placeholder={key === 'start' ? '1' : 'До конца'}
+                  value={String(properties[key] ?? '')}
+                  onChange={(e) =>
+                    onChange(key, e.target.value === '' ? undefined : e.target.valueAsNumber)
+                  }
+                />
+              </label>
+            ))}
+          </div>
+          <p className={styles.help} id={hint}>
+            Символы считаются с 1. Без длины берётся остаток строки, при нуле — пустая строка.
+            Отрицательная длина выбирает символы перед начальной позицией.
+          </p>
+        </>
+      )}
       <label>
         Имя результата
         <input
@@ -374,7 +446,8 @@ function Split(props: ListProps) {
         />
       </label>
       <p className={styles.help} id={outputHint}>
-        Список попадёт в одно новое поле. Без имени он заменит выбранное поле в результате.
+        {split ? 'Список' : 'Результат'} попадёт в новое поле справа. Без имени он заменит выбранное
+        поле.
       </p>
     </>
   );

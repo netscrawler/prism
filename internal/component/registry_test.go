@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 59)
+	require.Len(t, definitions, 64)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1016,4 +1016,37 @@ func TestSplit(t *testing.T) {
 
 	props["extra"] = true
 	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.13.2.
+func TestStringTransforms(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name    string
+		options map[string]any
+	}{
+		{"xf.concat", map[string]any{"suffix": "  "}},
+		{"xf.trim", nil},
+		{"xf.case", map[string]any{"mode": "title"}},
+		{"xf.length", map[string]any{"unit": "bytes"}},
+		{"xf.substring", map[string]any{"start": 2147483647, "length": -2147483647}},
+	} {
+		def, ok := component.Lookup(tc.name)
+		require.True(t, ok, tc.name)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		props := map[string]any{"table": "orders", "column": "tags"}
+		require.NoError(t, schema.Validate(props))
+		maps.Copy(props, tc.options)
+
+		props["output_column"] = "result"
+		require.NoError(t, schema.Validate(props))
+
+		props["extra"] = true
+		require.Error(t, schema.Validate(props))
+	}
 }

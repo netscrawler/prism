@@ -75,6 +75,10 @@ const labels: Record<string, string> = {
   column: 'Поле',
   func: 'Функция',
   separator: 'Разделитель',
+  suffix: 'Суффикс',
+  unit: 'Единица длины',
+  start: 'Начальная позиция',
+  length: 'Длина',
   time_column: 'Время события',
   gap: 'Порог паузы',
   gap_unit: 'Единица времени',
@@ -246,6 +250,8 @@ export function fieldLabel(
   }
   if (path.endsWith('/properties/conditions')) return object + ' · Условия';
   if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
+  if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.case')
+    return object + ' · Регистр';
   if (path.endsWith('/properties/mode'))
     return (
       object + (nodes?.[i]?.component === 'xf.surrogatekey' ? ' · Тип ключа' : ' · Оставить строки')

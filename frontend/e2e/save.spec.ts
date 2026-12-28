@@ -2016,3 +2016,47 @@ test('@D11.13.1 № 037 · пробелы в разделителе и заме�
   await expect(separator).toHaveValue('  ');
   await expect(result).toHaveValue('');
 });
+
+test('@D11.13.2 № 037 · подстрока отличает ноль от пропущенной длины в пробе и после открытия', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'part',
+    component: 'xf.substring',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', output_column: 'part_id' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const start = field(page, 'Начальная позиция');
+  const length = field(page, 'Длина');
+  await start.fill('2');
+  await start.press('Tab');
+  await expect(length).toBeFocused();
+  await length.fill('0');
+  await field(page, 'Имя результата').clear();
+  const expected = {
+    ...operation,
+    properties: { table: 'raw', column: 'id', start: 2, length: 0 },
+  };
+  await mock(page, {
+    tables: [
+      { name: 'orders', columns: [{ name: 'id', type: 'string' }], rows: [['']], row_count: 1 },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(start).toHaveValue('2');
+  await expect(length).toHaveValue('0');
+  await length.clear();
+  await save(page);
+  await expect(page.getByText('Версия 3 · Ревизия 3')).toBeVisible();
+  expect(saved()).toEqual({ ...operation, properties: { table: 'raw', column: 'id', start: 2 } });
+  await selectOperation();
+  await expect(length).toHaveValue('');
+});

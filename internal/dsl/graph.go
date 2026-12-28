@@ -374,13 +374,14 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
-		"xf.split",
+		"xf.split", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count":
 		var props struct {
 			Table         string              `json:"table"`
 			Column        string              `json:"column"`
+			Suffix        string              `json:"suffix"`
 			Separator     string              `json:"separator"`
 			TimeColumn    string              `json:"time_column"`
 			SessionColumn string              `json:"session_column"`
@@ -397,9 +398,24 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
 
-		if node.Component == "xf.split" {
+		switch node.Component {
+		case "xf.split",
+			"xf.concat",
+			"xf.trim",
+			"xf.case",
+			"xf.length",
+			"xf.substring":
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
+
+			if strings.ContainsRune(props.Suffix, 0) {
+				g.issues = addIssue(
+					g.issues,
+					fieldsPath.AppendToken("suffix"),
+					"invalid_schema",
+					"В суффиксе недопустим нулевой символ.",
+				)
+			}
 
 			if strings.ContainsRune(props.Separator, 0) {
 				g.issues = addIssue(
@@ -409,9 +425,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 					"В разделителе недопустим нулевой символ.",
 				)
 			}
-		}
 
-		if node.Component == "xf.sessionize" {
+		case "xf.sessionize":
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
 			g.checkFieldName(
 				fieldsPath.AppendToken("time_column"),

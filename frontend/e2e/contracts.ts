@@ -75,6 +75,11 @@ const fill = {
   order_by: { ...orderBy, minItems: 1 },
   group_by: names,
 };
+const textField = {
+  table: fieldList.table,
+  column: fieldList.table,
+  output_column: fieldList.table,
+};
 const position = {
   table: fill.table,
   order_by: fill.order_by,
@@ -222,11 +227,15 @@ const properties: Record<string, object> = {
   'xf.last': edge,
   'xf.lead': neighbour,
   'xf.lag': neighbour,
-  'xf.split': {
-    table: fieldList.table,
-    column: fieldList.table,
-    separator: string,
-    output_column: fieldList.table,
+  'xf.split': { ...textField, separator: string },
+  'xf.concat': { ...textField, suffix: string },
+  'xf.trim': textField,
+  'xf.case': { ...textField, mode: { enum: ['upper', 'lower', 'title'], default: 'upper' } },
+  'xf.length': { ...textField, unit: { enum: ['characters', 'bytes'], default: 'characters' } },
+  'xf.substring': {
+    ...textField,
+    start: { type: 'integer', minimum: 1, maximum: 2147483647, default: 1 },
+    length: { type: 'integer', minimum: -2147483647, maximum: 2147483647 },
   },
   'xf.sessionize': {
     table: fieldList.table,
@@ -529,7 +538,16 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                     'order_by',
                     'group_by',
                     'seed',
-                    ...(name === 'xf.split' ? ['separator', 'output_column'] : []),
+                    ...([
+                      'xf.split',
+                      'xf.concat',
+                      'xf.trim',
+                      'xf.case',
+                      'xf.length',
+                      'xf.substring',
+                    ].includes(name)
+                      ? ['separator', 'suffix', 'unit', 'start', 'length', 'output_column']
+                      : []),
                     'gap_unit',
                     'session_column',
                     'emit_seq',

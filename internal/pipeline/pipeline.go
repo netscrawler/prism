@@ -175,6 +175,11 @@ const (
 	componentFirst     = "xf.first"
 	componentLast      = "xf.last"
 	componentSplit     = "xf.split"
+	componentConcat    = "xf.concat"
+	componentTrim      = "xf.trim"
+	componentCase      = "xf.case"
+	componentLength    = "xf.length"
+	componentSubstring = "xf.substring"
 	componentSessions  = "xf.sessionize"
 	componentCount     = "xf.count"
 	componentJoin      = "xf.join"
@@ -266,6 +271,11 @@ func New(
 		componentLast:      executeColumns,
 		componentSessions:  executeColumns,
 		componentSplit:     executeColumns,
+		componentConcat:    executeColumns,
+		componentTrim:      executeColumns,
+		componentCase:      executeColumns,
+		componentLength:    executeColumns,
+		componentSubstring: executeColumns,
 		componentCount:     executeColumns,
 		componentJoin:      executeJoin,
 		componentCrossJoin: executeJoin,

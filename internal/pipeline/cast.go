@@ -16,14 +16,34 @@ type columnProperties struct {
 	duck.AddColumnRule
 	duck.FilterRule
 
-	Separator    string          `json:"separator"`
-	OutputColumn string          `json:"output_column"`
-	Fields       []string        `json:"fields"`
-	Casts        []duck.CastRule `json:"casts"`
+	text   duck.StringRule
+	Fields []string        `json:"fields"`
+	Casts  []duck.CastRule `json:"casts"`
+}
+
+func (props *columnProperties) decode(node dsl.Node) error {
+	switch node.Component {
+	case componentSplit,
+		componentConcat,
+		componentTrim,
+		componentCase,
+		componentLength,
+		componentSubstring:
+		props.text.Operation = node.Component
+
+		err := json.Unmarshal(node.Properties, &props.text)
+
+		props.Table = props.text.Table
+
+		return err
+
+	default:
+		return json.Unmarshal(node.Properties, props)
+	}
 }
 
 // changedColumns отмечает заменённые поля, чтобы остальные сохранить без потери точности.
-func (props columnProperties) changedColumns(
+func (props *columnProperties) changedColumns(
 	node dsl.Node,
 	positions map[string]int,
 	lookup func(string) (int, bool),
@@ -51,8 +71,8 @@ func (props columnProperties) changedColumns(
 		props.Casts[j].OnError = cmp.Or(rule.OnError, props.OnError, "null")
 	}
 
-	if node.Component == componentSplit {
-		index, ok := lookup(props.Column)
+	if props.text.Operation != "" {
+		index, ok := lookup(props.text.Column)
 
 		if !ok {
 			return fail(
@@ -61,9 +81,9 @@ func (props columnProperties) changedColumns(
 			)
 		}
 
-		if props.OutputColumn == "" {
+		if props.text.OutputColumn == "" {
 			selected[index] = true
-		} else if _, exists := positions[duck.IdentifierKey(props.OutputColumn)]; exists {
+		} else if _, exists := positions[duck.IdentifierKey(props.text.OutputColumn)]; exists {
 			return fail("duplicate_field", "Имя нового поля уже занято.")
 		}
 	}
@@ -88,7 +108,7 @@ func executeColumns(
 
 	var props columnProperties
 
-	err := json.Unmarshal(node.Properties, &props)
+	err := props.decode(node)
 	casting := node.Component == componentCast
 
 	if err != nil || (casting && len(props.Casts) == 0) {
@@ -154,9 +174,12 @@ func executeColumns(
 	code := "cast_failed"
 	message := "Не удалось изменить типы полей. Проверьте значения и настройки."
 
-	if node.Component == componentSplit {
+	switch {
+	case node.Component == componentSplit:
 		code, message = "split_failed", "Не удалось разбить значение в список. Проверьте поле и разделитель."
-	} else if !casting {
+	case props.text.Operation != "":
+		code, message = "string_failed", "Не удалось преобразовать строку. Проверьте поле и настройки."
+	case !casting:
 		code = "expression_failed"
 		message = "Не удалось добавить поле. Проверьте значения и настройки."
 
@@ -218,18 +241,16 @@ func executeColumns(
 
 	var output *table.Table
 
-	switch node.Component {
-	case componentSplit:
-		output, err = r.session.Split(
+	switch {
+	case props.text.Operation != "":
+		output, err = r.session.TransformString(
 			ctx,
 			physicalName(i),
 			source,
-			props.Column,
-			props.Separator,
-			props.OutputColumn,
+			props.text,
 		)
 
-	case componentSurrogate:
+	case node.Component == componentSurrogate:
 		output, err = r.session.SurrogateKey(
 			ctx,
 			physicalName(i),
@@ -240,7 +261,7 @@ func executeColumns(
 			keys,
 		)
 
-	case componentCast:
+	case casting:
 		output, err = r.session.Cast(ctx, physicalName(i), source, props.Casts)
 	default:
 		output, err = r.session.AddColumn(

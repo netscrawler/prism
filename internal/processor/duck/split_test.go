@@ -27,7 +27,13 @@ func TestSplit(t *testing.T) {
 	input, err := s.Materialize(ctx, "orders", query)
 	require.NoError(t, err)
 
-	out, err := s.Split(ctx, "added", "orders", "tags", "|", "parts")
+	rule := duck.StringRule{
+		Operation:    "xf.split",
+		Column:       "tags",
+		Separator:    "|",
+		OutputColumn: "parts",
+	}
+	out, err := s.TransformString(ctx, "added", "orders", rule)
 	require.NoError(t, err)
 	require.Equal(t, []table.Column{
 		{Name: "tags", Type: table.String},
@@ -44,12 +50,17 @@ func TestSplit(t *testing.T) {
 	_, err = s.Materialize(ctx, "empty", query+" WHERE false")
 	require.NoError(t, err)
 
-	empty, err := s.Split(ctx, "no_rows", "empty", "tags", "|", "parts")
+	empty, err := s.TransformString(ctx, "no_rows", "empty", rule)
 	require.NoError(t, err)
 	require.Empty(t, empty.Rows)
 	require.Equal(t, out.Columns, empty.Columns)
 
-	replaced, err := s.Split(ctx, "digits", "orders", "id", "", "")
+	replaced, err := s.TransformString(
+		ctx,
+		"digits",
+		"orders",
+		duck.StringRule{Operation: "xf.split", Column: "id"},
+	)
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -65,7 +76,7 @@ func TestSplit(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 
-	_, err = s.Split(cancelled, "cancelled", "orders", "tags", "|", "")
+	_, err = s.TransformString(cancelled, "cancelled", "orders", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -86,11 +97,26 @@ func TestSplitLiteral(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	out, err := s.Split(ctx, "letters", "src", `a"b`, "", "")
+	out, err := s.TransformString(
+		ctx,
+		"letters",
+		"src",
+		duck.StringRule{Operation: "xf.split", Column: `a"b`},
+	)
 	require.NoError(t, err)
 	require.Equal(t, []any{`["я","🌐"]`, "x .' y.z"}, out.Rows[0])
 
-	out, err = s.Split(ctx, "literal", "src", "words", " .' ", `p"q`)
+	out, err = s.TransformString(
+		ctx,
+		"literal",
+		"src",
+		duck.StringRule{
+			Operation:    "xf.split",
+			Column:       "words",
+			Separator:    " .' ",
+			OutputColumn: `p"q`,
+		},
+	)
 	require.NoError(t, err)
 	require.Equal(t, `p"q`, out.Columns[2].Name)
 	require.Equal(t, `["x","y.z"]`, out.Rows[0][2])

@@ -1,0 +1,110 @@
+package duck
+
+import (
+	"context"
+	"database/sql/driver"
+	"errors"
+	"math"
+	"strconv"
+
+	"prism/internal/export/table"
+)
+
+// StringRule преобразует одно поле на месте либо добавляет результат справа.
+type StringRule struct {
+	Operation    string   `json:"-"`
+	Table        string   `json:"table"`
+	Column       string   `json:"column"`
+	OutputColumn string   `json:"output_column"`
+	Separator    string   `json:"separator"`
+	Suffix       string   `json:"suffix"`
+	Mode         string   `json:"mode"`
+	Unit         string   `json:"unit"`
+	Start        *float64 `json:"start"`
+	Length       *float64 `json:"length"`
+}
+
+// TransformString сохраняет физический тип результата для следующих SQL-узлов.
+func (s *Session) TransformString(
+	ctx context.Context,
+	name, source string,
+	rule StringRule,
+) (*table.Table, error) {
+	field := quoteIdentifier(rule.Column)
+	expr, args := rule.expression(field + "::VARCHAR")
+
+	if expr == "" {
+		return nil, errors.New("duckdb: invalid string transform")
+	}
+
+	projection := "* REPLACE (" + expr + " AS " + field + ")"
+	if rule.OutputColumn != "" {
+		projection = "*, " + expr + " AS " + quoteIdentifier(rule.OutputColumn)
+	}
+
+	return s.materialize(
+		ctx,
+		name,
+		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
+		nil,
+		false,
+		args...,
+	)
+}
+
+func (rule StringRule) expression(value string) (string, []driver.NamedValue) {
+	switch rule.Operation {
+	case "xf.split":
+		return "string_split(" + value + ", ?)", []driver.NamedValue{
+			{Ordinal: 1, Value: rule.Separator},
+		}
+
+	case "xf.concat":
+		return "concat(" + value + ", ?)", []driver.NamedValue{
+			{Ordinal: 1, Value: rule.Suffix},
+		}
+
+	case "xf.trim":
+		return "trim(" + value + ")", nil
+	case "xf.case":
+		switch rule.Mode {
+		case "", "upper":
+			return "upper(" + value + ")", nil
+		case "lower":
+			return "lower(" + value + ")", nil
+		case "title":
+			return "array_to_string(list_transform(string_split(" + value + ", ' '), lambda w: upper(left(w, 1)) || lower(substring(w, 2))), ' ')", nil
+		}
+
+	case "xf.length":
+		switch rule.Unit {
+		case "", "characters":
+			return "length(" + value + ")", nil
+		case "bytes":
+			return "octet_length(encode(" + value + "))", nil
+		}
+
+	case "xf.substring":
+		start := 1
+		if rule.Start != nil {
+			if !validRowNumber(*rule.Start) || *rule.Start < 1 {
+				return "", nil
+			}
+
+			start = int(*rule.Start)
+		}
+
+		expr := "substring(" + value + ", " + strconv.Itoa(start)
+		if rule.Length != nil {
+			if !validRowNumber(math.Abs(*rule.Length)) {
+				return "", nil
+			}
+
+			expr += ", " + strconv.Itoa(int(*rule.Length))
+		}
+
+		return expr + ")", nil
+	}
+
+	return "", nil
+}

@@ -149,6 +149,12 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.concat", `{"table":"Orders","column":"id"}`, "table_not_found"},
+		{input, "xf.trim", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{input, "xf.case", `{"table":"orders","column":"id","mode":"unknown"}`, "string_failed"},
+		{input, "xf.length", `{"table":"orders","column":"id","unit":"other"}`, "string_failed"},
+		{input, "xf.substring", `{"table":"orders","column":"id","start":0}`, "string_failed"},
+		{input, "xf.substring", `{"table":"orders","column":"id","length":1.5}`, "string_failed"},
 		{input, "xf.project", `{"table":"Orders","fields":["id"]}`, "table_not_found"},
 		{&table.Table{}, "xf.sample", `{"table":"orders","count":0}`, "sample_failed"},
 		{input, "xf.fill_constant", `{"table":"Orders","column":"id","value":"x"}`, "table_not_found"},
@@ -358,5 +364,127 @@ func TestSplitEmpty(t *testing.T) {
 			require.Equal(t, "fields", failure.NodeID)
 			require.NotContains(t, err.Error(), "secret")
 		}
+	}
+}
+
+// @D11.13.2 № 037.
+func TestStringTransforms(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		component, options, typ string
+		first, second           any
+	}{
+		{"xf.concat", `,"suffix":"!"`, "VARCHAR", " я🌐  !", "!"},
+		{"xf.trim", "", "VARCHAR", "я🌐", nil},
+		{"xf.case", `,"mode":"upper"`, "VARCHAR", " Я🌐  ", nil},
+		{"xf.length", `,"unit":"characters"`, "BIGINT", int64(5), nil},
+		{"xf.length", `,"unit":"bytes"`, "BIGINT", int64(9), nil},
+		{"xf.substring", `,"start":2.0,"length":2`, "VARCHAR", "я🌐", nil},
+	} {
+		snap := fieldSnapshot(
+			tc.component,
+			`{"table":"orders","column":"tag","output_column":"result"`+tc.options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			`SELECT * FROM (VALUES (1,' я🌐  '),(2,NULL)) t(id,tag)`,
+		)
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT typeof(result), result FROM result",
+			"fields",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(
+			t,
+			[][]any{{int64(1), " я🌐  ", tc.first}, {int64(2), nil, tc.second}},
+			out.Rows,
+		)
+		require.Equal(
+			t,
+			[][]any{{tc.typ, tc.first}, {tc.typ, tc.second}},
+			run.FinalTables["next"].Rows,
+		)
+	}
+}
+
+// @D11.13.2 № 037.
+func TestStringSample(t *testing.T) {
+	t.Parallel()
+
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot("xf.length", `{"table":"orders","column":"tag"}`)
+
+	snap.SampleInputs = map[string][]byte{
+		"src": []byte(
+			`{"name":"orders","row_count":1,"columns":[{"name":"tag","type":"string"}],"rows":[["я🌐"]]}`,
+		),
+	}
+
+	preview, err := r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{int64(2)}}, preview.Tables[1].Rows)
+}
+
+// @D11.13.2 № 037.
+func TestStringEmpty(t *testing.T) {
+	t.Parallel()
+
+	r := fieldRunner(
+		t,
+		&table.Table{
+			Columns: []table.Column{{Name: "tag", Type: table.Integer}},
+		},
+	)
+	for _, component := range []string{"xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring"} {
+		snap := fieldSnapshot(component, `{"table":"orders","column":"tag"}`)
+		run, err := r.Run(t.Context(), snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Empty(t, out.Rows)
+
+		want := table.Column{Name: "tag", Type: table.String}
+		if component == "xf.length" {
+			want.Type = table.Integer
+		}
+
+		require.Equal(t, []table.Column{want}, out.Columns)
+
+		snap = fieldSnapshot(
+			component,
+			`{"table":"orders","column":"tag","output_column":"TAG"}`,
+		)
+
+		preview, err := r.Preview(t.Context(), snap, "fields")
+		require.Error(t, err)
+		require.Empty(t, preview.Tables)
+
+		run, err = r.Run(t.Context(), snap)
+
+		var failure *pipeline.NodeError
+
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "duplicate_field", failure.Code)
+		require.Empty(t, run.Nodes["fields"].Tables)
 	}
 }

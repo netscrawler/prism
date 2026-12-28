@@ -722,3 +722,28 @@ it('@D11.13.1 № 037 · разбиение сохраняет буквальн�
   expect(manual).toContain('по символам');
   expect(manual).toContain('заменит');
 });
+
+it('@D11.13.2 № 037 · строковые операции сохраняют параметры и подсказки выбранной таблицы', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const trim = renderColumn('xf.trim', values);
+  expect(trim).toContain('<option value="amount"');
+  expect(trim).toContain('заменит');
+  expect(trim).not.toContain('Разделитель');
+  const concat = renderColumn('xf.concat', { ...values, suffix: ' !\n ' });
+  expect(concat).toContain(' !\n </textarea>');
+  expect(concat).toContain('NULL');
+  expect(renderColumn('xf.case', values)).toContain('value="upper" selected=""');
+  expect(renderColumn('xf.case', { ...values, mode: 'title' })).toContain(
+    'value="title" selected=""',
+  );
+  expect(renderColumn('xf.length', values)).toContain('value="characters" selected=""');
+  expect(renderColumn('xf.length', { ...values, unit: 'bytes' })).toContain(
+    'value="bytes" selected=""',
+  );
+  expect(renderColumn('xf.length', { ...values, unit: 'unknown' })).toContain(
+    'unknown · недоступно',
+  );
+  const part = renderColumn('xf.substring', { ...values, start: 5, length: -2 });
+  expect(part).toMatch(/value="5".*value="-2"/);
+  expect(unsupported(1.5, { type: 'integer' }, 'xf.substring/properties/length')).toBeUndefined();
+});

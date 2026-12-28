@@ -562,6 +562,8 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		concat   = `{"id":"pick","component":"xf.concat","inputs":["a"],"properties":{"table":"archived","column":"tags","suffix":" "}}`
+		sub      = `{"id":"pick","component":"xf.substring","inputs":["a"],"properties":{"table":"archived","column":"tags","start":2,"length":-1}}`
 		split    = `{"id":"pick","component":"xf.split","inputs":["a"],"properties":{"table":"archived","column":"tags","separator":" ","output_column":"parts"}}`
 		sessions = `{"id":"pick","component":"xf.sessionize","inputs":["a"],"properties":{"table":"archived","time_column":"ts","gap":0.5,"gap_unit":"hours","group_by":["client"]}}`
 		lag      = `{"id":"pick","component":"xf.lag","inputs":["a"],"properties":{"table":"archived","column":"amount","offset":0,"output_column":"prev","order_by":[{"column":"day"}],"group_by":["region"]}}`
@@ -610,6 +612,19 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.13.2.
+		{lua, concat, ""},
+		{declared, sub, ""},
+		{declared, strings.Replace(sub, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(concat, "tags", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(concat, `" "`, `"x\u0000"`, 1), "suffix invalid_schema"},
+		{lua, strings.Replace(concat, "xf.concat", "xf.trim", 1), "suffix unknown_field"},
+		{lua, strings.Replace(sub, `"start":2`, `"start":0`, 1), "start invalid_schema"},
+		{lua, strings.Replace(sub, "-1", "0", 1), ""},
+		{lua, strings.Replace(sub, "-1", "0.1", 1), "length invalid_schema"},
+		{lua, strings.Replace(sub, "-1", "-2147483648", 1), "length invalid_schema"},
+		{lua, strings.NewReplacer("xf.concat", "xf.case", "suffix", "mode").Replace(concat), "mode invalid_schema"},
+		{lua, strings.NewReplacer("xf.concat", "xf.length", "suffix", "unit").Replace(concat), "unit invalid_schema"},
 		// № 037 @D11.13.1.
 		{lua, split, ""},
 		{declared, split, ""},
