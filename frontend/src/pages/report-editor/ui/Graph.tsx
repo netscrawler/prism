@@ -20,7 +20,7 @@ import { useSessionState } from '../../../entities/session';
 import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { useGraphContracts } from '../model/useGraphContracts';
-import { sourceSample } from '../model/sourceSample';
+import { branchSources } from '../model/sourceSample';
 import { graph } from '../model/graph';
 import { context, incompatible, type ReportValues } from '../model/components';
 import type { Schema } from '../model/schema';
@@ -184,15 +184,20 @@ function Workspace({
     outputs.find((n) => n.id === selection) ??
     outputs.find((n) => n.id === layoutSelection.output) ??
     outputs[0];
+  const targetId = showLayout ? (active?.id ?? '') : id;
   const nodePreview = useNodePreview(
     preview,
-    showLayout ? (active?.id ?? '') : id,
+    targetId,
     text,
     edit,
     readOnly,
-    !showLayout && node && !(model instanceof Error)
-      ? sourceSample(model.report.nodes?.[nodes.indexOf(node)], catalog, dictionaries.connections)
-      : undefined,
+    branchSources(
+      model instanceof Error ? undefined : model.report.nodes,
+      targetId,
+      catalog,
+      dictionaries.connections,
+    ),
+    showLayout,
   );
   if (model instanceof Error)
     return (

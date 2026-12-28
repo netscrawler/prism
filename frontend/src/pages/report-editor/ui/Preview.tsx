@@ -92,6 +92,7 @@ export function Preview({ preview, tables, inputs, issues }: Props) {
           {attempt && (
             <>
               Последнее выполнение · {attempt.node} · {attempt.time} · {attempt.status}
+              {result?.artifact.sampled && ' · На выборке'}
               {stale && ' · Результат устарел'}
             </>
           )}
@@ -182,9 +183,10 @@ function SampleStatus({ sample }: { sample: NonNullable<PreviewArtifact['sample'
 
 function Tables({ artifact, fields }: { artifact: PreviewArtifact; fields: boolean }) {
   if (!artifact.tables.length) return <p>Нет таблиц</p>;
-  return artifact.tables.map(({ name, columns, rows, row_count }) => (
-    <table key={name} className={styles.sample}>
+  return artifact.tables.map(({ name, columns, rows, row_count, input_node_id }) => (
+    <table key={JSON.stringify([input_node_id, name])} className={styles.sample}>
       <caption>
+        {input_node_id && 'Вход от ' + input_node_id + ' · '}
         {name} ·{' '}
         {rows.length ? 'Первые ' + rows.length + ' из ' + row_count : 'Нет строк · ' + row_count}
         {artifact.sample && <SampleStatus sample={artifact.sample} />}

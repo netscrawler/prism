@@ -2523,6 +2523,12 @@ export const testDraftRun = <ThrowOnError extends boolean = false>(options: Opti
  * источник на 5 минут в пределах 64 МиБ на процесс. При нехватке места
  * запуск завершается с sample_memory_limit. Смена режима, черновика или
  * сеанса при повторе выборки с тем же ключом возвращает 409.
+ * Для обработки на выборках передайте scope branch, sample_draft_id и
+ * sample_runs без sample. Нужна ссылка на каждый источник ветки.
+ * Ошибка формы даёт 400, неверная цель или состав источников — 422.
+ * Смена ссылки при повторе с тем же ключом даёт 409. Если выборка
+ * недоступна, запуск завершается с sample_unavailable без чтения источников. В журнале указан узел,
+ * выборку которого нужно обновить.
  *
  */
 export const previewRun = <ThrowOnError extends boolean = false>(options: Options<PreviewRunData, ThrowOnError>): RequestResult<PreviewRunResponses, PreviewRunErrors, ThrowOnError> => (options.client ?? client).post<PreviewRunResponses, PreviewRunErrors, ThrowOnError>({

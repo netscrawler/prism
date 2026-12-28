@@ -111,6 +111,7 @@ func (a *RunAdmission) acceptPreview(
 			Params:      request.Params,
 			PreviewNode: request.PreviewNode,
 			Sample:      request.Sample,
+			SampleRuns:  request.SampleRuns,
 		},
 	)
 	if err != nil {
@@ -172,7 +173,22 @@ func validateRunDSL(
 		return err
 	}
 
-	if validation.Valid && request.Sample != nil &&
+	if validation.Valid && request.SampleRuns != nil {
+		if request.Sample == nil || request.Sample.Mode != "" ||
+			request.Scope != "branch" ||
+			!sampleRunsAllowed(
+				report.Nodes,
+				request.PreviewNode,
+				request.SampleRuns,
+			) {
+			return &store.RunValidationError{Fields: []dsl.FieldError{
+				{
+					Path: "/sample_runs", Code: "invalid_sample",
+					Message: "Укажите выборки всех источников выбранной ветки.",
+				},
+			}}
+		}
+	} else if validation.Valid && request.Sample != nil &&
 		!sampleAllowed(report.Nodes, request.Sample.Mode) {
 		return &store.RunValidationError{Fields: []dsl.FieldError{
 			{
@@ -205,6 +221,29 @@ func validateRunDSL(
 	row.Name = report.Name
 
 	return nil
+}
+
+// PreviewBranch уже исключил узлы вне выбранной ветки.
+func sampleRunsAllowed(
+	nodes []dsl.Node,
+	target string,
+	runs map[string]uuid.UUID,
+) bool {
+	count := 0
+	for _, node := range nodes {
+		def, _ := component.Lookup(node.Component)
+		if def.Kind != component.Source {
+			continue
+		}
+
+		if node.ID == target || runs[node.ID] == uuid.Nil {
+			return false
+		}
+
+		count++
+	}
+
+	return count > 0 && count == len(runs)
 }
 
 // sampleAllowed получает проверенную ветку, включая проверку метода Zabbix по маске *.get.

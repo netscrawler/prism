@@ -5805,6 +5805,12 @@ paths:
         источник на 5 минут в пределах 64 МиБ на процесс. При нехватке места
         запуск завершается с sample_memory_limit. Смена режима, черновика или
         сеанса при повторе выборки с тем же ключом возвращает 409.
+        Для обработки на выборках передайте scope branch, sample_draft_id и
+        sample_runs без sample. Нужна ссылка на каждый источник ветки.
+        Ошибка формы даёт 400, неверная цель или состав источников — 422.
+        Смена ссылки при повторе с тем же ключом даёт 409. Если выборка
+        недоступна, запуск завершается с sample_unavailable без чтения источников. В журнале указан узел,
+        выборку которого нужно обновить.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -5825,6 +5831,11 @@ paths:
                 mode: {const: preview}
                 scope: {type: string, const: branch}
                 sample: {type: string, enum: [auto, manual]}
+                sample_runs:
+                  type: object
+                  minProperties: 1
+                  description: Идентификаторы узлов-источников и UUID запусков их выборок
+                  additionalProperties: {type: string, format: uuid}
                 sample_draft_id: {type: string, format: uuid, description: Идентификатор экземпляра редактора}
                 dsl:
                   $ref: "#/components/schemas/ReportInput/properties/dsl"
@@ -7481,6 +7492,7 @@ components:
       description: Результат предпросмотра узла. Доступен автору в течение часа.
       required: [tables]
       properties:
+        sampled: {type: boolean, description: Ветка рассчитана на выборках источников}
         sample:
           type: object
           description: Временная выборка источника в памяти сервера
@@ -7496,6 +7508,7 @@ components:
             required: [name, columns, row_count, rows]
             properties:
               name: {type: string}
+              input_node_id: {type: string, description: Узел прямого входа для входной таблицы при расчёте на выборках}
               columns:
                 type: array
                 items:

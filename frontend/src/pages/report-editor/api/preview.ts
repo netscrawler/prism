@@ -18,13 +18,18 @@ async function decode(file: Blob) {
   const data = (await readPrecise(await file.text()).catch(invalid)) as PreviewArtifact;
   if (
     !Array.isArray(data?.tables) ||
+    (data.sampled !== undefined && data.sampled !== true) ||
     (data.html !== undefined && typeof data.html !== 'string') ||
     (data.script_hashes !== undefined &&
       (!Array.isArray(data.script_hashes) || data.script_hashes.some((h) => typeof h !== 'string')))
   )
     invalid();
   data.tables = data.tables.filter((t) => {
-    if (typeof t?.name !== 'string') invalid();
+    if (
+      typeof t?.name !== 'string' ||
+      (t.input_node_id !== undefined && typeof t.input_node_id !== 'string')
+    )
+      invalid();
     return t.name.toLowerCase() !== '_params';
   });
   for (const t of data.tables) {
@@ -118,6 +123,10 @@ export async function readPreview(
       const detail =
         failed && run.error?.code !== 'postgres_syntax_error' ? nodeOutcome(failed) : undefined;
       throw Object.assign(new Error((failed ? failed.node_id + ' · ' : '') + (detail ?? reason)), {
+        unavailableSource:
+          run.error?.code === 'sample_unavailable' && failed?.code === 'sample_unavailable'
+            ? failed.node_id
+            : undefined,
         requestId: run.error?.request_id,
         canRetry: false,
       });

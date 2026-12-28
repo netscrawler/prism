@@ -49,11 +49,9 @@ export async function open(page: Page, extra = {}, archived = false) {
   await expect(button(page, 'JSON')).toBeVisible();
   await button(page, 'Схема').click({ timeout: 3000 });
 }
-const id = '11111111-1111-4111-8111-111111111111';
-const status = '/api/v1/runs/' + id;
-const url = status + '/artifacts/' + id;
 export async function mock(page: Page, artifact: object, node?: RunJournalNode) {
   const expires = Date.now() + 3600000;
+  const targets = new Map<string, string>();
   const failed = node?.state === 'failed';
   const requests: string[] = [];
   page.on('request', (r) => {
@@ -61,15 +59,21 @@ export async function mock(page: Page, artifact: object, node?: RunJournalNode) 
       requests.push(r.url());
   });
   await page.route('**/api/v1/runs/preview', async (r) => {
-    expect(r.request().postDataJSON()).toMatchObject({
+    const body = r.request().postDataJSON();
+    const id = body.sample ? crypto.randomUUID() : '11111111-1111-4111-8111-111111111111';
+    targets.set(id, body.node_id);
+    expect(body).toMatchObject({
       mode: 'preview',
       scope: 'branch',
       dsl: { schema_version: 2 },
     });
-    await r.fulfill({ status: 202, json: { run_id: id, status_url: status } });
+    await r.fulfill({ status: 202, json: { run_id: id, status_url: '/api/v1/runs/' + id } });
   });
-  await page.route('**' + status, (r) =>
-    r.fulfill({
+  await page.route(/\/api\/v1\/runs\/[0-9a-f-]+$/, (r) => {
+    const id = r.request().url().split('/').pop()!;
+    const target = targets.get(id);
+    if (!target) return r.fallback();
+    return r.fulfill({
       json: {
         id,
         type: 'preview',
@@ -84,17 +88,45 @@ export async function mock(page: Page, artifact: object, node?: RunJournalNode) 
           : [
               {
                 id,
-                export_node: node?.node_id ?? 'a',
+                export_node: target,
                 format: 'json',
                 name: 'preview.json',
                 size_bytes: 123,
                 expires_at: new Date(expires),
-                download_url: url,
+                download_url: '/api/v1/runs/' + id + '/artifacts/' + id,
               },
             ],
       },
-    }),
+    });
+  });
+  await page.route('**/api/v1/runs/*/artifacts/*', (r) =>
+    targets.has(r.request().url().split('/').pop()!) ? r.fulfill({ json: artifact }) : r.fallback(),
   );
-  await page.route('**' + url, (r) => r.fulfill({ json: artifact }));
   return requests;
+}
+
+export async function captureSample(page: Page, name: string) {
+  const expires_at = await page.evaluate(() => new Date(Date.now() + 300000).toISOString());
+  await page.route(
+    '**/artifacts/*',
+    (r) =>
+      r.fulfill({
+        json: {
+          tables: [
+            { name, columns: [{ name: 'amount', type: 'integer' }], rows: [], row_count: 0 },
+          ],
+          sample: { row_count: 0, truncated: false, expires_at },
+        },
+      }),
+    { times: 1 },
+  );
+  await button(page, 'Выбрать ' + name).click();
+  const sent = page.waitForResponse('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  await expect(page.getByText(/Выборка для обработки/)).toBeVisible();
+  const response = await sent;
+  return {
+    sample_draft_id: response.request().postDataJSON().sample_draft_id,
+    sample_runs: { [name]: (await response.json()).run_id },
+  };
 }

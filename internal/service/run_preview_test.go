@@ -5,6 +5,7 @@ import (
 
 	"prism/internal/dsl"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,5 +39,32 @@ func TestSourceSampleModes(t *testing.T) {
 			sampleAllowed([]dsl.Node{{Component: name}}, "manual"),
 			name,
 		)
+	}
+}
+
+// @D08 № 051/2.
+func TestSampleBranchSources(t *testing.T) {
+	nodes := []dsl.Node{
+		{ID: "first", Component: "src.http"},
+		{ID: "second", Component: "src.postgres"},
+		{
+			ID:        "target",
+			Component: "xf.sql",
+			Inputs:    []string{"first", "second"},
+		},
+	}
+	a, b := uuid.New(), uuid.New()
+	runs := map[string]uuid.UUID{"first": a, "second": b}
+	require.True(t, sampleRunsAllowed(nodes, "target", runs))
+	require.False(t, sampleRunsAllowed(nodes, "first", runs))
+
+	for _, invalid := range []map[string]uuid.UUID{
+		{},
+		{"first": a},
+		{"first": a, "second": uuid.Nil},
+		{"first": a, "target": b},
+		{"first": a, "second": b, "other": uuid.New()},
+	} {
+		require.False(t, sampleRunsAllowed(nodes, "target", invalid))
 	}
 }

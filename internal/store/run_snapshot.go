@@ -41,6 +41,7 @@ type RunSnapshots struct {
 
 // RunSnapshotOptions задаёт выбор пользователя и время расчёта периода.
 type RunSnapshotOptions struct {
+	SampleRuns       map[string]uuid.UUID
 	Sample           *runqueue.SourceSample
 	Channel          string
 	Period           *models.PeriodRequest
@@ -171,6 +172,7 @@ func (s RunSnapshots) Build(
 		ExportNodes:      make([]string, 0),
 		PreviewNode:      options.PreviewNode,
 		Sample:           options.Sample,
+		SampleRuns:       options.SampleRuns,
 		ViewNode:         options.ViewNode,
 		OptionsParam:     options.OptionsParam,
 	}
@@ -320,6 +322,20 @@ func (s RunSnapshots) ResolveFilters(
 	return period, resolved, fields
 }
 
+func connectionStamps(entries []connection.Entry) []runqueue.ConnectionStamp {
+	stamps := make([]runqueue.ConnectionStamp, len(entries))
+	for i, entry := range entries {
+		stamps[i] = runqueue.ConnectionStamp{
+			ID:       uuid.UUID(entry.ID.Bytes),
+			Revision: entry.Revision,
+			Kind:     entry.Kind,
+			Name:     entry.Name,
+		}
+	}
+
+	return stamps
+}
+
 func marshalRunSnapshot(
 	ctx context.Context,
 	q *sqlcgen.Queries,
@@ -327,11 +343,7 @@ func marshalRunSnapshot(
 	graph pipeline.Snapshot,
 ) ([]byte, error) {
 	snapshot.Scripts = graph.Scripts
-	snapshot.Connections = make(
-		[]runqueue.ConnectionStamp,
-		0,
-		len(graph.Connections),
-	)
+	snapshot.Connections = connectionStamps(graph.Connections)
 	snapshot.Secrets = make(
 		map[string]runqueue.DependencyStamp,
 		len(graph.SecretNames),
@@ -341,16 +353,6 @@ func marshalRunSnapshot(
 		if err := checkRunSource(ctx, q, entry.ID); err != nil {
 			return nil, err
 		}
-
-		snapshot.Connections = append(
-			snapshot.Connections,
-			runqueue.ConnectionStamp{
-				ID:       uuid.UUID(entry.ID.Bytes),
-				Revision: entry.Revision,
-				Kind:     entry.Kind,
-				Name:     entry.Name,
-			},
-		)
 	}
 
 	for _, name := range graph.SecretNames {
@@ -810,12 +812,13 @@ func (s RunSnapshots) restore(
 		}
 	}
 
-	if err := bindSourceSample(
-		snapshot,
-		definition.Nodes,
-		authorID,
-	); err != nil {
-		return runqueue.PreparedRun{}, err
+	inputs, bindErr := bindSampleInputs(ctx, snapshot, graph, authorID)
+	if bindErr != nil {
+		return runqueue.PreparedRun{}, bindErr
+	}
+
+	if inputs != nil {
+		snapshot.Sample = nil
 	}
 
 	report := &models.Report{
@@ -839,7 +842,77 @@ func (s RunSnapshots) restore(
 		FileOnly:     snapshot.FileOnly,
 		PreviewNode:  snapshot.PreviewNode,
 		Sample:       snapshot.Sample,
+		SampleInputs: inputs,
 	}, nil
+}
+
+func bindSampleInputs(
+	ctx context.Context,
+	snapshot runqueue.Snapshot,
+	graph *pipeline.Snapshot,
+	authorID uuid.UUID,
+) (map[string]runqueue.SampleInput, error) {
+	if snapshot.SampleRuns == nil {
+		return nil, bindSourceSample(snapshot, graph.DSL.Nodes, authorID)
+	}
+
+	if snapshot.Sample == nil || snapshot.Sample.Mode != "" ||
+		len(snapshot.SampleRuns) == 0 ||
+		snapshot.PreviewNode == "" {
+		return nil, runqueue.ErrInvalidSnapshot
+	}
+
+	// В ключе D07 учитываются только зависимости конкретного источника.
+	provider := connection.NewStaticProvider(graph.Connections)
+	inputs := make(map[string]runqueue.SampleInput, len(snapshot.SampleRuns))
+
+	for _, node := range graph.DSL.Nodes {
+		id, ok := snapshot.SampleRuns[node.ID]
+		if !ok {
+			continue
+		}
+
+		one := pipeline.Snapshot{DSL: dsl.Report{Nodes: []dsl.Node{node}}}
+		if err := one.LoadPreviewDependencies(
+			ctx,
+			provider,
+			nil,
+			node.ID,
+		); err != nil {
+			return nil, err
+		}
+
+		scope := *snapshot.Sample
+		source := snapshot
+
+		source.PreviewNode = node.ID
+		source.Sample = &scope
+		source.Connections = connectionStamps(one.Connections)
+		source.Secrets = make(
+			map[string]runqueue.DependencyStamp,
+			len(one.SecretNames),
+		)
+
+		for _, name := range one.SecretNames {
+			source.Secrets[name] = snapshot.Secrets[name]
+		}
+
+		if err := bindSourceSample(
+			source,
+			one.DSL.Nodes,
+			authorID,
+		); err != nil {
+			return nil, err
+		}
+
+		inputs[node.ID] = runqueue.SampleInput{RunID: id, Scope: scope}
+	}
+
+	if len(inputs) != len(snapshot.SampleRuns) {
+		return nil, runqueue.ErrInvalidSnapshot
+	}
+
+	return inputs, nil
 }
 
 func bindSourceSample(

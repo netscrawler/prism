@@ -94,36 +94,7 @@ func TestPostgresPreviewRender(t *testing.T) {
 	render := func(token, payload string, status int) pipeline.PreviewResult {
 		t.Helper()
 
-		req := httptest.NewRequest(
-			http.MethodPost,
-			url+"/preview/render",
-			strings.NewReader(payload),
-		)
-		req.Header.Set(httplib.ContentType, "application/json")
-		req.Header.Set(httplib.Authorization, "Bearer "+token)
-
-		response := httptest.NewRecorder()
-		f.mux.ServeHTTP(response, req)
-		require.Equal(t, status, response.Code, response.Body.String())
-
-		if status == http.StatusOK {
-			require.Equal(
-				t,
-				"no-store",
-				response.Header().Get(httplib.CacheControl),
-			)
-		}
-
-		var result pipeline.PreviewResult
-
-		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
-
-		if status != http.StatusOK {
-			require.NotContains(t, response.Body.String(), "day-")
-			require.NotContains(t, response.Body.String(), "Регион")
-		}
-
-		return result
+		return renderPreview(t, f, url, token, payload, status)
 	}
 	result := render(owner, request, http.StatusOK)
 	require.Equal(t, original.HTML, result.HTML)
@@ -196,4 +167,199 @@ func TestPostgresPreviewRender(t *testing.T) {
 		ownerID,
 	)
 	render(owner, request, http.StatusForbidden)
+}
+
+// @D08 № 051. Вторая обработка и рендер не должны обращаться к коллектору.
+func TestPostgresD08SampleExecution(t *testing.T) {
+	f, snapshots := newPreviewFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, other := f.account(t, auth.RoleAdmin)
+	_, viewer := f.account(t, auth.RoleViewer)
+	source := new(sampleSource)
+	startPreviewWithSource(t, f, snapshots, source)
+
+	const (
+		draft  = "31284a41-86fb-47d7-afcd-d7192bfb88c3"
+		prefix = `{"mode":"preview","scope":"branch","sample_draft_id":"` + draft + `",`
+		layout = `{"page":{"orientation":"portrait"},"rows":[{"blocks":[{"id":"sample","type":"table","w":12,"table":"data"}]}]}`
+		nodes  = `"dsl":{"schema_version":2,"nodes":[
+			{"id":"east","component":"src.postgres","connection":"pg","properties":{"query":"SELECT 1"}},
+			{"id":"west","component":"src.postgres","connection":"pg","properties":{"query":"SELECT 2"}},
+			{"id":"summary","component":"xf.sql","inputs":["east","west"],"properties":{"sql":"SELECT count(*) AS total FROM east JOIN west USING(day)"}},
+			{"id":"calc","component":"xf.lua","inputs":["summary"],"properties":{"script":"return {data={{value=inputs.summary.records[1].total + 1}}}","outputs":[{"name":"data"}]}},
+			{"id":"verify","component":"qa.assert","inputs":["calc"],"properties":{"sql":"SELECT value > 100 AS ok FROM data","on_fail":"fail"}},
+			{"id":"out","component":"snk.report","inputs":["calc","verify"],"properties":{"title":"Итог","formats":["html"],"layout":` + layout + `}}
+		]}}`
+	)
+
+	post := func(token, key, payload string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		response := postTestPreview(f, token, key, payload)
+		require.Equal(t, status, response.Code, response.Body.String())
+
+		return response
+	}
+	run := func(token, key, body, state string) (string, string) {
+		t.Helper()
+
+		response := post(token, key, body, http.StatusAccepted)
+		url := response.Header().Get(httplib.Location)
+
+		var journal string
+
+		require.Eventually(t, func() bool {
+			journal = readTestPreview(f, token, url).Body.String()
+
+			return strings.Contains(journal, `"state":"succeeded"`) ||
+				strings.Contains(journal, `"state":"failed"`)
+		}, 8*time.Second, 25*time.Millisecond)
+		require.Contains(t, journal, `"state":"`+state+`"`)
+
+		id := acceptedRunID(t, response).String()
+		if state == "failed" {
+			require.Contains(t, journal, `"artifacts":[]`)
+
+			return id, journal
+		}
+
+		return id, readArtifact(
+			t,
+			f,
+			token,
+			url+"/artifacts/"+id,
+			http.StatusOK,
+			"",
+		).Body.String()
+	}
+	capture := func(name string) string {
+		id, _ := run(
+			owner,
+			"sample-capture-"+name,
+			prefix+`"sample":"manual","node_id":"`+name+`",`+nodes,
+			"succeeded",
+		)
+
+		return id
+	}
+	east, west := capture("east"), capture("west")
+	refs := `"sample_runs":{"east":"` + east + `","west":"` + west + `"}`
+	body := prefix + refs + `,"node_id":"out",` + nodes
+	post(viewer, "sample-viewer-key", body, http.StatusForbidden)
+
+	for _, invalid := range []string{
+		strings.Replace(body, refs, `"sample_runs":{}`, 1),
+		strings.Replace(body, refs, `"sample":"manual",`+refs, 1),
+		strings.Replace(body, east, "00000000-0000-0000-0000-000000000000", 1),
+		strings.Replace(body, `"sample_draft_id":"`+draft+`",`, "", 1),
+	} {
+		post(owner, "sample-invalid-key", invalid, http.StatusBadRequest)
+	}
+
+	for _, invalid := range []string{
+		strings.Replace(body, refs, `"sample_runs":{"east":"`+east+`"}`, 1),
+		strings.Replace(body, `"west":`, `"other":`, 1),
+		strings.Replace(body, `"node_id":"out"`, `"node_id":"east"`, 1),
+	} {
+		post(
+			owner,
+			"sample-invalid-key",
+			invalid,
+			http.StatusUnprocessableEntity,
+		)
+	}
+
+	const key = "sample-first-run"
+
+	id, raw := run(owner, key, body, "succeeded")
+	require.Contains(t, raw, `"sampled":true`)
+	require.Contains(t, raw, `"input_node_id":"calc"`)
+	require.Contains(t, raw, `"rows":[[151]]`)
+
+	page := renderPreview(
+		t,
+		f,
+		"/api/v1/runs/"+id,
+		owner,
+		`{"node_id":"out","title":"Сводка","layout":`+layout+`}`,
+		http.StatusOK,
+	)
+	require.Contains(t, page.HTML, "Сводка")
+	require.Contains(t, page.HTML, "151")
+
+	reordered := strings.Replace(
+		body,
+		refs,
+		`"sample_runs":{"west":"`+west+`","east":"`+east+`"}`,
+		1,
+	)
+	replay := post(owner, key, reordered, http.StatusAccepted)
+	require.Equal(t, id, acceptedRunID(t, replay).String())
+	post(owner, key, strings.Replace(body, east, west, 1), http.StatusConflict)
+
+	changed := strings.Replace(body, "count(*)", "count(*) + 10", 1)
+
+	changed = strings.Replace(changed, "total + 1", "total + 2", 1)
+	_, raw = run(owner, "sample-second-run", changed, "succeeded")
+	require.Contains(t, raw, `"rows":[[162]]`)
+
+	for _, tc := range []struct{ key, token, body string }{
+		{"sample-foreign-key", other, body},
+		{"sample-stale-key", owner, strings.Replace(body, "SELECT 1", "SELECT 3", 1)},
+		{"sample-wrong-key", owner, strings.Replace(body, east, west, 1)},
+	} {
+		_, journal := run(tc.token, tc.key, tc.body, "failed")
+		require.Contains(t, journal, "sample_unavailable")
+		require.Contains(t, journal, `"node_id":"east"`)
+		require.NotContains(t, journal, `"node_id":"west"`)
+	}
+
+	execArtifactSQL(
+		t,
+		f,
+		"update accounts set role='viewer' where id=$1",
+		ownerID,
+	)
+	post(owner, "sample-revoked-key", body, http.StatusForbidden)
+	require.Equal(t, int32(2), source.calls.Load())
+}
+
+func renderPreview(
+	t *testing.T,
+	f *webRunFixture,
+	url, token, payload string,
+	status int,
+) pipeline.PreviewResult {
+	t.Helper()
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		url+"/preview/render",
+		strings.NewReader(payload),
+	)
+	req.Header.Set(httplib.ContentType, "application/json")
+	req.Header.Set(httplib.Authorization, "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	f.mux.ServeHTTP(response, req)
+	require.Equal(t, status, response.Code, response.Body.String())
+
+	if status == http.StatusOK {
+		require.Equal(
+			t,
+			"no-store",
+			response.Header().Get(httplib.CacheControl),
+		)
+	}
+
+	var result pipeline.PreviewResult
+
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+
+	if status != http.StatusOK {
+		require.NotContains(t, response.Body.String(), "day-")
+		require.NotContains(t, response.Body.String(), "Регион")
+	}
+
+	return result
 }

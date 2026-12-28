@@ -24,6 +24,22 @@ func sourceExecutor(
 ) executor {
 	return func(ctx context.Context, r *execution, i int, _ map[string]inputTable) (nodeOutput, error) {
 		node := r.nodes[i].node
+		if r.sampleInputs != nil {
+			data, err := readSourceSample(
+				r.sampleInputs[node.ID],
+				node.EffectiveOutput(),
+			)
+			if err != nil {
+				return nodeOutput{}, sourceError(
+					node.ID,
+					"Выборка источника недоступна.",
+					err,
+				)
+			}
+
+			return singleOutput(node.EffectiveOutput(), data), nil
+		}
+
 		if fetcher == nil {
 			return nodeOutput{}, sourceError(
 				node.ID,

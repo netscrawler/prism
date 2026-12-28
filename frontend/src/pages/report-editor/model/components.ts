@@ -6,6 +6,7 @@ import type { GraphNode } from './graph';
 type NodeValues = {
   id: string;
   component: string;
+  inputs?: string[];
   connection?: string;
   output?: string;
   properties?: Record<string, unknown>;

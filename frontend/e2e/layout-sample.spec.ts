@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { contracts, openEditor } from './contracts';
-import { button, mock } from './graph-fixture';
+import { button, captureSample, mock } from './graph-fixture';
 
 const render = '**/api/v1/runs/11111111-1111-4111-8111-111111111111/preview/render';
 const table = {
@@ -42,11 +42,16 @@ function report(title: string, reversed = false, empty = false) {
 const frame = (page: Page, id = 'sales') =>
   page.frameLocator(`iframe[title="Блок отчёта ${id}"]`).frameLocator('iframe');
 
-async function open(page: Page, { tabs = false, empty = false, parameters = false } = {}) {
+async function open(
+  page: Page,
+  { tabs = false, empty = false, parameters = false, sampled = false } = {},
+) {
   const requests = await mock(page, {
+    ...(sampled && { sampled }),
     tables: [
       {
         name: 'data',
+        ...(sampled && { input_node_id: 'data' }),
         columns: [
           { name: 'region', type: 'string' },
           { name: 'amount', type: 'integer' },
@@ -67,6 +72,7 @@ async function open(page: Page, { tabs = false, empty = false, parameters = fals
     page,
     [
       { id: 'data', component: 'src.http', properties: { card_uuid: 'https://example.test/data' } },
+      ...(sampled ? [{ id: 'other', component: 'src.http' }] : []),
       {
         id: 'a',
         component: 'snk.report',
@@ -83,6 +89,8 @@ async function open(page: Page, { tabs = false, empty = false, parameters = fals
         : [],
     },
   );
+  if (sampled) await button(page, 'Схема').click();
+  const links = sampled ? await captureSample(page, 'data') : undefined;
   await button(page, 'Макет').click();
   const start = button(page, 'Получить выборку');
   if (parameters) {
@@ -96,6 +104,7 @@ async function open(page: Page, { tabs = false, empty = false, parameters = fals
   await start.click();
   expect((await sent).postDataJSON()).toMatchObject({
     node_id: 'a',
+    ...links,
     ...(parameters && { params: { city: 'Москва' } }),
   });
   await expect(frame(page).getByRole('heading')).toHaveText('Итоги');
@@ -327,4 +336,42 @@ test('@R21 минимальная высота не скрывает содер�
     true,
   );
   await expect(height).toHaveValue('24');
+});
+
+test('@D08 № 051/2 макет по выборке обновляет только оформление', async ({ page }) => {
+  await page.clock.install();
+  await page.route(render, (r) => r.fulfill({ json: report('Новый заголовок') }));
+  const requests = await open(page, { sampled: true });
+  await expect(page.getByText(/На выборке/)).toBeVisible();
+  await page.getByLabel('Заголовок таблицы').fill('Новый заголовок');
+  await expect(frame(page).getByRole('heading')).toHaveText('Новый заголовок');
+  await page.clock.fastForward(301000);
+  await expect(button(page, 'Получить выборку')).toBeDisabled();
+  await expect(page.getByText(/На выборке.*Обновите выборку источника «data»/)).toBeVisible();
+  await expect(frame(page).getByRole('heading')).toHaveText('Новый заголовок');
+  expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(2);
+});
+
+test('@D08 № 051/2 поздний ответ макета не попадает в панель другого узла', async ({ page }) => {
+  await open(page, { sampled: true });
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/artifacts/*',
+    async (route) => {
+      await wait;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const pending = page.waitForRequest('**/artifacts/*');
+  await button(page, 'Получить выборку').click();
+  await pending;
+  await button(page, 'Схема').click();
+  await button(page, 'Выбрать other').click();
+  release();
+  await expect(button(page, 'Предпросмотр узла')).toBeEnabled();
+  await expect(page.locator('footer')).not.toContainText(/Север|amount|HTML/);
 });

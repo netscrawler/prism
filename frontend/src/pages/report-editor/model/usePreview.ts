@@ -8,7 +8,7 @@ import type { readError } from '../../../shared/api';
 import { parameters } from './parameters';
 import { readPreview } from '../api/preview';
 import type { layout } from './layout/rows';
-import type { sourceSample } from './sourceSample';
+import type { branchSources } from './sourceSample';
 
 type Sample = ReturnType<typeof layout>['sample'];
 type Snapshot = {
@@ -19,6 +19,7 @@ type Snapshot = {
   time: string;
   sample?: Sample;
   sourceKey?: string;
+  sampleRuns?: Record<string, string>;
   auto?: boolean;
 };
 type Result = Awaited<ReturnType<typeof readPreview>>;
@@ -27,11 +28,11 @@ type Attempt = Snapshot & {
   pending?: boolean;
   id?: string;
   result?: Result;
-  error?: ReturnType<typeof readError> & { canRetry?: boolean };
+  error?: ReturnType<typeof readError> & { canRetry?: boolean; unavailableSource?: string };
 };
 
 type Selection = { key: string; draft: ParameterDraft };
-type SourceRequest = { key: string; time: string; id?: string; failure?: string };
+type SourceRequest = { key: string; time: string; id?: string; expires?: number; failure?: string };
 type PreviewSession = {
   base?: Base;
   draft?: string;
@@ -117,8 +118,18 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
       controller: { signal },
       submission,
     } = request.current;
-    const { node, edit, input, time, sample, sourceKey, auto } = snapshot;
-    const target = { node, edit, input, time, sample, sourceKey, auto, text: snapshot.text };
+    const { node, edit, input, time, sample, sourceKey, auto, sampleRuns } = snapshot;
+    const target = {
+      node,
+      edit,
+      input,
+      time,
+      sample,
+      sourceKey,
+      auto,
+      sampleRuns,
+      text: snapshot.text,
+    };
     if (existing && !existing.id) {
       set({
         ...target,
@@ -140,6 +151,8 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
           draft.current ??= crypto.randomUUID();
           Object.assign(body, { sample: auto ? 'auto' : 'manual', sample_draft_id: draft.current });
         }
+        if (sampleRuns)
+          Object.assign(body, { sample_runs: sampleRuns, sample_draft_id: draft.current });
         const accepted = start
           ? await submission.start({
               headers: reportHeaders(base?.id, connectionDraft),
@@ -151,15 +164,64 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
         if (sourceKey && !signal.aborted) requested.current.set(node, { key: sourceKey, time, id });
       }
       const result = await readPreview(id, node, signal, update);
-      if (!signal.aborted) set({ ...target, id, status: 'Готово', result });
+      if (signal.aborted) return;
+      if (sourceKey && result.artifact.sample) {
+        requested.current.set(node, {
+          key: sourceKey,
+          time,
+          id,
+          expires: Date.parse(result.artifact.sample.expires_at),
+        });
+      }
+      set({ ...target, id, status: 'Готово', result });
     } catch (error) {
       if (signal.aborted) return;
       if (sourceKey && !id && error instanceof Error)
         requested.current.set(node, { key: sourceKey, time, failure: error.message });
-      set({ ...target, id, status: 'Ошибка', error: error as Attempt['error'] });
+      const failure = error as Attempt['error'];
+      const source = failure?.unavailableSource;
+      if (source && sampleRuns) {
+        const saved = requested.current.get(source);
+        if (saved?.id && saved.id === sampleRuns[source]) {
+          requested.current.set(source, {
+            key: saved.key,
+            time: saved.time,
+            failure: refreshHint(source),
+          });
+        }
+      }
+      set({ ...target, id, status: 'Ошибка', error: failure });
     }
   }
   return { attempt, run, values, remember, discard, requested, reset };
+}
+
+function refreshHint(id: string) {
+  return 'Обновите выборку источника «' + id + '».';
+}
+
+function branchSamples(
+  keys: Map<string, string>,
+  requested: Map<string, SourceRequest>,
+  input: string | null,
+) {
+  if (!input || !Array.from(keys.keys()).some((id) => requested.has(id))) return {};
+  const sampleRuns: Record<string, string> = Object.create(null);
+  let expires = Infinity;
+  for (const [id, key] of keys) {
+    const saved = requested.get(id);
+    if (
+      !saved?.id ||
+      !saved.expires ||
+      saved.expires <= Date.now() ||
+      saved.key !== JSON.stringify([key, input])
+    ) {
+      return { hint: refreshHint(id) };
+    }
+    sampleRuns[id] = saved.id;
+    expires = Math.min(expires, saved.expires);
+  }
+  return { sampleRuns, expires };
 }
 
 export function useNodePreview(
@@ -168,7 +230,8 @@ export function useNodePreview(
   text: string,
   edit: number,
   disabled: boolean,
-  source: ReturnType<typeof sourceSample>,
+  { source, keys }: ReturnType<typeof branchSources>,
+  showLayout: boolean,
 ) {
   const { attempt, run } = preview;
   const form = useMemo(() => {
@@ -178,13 +241,25 @@ export function useNodePreview(
   }, [text, disabled]);
   const [input, setInput] = useState<string | null>(null);
   const sourceKey = source && form && input ? JSON.stringify([source.key, input]) : undefined;
+  const branch = branchSamples(keys, preview.requested.current, input);
+  const [, refresh] = useState(0);
+  useLayoutEffect(() => {
+    if (!branch.expires) return;
+    const timer = setTimeout(() => refresh((n) => n + 1), Math.max(0, branch.expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [branch.expires]);
   const current =
     attempt?.node === node &&
     (attempt.auto ? attempt.sourceKey === sourceKey : attempt.edit === edit);
   const inputErrors = current ? attempt.error?.fields : undefined;
   const stale = attempt && (!current || attempt.input !== input);
   const start =
-    node && form && input && !attempt?.pending && (stale || !attempt?.error?.canRetry)
+    node &&
+    form &&
+    input &&
+    !branch.hint &&
+    !attempt?.pending &&
+    (stale || !attempt?.error?.canRetry)
       ? (sample?: Sample, auto = false, existing?: SourceRequest) =>
           run(
             {
@@ -194,6 +269,7 @@ export function useNodePreview(
               input,
               sample,
               sourceKey,
+              sampleRuns: branch.sampleRuns,
               auto,
               time: existing?.time ?? new Date().toLocaleTimeString('ru-RU'),
             },
@@ -215,9 +291,15 @@ export function useNodePreview(
   const hint =
     !disabled && node && (!form || !input)
       ? 'Проверьте параметры отчёта' + (form ? ' на вкладке «Параметры».' : ' в свойствах.')
-      : undefined;
+      : branch.hint;
   const visible =
-    stale && attempt.auto ? { ...attempt, result: undefined, error: undefined } : attempt;
+    stale && !showLayout && (attempt.sourceKey || attempt.sampleRuns)
+      ? {
+          ...attempt,
+          result: undefined,
+          error: current && attempt.error?.status === 422 ? attempt.error : undefined,
+        }
+      : attempt;
   return {
     ...preview,
     attempt: visible,

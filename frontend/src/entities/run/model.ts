@@ -87,6 +87,7 @@ const reasons: Record<string, string> = {
   nothing_to_deliver: 'Нет результатов для доставки',
   sql_failed: 'Ошибка преобразования SQL',
   postgres_syntax_error: 'Синтаксическая ошибка в запросе PostgreSQL',
+  sample_unavailable: 'Выборка источника недоступна.',
   sample_memory_limit:
     'Недостаточно памяти для выборки. Уменьшите объём данных или повторите через пять минут.',
   source_failed: 'Не удалось получить данные источника',

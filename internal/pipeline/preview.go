@@ -18,6 +18,7 @@ const (
 
 // PreviewResult содержит образцы таблиц узла и HTML для выхода отчёта.
 type PreviewResult struct {
+	Sampled      bool                      `json:"sampled,omitempty"`
 	Source       *TablePreview             `json:"-"`
 	Telemetry    []models.RunNodeTelemetry `json:"-"`
 	Tables       []TablePreview            `json:"tables"`
@@ -27,10 +28,11 @@ type PreviewResult struct {
 
 // TablePreview содержит схему, полное число строк и первые строки таблицы.
 type TablePreview struct {
-	Name     string         `json:"name"`
-	Columns  []table.Column `json:"columns"`
-	RowCount int            `json:"row_count"`
-	Rows     [][]any        `json:"rows"`
+	InputNodeID string         `json:"input_node_id,omitempty"`
+	Name        string         `json:"name"`
+	Columns     []table.Column `json:"columns"`
+	RowCount    int            `json:"row_count"`
+	Rows        [][]any        `json:"rows"`
 }
 
 // Preview исполняет выбранный узел и его предков без вычисления условия отчёта.
@@ -53,9 +55,10 @@ func (r *Runner) Preview(
 
 	node := run.Nodes[nodeID]
 
+	result.Sampled = snap.SampleInputs != nil
 	result.Tables = make([]TablePreview, 0, len(node.Inputs)+len(node.Tables))
 
-	for _, tables := range []map[string]*table.Table{node.Inputs, node.Tables} {
+	for index, tables := range []map[string]*table.Table{node.Inputs, node.Tables} {
 		for _, name := range slices.Sorted(maps.Keys(tables)) {
 			if params.IsSQLTableName(name) {
 				continue
@@ -68,6 +71,10 @@ func (r *Runner) Preview(
 				Columns:  data.Columns,
 				RowCount: len(data.Rows),
 				Rows:     slices.Clone(previewRows(data.Rows, previewRowLimit)),
+			}
+
+			if index == 0 {
+				preview.InputNodeID = node.inputNodes[name]
 			}
 
 			result.Tables = append(result.Tables, preview)

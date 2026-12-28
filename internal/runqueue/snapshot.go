@@ -27,8 +27,15 @@ type SourceSample struct {
 	Fingerprint [32]byte  `json:"-"`
 }
 
+// SampleInput указывает на выборку источника в проверенном контексте.
+type SampleInput struct {
+	RunID uuid.UUID
+	Scope SourceSample
+}
+
 // PreparedRun содержит отчёт и данные графа, закреплённые на старте.
 type PreparedRun struct {
+	SampleInputs map[string]SampleInput
 	Report       *models.Report
 	Graph        *pipeline.Snapshot
 	RecipientIDs []int32
@@ -69,6 +76,7 @@ type ConnectionStamp struct {
 // Snapshot содержит зафиксированные параметры запуска. Автор хранится в строке runs.
 type Snapshot struct {
 	Sample            *SourceSample              `json:"sample,omitempty"`
+	SampleRuns        map[string]uuid.UUID       `json:"sample_runs,omitempty"`
 	VersionAuthorID   uuid.UUID                  `json:"version_author_id,omitzero"`
 	DraftID           uuid.UUID                  `json:"draft_id,omitzero"`
 	ReportID          uuid.UUID                  `json:"report_id,omitzero"`

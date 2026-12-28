@@ -330,7 +330,7 @@ export default function Layout({
               Получить выборку
             </button>
           )}
-          <span role="status">{sample.status ?? preview.hint}</span>
+          <span role="status">{[sample.status, preview.hint].filter(Boolean).join(' · ')}</span>
           {!readOnly && (
             <button
               onClick={() =>

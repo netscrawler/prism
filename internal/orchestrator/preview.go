@@ -29,6 +29,32 @@ func (o *Orchestrator) preview(
 	snapshot.RunID = run.ID
 	snapshot.SampleSource = prepared.Sample != nil
 
+	if prepared.SampleInputs != nil {
+		snapshot.SampleInputs = make(
+			map[string][]byte,
+			len(prepared.SampleInputs),
+		)
+		for _, node := range snapshot.DSL.Nodes {
+			input, ok := prepared.SampleInputs[node.ID]
+			if !ok {
+				continue
+			}
+
+			data := o.samples.lookup(input, time.Now())
+			if data == nil {
+				run.ErrorCode, run.Error = "sample_unavailable", "Выборка источника недоступна."
+				run.Nodes = []models.RunNodeTelemetry{{
+					NodeID: node.ID, Component: node.Component,
+					State: string(pipeline.Failed), Code: run.ErrorCode,
+				}}
+
+				return
+			}
+
+			snapshot.SampleInputs[node.ID] = data
+		}
+	}
+
 	result, err := o.previewer.Preview(ctx, snapshot, prepared.PreviewNode)
 
 	run.Nodes = result.Telemetry
@@ -76,7 +102,7 @@ func (o *Orchestrator) preview(
 		return
 	}
 
-	var key sampleKey
+	var key runqueue.SampleInput
 
 	if prepared.Sample != nil {
 		rows, encodeErr := json.Marshal(result.Source)
@@ -84,7 +110,9 @@ func (o *Orchestrator) preview(
 			return
 		}
 
-		key = sampleKey{run.ID, *prepared.Sample}
+		key = runqueue.SampleInput{RunID: run.ID, Scope: *prepared.Sample}
+		key.Scope.Mode = ""
+
 		if !o.samples.store(key, rows, artifact.Sample.ExpiresAt) {
 			run.ErrorCode, run.Error = "sample_memory_limit", "Недостаточно памяти для выборки источника."
 

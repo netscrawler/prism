@@ -15,11 +15,7 @@ var errPreviewTable = errors.New("invalid preview table")
 // ReadPreviewTables восстанавливает типы ячеек артефакта до вычисления CEL и форматирования.
 func ReadPreviewTables(file io.Reader) (map[string]table.Table, error) {
 	var sample struct {
-		Tables []struct {
-			Name    string              `json:"name"`
-			Columns []table.Column      `json:"columns"`
-			Rows    [][]json.RawMessage `json:"rows"`
-		} `json:"tables"`
+		Tables []previewTable `json:"tables"`
 	}
 
 	if err := json.NewDecoder(file).Decode(&sample); err != nil {
@@ -33,33 +29,64 @@ func ReadPreviewTables(file io.Reader) (map[string]table.Table, error) {
 			return nil, errPreviewTable
 		}
 
-		rows := make([][]any, len(data.Rows))
-		for i, raw := range data.Rows {
-			if len(raw) != len(data.Columns) {
-				return nil, errPreviewTable
-			}
-
-			row := make([]any, len(raw))
-			for j, cell := range raw {
-				if string(cell) == "null" {
-					continue
-				}
-
-				value, err := previewCell(data.Columns[j].Type, cell)
-				if err != nil {
-					return nil, err
-				}
-
-				row[j] = value
-			}
-
-			rows[i] = row
+		value, err := data.decode()
+		if err != nil {
+			return nil, err
 		}
 
-		tables[data.Name] = table.Table{Columns: data.Columns, Rows: rows}
+		tables[data.Name] = value
 	}
 
 	return tables, nil
+}
+
+type previewTable struct {
+	Name    string              `json:"name"`
+	Columns []table.Column      `json:"columns"`
+	Rows    [][]json.RawMessage `json:"rows"`
+}
+
+func readSourceSample(raw []byte, name string) (*table.Table, error) {
+	var data previewTable
+
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
+
+	if data.Name != name || len(data.Rows) > sourceSampleLimit {
+		return nil, errPreviewTable
+	}
+
+	value, err := data.decode()
+
+	return &value, err
+}
+
+func (data previewTable) decode() (table.Table, error) {
+	rows := make([][]any, len(data.Rows))
+	for i, raw := range data.Rows {
+		if len(raw) != len(data.Columns) {
+			return table.Table{}, errPreviewTable
+		}
+
+		row := make([]any, len(raw))
+		for j, cell := range raw {
+			if string(cell) == "null" {
+				continue
+			}
+
+			value, err := previewCell(data.Columns[j].Type, cell)
+			if err != nil {
+				return table.Table{}, err
+			}
+
+			row[j] = value
+		}
+
+		rows[i] = row
+	}
+
+	return table.Table{Columns: data.Columns, Rows: rows}, nil
 }
 
 func previewCell(kind table.Type, raw json.RawMessage) (any, error) {

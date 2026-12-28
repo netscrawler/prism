@@ -78,6 +78,9 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 	producers := make(map[string]int)
 
 	node.result.Inputs = make(map[string]*table.Table)
+	if r.sampleInputs != nil {
+		node.result.inputNodes = make(map[string]string)
+	}
 
 	for _, input := range node.inputs {
 		producer := r.nodes[input]
@@ -104,6 +107,10 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 			producers[key] = input
 			inputs[name] = inputTable{producer: input, table: data}
 			node.result.Inputs[name] = data
+
+			if node.result.inputNodes != nil {
+				node.result.inputNodes[name] = producer.node.ID
+			}
 		}
 	}
 

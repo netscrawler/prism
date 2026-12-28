@@ -36,6 +36,7 @@ type RunDraftRequest struct {
 }
 
 type RunPreviewRequest struct {
+	SampleRuns    RunValue[map[string]uuid.UUID]       `json:"sample_runs"`
 	Sample        RunValue[string]                     `json:"sample"`
 	SampleDraftID RunValue[uuid.UUID]                  `json:"sample_draft_id"`
 	Scope         RunValue[string]                     `json:"scope"`

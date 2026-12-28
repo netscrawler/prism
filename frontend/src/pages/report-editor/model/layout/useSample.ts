@@ -54,5 +54,10 @@ export function useSample(
     ({ name, rows, row_count }) =>
       name + ' · ' + (rows.length ? rows.length + ' из ' + row_count : 'Нет строк'),
   );
-  return { page, status: ['Выборка', current.time, ...counts].join(' · ') };
+  return {
+    page,
+    status: [result.artifact.sampled ? 'На выборке' : 'Выборка', current.time, ...counts].join(
+      ' · ',
+    ),
+  };
 }

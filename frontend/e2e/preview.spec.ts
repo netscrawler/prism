@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { button, mock, open } from './graph-fixture';
+import { button, captureSample, mock, open } from './graph-fixture';
 test('@F26 выборка, устаревание и срок', async ({ page }) => {
   await page.clock.install();
   const requests = await mock(page, {
@@ -474,6 +474,7 @@ for (const mode of ['test', 'preview']) {
       if (preview) {
         await button(page, 'Выбрать sql').click();
         await expect(region).toHaveAccessibleDescription('');
+        await expect(area).not.toContainText('Код Lua');
       }
     },
   );
@@ -739,4 +740,166 @@ test('@D07 проверка сеанса до 202 не дублирует отп
   release();
   await expect(page.getByText(/Результат отправки неизвестен/)).toBeVisible();
   expect(requests).toHaveLength(1);
+});
+
+test('@D08 № 051/2 повтор SQL использует выборку и показывает пустой типизированный вход', async ({
+  page,
+}) => {
+  const requests = await mock(page, {
+    sampled: true,
+    tables: [
+      {
+        name: 'stage_data',
+        input_node_id: 'stage_data',
+        columns: [{ name: 'amount', type: 'integer' }],
+        rows: [],
+        row_count: 0,
+      },
+    ],
+  });
+  await open(page, { uses_period: false, nodes: [stage, summary] });
+  const links = await captureSample(page, 'stage_data');
+  await button(page, 'Выбрать summary').click();
+  for (const sql of [summary.properties.sql, 'SELECT amount FROM stage_data']) {
+    if (sql !== summary.properties.sql) {
+      await button(page, 'Развернуть SQL').click();
+      await page.getByRole('dialog').getByRole('textbox').fill(sql);
+      await button(page, 'Свернуть').click();
+    }
+    const sent = page.waitForRequest('**/api/v1/runs/preview');
+    await button(page, 'Предпросмотр узла').click();
+    expect((await sent).postDataJSON()).toMatchObject({
+      ...links,
+      node_id: 'summary',
+      dsl: { nodes: [stage, { properties: { sql } }] },
+    });
+    await expect(page.locator('footer')).toContainText('На выборке');
+    await button(page, 'Поля').click();
+    await expect(page.locator('footer caption')).toContainText('Вход от stage_data');
+    await expect(page.locator('footer th')).toContainText('amount integer');
+  }
+  expect(requests).toHaveLength(3);
+});
+
+test('@D08 № 051/2 неполная и истёкшая выборка не разрешают полное чтение', async ({ page }) => {
+  await page.clock.install();
+  const requests = await mock(page, { tables: [] });
+  await open(page, {
+    uses_period: false,
+    nodes: [stage, postgres, { ...summary, inputs: ['a', 'stage_data'] }],
+  });
+  await captureSample(page, 'stage_data');
+  await button(page, 'Выбрать summary').click();
+  const run = button(page, 'Предпросмотр узла');
+  await expect(run).toBeDisabled();
+  await expect(page.locator('footer')).toContainText('Обновите выборку источника «a»');
+  await page.clock.fastForward(60000);
+  await captureSample(page, 'a');
+  await button(page, 'Выбрать summary').click();
+  await expect(run).toBeEnabled();
+  await page.clock.fastForward(241000);
+  await expect(run).toBeDisabled();
+  await expect(page.locator('footer')).toContainText('Обновите выборку источника «stage_data»');
+  await captureSample(page, 'stage_data');
+  await button(page, 'Выбрать summary').click();
+  await expect(run).toBeEnabled();
+  expect(requests).toHaveLength(3);
+});
+
+test('@D08 № 051/2 запоздалый результат не показывает строки другого входа', async ({ page }) => {
+  const requests = await mock(page, {
+    sampled: true,
+    tables: [
+      {
+        name: 'stage_data',
+        input_node_id: 'stage_data',
+        columns: [{ name: 'old_field', type: 'string' }],
+        rows: [['old_result']],
+        row_count: 1,
+      },
+    ],
+  });
+  await open(page, { uses_period: false, nodes: [stage, summary, postgres] });
+  await captureSample(page, 'stage_data');
+  await button(page, 'Выбрать summary').click();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/artifacts/*',
+    async (route) => {
+      await wait;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const pending = page.waitForRequest('**/artifacts/*');
+  const run = button(page, 'Предпросмотр узла');
+  await run.click();
+  await pending;
+  await button(page, 'Выбрать a').click();
+  release();
+  await expect(run).toBeEnabled();
+  await expect(page.locator('footer')).not.toContainText(/old_field|old_result/);
+  expect(requests).toHaveLength(2);
+});
+
+test('@D08 № 051/2 смена ревизии требует обновить только затронутый источник', async ({ page }) => {
+  const requests = await mock(page, { sampled: true, tables: [] });
+  await open(page, {
+    uses_period: false,
+    nodes: [stage, postgres, { ...summary, inputs: ['a', 'stage_data'] }],
+  });
+  const first = await captureSample(page, 'stage_data');
+  await captureSample(page, 'a');
+  await button(page, 'Выбрать summary').click();
+  await page.route(
+    /\/api\/v1\/runs\/[0-9a-f-]+$/,
+    (route) =>
+      route.fulfill({
+        json: {
+          id: route.request().url().split('/').pop(),
+          mode: 'preview',
+          type: 'preview',
+          state: 'failed',
+          created_at: new Date(),
+          nodes: [
+            {
+              node_id: 'a',
+              component: 'src.postgres',
+              state: 'failed',
+              code: 'sample_unavailable',
+              duration_ms: 1,
+            },
+          ],
+          deliveries: [],
+          artifacts: [],
+          error: { code: 'sample_unavailable' },
+        },
+      }),
+    { times: 1 },
+  );
+  const run = button(page, 'Предпросмотр узла');
+  await run.click();
+  const panel = page.locator('footer');
+  await expect(panel).toContainText('Обновите выборку источника «a»');
+  await expect(run).toBeDisabled();
+  let reads = 0;
+  page.on('request', (r) => {
+    if (r.url().includes('/artifacts/')) reads++;
+  });
+  await button(page, 'Выбрать a').click();
+  await expect(panel).toContainText('Обновите выборку источника «a»');
+  expect(reads).toBe(0);
+  const updated = await captureSample(page, 'a');
+  await button(page, 'Выбрать summary').click();
+  const sent = page.waitForRequest('**/api/v1/runs/preview');
+  await run.click();
+  expect((await sent).postDataJSON().sample_runs).toEqual({
+    ...first.sample_runs,
+    ...updated.sample_runs,
+  });
+  await expect(panel).toContainText('На выборке');
+  expect(requests).toHaveLength(5);
 });

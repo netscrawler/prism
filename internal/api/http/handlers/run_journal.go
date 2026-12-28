@@ -443,6 +443,8 @@ func safeRunJournalError(code string) (string, string) {
 		return code, "Report delivery could not be confirmed"
 	case "cleanup_failed":
 		return code, "Message could not be deleted"
+	case "sample_unavailable":
+		return code, "Source sample unavailable"
 	case "sample_memory_limit":
 		return code, "Source sample memory limit exceeded"
 	case "result_too_large":

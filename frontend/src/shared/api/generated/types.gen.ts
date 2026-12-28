@@ -537,6 +537,10 @@ export type RunStatusUrl = string;
  */
 export type PreviewArtifact = {
     /**
+     * Ветка рассчитана на выборках источников
+     */
+    sampled?: boolean;
+    /**
      * Временная выборка источника в памяти сервера
      */
     sample?: {
@@ -552,6 +556,10 @@ export type PreviewArtifact = {
     };
     tables: Array<{
         name: string;
+        /**
+         * Узел прямого входа для входной таблицы при расчёте на выборках
+         */
+        input_node_id?: string;
         columns: Array<{
             name: string;
             type: 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime' | 'duration';
@@ -9402,6 +9410,12 @@ export type PreviewRunData = {
         mode: 'preview';
         scope?: 'branch';
         sample?: 'auto' | 'manual';
+        /**
+         * Идентификаторы узлов-источников и UUID запусков их выборок
+         */
+        sample_runs?: {
+            [key: string]: string;
+        };
         /**
          * Идентификатор экземпляра редактора
          */

@@ -48,3 +48,24 @@ export function sourceSample(
     ]),
   };
 }
+
+export function branchSources(
+  nodes: ReportValues['nodes'],
+  target: string,
+  catalog: EditorComponent[],
+  connections: EditorDictionaries['connections'],
+) {
+  const byId = new Map(nodes?.map((node) => [node.id, node]));
+  const source = sourceSample(byId.get(target), catalog, connections);
+  const keys = new Map<string, string>();
+  if (!source) {
+    const ancestors = new Set(byId.get(target)?.inputs);
+    for (const id of ancestors) {
+      const node = byId.get(id);
+      const sample = sourceSample(node, catalog, connections);
+      if (sample) keys.set(id, sample.key);
+      else for (const input of node?.inputs ?? []) ancestors.add(input);
+    }
+  }
+  return { source, keys };
+}

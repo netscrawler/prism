@@ -58,21 +58,20 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 			PreviewNode: body.NodeID,
 			Params:      body.Params.Value(),
 		}
-		if body.Sample.IsSet() || body.SampleDraftID.IsSet() {
-			mode := body.Sample.Value()
-			if request.Scope != "branch" ||
-				(mode != "auto" && mode != "manual") ||
-				body.SampleDraftID.Value() == uuid.Nil {
-				httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected branch, sample auto or manual and sample_draft_id").
+		if body.Sample.IsSet() || body.SampleRuns.IsSet() ||
+			body.SampleDraftID.IsSet() {
+			if !validPreviewSample(body) {
+				httplib.NewHTTPError(http.StatusBadRequest, "bad_request", "Expected branch, sample_draft_id and either sample or sample_runs").
 					WriteCtx(w, r)
 
 				return
 			}
 
 			request.Sample = &runqueue.SourceSample{
-				Mode:    mode,
+				Mode:    body.Sample.Value(),
 				DraftID: body.SampleDraftID.Value(),
 			}
+			request.SampleRuns = body.SampleRuns.Value()
 		}
 
 		if body.Period.IsSet() {
@@ -103,4 +102,25 @@ func (h *RunsHandler) Preview(maxBody int64) http.HandlerFunc {
 
 		response.WriteCtx(w, r)
 	}
+}
+
+func validPreviewSample(body dto.RunPreviewRequest) bool {
+	if body.Scope.Value() != "branch" ||
+		body.SampleDraftID.Value() == uuid.Nil {
+		return false
+	}
+
+	if body.Sample.IsSet() {
+		mode := body.Sample.Value()
+
+		return !body.SampleRuns.IsSet() && (mode == "auto" || mode == "manual")
+	}
+
+	for name, id := range body.SampleRuns.Value() {
+		if name == "" || id == uuid.Nil {
+			return false
+		}
+	}
+
+	return len(body.SampleRuns.Value()) > 0
 }

@@ -275,3 +275,90 @@ func TestSourceSample(t *testing.T) {
 		require.Contains(t, assertVisible, "tables")
 	}
 }
+
+// @D08 № 051/2. Только проба ветки заменяет чтение источников выборками.
+func TestD08PreviewSampleInputs(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+
+	r := runner(t, pipeline.Config{}, map[string]collector.SourceFetcher{
+		"src.http": fakeSource(
+			func(context.Context, collector.SourceRequest) (*table.Table, error) {
+				calls.Add(1)
+
+				return numbered(7), nil
+			},
+		),
+	})
+	snap := pipeline.Snapshot{
+		DSL: dsl.Report{Nodes: []dsl.Node{
+			httpSource("first", "a"),
+			httpSource("second", "b"),
+			sqlNode(
+				"total",
+				"",
+				"SELECT max(value) AS amount, count(*) AS n FROM a UNION ALL SELECT max(value), count(*) FROM b",
+				"first",
+				"second",
+			),
+			sink("total"),
+		}},
+		SampleInputs: map[string][]byte{},
+	}
+
+	for id, name := range map[string]string{"first": "a", "second": "b"} {
+		rows := make([][]any, 0)
+		if id == "second" {
+			for range 500 {
+				rows = append(rows, []any{int64(9007199254740993)})
+			}
+
+			rows[0][0] = nil
+		}
+
+		raw, err := json.Marshal(
+			pipeline.TablePreview{
+				Name:     name,
+				Columns:  numbered(0).Columns,
+				Rows:     rows,
+				RowCount: len(rows),
+			},
+		)
+		require.NoError(t, err)
+
+		snap.SampleInputs[id] = raw
+	}
+
+	got, err := r.Preview(t.Context(), snap, "total")
+	require.NoError(t, err)
+	require.True(t, got.Sampled)
+	require.Len(t, got.Tables, 3)
+	require.Equal(t, "first", got.Tables[0].InputNodeID)
+	require.Empty(t, got.Tables[0].Rows)
+	require.Equal(t, numbered(0).Columns, got.Tables[0].Columns)
+	require.Equal(t, "second", got.Tables[1].InputNodeID)
+	require.Len(t, got.Tables[1].Rows, 100)
+	require.Nil(t, got.Tables[1].Rows[0][0])
+	require.Empty(t, got.Tables[2].InputNodeID)
+	require.ElementsMatch(
+		t,
+		[][]any{{nil, int64(0)}, {int64(9007199254740993), int64(500)}},
+		got.Tables[2].Rows,
+	)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = r.Preview(ctx, snap, "total")
+	require.ErrorIs(t, err, context.Canceled)
+	delete(snap.SampleInputs, "first")
+
+	_, err = r.Preview(t.Context(), snap, "total")
+	require.Error(t, err)
+	require.Zero(t, calls.Load())
+
+	_, err = r.Run(t.Context(), snap)
+	require.NoError(t, err)
+	require.Equal(t, int32(2), calls.Load())
+}

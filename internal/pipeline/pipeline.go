@@ -37,6 +37,8 @@ type Period struct {
 type Snapshot struct {
 	// SampleSource запрашивает отдельную выборку для обработки в редакторе.
 	SampleSource bool
+	// SampleInputs заменяет чтение источников только в пробе ветки.
+	SampleInputs map[string][]byte
 	RunID        uuid.UUID
 	DSL          dsl.Report
 	// Draft добавляет HTML для просмотра без публикации.
@@ -84,10 +86,11 @@ const (
 
 // NodeResult содержит входы и выходы узла под их именами output.
 type NodeResult struct {
-	Status  Status
-	Inputs  map[string]*table.Table
-	Tables  map[string]*table.Table
-	Warning string
+	inputNodes map[string]string
+	Status     Status
+	Inputs     map[string]*table.Table
+	Tables     map[string]*table.Table
+	Warning    string
 }
 
 // Result содержит результаты узлов, итоговый набор и артефакты выходов.
@@ -215,17 +218,18 @@ func New(
 }
 
 type execution struct {
-	runner      *Runner
-	runID       uuid.UUID
-	nodes       []graphNode
-	session     *duck.Session
-	connections connection.Provider
-	period      Period
-	params      map[string]any
-	paramRow    *table.Table
-	scripts     map[string]string
-	secrets     map[string]collector.SourceSecret
-	preview     bool
+	runner       *Runner
+	runID        uuid.UUID
+	nodes        []graphNode
+	session      *duck.Session
+	connections  connection.Provider
+	period       Period
+	params       map[string]any
+	paramRow     *table.Table
+	scripts      map[string]string
+	secrets      map[string]collector.SourceSecret
+	preview      bool
+	sampleInputs map[string][]byte
 }
 
 type graphNode struct {
@@ -367,6 +371,10 @@ func (r *Runner) run(
 		secrets:  snap.Secrets,
 		preview:  target != nil && snap.OptionsParam == "",
 	}
+	if run.preview {
+		run.sampleInputs = snap.SampleInputs
+	}
+
 	if collectErr := run.collect(ctx); collectErr != nil {
 		return result, collectErr
 	}

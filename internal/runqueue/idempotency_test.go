@@ -77,3 +77,23 @@ func TestSourceSampleFingerprint(t *testing.T) {
 		require.NotEqual(t, original, value)
 	}
 }
+
+// @D08 № 051/2.
+func TestSampleRunsFingerprint(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	r := RunRequest{SampleRuns: map[string]uuid.UUID{"a": a, "b": b}}
+	first, err := r.fingerprint()
+	require.NoError(t, err)
+
+	r.SampleRuns = map[string]uuid.UUID{"b": b, "a": a}
+
+	replay, err := r.fingerprint()
+	require.NoError(t, err)
+	require.Equal(t, first, replay)
+
+	r.SampleRuns["a"] = uuid.New()
+
+	changed, err := r.fingerprint()
+	require.NoError(t, err)
+	require.NotEqual(t, first, changed)
+}
