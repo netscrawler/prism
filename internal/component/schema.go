@@ -12,29 +12,34 @@ import (
 )
 
 const (
-	cardUUID     = "card_uuid"
-	tableKey     = "table"
-	columnKey    = "column"
-	fail         = "fail"
-	query        = "query"
-	params       = "params"
-	sql          = "sql"
-	options      = "options"
-	script       = "script"
-	scriptName   = "script_name"
-	name         = "name"
-	schemaType   = "type"
-	schemaString = "string"
-	schemaObject = "object"
-	requiredKey  = "required"
-	schemaEnum   = "enum"
+	valuesKey     = "values"
+	equalOp       = "eq"
+	opKey         = "op"
+	propertiesKey = "properties"
+	schemaDefault = "default"
+	cardUUID      = "card_uuid"
+	tableKey      = "table"
+	columnKey     = "column"
+	fail          = "fail"
+	query         = "query"
+	params        = "params"
+	sql           = "sql"
+	options       = "options"
+	script        = "script"
+	scriptName    = "script_name"
+	name          = "name"
+	schemaType    = "type"
+	schemaString  = "string"
+	schemaObject  = "object"
+	requiredKey   = "required"
+	schemaEnum    = "enum"
 )
 
 func object(properties map[string]any, required ...string) map[string]any {
 	schema := map[string]any{
 		schemaType:             schemaObject,
 		"additionalProperties": false,
-		"properties":           properties,
+		propertiesKey:          properties,
 	}
 	if len(required) > 0 {
 		schema[requiredKey] = required
@@ -237,12 +242,12 @@ func operands() []map[string]any {
 func addColumnSchema() map[string]any {
 	ref := map[string]any{"$ref": "#/$defs/expression"}
 	operation := object(map[string]any{
-		"op": map[string]any{
+		opKey: map[string]any{
 			schemaEnum: []string{"add", "sub", "mul", "div", "concat"},
 		},
 		"left":  ref,
 		"right": ref,
-	}, "op", "left", "right")
+	}, opKey, "left", "right")
 
 	props := fieldProperties()
 
@@ -268,22 +273,104 @@ func coalesceSchema() map[string]any {
 	props := fieldProperties()
 
 	props[tableKey] = nonEmptyString()
-	props["values"] = values
+	props[valuesKey] = values
 
-	return object(props, tableKey, columnKey, "target_type", "values")
+	return object(props, tableKey, columnKey, "target_type", valuesKey)
 }
 
 func compareSchema() map[string]any {
 	return object(map[string]any{
 		tableKey: nonEmptyString(),
 		"left":   nonEmptyString(),
-		"op": map[string]any{
-			schemaEnum: []string{"eq", "neq", "lt", "le", "gt", "ge"},
-			"default":  "eq",
+		opKey: map[string]any{
+			schemaEnum:    []string{equalOp, "neq", "lt", "le", "gt", "ge"},
+			schemaDefault: equalOp,
 		},
 		"right":   nonEmptyString(),
 		columnKey: nonEmptyString(),
 	}, tableKey, "left", "right", columnKey)
+}
+
+func filterSchema() map[string]any {
+	groups := []struct {
+		ops      []string
+		min, max int
+	}{
+		{
+			[]string{
+				equalOp,
+				"neq",
+				"gt",
+				"ge",
+				"lt",
+				"le",
+				"like",
+				"not_like",
+				"starts_with",
+				"ends_with",
+				"contains",
+			},
+			1,
+			1,
+		},
+		{[]string{"between"}, 2, 2},
+		{[]string{"in", "not_in"}, 1, -1},
+		{[]string{"is_null", "is_not_null"}, 0, 0},
+	}
+
+	var operators []string
+
+	rules := make([]map[string]any, 0, len(groups))
+
+	for _, group := range groups {
+		operators = append(operators, group.ops...)
+
+		limits := map[string]any{"minItems": group.min}
+
+		if group.max >= 0 {
+			limits["maxItems"] = group.max
+		}
+
+		then := map[string]any{propertiesKey: map[string]any{valuesKey: limits}}
+		if group.min > 0 {
+			then[requiredKey] = []string{valuesKey}
+		}
+
+		rules = append(rules, map[string]any{
+			"if": map[string]any{
+				requiredKey: []string{opKey},
+				propertiesKey: map[string]any{
+					opKey: map[string]any{schemaEnum: group.ops},
+				},
+			},
+			"then": then,
+		})
+	}
+
+	condition := object(map[string]any{
+		columnKey: nonEmptyString(),
+		opKey:     map[string]any{schemaEnum: operators},
+		valuesKey: array(map[string]any{schemaType: schemaString}),
+	}, columnKey, opKey)
+
+	condition["allOf"] = rules
+
+	conditions := array(condition)
+
+	conditions["minItems"] = 1
+
+	return object(map[string]any{
+		tableKey:     nonEmptyString(),
+		"conditions": conditions,
+		"match": map[string]any{
+			schemaEnum:    []string{"all", "any"},
+			schemaDefault: "all",
+		},
+		"mode": map[string]any{
+			schemaEnum:    []string{"pass", "reject"},
+			schemaDefault: "pass",
+		},
+	}, tableKey, "conditions")
 }
 
 func sqlSchema() map[string]any {
@@ -330,8 +417,8 @@ func assertSchema() map[string]any {
 	return object(map[string]any{
 		sql: nonEmptyString(),
 		"on_fail": map[string]any{
-			schemaEnum: []string{fail, "warn"},
-			"default":  fail,
+			schemaEnum:    []string{fail, "warn"},
+			schemaDefault: fail,
 		},
 	}, sql)
 }

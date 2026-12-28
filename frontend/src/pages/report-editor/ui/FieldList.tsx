@@ -1,7 +1,8 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { flushSync } from 'react-dom';
-import type { context } from '../model/components';
+import { FilterConditions } from './FilterConditions';
+import { comparisons, type context } from '../model/components';
 import { NewColumn } from './NewColumn';
 import { CastRules } from './CastRules';
 import { RenamePairs } from './RenamePairs';
@@ -24,6 +25,7 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
   const known = inputs.fieldsByTable.get(table) ?? [];
 
   let Fields = Names;
+  if (component === 'xf.filter') Fields = FilterConditions;
   if (component === 'xf.compare') Fields = Compare;
   if (component === 'xf.cast') Fields = CastRules;
   if (component === 'xf.rename') Fields = RenamePairs;
@@ -63,15 +65,6 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
     </>
   );
 }
-
-const comparisons = {
-  eq: '= Равно',
-  neq: '≠ Не равно',
-  lt: '< Меньше',
-  le: '≤ Меньше или равно',
-  gt: '> Больше',
-  ge: '≥ Больше или равно',
-};
 
 function Compare({
   columns,

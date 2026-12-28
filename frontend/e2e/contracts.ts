@@ -89,6 +89,41 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.filter': {
+    table: fieldList.table,
+    mode: { enum: ['pass', 'reject'], default: 'pass' },
+    match: { enum: ['all', 'any'], default: 'all' },
+    conditions: {
+      ...array({
+        ...object({
+          column: fieldList.table,
+          op: {
+            enum: [
+              'eq',
+              'neq',
+              'lt',
+              'le',
+              'gt',
+              'ge',
+              'between',
+              'in',
+              'not_in',
+              'is_null',
+              'is_not_null',
+              'like',
+              'not_like',
+              'starts_with',
+              'ends_with',
+              'contains',
+            ],
+          },
+          values: array(string),
+        }),
+        required: ['column', 'op'],
+      }),
+      minItems: 1,
+    },
+  },
   'xf.compare': {
     table: fieldList.table,
     left: fieldList.table,
@@ -304,7 +339,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
             ...(name === 'xf.addcol' && { $defs: expressionDefs }),
             ...(isFieldList && {
               required: Object.keys(fields).filter(
-                (key) => key !== 'op' && key !== 'on_error' && key !== 'rounding',
+                (key) => !['op', 'on_error', 'rounding', 'mode', 'match'].includes(key),
               ),
             }),
           },

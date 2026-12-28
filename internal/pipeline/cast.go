@@ -27,6 +27,7 @@ func executeColumns(
 
 	var props struct {
 		duck.AddColumnRule
+		duck.FilterRule
 
 		Casts []duck.CastRule `json:"casts"`
 	}
@@ -64,6 +65,18 @@ func executeColumns(
 
 		return index, ok && columns[index].Name == name
 	}
+
+	if node.Component == componentFilter {
+		return r.executeFilter(
+			ctx,
+			i,
+			input,
+			props.Table,
+			props.FilterRule,
+			lookup,
+		)
+	}
+
 	selected := make([]bool, len(columns))
 
 	for j, rule := range props.Casts {
@@ -213,4 +226,50 @@ func knownOperands(
 	}
 
 	return len(rule.Values) > 0
+}
+
+func (r *execution) executeFilter(
+	ctx context.Context,
+	i int,
+	input inputTable,
+	alias string,
+	rule duck.FilterRule,
+	lookup func(string) (int, bool),
+) (nodeOutput, error) {
+	node := r.nodes[i].node
+	for _, c := range rule.Conditions {
+		if _, ok := lookup(c.Column); !ok {
+			return nodeOutput{}, &NodeError{
+				NodeID:  node.ID,
+				Code:    "field_not_found",
+				Message: "В выбранной таблице нет указанного поля.",
+			}
+		}
+	}
+
+	source, err := r.physicalInput(ctx, alias, input)
+	if err != nil {
+		return nodeOutput{}, &NodeError{
+			NodeID:  node.ID,
+			Code:    "filter_failed",
+			Message: "Не удалось подготовить входную таблицу.",
+		}
+	}
+
+	output, err := r.session.Filter(
+		ctx,
+		physicalName(i),
+		source,
+		input.table,
+		rule,
+	)
+	if err != nil {
+		return nodeOutput{}, &NodeError{
+			NodeID:  node.ID,
+			Code:    "filter_failed",
+			Message: "Не удалось отобрать строки. Проверьте типы полей и значения условий.",
+		}
+	}
+
+	return singleOutput(node.EffectiveOutput(), output), nil
 }

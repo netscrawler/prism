@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
-import { context, incompatible } from '../model/components';
+import { context, incompatible, unsupported } from '../model/components';
 import { graph } from '../model/graph';
 import { NodeForm } from './NodeForm';
 
@@ -289,3 +289,44 @@ it.each(['xf.addcol', 'xf.coalesce'])(
     expect(html).toContain('name="/properties/' + path + '/type"');
   },
 );
+
+it('@D11.03.1 № 037 · фильтр сохраняет ввод и связывает условия с путями ошибок', () => {
+  const conditions = [
+    { column: 'price', op: 'between', values: ['1', '2'] },
+    { column: 'id', op: 'is_null' },
+    { column: 'status', op: 'in', values: ['a,b', '', 'c'] },
+  ];
+  const form = renderColumn('xf.filter', { table: 'orders', conditions });
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('value="pass" selected=""');
+  expect(form).toContain('value="all" selected=""');
+  expect(form).toContain('name="/properties/conditions/0/values/1"');
+  expect(form).not.toContain('name="/properties/conditions/1/values/');
+  expect(form).toContain('name="/properties/conditions/2/values/2"');
+  const manual = renderColumn('xf.filter', {
+    table: 'other',
+    conditions,
+    mode: 'reject',
+    match: 'any',
+  });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('value="reject" selected=""');
+  expect(manual).toContain('value="any" selected=""');
+  expect(manual).toMatch(/value="price".*value="id".*value="status".*>a,b<\/textarea>/);
+});
+
+it('@D11.03.1 № 037 · отклоняет несовместимые типы до открытия формы фильтра', () => {
+  const schema = {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: { op: { type: 'string' }, values: { type: 'array', items: { type: 'string' } } },
+    },
+  };
+  const path = '/properties/conditions';
+  expect(unsupported({}, schema, path)).toBe(path);
+  expect(unsupported([null], schema, path)).toBe(path + '/0');
+  for (const values of [null, 'text']) {
+    expect(unsupported([{ op: 'in', values }], schema, path)).toBe(path + '/0/values');
+  }
+});

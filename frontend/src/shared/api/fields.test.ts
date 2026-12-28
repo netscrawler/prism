@@ -95,3 +95,14 @@ it('@D11.02.3 указывает сторону сравнения и опера
     );
   }
 });
+
+it('@D11.03.1 указывает номер условия и значения фильтра', () => {
+  const path = '/dsl/nodes/0/properties/conditions/1/';
+  for (const [key, label] of Object.entries({
+    column: 'Поле 2',
+    op: 'Оператор 2',
+    'values/0': 'Значение 2.1',
+  })) {
+    expect(fieldLabel({ path: path + key }, [{ id: 'filtered' }])).toBe('Узел filtered · ' + label);
+  }
+});

@@ -734,6 +734,7 @@ test('@D11.01.1 № 037 порядок полей после сохранени�
 
 async function fieldOperation(page: Page, operation: { id: string }) {
   let server = {
+    evaluation: 'true',
     ...report,
     nodes: [
       { ...source, output: 'raw', properties: { query: 'select 1 as id, 2 as amount' } },
@@ -1027,4 +1028,61 @@ test('@D11.02.3 № 037 сравнение полей с клавиатуры и
   await expect(op).toHaveValue('ge');
   await expect(right).toHaveValue('id');
   await expect(field(page, 'Новое поле')).toHaveValue('enough');
+});
+
+test('@D11.03.1 № 037 фильтр строк с клавиатуры и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'filtered',
+    component: 'xf.filter',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', conditions: [{ column: 'amount', op: 'eq', values: ['1'] }] },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const choice = (name: string) => page.getByRole('combobox', { name, exact: true });
+  const literal = (name: string) => page.getByRole('textbox', { name, exact: true });
+  const mode = choice('Оставить строки');
+  const match = choice('Должны выполняться');
+  await mode.press('End');
+  await mode.press('Tab');
+  await expect(match).toBeFocused();
+  await match.press('End');
+  await choice('Оператор 1').selectOption('between');
+  await literal('До 1').fill('12');
+  const add = button(page, 'Добавить условие');
+  await add.press('Enter');
+  const second = field(page, 'Поле 2');
+  await expect(second).toBeFocused();
+  await second.fill('id');
+  await choice('Оператор 2').selectOption('in');
+  await literal('Значение 2.1').fill('2');
+  await button(page, 'Добавить значение').press('Enter');
+  await expect(literal('Значение 2.2')).toBeFocused();
+  await literal('Значение 2.2').fill('3\n');
+  await button(page, 'Добавить значение').press('Enter');
+  await button(page, 'Удалить значение 2.3').press('Enter');
+  await add.press('Enter');
+  await button(page, 'Удалить условие 3').press('Enter');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: {
+      table: 'raw',
+      mode: 'reject',
+      match: 'any',
+      conditions: [
+        { column: 'amount', op: 'between', values: ['1', '12'] },
+        { column: 'id', op: 'in', values: ['2', '3\n'] },
+      ],
+    },
+  });
+  await selectOperation();
+  await expect(mode).toHaveValue('reject');
+  await expect(match).toHaveValue('any');
+  await expect(choice('Оператор 1')).toHaveValue('between');
+  await expect(literal('До 1')).toHaveValue('12');
+  await expect(second).toHaveValue('id');
+  await expect(choice('Оператор 2')).toHaveValue('in');
+  await expect(literal('Значение 2.2')).toHaveValue('3\n');
 });

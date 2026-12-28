@@ -33,6 +33,7 @@ const examples: Record<string, Record<string, unknown>> = {
     target_type: 'string',
     values: [{ column: 'name' }],
   },
+  'xf.filter': { table: 'orders', conditions: [{ column: 'amount', op: 'gt', values: ['2'] }] },
   'xf.compare': { table: 'orders', left: 'amount', op: 'gt', right: 'limit', column: 'over' },
   'xf.cast': { table: 'orders', casts: [{ column: 'id', target_type: 'int64' }] },
   'xf.rename': { table: 'orders', mapping: [{ from: 'id', to: 'order_id' }] },
@@ -202,6 +203,7 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.reorder': ['Входная таблица', 'Выходная таблица'],
       'xf.addcol': ['Входная таблица', 'Новое поле', 'Выражение', 'Выходная таблица'],
       'xf.coalesce': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
+      'xf.filter': ['Входная таблица', 'Выходная таблица'],
       'xf.compare': [
         'Входная таблица',
         'Левое поле',

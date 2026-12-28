@@ -116,6 +116,11 @@ func TestValidateGraph(t *testing.T) {
 			[]string{"/nodes/1/properties/query unknown_field"},
 		},
 		{
+			"filter output name conflict",
+			[]string{sourceNode, `{"id":"second","component":"xf.filter","inputs":["orders"],"output":"orders","properties":{"table":"orders","conditions":[{"column":"id","op":"is_null"}]}}`, conflict, sinkNode("a", "a")},
+			[]string{"/nodes/0/output table_name_conflict", "/nodes/1/output table_name_conflict"},
+		},
+		{
 			"output name conflict",
 			[]string{sourceNode, sameOutput, conflict, sinkNode("a", "a")},
 			[]string{"/nodes/0/output table_name_conflict", "/nodes/1/output table_name_conflict"},
@@ -544,6 +549,7 @@ func TestFieldExpressions(t *testing.T) {
 		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
 		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
 		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+		filter   = `{"id":"pick","component":"xf.filter","inputs":["a"],"properties":{"table":"archived","mode":"reject","match":"any","conditions":[{"column":"id","op":"is_null"},{"column":"qty","op":"between","values":["1","2"]}]}}`
 		compare  = `{"id":"pick","component":"xf.compare","inputs":["a"],"properties":{"table":"archived","left":"amount","op":"gt","right":"limit","column":"over"}}`
 		field    = `{"column":"id"}`
 		value    = `{"type":"decimal","value":"1.23445"}`
@@ -566,6 +572,19 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.03.1.
+		{lua, filter, ""},
+		{declared, filter, ""},
+		{check, filter, "table unknown_table"},
+		{declared, strings.Replace(filter, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(filter, "between", "sql", 1), "conditions/1/op invalid_schema"},
+		{lua, strings.Replace(filter, `,"2"`, "", 1), "conditions/1/values invalid_schema"},
+		{lua, strings.Replace(filter, `,"values":["1","2"]`, "", 1), "conditions/1/values required_field"},
+		{lua, strings.Replace(filter, `"2"`, "2", 1), "conditions/1/values/1 invalid_schema"},
+		{lua, strings.Replace(filter, "qty", "", 1), "conditions/1/column invalid_schema"},
+		{lua, strings.Replace(filter, `"op"`, `"sql":"select 1","op"`, 1), "conditions/0/sql unknown_field"},
+		{lua, strings.Replace(filter, "any", "none", 1), "match invalid_schema"},
+		{lua, strings.Replace(filter, "reject", "none", 1), "mode invalid_schema"},
 		// № 037 @D11.02.3.
 		{lua, compare, ""},
 		{declared, compare, ""},

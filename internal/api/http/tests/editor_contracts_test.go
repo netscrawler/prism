@@ -258,6 +258,7 @@ func TestEditorComponents(t *testing.T) {
 				"xf.addcol",
 				"xf.coalesce",
 				"xf.compare",
+				"xf.filter",
 			},
 			entry.Name,
 		) {
@@ -303,6 +304,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.addcol",
 		"xf.coalesce",
 		"xf.compare",
+		"xf.filter",
 		"xf.lua",
 		"xf.sql",
 		"qa.assert",

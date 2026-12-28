@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 20)
+	require.Len(t, definitions, 21)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -347,4 +347,67 @@ func TestCompare(t *testing.T) {
 
 	props["target_type"] = "bool"
 	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.03.1.
+func TestFilter(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.filter")
+	require.True(t, ok)
+	require.Equal(t, "Фильтр строк", def.Title)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	condition := map[string]any{"column": "status", "op": "is_null"}
+	props := map[string]any{"table": "orders", "conditions": []any{condition}}
+	require.NoError(t, schema.Validate(props))
+
+	require.Error(
+		t,
+		schema.Validate(
+			map[string]any{"table": "orders", "conditions": []any{}},
+		),
+	)
+	require.Error(
+		t,
+		schema.Validate(
+			map[string]any{
+				"table":      "orders",
+				"conditions": []any{condition},
+				"sql":        "select 1",
+			},
+		),
+	)
+
+	for _, tc := range []struct {
+		ops      []string
+		min, max int
+	}{
+		{[]string{"is_null", "is_not_null"}, 0, 0},
+		{[]string{"eq", "neq", "gt", "ge", "lt", "le", "like", "not_like", "starts_with", "ends_with", "contains"}, 1, 1},
+		{[]string{"between"}, 2, 2},
+		{[]string{"in", "not_in"}, 1, 3},
+	} {
+		for _, op := range tc.ops {
+			condition["op"] = op
+			delete(condition, "values")
+
+			for count := -1; count <= 3; count++ {
+				if count >= 0 {
+					condition["values"] = []any{"", "a,b", "c"}[:count]
+				}
+
+				err := schema.Validate(props)
+				if count > tc.max || (tc.min > 0 && count < tc.min) {
+					require.Error(t, err, op, count)
+				} else {
+					require.NoError(t, err, op, count)
+				}
+			}
+		}
+	}
 }

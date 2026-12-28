@@ -20,6 +20,15 @@ export type ReportValues = {
   parameters?: { name?: string; type?: string; options_from?: unknown }[];
 };
 
+export const comparisons = {
+  eq: '= Равно',
+  neq: '≠ Не равно',
+  lt: '< Меньше',
+  le: '≤ Меньше или равно',
+  gt: '> Больше',
+  ge: '≥ Больше или равно',
+};
+
 export const fieldLists = new Set([
   'xf.project',
   'xf.dropcol',
@@ -28,6 +37,7 @@ export const fieldLists = new Set([
   'xf.cast',
   'xf.addcol',
   'xf.compare',
+  'xf.filter',
   'xf.coalesce',
 ]);
 

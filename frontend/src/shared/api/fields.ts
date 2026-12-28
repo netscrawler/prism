@@ -122,6 +122,20 @@ export function fieldLabel(
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
   if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
+  const condition = /\/properties\/conditions\/(\d+)(?:\/(column|op|values)(?:\/(\d+))?)?$/.exec(
+    path,
+  );
+  if (condition) {
+    const number = Number(condition[1]) + 1;
+    const names: Record<string, string> = { values: 'Значение', op: 'Оператор', column: 'Поле' };
+    const title = names[part] ?? 'Условие';
+    return (
+      object + ' · ' + title + ' ' + number + (condition[3] ? '.' + (Number(condition[3]) + 1) : '')
+    );
+  }
+  if (path.endsWith('/properties/conditions')) return object + ' · Условия';
+  if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
+  if (path.endsWith('/properties/mode')) return object + ' · Оставить строки';
   const expression =
     /\/properties\/expression((?:\/(?:left|right))*)(?:\/(op|column|type|value))?$/.exec(path);
   const position = /\/properties\/values\/(\d+)(?:\/(column|type|value))?$/.exec(path);
@@ -229,6 +243,9 @@ export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
   if (field.code === 'invalid_schema') {
+    if (path.endsWith('/properties/conditions')) return 'Добавьте хотя бы одно условие.';
+    if (/\/properties\/conditions\/\d+\/values(?:\/\d+)?$/.test(path))
+      return 'Проверьте значения для выбранного оператора.';
     if (path.endsWith('/properties/values')) return 'Укажите от 1 до 32 значений.';
     if (/\/properties\/expression(?:\/(?:left|right))*(?:\/op)?$/.test(path))
       return 'Выберите поле, константу или операцию.';

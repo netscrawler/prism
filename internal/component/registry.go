@@ -197,6 +197,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.filter": {
+		Name:        "xf.filter",
+		Kind:        Transform,
+		Title:       "Фильтр строк",
+		Description: "Оставляет строки, которые подходят под условия, или все остальные.",
+		Schema:      filterSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,
