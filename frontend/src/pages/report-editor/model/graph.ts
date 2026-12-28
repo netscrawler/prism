@@ -1,4 +1,4 @@
-import { orderedFills, windowAggregates } from './components';
+import { orderedFills, windowAggregates, windowOperations } from './components';
 import type { Schema } from './schema';
 import { removeArrayItem } from './removeArrayItem';
 import {
@@ -145,7 +145,14 @@ export function graph(text: string, catalog: EditorComponent[]) {
       if (component === 'xf.approx.quantile')
         properties.quantile = schema.properties?.quantile?.default;
       if (windowAggregates.has(component)) properties.func = schema.properties?.func?.default;
-      if (orderedFills.has(component) || component === 'xf.cumulative')
+      if (component === 'xf.lead' || component === 'xf.lag')
+        properties.offset = schema.properties?.offset?.default;
+      if (component === 'xf.ntile') properties.buckets = schema.properties?.buckets?.default;
+      if (
+        orderedFills.has(component) ||
+        component === 'xf.cumulative' ||
+        Object.hasOwn(windowOperations, component)
+      )
         properties.order_by = [{ column: '' }];
       if (component === 'xf.fill_constant') properties.value = '';
       if (component === 'xf.rank.filter') properties.order_by = [{ column: '', direction: 'desc' }];

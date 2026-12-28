@@ -1860,3 +1860,56 @@ test('@D11.11 № 037 · все пары строк без ключей посл
   await button(page, 'Предпросмотр узла').click();
   await expect(page.locator('footer')).toContainText(message);
 });
+
+test('@D11.12.1 № 037 · нулевое смещение в пробе и после повторного открытия', async ({ page }) => {
+  const operation = {
+    id: 'prev',
+    component: 'xf.lag',
+    inputs: [source.id],
+    output: 'orders',
+    properties: {
+      table: 'raw',
+      column: 'amount',
+      output_column: 'previous',
+      offset: 1,
+      order_by: [{ column: 'id' }],
+    },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const offset = field(page, 'Смещение');
+  await offset.fill('0.5');
+  expect(await offset.evaluate((e: HTMLInputElement) => e.validity.stepMismatch)).toBe(true);
+  await offset.fill('0');
+  await button(page, 'Добавить ключ сортировки').press('Enter');
+  await expect(field(page, 'Поле сортировки 2')).toBeFocused();
+  await field(page, 'Поле сортировки 2').fill('amount');
+  const expected = {
+    ...operation,
+    properties: {
+      ...operation.properties,
+      offset: 0,
+      order_by: [{ column: 'id' }, { column: 'amount' }],
+    },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [{ name: 'previous', type: 'integer' }],
+        rows: [[2]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell').last()).toHaveText('2');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(offset).toHaveValue('0');
+  await expect(field(page, 'Поле сортировки 1')).toHaveValue('id');
+  await expect(field(page, 'Поле сортировки 2')).toHaveValue('amount');
+});

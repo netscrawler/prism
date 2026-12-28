@@ -274,3 +274,24 @@ it('@D11.10.3 № 037 · уровень квантиля для нового у�
   const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(name);
   expect(JSON.parse(draft).nodes[0].properties).toEqual({ quantile: 0.95 });
 });
+
+it.each([
+  ['xf.rownum', {}],
+  ['xf.rank', {}],
+  ['xf.denserank', {}],
+  ['xf.first', {}],
+  ['xf.last', {}],
+  ['xf.ntile', { buckets: 5 }],
+  ['xf.lead', { offset: 2 }],
+  ['xf.lag', { offset: 0 }],
+] as const)('@D11.12.1 № 037 · %s начинает с ключа и значений каталога', (name, defaults) => {
+  const properties = Object.fromEntries(
+    Object.entries(defaults).map(([key, value]) => [key, { default: value }]),
+  );
+  const component = { ...catalog[1]!, name, properties_schema: { properties } };
+  const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(name);
+  expect(JSON.parse(draft).nodes[0].properties).toEqual({
+    order_by: [{ column: '' }],
+    ...defaults,
+  });
+});

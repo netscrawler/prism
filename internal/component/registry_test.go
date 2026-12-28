@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 49)
+	require.Len(t, definitions, 57)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -686,6 +686,71 @@ func TestWindowAggregates(t *testing.T) {
 
 		props["func"] = "first"
 		require.Error(t, schema.Validate(props))
+	}
+}
+
+// № 037 @D11.12.1.
+func TestWindowOperations(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, title string
+		column      bool
+		number      string
+		min         int
+		initial     json.Number
+	}{
+		{"xf.rownum", "Номер строки", false, "", 0, ""},
+		{"xf.rank", "Ранг", false, "", 0, ""},
+		{"xf.denserank", "Плотный ранг", false, "", 0, ""},
+		{"xf.ntile", "Номер части", false, "buckets", 1, "4"},
+		{"xf.lead", "Следующее значение", true, "offset", 0, "1"},
+		{"xf.lag", "Предыдущее значение", true, "offset", 0, "1"},
+		{"xf.first", "Первое значение", true, "", 0, ""},
+		{"xf.last", "Последнее значение", true, "", 0, ""},
+	} {
+		def, ok := component.Lookup(tc.name)
+		require.True(t, ok, tc.name)
+		require.Equal(t, tc.title, def.Title)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		props := map[string]any{
+			"table":         "orders",
+			"output_column": "result",
+			"order_by":      []any{map[string]any{"column": "day"}},
+		}
+
+		if tc.column {
+			props["column"] = "amount"
+		}
+
+		if tc.number != "" {
+			require.Equal(t, tc.initial, *schema.Properties[tc.number].Default)
+
+			for _, bad := range []any{tc.min - 1, 0.5, 100001} {
+				props[tc.number] = bad
+				require.Error(t, schema.Validate(props))
+			}
+
+			props[tc.number] = 100000
+			require.NoError(t, schema.Validate(props))
+
+			props[tc.number] = tc.min
+		}
+
+		require.NoError(t, schema.Validate(props), tc.name)
+		require.Len(t, schema.Properties, len(props)+1)
+
+		for key, value := range props {
+			delete(props, key)
+			require.Error(t, schema.Validate(props), key)
+
+			props[key] = value
+		}
 	}
 }
 

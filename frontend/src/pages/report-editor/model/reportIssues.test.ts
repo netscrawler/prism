@@ -367,3 +367,23 @@ it('@D11.10.3 № 037 · ошибка уровня квантиля указыв
     { path, label: 'Узел q · Уровень квантиля', message: 'Введите число от 0 до 1 включительно.' },
   ]);
 });
+
+it('@D11.12.1 № 037 · ошибки порядка, смещения и числа частей ведут к полям', () => {
+  const text = JSON.stringify({
+    nodes: [
+      { id: 'prev', component: 'xf.lag' },
+      { id: 'tile', component: 'xf.ntile' },
+    ],
+  });
+  expect(
+    reportIssues(text, [
+      { path: '/nodes/0/properties/order_by', code: 'required_field' },
+      { path: '/nodes/0/properties/offset', code: 'invalid_schema' },
+      { path: '/nodes/1/properties/buckets', code: 'required_field' },
+    ]),
+  ).toMatchObject([
+    { label: 'Узел prev · Ключи сортировки', message: 'Добавьте хотя бы один ключ сортировки.' },
+    { label: 'Узел prev · Смещение', message: 'Введите целое число от 0 до 100 000.' },
+    { label: 'Узел tile · Число частей', message: 'Введите целое число от 1 до 100 000.' },
+  ]);
+});

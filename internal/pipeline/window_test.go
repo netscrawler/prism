@@ -9,26 +9,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// @D11.10.2 № 037.
+// @D11.10.2 @D11.12.1 № 037.
 func TestWindowOrders(t *testing.T) {
 	t.Parallel()
 
 	const (
-		orders = "SELECT * FROM (VALUES ('A',2,5),('B',1,7),('A',1,3)) t(region,day,amount)"
-		props  = `{"table":"orders","func":"sum","column":"amount","output_column":"total","group_by":["region"],"order_by":[{"column":"day"}]}`
+		orders = "SELECT * FROM (VALUES ('A',2,30),('B',1,40),('A',1,10),('A',1,20)) t(region,day,amount)"
+		common = `{"table":"orders","output_column":"total","group_by":["region"],"order_by":[{"column":"day"}]`
+		value  = `,"column":"amount"`
+		sum    = value + `,"func":"sum"`
 	)
 
 	r := runner(t, pipeline.Config{}, nil)
 
 	for _, tc := range []struct {
-		component string
-		totals    []int64
+		component, props string
+		want             []any
 	}{
-		{"xf.aggwin", []int64{8, 7, 8}},
-		{"xf.cumulative", []int64{8, 7, 3}},
+		{"xf.aggwin", sum, []any{60, 40, 60, 60}},
+		{"xf.cumulative", sum, []any{60, 40, 10, 30}},
+		{"xf.rownum", "", []any{3, 1, 1, 2}},
+		{"xf.rank", "", []any{3, 1, 1, 1}},
+		{"xf.denserank", "", []any{2, 1, 1, 1}},
+		{"xf.ntile", `,"buckets":2`, []any{2, 1, 1, 1}},
+		{"xf.lead", value + `,"offset":1`, []any{nil, nil, 20, 30}},
+		{"xf.lag", value + `,"offset":1`, []any{20, nil, nil, 10}},
+		{"xf.first", value, []any{10, 40, 10, 10}},
+		{"xf.last", value, []any{30, 40, 30, 30}},
 	} {
 		for _, suffix := range []string{"", " WHERE false"} {
-			snap := fieldSnapshot(tc.component, props)
+			snap := fieldSnapshot(tc.component, common+tc.props+"}")
 
 			snap.DSL.Nodes[0] = sqlNode("src", "orders", orders+suffix)
 			require.NoError(t, snap.LoadDependencies(t.Context(), nil, nil))
@@ -54,7 +64,7 @@ func TestWindowOrders(t *testing.T) {
 
 			for i, row := range in.Rows {
 				require.Equal(t, row, out.Rows[i][:3])
-				require.Equal(t, tc.totals[i], out.Rows[i][3])
+				require.EqualValues(t, tc.want[i], out.Rows[i][3], tc.component)
 			}
 		}
 	}
@@ -69,14 +79,16 @@ func TestWindowErrors(t *testing.T) {
 			Columns: []table.Column{{Name: "secret", Type: table.String}},
 		},
 	)
-	for _, props := range []string{
-		`"func":"sum","column":"secret","output_column":"total"`,
-		`"func":"min","column":"secret","output_column":"SECRET"`,
-		`"func":"count","column":"Secret","output_column":"total"`,
-		`"func":"max","column":"secret","output_column":"total","group_by":["unknown"]`,
-		`"func":"min","column":"secret","output_column":"total","order_by":[{"column":"unknown"}]`,
+	for _, tc := range []struct{ component, props string }{
+		{"xf.aggwin", `"func":"sum","column":"secret","output_column":"total"`},
+		{"xf.aggwin", `"func":"min","column":"secret","output_column":"SECRET"`},
+		{"xf.aggwin", `"func":"count","column":"Secret","output_column":"total"`},
+		{"xf.aggwin", `"func":"max","column":"secret","output_column":"total","group_by":["unknown"]`},
+		{"xf.aggwin", `"func":"min","column":"secret","output_column":"total","order_by":[{"column":"unknown"}]`},
+		{"xf.rank", `"output_column":"SECRET","order_by":[{"column":"secret"}]`},
+		{"xf.first", `"column":"unknown","output_column":"x","order_by":[{"column":"secret"}]`},
 	} {
-		snap := fieldSnapshot("xf.aggwin", `{"table":"orders",`+props+"}")
+		snap := fieldSnapshot(tc.component, `{"table":"orders",`+tc.props+"}")
 		_, pe := r.Preview(t.Context(), snap, "fields")
 		_, re := r.Run(t.Context(), snap)
 

@@ -13,6 +13,7 @@ import {
   setOperations,
   subtotals,
   windowAggregates,
+  windowOperations,
   type context,
 } from '../model/components';
 import { NewColumn } from './NewColumn';
@@ -98,6 +99,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.count') Fields = Count;
   if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
   if (windowAggregates.has(component)) Fields = WindowAggregate;
+  if (Object.hasOwn(windowOperations, component)) Fields = WindowOperation;
   if (component === 'xf.approx.quantile') Fields = ApproxQuantile;
   if (component === 'xf.rank.filter') Fields = RankFilter;
   if (component === 'xf.distinct') Fields = Distinct;
@@ -325,19 +327,26 @@ const windowFunctions = {
   max: 'Максимум',
 };
 
-function AggregateColumns({ columns, properties, onChange }: ListProps) {
+function AggregateColumns({
+  columns,
+  properties,
+  onChange,
+  withColumn = true,
+}: ListProps & { withColumn?: boolean }) {
   return (
     <>
-      <label>
-        Поле
-        <input
-          required
-          list={columns}
-          name="/properties/column"
-          value={String(properties.column ?? '')}
-          onChange={(e) => onChange('column', e.target.value)}
-        />
-      </label>
+      {withColumn && (
+        <label>
+          Поле
+          <input
+            required
+            list={columns}
+            name="/properties/column"
+            value={String(properties.column ?? '')}
+            onChange={(e) => onChange('column', e.target.value)}
+          />
+        </label>
+      )}
       <label>
         Имя результата
         <input
@@ -415,6 +424,49 @@ function WindowAggregate(props: ListProps & { component: string }) {
           : 'Каждая строка получит итог по всей группе даже при сортировке.'}{' '}
         NULL пропускаются. Порядок строк на выходе сохраняется.
       </p>
+      <WindowKeys {...props} />
+    </>
+  );
+}
+
+function WindowOperation(props: ListProps & { component: string }) {
+  const { component, properties, onChange } = props;
+  const neighbour = component === 'xf.lead' || component === 'xf.lag';
+  const key = neighbour ? 'offset' : 'buckets';
+  return (
+    <>
+      <AggregateColumns
+        {...props}
+        withColumn={neighbour || component === 'xf.first' || component === 'xf.last'}
+      />
+      {(neighbour || component === 'xf.ntile') && (
+        <label>
+          {neighbour ? 'Смещение' : 'Число частей'}
+          <input
+            type="number"
+            required
+            min={neighbour ? 0 : 1}
+            max={100000}
+            name={'/properties/' + key}
+            value={String(properties[key] ?? '')}
+            onChange={(e) =>
+              onChange(key, e.target.value === '' ? undefined : e.target.valueAsNumber)
+            }
+          />
+        </label>
+      )}
+      <p className={styles.help}>
+        {windowOperations[component]} {neighbour && 'При смещении 0 берётся текущая строка.'}{' '}
+        Порядок строк на выходе сохраняется.
+      </p>
+      <WindowKeys {...props} />
+    </>
+  );
+}
+
+function WindowKeys(props: ListProps & { component: string }) {
+  return (
+    <>
       <p className={styles.help}>
         Без ключей группировки вся таблица считается одной группой. В группе до 100 000 строк.
       </p>

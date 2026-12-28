@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		lag      = `{"id":"pick","component":"xf.lag","inputs":["a"],"properties":{"table":"archived","column":"amount","offset":0,"output_column":"prev","order_by":[{"column":"day"}],"group_by":["region"]}}`
 		quantile = `{"id":"pick","component":"xf.approx.quantile","inputs":["a"],"properties":{"table":"archived","column":"amount","quantile":0.95,"output_column":"p95","group_by":["region"]}}`
 		aggwin   = `{"id":"pick","component":"xf.aggwin","inputs":["a"],"properties":{"table":"archived","column":"amount","func":"sum","output_column":"total","group_by":["region"]}}`
 		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
@@ -607,6 +608,15 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.12.1.
+		{lua, lag, ""},
+		{declared, lag, ""},
+		{declared, strings.Replace(lag, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(lag, "prev", " ", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(lag, `"offset":0`, `"offset":0.5`, 1), "offset invalid_schema"},
+		{lua, strings.Replace(lag, `"region"`, `"region","region"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(lag, `{"column":"day"}`, "", 1), "order_by invalid_schema"},
+		{lua, strings.Replace(lag, "xf.lag", "xf.last", 1), "offset unknown_field"},
 		// № 037 @D11.10.3.
 		{lua, strings.Replace(quantile, "0.95", "0", 1), ""},
 		{declared, strings.Replace(quantile, "0.95", "1", 1), ""},

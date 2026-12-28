@@ -22,6 +22,8 @@ const group = {
   aggregations: [{ func: 'count', output: 'rows' }],
 };
 const aggregate = { table: 'orders', column: 'amount', func: 'sum', output_column: 'total' };
+const position = { table: 'orders', order_by: [{ column: 'id' }], output_column: 'pos' };
+const edge = { ...position, column: 'amount' };
 const examples: Record<string, Record<string, unknown>> = {
   'src.appmetrica': { card_uuid: 'period' },
   'src.jira': { card_uuid: 'JQL' },
@@ -51,6 +53,14 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.groupby': group,
   'xf.rollup': group,
   'xf.cube': group,
+  'xf.rownum': position,
+  'xf.rank': position,
+  'xf.denserank': position,
+  'xf.ntile': { ...position, buckets: 2 },
+  'xf.first': edge,
+  'xf.last': edge,
+  'xf.lead': { ...edge, offset: 1 },
+  'xf.lag': { ...edge, offset: 0 },
   'xf.aggwin': aggregate,
   'xf.approx.quantile': {
     table: 'orders',
@@ -206,7 +216,9 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 создание из каталога, доступность полей всех компонентов', async ({ page }) => {
+test('@F21 @R03 @D11.12.1 создание из каталога, доступность полей всех компонентов', async ({
+  page,
+}) => {
   await contracts(page);
   const connections = catalog.flatMap((c) =>
     c.connection.kinds.map((kind) => ({ kind, name: 'test-' + kind })),
@@ -242,6 +254,12 @@ test('@F21 @R03 создание из каталога, доступность �
     const tables = ['Таблица 1', 'Таблица 2', 'Выходная таблица'];
     const fill = ['Входная таблица', 'Заполняемое поле', 'Поле сортировки 1', 'Выходная таблица'];
     const aggregateFields = ['Входная таблица', 'Поле', 'Имя результата', 'Выходная таблица'];
+    const windowFields = [
+      'Входная таблица',
+      'Имя результата',
+      'Выходная таблица',
+      'Поле сортировки 1',
+    ];
     const sides = ['Левая таблица', 'Правая таблица', 'Выходная таблица'];
     const expected: Record<string, string[]> = {
       'src.http': [
@@ -267,6 +285,14 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.groupby': ['Входная таблица', 'Выходная таблица'],
       'xf.rollup': ['Входная таблица', 'Выходная таблица'],
       'xf.cube': ['Входная таблица', 'Выходная таблица'],
+      'xf.rownum': windowFields,
+      'xf.rank': windowFields,
+      'xf.denserank': windowFields,
+      'xf.ntile': [...windowFields, 'Число частей'],
+      'xf.first': [...windowFields, 'Поле'],
+      'xf.last': [...windowFields, 'Поле'],
+      'xf.lead': [...windowFields, 'Поле', 'Смещение'],
+      'xf.lag': [...windowFields, 'Поле', 'Смещение'],
       'xf.aggwin': aggregateFields,
       'xf.approx.quantile': [...aggregateFields, 'Уровень квантиля'],
       'xf.cumulative': [...aggregateFields, 'Поле сортировки 1'],
@@ -324,6 +350,9 @@ test('@F21 @R03 создание из каталога, доступность �
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.ntile') await expect(field('Число частей')).toHaveValue('4');
+    if (component.name === 'xf.lead' || component.name === 'xf.lag')
+      await expect(field('Смещение')).toHaveValue('1');
     if (component.name === 'xf.approx.quantile')
       await expect(field('Уровень квантиля')).toHaveValue('0.5');
     if (component.name === 'xf.aggwin' || component.name === 'xf.cumulative')

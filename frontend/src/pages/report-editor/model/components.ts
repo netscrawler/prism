@@ -42,6 +42,19 @@ export const subtotals = new Set(['xf.rollup', 'xf.cube']);
 
 export const windowAggregates = new Set(['xf.aggwin', 'xf.cumulative']);
 
+export const windowOperations: Record<string, string> = {
+  'xf.rownum': 'Нумерация строк в каждой группе начинается с 1.',
+  'xf.rank': 'Равные ключи получают одно место, следующие места пропускаются. Например, 1, 1, 3.',
+  'xf.denserank':
+    'Равные ключи получают одно место, следующее идёт без пропусков. Например, 1, 1, 2.',
+  'xf.ntile':
+    'Строки делятся на части по порядку. Первые части получают по одной лишней строке, если есть остаток.',
+  'xf.first': 'Значение первой строки всей группы, включая NULL.',
+  'xf.last': 'Значение последней строки всей группы, включая NULL.',
+  'xf.lead': 'Значение на указанное число строк вперёд. За границей группы получится NULL.',
+  'xf.lag': 'Значение на указанное число строк назад. За границей группы получится NULL.',
+};
+
 export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
 
 export const fieldLists = new Set([
@@ -69,6 +82,7 @@ export const fieldLists = new Set([
   'xf.rank.filter',
   ...orderedFills,
   ...windowAggregates,
+  ...Object.keys(windowOperations),
   'xf.approx.quantile',
   'xf.fill_constant',
   'xf.coalesce',
@@ -134,7 +148,7 @@ export function unsupported(
       (defs ||
         path.startsWith('history/') ||
         path === 'live/cache_ttl_minutes' ||
-        /\/properties\/(count|seed)$/.test(path))
+        /\/properties\/(count|seed|buckets|offset)$/.test(path))
     )
       return;
     const types = Array.isArray(schema.type) ? schema.type : [schema.type ?? 'string'];

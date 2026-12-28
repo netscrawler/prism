@@ -166,6 +166,14 @@ const (
 	componentQuantile  = "xf.approx.quantile"
 	componentAggWin    = "xf.aggwin"
 	componentRunning   = "xf.cumulative"
+	componentRowNum    = "xf.rownum"
+	componentRankWin   = "xf.rank"
+	componentDenseRank = "xf.denserank"
+	componentNTile     = "xf.ntile"
+	componentLead      = "xf.lead"
+	componentLag       = "xf.lag"
+	componentFirst     = "xf.first"
+	componentLast      = "xf.last"
 	componentCount     = "xf.count"
 	componentJoin      = "xf.join"
 	componentCrossJoin = "xf.join.cross"
@@ -246,6 +254,14 @@ func New(
 		componentQuantile:  executeColumns,
 		componentAggWin:    executeColumns,
 		componentRunning:   executeColumns,
+		componentRowNum:    executeColumns,
+		componentRankWin:   executeColumns,
+		componentDenseRank: executeColumns,
+		componentNTile:     executeColumns,
+		componentLead:      executeColumns,
+		componentLag:       executeColumns,
+		componentFirst:     executeColumns,
+		componentLast:      executeColumns,
 		componentCount:     executeColumns,
 		componentJoin:      executeJoin,
 		componentCrossJoin: executeJoin,

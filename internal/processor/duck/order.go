@@ -125,7 +125,11 @@ func (s *Session) orderSQL(
 
 	order := ""
 	if len(parts) > 0 {
-		order = " ORDER BY " + strings.Join(append(parts, position), ", ")
+		if position != "" {
+			parts = append(parts, position)
+		}
+
+		order = " ORDER BY " + strings.Join(parts, ", ")
 	}
 
 	if len(rule.GroupBy) > 0 {

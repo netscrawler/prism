@@ -1,7 +1,13 @@
 import { atPointer, luaOutputConflict, parseSource } from '../../../entities/report-draft';
 import { fieldLabel, type FieldError } from '../../../shared/api';
 import { limitHint, type Schema } from './schema';
-import { identifierKey, orderedFills, subtotals, type ReportValues } from './components';
+import {
+  identifierKey,
+  orderedFills,
+  subtotals,
+  windowOperations,
+  type ReportValues,
+} from './components';
 
 export const reportNameHint =
   'Введите техническое имя длиной 1–64 символа. Допустимы A–Z, a–z, цифры 0–9, точка, дефис и подчёркивание. Например, sales_2026. Русское название укажите в поле «Заголовок».';
@@ -36,7 +42,7 @@ export function reportIssues(
       subtotals.has(nodes?.[Number(keys[1])]?.component ?? '')
     )
       message = 'Укажите от 1 до 6 разных ключей группировки.';
-    const order = /^\/nodes\/(\d+)\/properties\/(order_by|count)$/.exec(path);
+    const order = /^\/nodes\/(\d+)\/properties\/(order_by|count|offset|buckets)$/.exec(path);
     if (order && (field.code === 'invalid_schema' || field.code === 'required_field')) {
       const component = nodes?.[Number(order[1])]?.component;
       if (
@@ -44,9 +50,12 @@ export function reportIssues(
         (component === 'xf.sort' ||
           component === 'xf.rank.filter' ||
           component === 'xf.cumulative' ||
+          Object.hasOwn(windowOperations, component ?? '') ||
           orderedFills.has(component ?? ''))
       )
         message = 'Добавьте хотя бы один ключ сортировки.';
+      if (order[2] === 'offset') message = 'Введите целое число от 0 до 100 000.';
+      if (order[2] === 'buckets') message = 'Введите целое число от 1 до 100 000.';
       if (order[2] === 'count' && component === 'xf.rank.filter')
         message = 'Введите целое число от 1 до 2 147 483 647.';
     }

@@ -317,13 +317,46 @@ var definitions = map[string]Def{
 		"xf.cube", "Подытоги по сочетаниям",
 		"Рассчитывает показатели для всех сочетаний ключей и общий итог.",
 	),
-	"xf.aggwin": windowAggregate(
-		"xf.aggwin", "Итог по группе",
+	groupWindow: window(
+		groupWindow, "Итог по группе",
 		"Добавляет к каждой строке итог по всей группе.",
 	),
-	"xf.cumulative": windowAggregate(
+	"xf.cumulative": window(
 		"xf.cumulative", "Нарастающий итог",
 		"Считает итог от начала группы до текущей строки включительно.",
+	),
+	"xf.rownum": window(
+		"xf.rownum", "Номер строки",
+		"Нумерует строки с единицы в каждой группе.",
+	),
+	"xf.rank": window(
+		"xf.rank", "Ранг",
+		"Даёт равным ключам одно место и пропускает занятые места.",
+	),
+	"xf.denserank": window(
+		"xf.denserank", "Плотный ранг",
+		"Даёт равным ключам одно место и нумерует места без пропусков.",
+	),
+	"xf.ntile": window(
+		"xf.ntile",
+		"Номер части",
+		"Делит строки группы на близкие по размеру части и нумерует их с единицы.",
+	),
+	"xf.lead": window(
+		"xf.lead", "Следующее значение",
+		"Берёт значение поля со смещением вперёд в пределах группы.",
+	),
+	"xf.lag": window(
+		"xf.lag", "Предыдущее значение",
+		"Берёт значение поля со смещением назад в пределах группы.",
+	),
+	"xf.first": window(
+		"xf.first", "Первое значение",
+		"Берёт значение поля из первой строки группы.",
+	),
+	"xf.last": window(
+		"xf.last", "Последнее значение",
+		"Берёт значение поля из последней строки группы.",
 	),
 	"xf.approx.quantile": {
 		Name:        "xf.approx.quantile",
@@ -467,13 +500,13 @@ func grouping(name, title, description string) Def {
 	}
 }
 
-func windowAggregate(name, title, description string) Def {
+func window(name, title, description string) Def {
 	return Def{
 		Name:        name,
 		Kind:        Transform,
 		Title:       title,
 		Description: description,
-		Schema:      func() map[string]any { return windowSchema(name == "xf.cumulative") },
+		Schema:      func() map[string]any { return windowSchema(name) },
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	}

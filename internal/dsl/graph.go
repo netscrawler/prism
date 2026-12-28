@@ -366,6 +366,14 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.cube",
 		"xf.aggwin",
 		"xf.cumulative",
+		"xf.rownum",
+		"xf.rank",
+		"xf.denserank",
+		"xf.ntile",
+		"xf.lead",
+		"xf.lag",
+		"xf.first",
+		"xf.last",
 		"xf.approx.quantile",
 		"xf.count":
 		var props struct {

@@ -78,6 +78,8 @@ func executeColumns(
 		componentRank,
 		componentFillPrev, componentFillNext, componentFillValue,
 		componentAggWin, componentRunning,
+		componentRowNum, componentRankWin, componentDenseRank, componentNTile,
+		componentLead, componentLag, componentFirst, componentLast,
 		componentSample,
 		componentGroupBy, componentRollup, componentCube, componentQuantile,
 		componentCount:
@@ -371,12 +373,16 @@ func (r *execution) executeRows(
 		err = json.Unmarshal(node.Properties, &distinct)
 		fields = slices.Concat(distinct.Columns, distinct.OrderBy)
 
-	case componentAggWin, componentRunning:
-		code, message = "window_failed", "Не удалось вычислить итог. Проверьте поля и функцию. В группе допустимо до 100 000 строк."
-		err = json.Unmarshal(node.Properties, &window)
-		window.Cumulative = node.Component == componentRunning
+	case componentAggWin, componentRunning,
+		componentRowNum, componentRankWin, componentDenseRank, componentNTile,
+		componentLead, componentLag, componentFirst, componentLast:
+		code, message = "window_failed", "Проверьте поля и настройки окна. В группе допустимо до 100 000 строк."
+		window, err = windowRule(node)
 		order = window.OrderRule
-		fields = append(fields, window.Column)
+
+		if window.Column != "" {
+			fields = append(fields, window.Column)
+		}
 
 	case componentFillPrev, componentFillNext, componentFillValue:
 		code, message = "fill_failed", "Не удалось заполнить пропуски. Проверьте типы полей и значение."
@@ -431,7 +437,9 @@ func (r *execution) executeRows(
 	var output *table.Table
 
 	switch node.Component {
-	case componentAggWin, componentRunning:
+	case componentAggWin, componentRunning,
+		componentRowNum, componentRankWin, componentDenseRank, componentNTile,
+		componentLead, componentLag, componentFirst, componentLast:
 		output, err = r.session.Window(
 			ctx,
 			physicalName(i),
@@ -508,6 +516,19 @@ func (r *execution) executeRows(
 	}
 
 	return singleOutput(node.EffectiveOutput(), output), nil
+}
+
+func windowRule(node dsl.Node) (duck.WindowRule, error) {
+	var rule duck.WindowRule
+
+	err := json.Unmarshal(node.Properties, &rule)
+	if node.Component == componentAggWin || node.Component == componentRunning {
+		rule.Cumulative = node.Component == componentRunning
+	} else {
+		rule.Operation = node.Component
+	}
+
+	return rule, err
 }
 
 func groupingRule(node dsl.Node) (duck.GroupRule, error) {

@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { flushSync } from 'react-dom';
-import { orderedFills, windowAggregates } from '../model/components';
+import { orderedFills, windowAggregates, windowOperations } from '../model/components';
 import { orderActions, removeAction } from './listActions';
 import styles from './NodeForm.module.css';
 
@@ -15,7 +15,10 @@ type Props = {
 
 export function RowOrder({ component, columns, properties, onChange }: Props) {
   const rank = component === 'xf.rank.filter';
-  const grouped = orderedFills.has(component) || windowAggregates.has(component);
+  const grouped =
+    orderedFills.has(component) ||
+    windowAggregates.has(component) ||
+    Object.hasOwn(windowOperations, component);
   const action = rank || grouped ? 'ключ сортировки' : 'ключ';
   const keys = (properties.order_by ?? []) as Key[];
   const change = (next: Key[]) => onChange('order_by', next);

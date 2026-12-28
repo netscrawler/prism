@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	groupWindow   = "xf.aggwin"
 	valuesKey     = "values"
 	funcKey       = "func"
 	sumFunc       = "sum"
@@ -357,27 +358,51 @@ func groupBySchema(subtotals bool) map[string]any {
 	}, required...)
 }
 
-func windowSchema(cumulative bool) map[string]any {
-	required := []string{tableKey, columnKey, funcKey, outputColKey}
-	order := sortKeys()
-
-	if cumulative {
-		order["minItems"] = 1
-
-		required = append(required, orderByKey)
+func windowSchema(name string) map[string]any {
+	required := []string{tableKey, outputColKey}
+	props := map[string]any{
+		tableKey:     nonEmptyString(),
+		outputColKey: nonEmptyString(),
+		groupByKey:   uniqueFields(),
+	}
+	add := func(key string, schema map[string]any) {
+		props[key] = schema
+		required = append(required, key)
 	}
 
-	return object(map[string]any{
-		tableKey:     nonEmptyString(),
-		columnKey:    nonEmptyString(),
-		outputColKey: nonEmptyString(),
-		funcKey: map[string]any{
+	if name == groupWindow {
+		props[orderByKey] = sortKeys()
+	} else {
+		add(orderByKey, requiredSortKeys())
+	}
+
+	switch name {
+	case groupWindow, "xf.cumulative":
+		add(columnKey, nonEmptyString())
+		add(funcKey, map[string]any{
 			schemaEnum:    []string{sumFunc, "avg", "count", "min", "max"},
 			schemaDefault: sumFunc,
-		},
-		groupByKey: uniqueFields(),
-		orderByKey: order,
-	}, required...)
+		})
+
+	case "xf.first", "xf.last":
+		add(columnKey, nonEmptyString())
+	case "xf.lead", "xf.lag":
+		add(columnKey, nonEmptyString())
+
+		offset := rowInteger(1)
+
+		offset["maximum"] = 100000
+		add("offset", offset)
+
+	case "xf.ntile":
+		buckets := rowInteger(4)
+
+		buckets["minimum"] = 1
+		buckets["maximum"] = 100000
+		add("buckets", buckets)
+	}
+
+	return object(props, required...)
 }
 
 func approxQuantileSchema() map[string]any {

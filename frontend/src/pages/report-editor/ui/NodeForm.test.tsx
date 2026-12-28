@@ -674,3 +674,23 @@ it('@D11.11 № 037 · все пары строк без ключей с под�
   expect(html).not.toContain('Пары ключей');
   expect(html).not.toContain('name="/properties/join_type"');
 });
+
+it.each([
+  ['xf.rownum', false, false],
+  ['xf.rank', false, false],
+  ['xf.denserank', false, false],
+  ['xf.ntile', false, false],
+  ['xf.first', true, false],
+  ['xf.last', true, false],
+  ['xf.lead', true, true],
+  ['xf.lag', true, true],
+] as const)('@D11.12.1 № 037 · %s показывает только свои настройки', (name, column, offset) => {
+  const form = renderColumn(name, {});
+  expect(form.includes('name="/properties/column"')).toBe(column);
+  expect(form.includes('name="/properties/offset"')).toBe(offset);
+  expect(form.includes('name="/properties/buckets"')).toBe(name === 'xf.ntile');
+  expect(form).not.toContain('name="/properties/func"');
+  expect(form).toContain('name="/properties/output_column"');
+  expect(form).toContain('100 000');
+  expect(form).toContain('Добавьте хотя бы один ключ сортировки.');
+});
