@@ -1,5 +1,6 @@
+import { luaRef, sqlName } from './inputCompletion';
 import { fieldLabel } from '../../../shared/api/fields';
-import type { EditorComponent } from '../../../shared/api';
+import type { EditorComponent, PreviewArtifact } from '../../../shared/api';
 import type { Schema } from './schema';
 import type { GraphNode } from './graph';
 
@@ -128,39 +129,48 @@ export function incompatible(report: ReportValues, schema: Schema, catalog: Edit
   }
 }
 
-export function context(report: ReportValues, nodes: GraphNode[], node: GraphNode) {
+export function context(
+  report: ReportValues,
+  nodes: GraphNode[],
+  node: GraphNode,
+  columns?: (id: string, table: string) => PreviewArtifact['tables'][number]['columns'] | undefined,
+) {
   const fields: string[] = [];
   const tables: string[] = [];
   const fieldsByTable = new Map<string, string[]>();
   const fieldTypes = new Map<string, Map<string, string>>();
   const lua = node.component === 'xf.lua';
-  const ref = (key: string) =>
-    /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) ? '.' + key : '[' + JSON.stringify(key) + ']';
+  const owners = new Map<string, number>();
   for (const id of node.inputs) {
     const index = nodes.findIndex((n) => n.id === id);
     const source = nodes[index];
     if (!source || source.outputConflict) continue;
-    tables.push(...source.tables);
-    if (source.component !== 'xf.lua') continue;
-    const outputs = report.nodes?.[index]?.properties?.outputs as
-      { name?: string; columns?: { name?: string; type?: string }[] }[] | undefined;
-    for (const output of outputs ?? []) {
-      if (!output.name) continue;
-      const names: string[] = [];
-      const types = new Map<string, string>();
-      fieldTypes.set(output.name, types);
-      fieldsByTable.set(output.name, names);
-      for (const column of output.columns ?? [])
-        if (column.name) {
-          if (column.type) types.set(column.name, column.type);
-          names.push(column.name);
-          fields.push(
-            lua
-              ? 'inputs' + ref(output.name) + '.records[1]' + ref(column.name)
-              : output.name + '.' + column.name,
-          );
-        }
-    }
+    for (const name of source.tables) owners.set(name, owners.has(name) ? -1 : index);
+  }
+  for (const [name, index] of owners) {
+    if (index < 0) continue;
+    const source = nodes[index]!;
+    tables.push(name);
+    const outputs = (
+      source.component === 'xf.lua' ? report.nodes?.[index]?.properties?.outputs : undefined
+    ) as { name?: string; columns?: { name?: string; type?: string }[] }[] | undefined;
+    const known =
+      columns?.(source.id, name) ?? outputs?.find((output) => output.name === name)?.columns;
+    if (!known) continue;
+    const names: string[] = [];
+    const types = new Map<string, string>();
+    fieldTypes.set(name, types);
+    fieldsByTable.set(name, names);
+    for (const column of known)
+      if (column.name) {
+        if (column.type) types.set(column.name, column.type);
+        names.push(column.name);
+        fields.push(
+          lua
+            ? 'inputs' + luaRef(name) + '.records[1]' + luaRef(column.name)
+            : sqlName(name) + '.' + sqlName(column.name),
+        );
+      }
   }
   const params = (report.parameters ?? []).flatMap((p) => (p.name ? [p.name] : []));
   if (report.uses_period !== false) params.push('period_from', 'period_to');
@@ -168,9 +178,9 @@ export function context(report: ReportValues, nodes: GraphNode[], node: GraphNod
     ? [
         'inputs',
         'params',
-        ...tables.map((t) => 'inputs' + ref(t)),
-        ...params.map((p) => 'params' + ref(p)),
+        ...tables.map((t) => 'inputs' + luaRef(t)),
+        ...params.map((p) => 'params' + luaRef(p)),
       ]
-    : ['_params', ...tables, ...params.map((p) => '_params.' + p)];
+    : ['_params', ...tables.map((t) => sqlName(t)), ...params.map((p) => '_params.' + sqlName(p))];
   return { tables, fieldsByTable, fieldTypes, fields, params, hints: [...hints, ...fields] };
 }

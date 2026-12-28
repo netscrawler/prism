@@ -1,4 +1,4 @@
-import { useCompletion, type Complete } from './useCompletion';
+import { useCompletion, type Complete, type LocalCompletion } from './useCompletion';
 import { positionCursor } from './positionCursor';
 import { Maximize2 } from 'lucide-react';
 import {
@@ -20,6 +20,7 @@ export type CodeExtras = { action: ReactNode; result: ReactNode };
 
 type Props = {
   complete?: Complete;
+  local?: LocalCompletion;
   extras?: CodeExtras;
   trial?: 'draft' | TrialDraft;
   required?: boolean;
@@ -97,7 +98,7 @@ export function Code(props: Props) {
         <span role="status">Подсветка недоступна. Разверните редактор для повтора.</span>
       )}
       {props.description && <p id={descriptionId}>{props.description}</p>}
-      {props.language === 'lua' ? (
+      {props.language === 'lua' || props.local ? (
         <Editor
           {...props}
           required={required}
@@ -206,6 +207,7 @@ function Editor({
   error,
   hints,
   complete,
+  local,
   tokens: monaco,
   input,
 }: Props & {
@@ -227,12 +229,8 @@ function Editor({
     }
   }
   const lua = language === 'lua' && !readOnly;
-  const completion = useCompletion(
-    input,
-    value,
-    lua ? 'lua' : readOnly ? undefined : complete,
-    insert,
-  );
+  const provider = lua ? 'lua' : (complete ?? (local && 'sql'));
+  const completion = useCompletion(input, value, readOnly ? undefined : provider, local, insert);
   const formatRequest = useRef<AbortController | null>(null);
   const [failure, setFailure] = useState<ReturnType<typeof apiError>>();
   useLayoutEffect(() => {

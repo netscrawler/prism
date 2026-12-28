@@ -1,4 +1,4 @@
-import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
+import type { EditorComponent, EditorDictionaries, PreviewArtifact } from '../../../shared/api';
 import type { ReportValues } from './components';
 
 function readQuery(component: string, value: unknown) {
@@ -67,5 +67,63 @@ export function branchSources(
       else for (const input of node?.inputs ?? []) ancestors.add(input);
     }
   }
-  return { source, keys };
+  function identity(id: string, requested: Requests) {
+    const chain = new Set([id]);
+    const parts = [];
+    let expires = Infinity;
+    for (const parent of chain) {
+      const node = byId.get(parent);
+      const sample = sourceSample(node, catalog, connections);
+      if (sample) {
+        const run = requested.get(parent);
+        parts.push([parent, sample.key, run?.id]);
+        if (run) expires = Math.min(expires, run.expires ?? 0);
+      } else {
+        parts.push(node);
+        for (const input of node?.inputs ?? []) chain.add(input);
+      }
+    }
+    return { key: JSON.stringify(parts), expires };
+  }
+  return { source, keys, target, inputs: byId.get(target)?.inputs ?? [], identity };
+}
+
+type Requests = ReadonlyMap<string, { id?: string; expires?: number }>;
+type Branch = ReturnType<typeof branchSources>;
+type Tables = PreviewArtifact['tables'];
+type Fields = Map<string, Tables[number]['columns']>;
+
+export function previewSchemas() {
+  const saved = new Map<string, { key: string; input: string; expires: number; fields: Fields }>();
+  return {
+    clear: () => saved.clear(),
+    save(branch: Branch, input: string, requested: Requests, expires: number, tables: Tables) {
+      for (const id of [branch.target, ...branch.inputs]) {
+        const fields: Fields = new Map();
+        for (const table of tables)
+          if ((table.input_node_id ?? branch.target) === id) fields.set(table.name, table.columns);
+        if (!fields.size) continue;
+        const origin = branch.identity(id, requested);
+        saved.set(id, {
+          key: origin.key,
+          input,
+          expires: Math.min(expires, origin.expires),
+          fields,
+        });
+      }
+    },
+    inputs(branch: Branch, input: string | null, requested: Requests, now: number) {
+      const active = new Map<string, Fields>();
+      let expires = Infinity;
+      for (const id of branch.inputs) {
+        const schema = saved.get(id);
+        if (!schema || schema.input !== input || schema.expires <= now) continue;
+        const origin = branch.identity(id, requested);
+        if (schema.key !== origin.key || origin.expires <= now) continue;
+        active.set(id, schema.fields);
+        expires = Math.min(expires, schema.expires, origin.expires);
+      }
+      return { expires, columns: (id: string, table: string) => active.get(id)?.get(table) };
+    },
+  };
 }

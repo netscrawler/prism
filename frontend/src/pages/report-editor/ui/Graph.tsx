@@ -597,6 +597,7 @@ function Workspace({
                   )}
                   {!warning && (
                     <NodeForm
+                      columns={nodePreview.columns}
                       headers={headers}
                       queryPreview={
                         node.component === 'src.postgres' && !readOnly

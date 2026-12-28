@@ -8,10 +8,11 @@ import type { readError } from '../../../shared/api';
 import { parameters } from './parameters';
 import { readPreview } from '../api/preview';
 import type { layout } from './layout/rows';
-import type { branchSources } from './sourceSample';
+import { previewSchemas, type branchSources } from './sourceSample';
 
 type Sample = ReturnType<typeof layout>['sample'];
 type Snapshot = {
+  origins: ReturnType<typeof branchSources>;
   text: string;
   node: string;
   edit: number;
@@ -37,6 +38,7 @@ type PreviewSession = {
   base?: Base;
   draft?: string;
   requested: Map<string, SourceRequest>;
+  schemas: ReturnType<typeof previewSchemas>;
   values?: Selection;
 };
 
@@ -49,6 +51,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
   } | null>(null);
   const draft = useRef<string>(undefined);
   const requested = useRef(new Map<string, SourceRequest>());
+  const schemas = useRef(previewSchemas());
   const client = useQueryClient();
   // Проверка сеанса размонтирует редактор. Сохраняем ввод и ссылки на пробы без строк.
   useBeforeSessionCheck(() => {
@@ -56,6 +59,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
       base,
       draft: draft.current,
       requested: requested.current,
+      schemas: schemas.current,
       values,
     });
   });
@@ -63,6 +67,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
     request.current?.controller.abort();
     request.current = null;
     requested.current = new Map();
+    schemas.current.clear();
     draft.current = undefined;
     set(undefined);
     remember(undefined);
@@ -75,6 +80,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
     if (saved && saved.base === base) {
       draft.current = saved.draft;
       requested.current = saved.requested;
+      schemas.current = saved.schemas;
       remember(saved.values);
     }
     return () => {
@@ -103,6 +109,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
   }, [attempt?.result?.expires]);
 
   const discard = useCallback((id: string, status: string) => {
+    schemas.current.clear();
     set((old) => (old?.id === id ? { ...old, result: undefined, status } : old));
   }, []);
 
@@ -120,6 +127,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
     } = request.current;
     const { node, edit, input, time, sample, sourceKey, auto, sampleRuns } = snapshot;
     const target = {
+      origins: snapshot.origins,
       node,
       edit,
       input,
@@ -173,12 +181,21 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
           expires: Date.parse(result.artifact.sample.expires_at),
         });
       }
+      schemas.current.save(
+        snapshot.origins,
+        input,
+        requested.current,
+        result.expires,
+        result.artifact.tables,
+      );
       set({ ...target, id, status: 'Готово', result });
     } catch (error) {
       if (signal.aborted) return;
       if (sourceKey && !id && error instanceof Error)
         requested.current.set(node, { key: sourceKey, time, failure: error.message });
       const failure = error as Attempt['error'];
+      if (failure?.status === 401 || failure?.status === 403 || failure?.status === 404)
+        schemas.current.clear();
       const source = failure?.unavailableSource;
       if (source && sampleRuns) {
         const saved = requested.current.get(source);
@@ -193,7 +210,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
       set({ ...target, id, status: 'Ошибка', error: failure });
     }
   }
-  return { attempt, run, values, remember, discard, requested, reset };
+  return { attempt, run, values, remember, discard, requested, reset, schemas };
 }
 
 function refreshHint(id: string) {
@@ -230,10 +247,11 @@ export function useNodePreview(
   text: string,
   edit: number,
   disabled: boolean,
-  { source, keys }: ReturnType<typeof branchSources>,
+  origins: ReturnType<typeof branchSources>,
   showLayout: boolean,
 ) {
   const { attempt, run } = preview;
+  const { source, keys } = origins;
   const form = useMemo(() => {
     if (disabled) return;
     const inputs = parameters(text).previewInputs();
@@ -242,12 +260,19 @@ export function useNodePreview(
   const [input, setInput] = useState<string | null>(null);
   const sourceKey = source && form && input ? JSON.stringify([source.key, input]) : undefined;
   const branch = branchSamples(keys, preview.requested.current, input);
+  const schemas = preview.schemas.current.inputs(
+    origins,
+    form ? input : null,
+    preview.requested.current,
+    Date.now(),
+  );
+  const expires = Math.min(branch.expires ?? Infinity, schemas.expires);
   const [, refresh] = useState(0);
   useLayoutEffect(() => {
-    if (!branch.expires) return;
-    const timer = setTimeout(() => refresh((n) => n + 1), Math.max(0, branch.expires - Date.now()));
+    if (!Number.isFinite(expires)) return;
+    const timer = setTimeout(() => refresh((n) => n + 1), Math.max(0, expires - Date.now()));
     return () => clearTimeout(timer);
-  }, [branch.expires]);
+  }, [expires]);
   const current =
     attempt?.node === node &&
     (attempt.auto ? attempt.sourceKey === sourceKey : attempt.edit === edit);
@@ -264,6 +289,7 @@ export function useNodePreview(
           run(
             {
               node,
+              origins,
               text,
               edit,
               input,
@@ -302,6 +328,7 @@ export function useNodePreview(
       : attempt;
   return {
     ...preview,
+    columns: schemas.columns,
     attempt: visible,
     node,
     disabled,

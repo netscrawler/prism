@@ -903,3 +903,107 @@ test('@D08 № 051/2 смена ревизии требует обновить �
   await expect(panel).toContainText('На выборке');
   expect(requests).toHaveLength(5);
 });
+
+test('@D09 № 051, 052 от автоматической выборки через SQL к Lua', async ({ page }) => {
+  const calls = await mock(page, {
+    sampled: true,
+    tables: [
+      { name: 'summary', columns: [{ name: 'total', type: 'integer' }], rows: [], row_count: 0 },
+    ],
+  });
+  await page.route(
+    '**/artifacts/*',
+    (r) =>
+      r.fulfill({
+        json: {
+          tables: [
+            {
+              name: 'src_http',
+              columns: [{ name: 'amount', type: 'integer' }],
+              rows: [[1234567]],
+              row_count: 1,
+            },
+          ],
+          sample: { row_count: 1, truncated: false, expires_at: new Date(Date.now() + 300000) },
+        },
+      }),
+    { times: 1 },
+  );
+  await page.route('**/api/v1/editor/lua', (r) => {
+    const { code, cursor, ...extra } = r.request().postDataJSON();
+    expect(extra).toEqual({});
+    expect(code).not.toContain('1234567');
+    if (cursor !== undefined) expect(cursor).toBeLessThanOrEqual(code.length);
+    return r.fulfill({ json: { from: 0, to: 0, items: [] } });
+  });
+  const external: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('postgres/completions')) external.push(r.url());
+  });
+  await open(page, {
+    default_period: 'yesterday',
+    nodes: [
+      {
+        id: 'monitoring',
+        output: 'src_http',
+        component: 'src.zabbix',
+        connection: 'monitor',
+        properties: { query: '{"method":"host.get"}' },
+      },
+      { ...summary, inputs: ['monitoring'] },
+      {
+        id: 'convert',
+        component: 'xf.lua',
+        inputs: ['summary'],
+        properties: { script: 'return {}', outputs: [{ name: 'result' }] },
+      },
+      stage,
+    ],
+  });
+  await expect(page.getByText(/Выборка для обработки/)).toBeVisible();
+  await button(page, 'Выбрать summary').click();
+  const sql = page.getByLabel('SQL', { exact: true });
+  await sql.fill('SELECT * FROM ');
+  const options = page.getByRole('listbox', { name: 'Подсказки SQL' }).getByRole('option');
+  await expect(options).toContainText(['src_http']);
+  await sql.press('Enter');
+  await expect(sql).toHaveValue('SELECT * FROM src_http');
+  await button(page, 'Развернуть SQL').click();
+  const large = page.getByRole('dialog').getByRole('textbox');
+  await large.fill('SELECT src_http.am');
+  await expect(options).toHaveText(['amount']);
+  await options.click();
+  await expect(large).toHaveValue('SELECT src_http.amount');
+  await large.press('Control+z');
+  await expect(large).toHaveValue('SELECT src_http.am');
+  await button(page, 'Свернуть').click();
+  await expect(sql).toHaveValue('SELECT src_http.am');
+  await sql.fill('SELECT amount AS total FROM src_http');
+  const sent = page.waitForRequest('**/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await sent).postDataJSON().sample_runs).toEqual({ monitoring: expect.any(String) });
+  await expect(page.locator('footer')).toContainText('На выборке');
+  await button(page, 'Выбрать convert').click();
+  const lua = page.getByLabel('Lua', { exact: true });
+  const verified = page.waitForResponse('**/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await verified;
+  await lua.fill('return inputs.summary.records[1].');
+  const fields = page.getByRole('listbox', { name: 'Подсказки Lua' }).getByRole('option');
+  await expect(fields).toHaveText(['total']);
+  await lua.press('Enter');
+  await expect(lua).toHaveValue('return inputs.summary.records[1].total');
+  await button(page, 'Параметры').click();
+  await page.getByLabel('Период', { exact: true }).selectOption('today');
+  await button(page, 'Результат').click();
+  await expect(page.getByText(/Обновите выборку источника/).first()).toBeVisible();
+  await expect(page.getByText(/Поля · inputs.summary/)).toHaveCount(0);
+  await button(page, 'Удалить вход summary').click();
+  await page.getByLabel('Добавить вход', { exact: true }).selectOption('stage_data');
+  await lua.fill('return inputs.');
+  await expect(fields).toHaveText(['stage_data']);
+  await lua.press('Escape');
+  await expect(fields).toHaveCount(0);
+  expect(calls.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(2);
+  expect(external).toEqual([]);
+});

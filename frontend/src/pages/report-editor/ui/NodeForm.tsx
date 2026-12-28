@@ -6,6 +6,7 @@ import {
   type EditorDictionaries,
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
+import { inputCompletion } from '../model/inputCompletion';
 import { context, type ReportValues } from '../model/components';
 import type { GraphNode } from '../model/graph';
 import type { Schema } from '../model/schema';
@@ -17,6 +18,7 @@ import styles from './NodeForm.module.css';
 
 type Props = {
   headers?: Record<string, string>;
+  columns?: Parameters<typeof context>[3];
   queryPreview?: CodeExtras;
   node: GraphNode;
   nodes: GraphNode[];
@@ -30,6 +32,7 @@ type Props = {
 
 export function NodeForm({
   headers,
+  columns: inputColumns,
   queryPreview,
   node,
   nodes,
@@ -66,7 +69,8 @@ export function NodeForm({
     return async (query: string, cursor: number, signal: AbortSignal) =>
       (await completePostgres({ body: { query, cursor, connection }, headers, signal })).data;
   }, [connection, dictionaries.connections, headers]);
-  const { fields: columns, params, hints } = context(report, nodes, node);
+  const inputs = context(report, nodes, node, inputColumns);
+  const { fields: columns, params, hints } = inputs;
   const single = component.outputs.count === 1;
   const code = postgres ? 'query' : lua ? 'script' : 'sql';
   if (lua) delete fields.script_name;
@@ -214,6 +218,15 @@ export function NodeForm({
       {(sql || postgres || (lua && !library)) && (
         <Code
           complete={complete}
+          local={
+            lua || name === 'xf.sql'
+              ? {
+                  key: JSON.stringify([node.id, hints]),
+                  suggest: (text, cursor) =>
+                    inputCompletion(lua ? 'lua' : 'sql', inputs, text, cursor),
+                }
+              : undefined
+          }
           extras={queryPreview}
           trial={lua && !readOnly ? 'draft' : undefined}
           language={lua ? 'lua' : 'sql'}

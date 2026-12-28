@@ -1,6 +1,7 @@
 import {
   type KeyboardEvent,
   type RefObject,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -10,6 +11,10 @@ import { analyzeLua, type AnalyzeLuaResponse } from '../../api';
 import styles from './Code.module.css';
 
 type Suggestions = Pick<AnalyzeLuaResponse, 'from' | 'to' | 'items'>;
+export type LocalCompletion = {
+  key: string;
+  suggest: (query: string, cursor: number) => Suggestions | undefined;
+};
 export type Complete = (
   query: string,
   cursor: number,
@@ -23,7 +28,8 @@ async function lua(code: string, cursor: number | undefined, signal: AbortSignal
 export function useCompletion(
   input: RefObject<HTMLTextAreaElement | null>,
   value: string,
-  complete: Complete | 'lua' | undefined,
+  complete: Complete | 'lua' | 'sql' | undefined,
+  local: LocalCompletion | undefined,
   insert: (text: string) => void,
 ) {
   const [diagnostic, setDiagnostic] = useState<AnalyzeLuaResponse['diagnostic']>();
@@ -33,7 +39,8 @@ export function useCompletion(
   const [caret, setCaret] = useState<{
     query: string;
     cursor: number;
-    complete: Complete | 'lua';
+    complete: NonNullable<typeof complete>;
+    key?: string;
   }>();
   const [menu, setMenu] = useState<Suggestions>();
   const [active, setActive] = useState(0);
@@ -45,8 +52,9 @@ export function useCompletion(
   function changed(field: HTMLTextAreaElement) {
     if (!complete) return;
     dismiss();
+    setActive(0);
     if (field.value && field.selectionStart === field.selectionEnd)
-      setCaret({ query: field.value, cursor: field.selectionStart, complete });
+      setCaret({ query: field.value, cursor: field.selectionStart, complete, key: local?.key });
   }
   function matches(field: HTMLTextAreaElement) {
     return (
@@ -56,9 +64,13 @@ export function useCompletion(
       field.selectionEnd === caret.cursor
     );
   }
+  const suggest = useEffectEvent((cursor: number) => local?.suggest(value, cursor));
   useLayoutEffect(() => {
     setDiagnostic(undefined);
-    if (caret && (complete !== caret.complete || value !== caret.query)) {
+    if (
+      caret &&
+      (complete !== caret.complete || caret.key !== local?.key || value !== caret.query)
+    ) {
       dismiss();
       return;
     }
@@ -71,6 +83,9 @@ export function useCompletion(
         dismiss();
         return;
       }
+      const suggestions = caret && suggest(caret.cursor);
+      if (suggestions?.items.length) setMenu(suggestions);
+      if (complete === 'sql') return;
       const data: AnalyzeLuaResponse | undefined = await (
         complete === 'lua'
           ? lua(field.value, caret?.cursor, signal)
@@ -78,16 +93,13 @@ export function useCompletion(
       ).catch(() => undefined);
       if (signal.aborted || !data) return;
       setDiagnostic(data.diagnostic);
-      if (caret && matches(field) && data.items.length) {
-        setActive(0);
-        setMenu(data);
-      }
+      if (!suggestions && caret && matches(field) && data.items.length) setMenu(data);
     }, 180);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [caret, complete, input, value]);
+  }, [caret, complete, input, value, local?.key]);
 
   useLayoutEffect(() => {
     if (!menu) return;

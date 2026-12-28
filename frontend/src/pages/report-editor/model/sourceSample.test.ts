@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import type { EditorComponent } from '../../../shared/api';
-import { sourceSample } from './sourceSample';
+import { context, type ReportValues } from './components';
+import type { GraphNode } from './graph';
+import { branchSources, sourceSample, previewSchemas } from './sourceSample';
 
 it.each([
   ['jira', 'project = test', true],
@@ -23,4 +25,58 @@ it.each([
   const node = { id: 'a', component, properties: { query, card_uuid: query } };
   expect(sourceSample(node, catalog, [])?.auto).toBe(false);
   expect(sourceSample(node, catalog, [{ id: 'one', kind, name: 'test' }])?.auto).toBe(auto);
+});
+
+it('@D09 №051 схема привязана к производителю и входным значениям, а не правке потребителя', () => {
+  const a = { id: 'a', component: 'src.http', properties: { query: 'before' } };
+  const b = { id: 'b', component: 'src.http' };
+  const sql = {
+    id: 'sql',
+    component: 'xf.sql',
+    inputs: ['a', 'b'],
+    properties: { sql: 'select * from a' },
+  };
+  const lua = { id: 'lua', component: 'xf.lua', inputs: ['sql'] };
+  const nodes: ReportValues['nodes'] = [a, b, sql, lua];
+  const catalog = [
+    { name: 'src.http', kind: 'source', connection: { kinds: ['http'], default: 'test' } },
+  ] as EditorComponent[];
+  const requested = new Map([
+    ['a', { id: 'run1', expires: 40 }],
+    ['b', { id: 'run2', expires: 60 }],
+  ]);
+  const schemas = previewSchemas();
+  const branch = (node: string) => branchSources(nodes, node, catalog, []);
+  const read = (node: string, input = 'today', now = 10) =>
+    schemas.inputs(branch(node), input, requested, now).columns;
+  const empty = { columns: [{ name: 'id', type: 'integer' as const }], rows: [], row_count: 0 };
+  schemas.save(branch('sql'), 'today', requested, 100, [
+    { ...empty, name: 'a', input_node_id: 'a' },
+    { ...empty, name: 'b', input_node_id: 'b', columns: [{ name: 'id', type: 'string' }] },
+    { ...empty, name: 'sql' },
+  ]);
+  const graph = nodes.map((n) => ({ ...n, tables: [n.id] })) as GraphNode[];
+  const current = context({ nodes }, graph, graph[2]!, read('sql'));
+  expect(current.fieldTypes.get('a')?.get('id')).toBe('integer');
+  expect(current.fieldTypes.get('b')?.get('id')).toBe('string');
+  const conflict = graph.map((n) => (n.id === 'b' ? { ...n, tables: ['a'] } : n));
+  const ambiguous = context({ nodes }, conflict, graph[2]!, read('sql'));
+  expect(ambiguous.tables).toEqual([]);
+  expect(ambiguous.fields).toEqual([]);
+  expect(read('sql')('a', 'b')).toBeUndefined();
+  expect(read('lua')('sql', 'sql')).toEqual(empty.columns);
+  expect(read('lua', 'yesterday')('sql', 'sql')).toBeUndefined();
+  expect(read('lua', 'today', 40)('sql', 'sql')).toBeUndefined();
+  expect(read('sql', 'today', 40)('b', 'b')).toBeDefined();
+  sql.properties.sql = 'select * from b';
+  expect(read('sql')('a', 'a')).toBeDefined();
+  expect(read('lua')('sql', 'sql')).toBeUndefined();
+  sql.properties.sql = 'select * from a';
+  const late = branch('a');
+  nodes[0] = { ...a, properties: { query: 'changed' } };
+  schemas.save(late, 'today', requested, 100, [{ ...empty, name: 'a' }]);
+  expect(read('sql')('a', 'a')).toBeUndefined();
+  expect(read('lua')('sql', 'sql')).toBeUndefined();
+  schemas.clear();
+  expect(read('sql')('b', 'b')).toBeUndefined();
 });
