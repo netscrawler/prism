@@ -452,3 +452,16 @@ it('@D11.14.1 № 037 · ошибки поиска ведут к тексту и
     ]);
   }
 });
+
+it('@D11.14.2 № 037 · ошибки замены ведут к поиску и замене', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'check', component: 'xf.text.replace' }] });
+  for (const [key, label] of Object.entries({
+    search: 'Что искать',
+    replacement: 'Чем заменить',
+  })) {
+    const path = '/dsl/nodes/0/properties/' + key;
+    expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+      { path, label: 'Узел check · ' + label },
+    ]);
+  }
+});

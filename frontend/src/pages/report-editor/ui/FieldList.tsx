@@ -355,8 +355,11 @@ function StringOperation(props: ListProps & { component: string }) {
   const suffix = hash ? 'hash' : match ? String(properties.mode ?? 'contains') : undefined;
   function text(key: string, label: string, help: string) {
     const value = String(properties[key] ?? '');
+    const description = hint + key;
+    const required = key === 'needle' || key === 'search';
     const invalid =
-      key === 'needle' && (!value || value.includes('\0') || [...value].length > 1024);
+      (required && !value) ||
+      ((required || key === 'replacement') && (value.includes('\0') || [...value].length > 1024));
     return (
       <>
         <label>
@@ -364,9 +367,9 @@ function StringOperation(props: ListProps & { component: string }) {
           <textarea
             name={'/properties/' + key}
             rows={1}
-            required={key === 'needle'}
+            required={required}
             aria-invalid={invalid}
-            aria-describedby={hint}
+            aria-describedby={description}
             value={value}
             onChange={(e) => onChange(key, e.target.value)}
           />
@@ -374,9 +377,12 @@ function StringOperation(props: ListProps & { component: string }) {
         <p
           className={invalid ? styles.error : styles.help}
           role={invalid ? 'alert' : undefined}
-          id={hint}
+          id={description}
         >
-          {invalid ? 'Введите от 1 до 1024 символов без нулевого символа. ' : null}
+          {invalid &&
+            (required
+              ? 'Введите от 1 до 1024 символов без нулевого символа. '
+              : 'Допустимо до 1024 символов без нулевого символа. ')}
           {help}
         </p>
       </>
@@ -433,6 +439,20 @@ function StringOperation(props: ListProps & { component: string }) {
             'needle',
             'Что искать',
             'Буквальный поиск с учётом регистра, пробелов и переносов строк.',
+          )}
+        </>
+      )}
+      {component === 'xf.text.replace' && (
+        <>
+          {text(
+            'search',
+            'Что искать',
+            'Буквальный поиск с учётом регистра, пробелов и переносов строк.',
+          )}
+          {text(
+            'replacement',
+            'Чем заменить',
+            'Заменятся все совпадения. Оставьте пустым, чтобы удалить их. Предел результата — 1 МиБ на ячейку.',
           )}
         </>
       )}

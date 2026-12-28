@@ -793,3 +793,26 @@ it('@D11.14.1 № 037 · поиск добавляет признак и сох�
   for (const needle of [' ', '🌐'.repeat(1024)])
     expect(renderColumn('xf.text.match', { ...values, needle })).not.toContain('role="alert"');
 });
+
+it('@D11.14.2 № 037 · замена допускает удаление и проверяет длину обоих полей в символах', () => {
+  const values = { table: 'orders', column: 'amount', search: ' .%_\n ' };
+  const form = renderColumn('xf.text.replace', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain(' .%_\n </textarea>');
+  expect(form).toContain('заменит');
+  expect(form).not.toContain('role="alert"');
+  expect(renderColumn('xf.text.replace', { ...values, replacement: '' })).not.toContain(
+    'role="alert"',
+  );
+  expect(renderColumn('xf.text.replace', { ...values, search: '' })).toContain('role="alert"');
+  for (const key of ['search', 'replacement']) {
+    for (const value of ['a\0', '🌐'.repeat(1025)])
+      expect(renderColumn('xf.text.replace', { ...values, [key]: value })).toContain(
+        'role="alert"',
+      );
+    for (const value of [' ', '🌐'.repeat(1024)])
+      expect(renderColumn('xf.text.replace', { ...values, [key]: value })).not.toContain(
+        'role="alert"',
+      );
+  }
+});

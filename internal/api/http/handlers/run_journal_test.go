@@ -45,7 +45,7 @@ func TestCrossJoinLimitJournal(t *testing.T) {
 	}
 }
 
-// № 037 @D11.13.4 @D11.14.1.
+// № 037 @D11.13.4 @D11.14.1 @D11.14.2.
 func TestStringFieldJournal(t *testing.T) {
 	t.Parallel()
 
@@ -57,6 +57,16 @@ func TestStringFieldJournal(t *testing.T) {
 			{Component: "xf.text.match", Code: code, Message: "private-marker"},
 			{
 				Component: "xf.text.match",
+				Code:      "unknown",
+				Message:   "private-marker",
+			},
+			{
+				Component: "xf.text.replace",
+				Code:      code,
+				Message:   "private-marker",
+			},
+			{
+				Component: "xf.text.replace",
 				Code:      "unknown",
 				Message:   "private-marker",
 			},
@@ -72,5 +82,8 @@ func TestStringFieldJournal(t *testing.T) {
 		require.Equal(t, code, full.Nodes[3].Code)
 		require.Equal(t, "Text search failed", full.Nodes[3].Message)
 		require.Equal(t, runFailedCode, full.Nodes[4].Code)
+		require.Equal(t, code, full.Nodes[5].Code)
+		require.Equal(t, "Text replacement failed", full.Nodes[5].Message)
+		require.Equal(t, runFailedCode, full.Nodes[6].Code)
 	}
 }

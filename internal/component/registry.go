@@ -363,6 +363,11 @@ var definitions = map[string]Def{
 		"Разбить в список",
 		"Делит значение поля по разделителю или по символам и возвращает список частей.",
 	),
+	"xf.text.replace": stringTransform(
+		"xf.text.replace",
+		"Замена текста",
+		"Заменяет все вхождения текста с учётом регистра. Пустая замена удаляет их.",
+	),
 	"xf.text.match": stringTransform(
 		"xf.text.match",
 		"Поиск текста",

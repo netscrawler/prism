@@ -22,6 +22,8 @@ type StringRule struct {
 	Table        string   `json:"table"`
 	Column       string   `json:"column"`
 	OutputColumn string   `json:"output_column"`
+	Search       string   `json:"search"`
+	Replacement  string   `json:"replacement"`
 	Needle       string   `json:"needle"`
 	Algorithm    string   `json:"algorithm"`
 	Separator    string   `json:"separator"`
@@ -80,6 +82,21 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.text.replace":
+		if rule.Search == "" {
+			return "", nil
+		}
+
+		// Удаление совпадений позволяет вычислить размер в байтах до расширения строки.
+		size := "strlen(" + value + ")"
+		count := "(" + size + " - strlen(replace(" + value + ", $1, ''))) // strlen($1)"
+		resultSize := size + " + (" + count + ") * (strlen($2) - strlen($1))"
+
+		return "CASE WHEN " + resultSize + " > 1048576 THEN error('text too long') ELSE replace(" + value + ", $1, $2) END", []driver.NamedValue{
+			{Ordinal: 1, Value: rule.Search},
+			{Ordinal: 2, Value: rule.Replacement},
+		}
+
 	case "xf.text.match":
 		switch mode := cmp.Or(rule.Mode, matchContains); mode {
 		case matchContains, "starts_with", "ends_with":

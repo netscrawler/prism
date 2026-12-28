@@ -407,6 +407,15 @@ func windowSchema(name string) map[string]any {
 	return object(props, required...)
 }
 
+func literalTextSchema(minimum int) map[string]any {
+	return map[string]any{
+		schemaType:  schemaString,
+		"minLength": minimum,
+		"maxLength": 1024,
+		"pattern":   `^[^\x00]*$`,
+	}
+}
+
 func stringTransformSchema(name string) map[string]any {
 	props := map[string]any{
 		tableKey:     nonEmptyString(),
@@ -416,15 +425,16 @@ func stringTransformSchema(name string) map[string]any {
 	switch name {
 	case "xf.split":
 		props["separator"] = map[string]any{schemaType: schemaString}
+	case "xf.text.replace":
+		props["search"] = literalTextSchema(1)
+		props["replacement"] = literalTextSchema(0)
+
+		return object(props, tableKey, columnKey, "search")
+
 	case "xf.text.match":
 		const defaultMode = "contains"
 
-		props["needle"] = map[string]any{
-			schemaType:  schemaString,
-			"minLength": 1,
-			"maxLength": 1024,
-			"pattern":   `^[^\x00]*$`,
-		}
+		props["needle"] = literalTextSchema(1)
 		props["mode"] = map[string]any{
 			schemaType:    schemaString,
 			schemaEnum:    []string{defaultMode, "starts_with", "ends_with"},

@@ -361,13 +361,19 @@ func projectRun(
 		return view
 	}
 
+	stringErrors := map[string]string{
+		"xf.hash":         "Field hashing failed",
+		"xf.text.match":   "Text search failed",
+		"xf.text.replace": "Text replacement failed",
+	}
 	nodes := make([]models.RunNodeTelemetry, 0, len(entry.Nodes))
+
 	for _, node := range entry.Nodes {
 		node.StartedAt = utcRunTime(node.StartedAt)
 		switch {
 		case node.Code == "":
 			node.Message = ""
-		case (node.Component == "xf.hash" || node.Component == "xf.text.match") && slices.Contains(
+		case stringErrors[node.Component] != "" && slices.Contains(
 			[]string{
 				"duplicate_field",
 				"field_not_found",
@@ -376,11 +382,7 @@ func projectRun(
 			},
 			node.Code,
 		):
-			if node.Component == "xf.hash" {
-				node.Message = "Field hashing failed"
-			} else {
-				node.Message = "Text search failed"
-			}
+			node.Message = stringErrors[node.Component]
 
 		case node.Component != "xf.join.cross" || node.Code != "cross_join_limit" ||
 			!crossJoinLimitMessage.MatchString(node.Message):

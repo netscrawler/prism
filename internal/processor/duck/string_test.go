@@ -214,3 +214,76 @@ func TestTextMatch(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// @D11.14.2 № 037.
+func TestTextReplace(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"src",
+		`SELECT tag COLLATE NOCASE AS tag, 42 AS id FROM (VALUES
+ (' Я🌐''%_  Я🌐''%_ '),(' я🌐''%_ '),(''),(NULL),('aaa')) t(tag)`,
+	)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation:   "xf.text.replace",
+		Column:      "tag",
+		Search:      " Я🌐'%_ ",
+		Replacement: "$1\\n",
+	}
+	out, err := s.TransformString(ctx, "changed", "src", rule)
+	require.NoError(t, err)
+
+	for i, want := range []any{"$1\\n$1\\n", " я🌐'%_ ", "", nil, "aaa"} {
+		require.Equal(t, want, out.Rows[i][0])
+	}
+
+	rule.Search, rule.Replacement = "aa", ""
+	out, err = s.TransformString(ctx, "deleted", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "a", out.Rows[4][0])
+
+	rule.Column, rule.Search = "id", "2"
+	out, err = s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "4", out.Rows[0][1])
+
+	_, err = s.Materialize(
+		ctx,
+		"sizes",
+		`SELECT repeat('x',262144) AS exact_size, repeat('x',262144)||'!' AS too_big, repeat('x',1048577) AS large`,
+	)
+	require.NoError(t, err)
+
+	rule.Column, rule.Search, rule.Replacement = "exact_size", "x", "🌐"
+	out, err = s.TransformString(ctx, "boundary", "sizes", rule)
+	require.NoError(t, err)
+	require.Len(t, out.Rows[0][0], 1<<20)
+
+	rule.Column = "too_big"
+	_, err = s.TransformString(ctx, "over", "sizes", rule)
+	require.Error(t, err)
+
+	rule.Column, rule.Replacement = "large", ""
+	out, err = s.TransformString(ctx, "shrunk", "sizes", rule)
+	require.NoError(t, err)
+	require.Empty(t, out.Rows[0][2])
+
+	rule.Search = "y"
+	_, err = s.TransformString(ctx, "unchanged", "sizes", rule)
+	require.Error(t, err)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sizes", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

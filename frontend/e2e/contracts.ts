@@ -228,6 +228,11 @@ const properties: Record<string, object> = {
   'xf.lead': neighbour,
   'xf.lag': neighbour,
   'xf.split': { ...textField, separator: string },
+  'xf.text.replace': {
+    ...textField,
+    search: { ...string, minLength: 1, maxLength: 1024, pattern: '^[^\\x00]*$' },
+    replacement: { ...string, minLength: 0, maxLength: 1024, pattern: '^[^\\x00]*$' },
+  },
   'xf.text.match': {
     ...textField,
     mode: { enum: ['contains', 'starts_with', 'ends_with'], default: 'contains' },
@@ -551,6 +556,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                     ...([
                       'xf.split',
                       'xf.text.match',
+                      'xf.text.replace',
                       'xf.hash',
                       'xf.format',
                       'xf.concat',
@@ -561,6 +567,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                     ].includes(name)
                       ? [
                           'algorithm',
+                          'replacement',
                           'separator',
                           'suffix',
                           'pattern',

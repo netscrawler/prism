@@ -374,7 +374,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
-		"xf.text.match",
+		"xf.text.match", "xf.text.replace",
 		"xf.split", "xf.hash", "xf.format", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
@@ -401,7 +401,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		fieldsPath := path.AppendToken(propertiesKey)
 
 		switch node.Component {
-		case "xf.text.match",
+		case "xf.text.match", "xf.text.replace",
 			"xf.split",
 			"xf.concat",
 			"xf.format",

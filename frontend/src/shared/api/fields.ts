@@ -77,6 +77,8 @@ const labels: Record<string, string> = {
   separator: 'Разделитель',
   suffix: 'Суффикс',
   needle: 'Что искать',
+  search: 'Что искать',
+  replacement: 'Чем заменить',
   algorithm: 'Алгоритм',
   unit: 'Единица длины',
   start: 'Начальная позиция',

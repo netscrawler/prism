@@ -24,7 +24,8 @@ type columnProperties struct {
 func (props *columnProperties) decode(node dsl.Node) error {
 	switch node.Component {
 	case componentSplit,
-		componentFormat, componentTextMatch, componentHash, componentConcat,
+		componentFormat, componentTextMatch, componentReplace,
+		componentHash, componentConcat,
 		componentTrim,
 		componentCase,
 		componentLength,

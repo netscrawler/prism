@@ -2202,3 +2202,52 @@ test('@D11.14.1 № 037 · поиск сохраняет режим, пробе�
   await expect(input).toHaveValue(needle);
   await expect(result).toHaveValue('');
 });
+
+test('@D11.14.2 № 037 · замена сохраняет переносы и пробелы, пустая строка удаляет совпадения', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'clean',
+    component: 'xf.text.replace',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', search: '1', output_column: 'clean_id' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const input = page.getByRole('textbox', { name: 'Что искать', exact: true });
+  const substitute = page.getByRole('textbox', { name: 'Чем заменить', exact: true });
+  await expect(input).toHaveAccessibleDescription(/Буквальный поиск/);
+  await expect(substitute).toHaveAccessibleDescription(/удалить/);
+  await input.clear();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  const search = ' .%🌐\n ';
+  const replacement = ' $1\n ';
+  await input.fill(search);
+  await input.press('Tab');
+  await expect(substitute).toBeFocused();
+  await substitute.fill(replacement);
+  await field(page, 'Имя результата').clear();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: { table: 'raw', column: 'id', search, replacement },
+  });
+  await selectOperation();
+  await expect(input).toHaveValue(search);
+  await expect(substitute).toHaveValue(replacement);
+  await input.fill('1');
+  await substitute.clear();
+  await expect(substitute).toHaveAttribute('aria-invalid', 'false');
+  await mock(page, {
+    tables: [
+      { name: 'orders', columns: [{ name: 'id', type: 'string' }], rows: [['']], row_count: 1 },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual({
+    ...operation,
+    properties: { table: 'raw', column: 'id', search: '1', replacement: '' },
+  });
+});

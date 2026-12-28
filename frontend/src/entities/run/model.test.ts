@@ -11,7 +11,9 @@ test('Причина отказа и действие не зависят от �
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
   const match = { ...failed, component: 'xf.text.match' };
-  for (const node of [hash, match]) {
+  const replace = { ...failed, component: 'xf.text.replace' };
+  expect(nodeOutcome({ ...replace, code: 'string_failed' })).toContain('1 МиБ');
+  for (const node of [hash, match, replace]) {
     expect(nodeOutcome({ ...node, code: 'duplicate_field' })).toBe(
       'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.',
     );

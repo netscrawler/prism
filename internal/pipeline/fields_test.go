@@ -2,6 +2,7 @@ package pipeline_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"prism/internal/collector"
@@ -143,12 +144,21 @@ func TestFieldListFailures(t *testing.T) {
 		Rows:    [][]any{{"sensitive"}},
 	}
 
+	large := &table.Table{
+		Columns: input.Columns,
+		Rows:    [][]any{{"sensitive"}, {strings.Repeat("a", 1025)}},
+	}
+
 	const selectID = `{"table":"orders","fields":["id"]}`
 
 	for _, tc := range []struct {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.text.replace", `{"table":"Orders","column":"id","search":"."}`, "table_not_found"},
+		{input, "xf.text.replace", `{"table":"orders","column":"ID","search":"."}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.text.replace", `{"table":"orders","column":"id","search":".","output_column":"ID"}`, "duplicate_field"},
+		{large, "xf.text.replace", `{"table":"orders","column":"id","search":"a","replacement":"` + strings.Repeat("b", 1024) + `"}`, "string_failed"},
 		{input, "xf.text.match", `{"table":"Orders","column":"id","needle":"."}`, "table_not_found"},
 		{input, "xf.text.match", `{"table":"orders","column":"ID","needle":"."}`, "field_not_found"},
 		{input, "xf.text.match", `{"table":"orders","column":"id","needle":"sensitive","mode":"unknown"}`, "string_failed"},
@@ -386,6 +396,7 @@ func TestStringTransforms(t *testing.T) {
 		component, options, typ string
 		first, second           any
 	}{
+		{"xf.text.replace", `,"search":"🌐","replacement":"!"`, "VARCHAR", " я!  ", nil},
 		{"xf.text.match", `,"needle":"🌐","mode":"contains"`, "BOOLEAN", true, nil},
 		{"xf.hash", `,"algorithm":"md5"`, "VARCHAR", "15f9fdc4dd8ce8046fcd05090a9aa2e6", nil},
 		{"xf.hash", `,"algorithm":"sha1"`, "VARCHAR", "cb005801e9da48569e94d6e5e2dcc47ba0e67650", nil},
@@ -466,6 +477,16 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"[я🌐]"}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.text.replace"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","search":"🌐"}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"я"}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.text.match"
 	snap.DSL.Nodes[1].Properties = []byte(
@@ -695,5 +716,64 @@ func TestTextMatch(t *testing.T) {
 			out.Columns,
 			run.Nodes["fields"].Tables["result"].Columns,
 		)
+	}
+}
+
+// @D11.14.2 № 037.
+func TestTextReplace(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct{ replacement, first string }{
+		{"-", "А-1-2"},
+		{"", "А12"},
+	} {
+		snap := fieldSnapshot(
+			"xf.text.replace",
+			`{"table":"orders","column":"code","search":".","replacement":"`+tc.replacement+`","output_column":"clean"}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			`SELECT * FROM (VALUES (1,'А.1.2'),(2,'А12'),(3,''),(4,NULL)) t(id,code)`,
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["fields"].Tables["result"]
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+		require.Equal(t, []table.Column{
+			{
+				Name: "id",
+				Type: table.Integer,
+			},
+			{Name: "code", Type: table.String},
+			{Name: "clean", Type: table.String},
+		}, out.Columns)
+		require.Equal(t, [][]any{
+			{int64(1), "А.1.2", tc.first},
+			{int64(2), "А12", "А12"},
+			{int64(3), "", ""},
+			{int64(4), nil, nil},
+		}, out.Rows)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			"SELECT 1 AS id, '' AS code WHERE FALSE",
+		)
+		run, err = r.Run(ctx, snap)
+		require.NoError(t, err)
+		require.Empty(t, run.FinalTables["next"].Rows)
+		require.Equal(t, out.Columns, run.FinalTables["next"].Columns)
 	}
 }

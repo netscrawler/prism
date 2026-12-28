@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
 		hashNode = `{"id":"pick","component":"xf.hash","inputs":["a"],"properties":{"table":"archived","column":"tags","algorithm":"sha256","output_column":"digest"}}`
 		fmtNode  = `{"id":"pick","component":"xf.format","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%04d"}}`
@@ -627,6 +628,25 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(fmtNode, "%04d", `\u0000`, 1), "pattern invalid_schema"},
 		{lua, strings.Replace(fmtNode, "pattern", "replacement", 1), "replacement unknown_field"},
 		{declared, strings.Replace(fmtNode, "archived", "orders", 1), "table unknown_table"},
+		// № 037 @D11.14.2.
+		{declared, replace, ""},
+		{lua, strings.Replace(replace, `"replacement":"!",`, "", 1), ""},
+		{lua, strings.Replace(replace, "!", ` \n `, 1), ""},
+		{lua, strings.Replace(replace, "!", "", 1), ""},
+		{lua, strings.Replace(replace, `"search":" ",`, "", 1), "search required_field"},
+		{lua, strings.Replace(replace, " ", "", 1), "search invalid_schema"},
+		{lua, strings.Replace(replace, " ", `\u0000`, 1), "search invalid_schema"},
+		{lua, strings.Replace(replace, "!", `\u0000`, 1), "replacement invalid_schema"},
+		{lua, strings.Replace(replace, `"!"`, "1", 1), "replacement invalid_schema"},
+		{lua, strings.Replace(replace, " ", strings.Repeat("🌐", 1024), 1), ""},
+		{lua, strings.Replace(replace, "!", strings.Repeat("🌐", 1024), 1), ""},
+		{lua, strings.Replace(replace, " ", strings.Repeat("🌐", 1025), 1), "search invalid_schema"},
+		{lua, strings.Replace(replace, "!", strings.Repeat("🌐", 1025), 1), "replacement invalid_schema"},
+		{declared, strings.Replace(replace, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(replace, "tags", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(replace, "tags", `x\u0000`, 1), "column invalid_schema"},
+		{lua, strings.Replace(replace, "archived", `x\u0000`, 1), "table invalid_schema"},
+		{lua, strings.Replace(replace, "clean", `x\u0000`, 1), "output_column invalid_schema"},
 		// № 037 @D11.14.1.
 		{declared, match, ""},
 		{lua, strings.Replace(match, `" "`, `" \n "`, 1), ""},
