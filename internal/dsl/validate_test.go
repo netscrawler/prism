@@ -579,6 +579,9 @@ func TestFieldExpressions(t *testing.T) {
 		node     = `{"id":"pick","component":"xf.%s","inputs":["a"],"properties":{"table":"archived","column":"total","target_type":"decimal","rounding":"half_even","on_error":"fail",%s}}`
 	)
 
+	rollup := strings.Replace(group, "xf.groupby", "xf.rollup", 1)
+	cube := strings.Replace(group, "xf.groupby", "xf.cube", 1)
+
 	plus := func(left, right string) string {
 		return `{"op":"add","left":` + left + `,"right":` + right + `}`
 	}
@@ -595,6 +598,17 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.10.1.
+		{lua, rollup, ""},
+		{declared, cube, ""},
+		{declared, strings.Replace(rollup, "archived", "orders", 1), "table unknown_table"},
+		{check, cube, "table unknown_table"},
+		{lua, strings.Replace(rollup, `"group_by":["region"],`, "", 1), "group_by required_field"},
+		{lua, strings.Replace(cube, `"region"`, "", 1), "group_by invalid_schema"},
+		{lua, strings.Replace(rollup, `"region"`, `"a","b","c","d","e","f","g"`, 1), "group_by invalid_schema"},
+		{lua, strings.Replace(cube, `"region"`, `"region","region"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(rollup, metrics, "", 1), "aggregations invalid_schema"},
+		{lua, strings.Replace(cube, `,"column":"amount"`, "", 1), "aggregations/1/column required_field"},
 		// № 037 @D11.09.3.
 		{lua, forward, ""},
 		{declared, strings.Replace(forward, "forward", "backward", 1), ""},

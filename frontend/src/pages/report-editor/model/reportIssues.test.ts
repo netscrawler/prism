@@ -334,3 +334,15 @@ it('@D11.09.3 № 037 · ошибки заполнения привязаны к
     { label: 'Узел b · Константа' },
   ]);
 });
+
+it.each(['xf.rollup', 'xf.cube'])(
+  '@D11.10.1 № 037 · %s поясняет ограничения ключей при проверке',
+  (component) => {
+    const text = JSON.stringify({ nodes: [{ id: 'totals', component }] });
+    const fields = ['invalid_schema', 'required_field'].map((code) => ({
+      path: '/dsl/nodes/0/properties/group_by',
+      code,
+    }));
+    for (const issue of reportIssues(text, fields)) expect(issue.message).toContain('от 1 до 6');
+  },
+);

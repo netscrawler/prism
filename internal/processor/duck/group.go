@@ -11,6 +11,7 @@ import (
 
 // GroupRule задаёт ключи и показатели в порядке вывода.
 type GroupRule struct {
+	Subtotals    string        `json:"-"` // rollup или cube для подытогов.
 	GroupBy      []string      `json:"group_by"`
 	Aggregations []Aggregation `json:"aggregations"`
 }
@@ -67,6 +68,16 @@ func (s *Session) GroupBy(
 		return typ, err
 	}
 	seen := make(map[string]bool)
+
+	if rule.Subtotals != "" {
+		if (rule.Subtotals != "rollup" && rule.Subtotals != "cube") ||
+			len(rule.GroupBy) == 0 || len(rule.GroupBy) > 6 {
+			return nil, errGroup
+		}
+
+		seen["grouping_id"] = true
+	}
+
 	addName := func(field string) bool {
 		key := IdentifierKey(field)
 		if seen[key] || strings.TrimSpace(field) == "" ||
@@ -110,11 +121,22 @@ func (s *Session) GroupBy(
 		selections = append(selections, expr+" AS "+quoteIdentifier(a.Output))
 	}
 
+	keys := quotedFields(rule.GroupBy)
+	order := "min(" + position + ")"
+	group := keys
+
+	if rule.Subtotals != "" {
+		mask := "GROUPING_ID(" + keys + ")"
+
+		selections = append(selections, mask+" AS grouping_id")
+		group = rule.Subtotals + "(" + keys + ")" +
+			" QUALIFY count(*) OVER () <= 100000 OR error('subtotal limit 100000')"
+		order = mask + ", " + order
+	}
+
 	query := "SELECT " + strings.Join(selections, ", ") + " FROM " + indexed
-	if len(rule.GroupBy) > 0 {
-		query += " GROUP BY " + quotedFields(
-			rule.GroupBy,
-		) + " ORDER BY min(" + position + ")"
+	if group != "" {
+		query += " GROUP BY " + group + " ORDER BY " + order
 	}
 
 	return s.materialize(ctx, name, query, nil, true)

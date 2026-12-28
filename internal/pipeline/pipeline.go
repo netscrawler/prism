@@ -161,6 +161,8 @@ const (
 	componentFilter    = "xf.filter"
 	componentDistinct  = "xf.distinct"
 	componentGroupBy   = "xf.groupby"
+	componentRollup    = "xf.rollup"
+	componentCube      = "xf.cube"
 	componentCount     = "xf.count"
 	componentJoin      = "xf.join"
 	componentLookup    = "xf.lookup"
@@ -235,6 +237,8 @@ func New(
 		componentFilter:    executeColumns,
 		componentDistinct:  executeColumns,
 		componentGroupBy:   executeColumns,
+		componentRollup:    executeColumns,
+		componentCube:      executeColumns,
 		componentCount:     executeColumns,
 		componentJoin:      executeJoin,
 		componentLookup:    executeJoin,

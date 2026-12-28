@@ -40,6 +40,24 @@ const columnFunctions = [
   'last',
   'array_agg',
 ];
+const group = {
+  table: fieldList.table,
+  group_by: names,
+  aggregations: {
+    ...array({
+      ...object({
+        func: { enum: ['count', ...columnFunctions] },
+        column: fieldList.table,
+        output: fieldList.table,
+      }),
+      required: ['func', 'output'],
+      if: { required: ['func'], properties: { func: { enum: columnFunctions } } },
+      then: { required: ['column'] },
+    }),
+    minItems: 1,
+  },
+};
+const subtotal = { ...group, group_by: { ...names, minItems: 1, maxItems: 6 } };
 const orderBy = array({
   ...object({
     column: fieldList.table,
@@ -171,23 +189,9 @@ const properties: Record<string, object> = {
     column: { ...fieldList.table, default: 'surrogate_key' },
   },
   'xf.uuid': { table: fieldList.table, column: { ...fieldList.table, default: 'row_id' } },
-  'xf.groupby': {
-    table: fieldList.table,
-    group_by: names,
-    aggregations: {
-      ...array({
-        ...object({
-          func: { enum: ['count', ...columnFunctions] },
-          column: fieldList.table,
-          output: fieldList.table,
-        }),
-        required: ['func', 'output'],
-        if: { required: ['func'], properties: { func: { enum: columnFunctions } } },
-        then: { required: ['column'] },
-      }),
-      minItems: 1,
-    },
-  },
+  'xf.groupby': group,
+  'xf.rollup': subtotal,
+  'xf.cube': subtotal,
   'xf.sort': { table: fieldList.table, order_by: { ...orderBy, minItems: 1 } },
   'xf.topn': take,
   'xf.fill_forward': fill,
@@ -456,6 +460,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
             ...((isFieldList || isJoin || isSet) && {
               required: Object.keys(fields).filter(
                 (key) =>
+                  (key === 'group_by' && fields === subtotal) ||
                   (key === 'order_by' &&
                     (name === 'xf.sort' || name === 'xf.rank.filter' || fields === fill)) ||
                   ![

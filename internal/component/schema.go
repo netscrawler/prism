@@ -313,7 +313,7 @@ func countSchema() map[string]any {
 	return object(map[string]any{tableKey: nonEmptyString()}, tableKey)
 }
 
-func groupBySchema() map[string]any {
+func groupBySchema(subtotals bool) map[string]any {
 	columnFuncs := []string{
 		"count_distinct", "approx_count_distinct", "sum", "avg",
 		"min", "max", "first", last, "array_agg",
@@ -338,11 +338,21 @@ func groupBySchema() map[string]any {
 
 	aggregations["minItems"] = 1
 
+	keys := uniqueFields()
+	required := []string{tableKey, "aggregations"}
+
+	if subtotals {
+		keys["minItems"] = 1
+		keys["maxItems"] = 6
+
+		required = append(required, groupByKey)
+	}
+
 	return object(map[string]any{
 		tableKey:       nonEmptyString(),
-		groupByKey:     uniqueFields(),
+		groupByKey:     keys,
 		"aggregations": aggregations,
-	}, tableKey, "aggregations")
+	}, required...)
 }
 
 func setOperationSchema() map[string]any {

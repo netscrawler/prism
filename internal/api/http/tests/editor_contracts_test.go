@@ -311,6 +311,8 @@ func TestEditorComponents(t *testing.T) {
 		"xf.fill_backward",
 		"xf.fill_constant",
 		"xf.groupby",
+		"xf.rollup",
+		"xf.cube",
 		"xf.count",
 		"xf.join",
 		"xf.lookup",

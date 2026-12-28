@@ -609,3 +609,22 @@ it('@D11.09.3 № 037 · заполнение в группе и констан�
     'Использовать пустую строку',
   );
 });
+
+it.each(['xf.rollup', 'xf.cube'])(
+  '@D11.10.1 № 037 · %s поясняет подытоги и ограничивает ключи',
+  (name) => {
+    const form = renderColumn(name, {
+      table: 'orders',
+      group_by: ['region', 'city', 'year', 'month', 'day', 'client'],
+      aggregations: [{ func: 'sum', column: 'amount', output: 'total' }],
+    });
+    expect(form).toContain(name === 'xf.rollup' ? 'по иерархии' : 'по всем сочетаниям');
+    expect(form).toContain('Имя grouping_id занято');
+    expect(form).toContain('включая NULL');
+    expect(form).toContain('100 000');
+    expect(form).toContain('<option value="amount"');
+    expect(form).toContain('value="total"');
+    expect(form).toMatch(/<button disabled="" id="add-\/properties\/group_by"/);
+    expect(renderColumn(name, {})).toContain('Добавьте хотя бы один ключ группировки.');
+  },
+);

@@ -362,6 +362,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.fill_backward",
 		"xf.fill_constant",
 		"xf.groupby",
+		"xf.rollup",
+		"xf.cube",
 		"xf.count":
 		var props struct {
 			Table      string              `json:"table"`

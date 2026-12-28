@@ -152,3 +152,51 @@ func TestGroupDecimalAndList(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, [][]any{{"DECIMAL(6,2)", "DECIMAL(6,2)"}}, next.Rows)
 }
+
+// @D11.10.1 № 037.
+func TestSubtotalLimit(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	rule := duck.GroupRule{
+		Subtotals: "cube",
+		GroupBy:   []string{"__prism_position"},
+		Aggregations: []duck.Aggregation{
+			{Func: "first", Column: "grouping_id", Output: "n"},
+		},
+	}
+	input, err := s.Materialize(
+		ctx,
+		"src",
+		"SELECT i AS __prism_position, 100000-i AS grouping_id FROM range(100000) t(i)",
+	)
+	require.NoError(t, err)
+
+	out, err := s.GroupBy(ctx, "grouped", "src", input, rule)
+	require.ErrorContains(t, err, "100000")
+	require.Nil(t, out)
+
+	input, err = s.Materialize(
+		ctx,
+		"smaller",
+		"SELECT * FROM src WHERE __prism_position<99999",
+	)
+	require.NoError(t, err)
+
+	out, err = s.GroupBy(ctx, "grouped", "smaller", input, rule)
+	require.NoError(t, err)
+	require.Len(t, out.Rows, 100000)
+	require.Equal(t, []any{int64(0), int64(100000), int64(0)}, out.Rows[0])
+	require.Equal(t, []any{nil, int64(100000), int64(1)}, out.Rows[99999])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.GroupBy(cancelled, "cancelled", "smaller", input, rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

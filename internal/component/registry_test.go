@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 43)
+	require.Len(t, definitions, 45)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -592,13 +592,15 @@ func TestSample(t *testing.T) {
 	}
 }
 
-// № 037 @D11.04.
+// № 037 @D11.04 @D11.10.1.
 func TestGroupCount(t *testing.T) {
 	t.Parallel()
 
 	for name, title := range map[string]string{
 		"xf.count":   "Количество строк",
 		"xf.groupby": "Группировка",
+		"xf.rollup":  "Подытоги по иерархии",
+		"xf.cube":    "Подытоги по сочетаниям",
 	} {
 		def, ok := component.Lookup(name)
 		require.True(t, ok, name)
@@ -622,7 +624,15 @@ func TestGroupCount(t *testing.T) {
 		}
 
 		props["group_by"] = []any{}
+		require.Equal(t, name == "xf.groupby", schema.Validate(props) == nil)
+
+		props["group_by"] = []any{"a", "b", "c", "d", "e", "f"}
 		require.NoError(t, schema.Validate(props))
+
+		props["group_by"] = []any{"a", "b", "c", "d", "e", "f", "g"}
+		require.Equal(t, name == "xf.groupby", schema.Validate(props) == nil)
+
+		props["group_by"] = []any{"region"}
 
 		for _, fn := range []string{"count", "count_distinct", "approx_count_distinct", "sum", "avg", "min", "max", "first", "last", "array_agg"} {
 			metric["func"] = fn

@@ -6,7 +6,14 @@ import { RowOrder } from './RowOrder';
 import { FilterConditions } from './FilterConditions';
 import { FieldMap } from './FieldMap';
 import { Join } from './Join';
-import { comparisons, joins, orderedFills, setOperations, type context } from '../model/components';
+import {
+  comparisons,
+  joins,
+  orderedFills,
+  setOperations,
+  subtotals,
+  type context,
+} from '../model/components';
 import { NewColumn } from './NewColumn';
 import { CastRules } from './CastRules';
 import { RenamePairs } from './RenamePairs';
@@ -88,7 +95,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.uuid') Fields = UUID;
   if (component === 'xf.surrogatekey') Fields = SurrogateKey;
   if (component === 'xf.count') Fields = Count;
-  if (component === 'xf.groupby') Fields = Group;
+  if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
   if (component === 'xf.rank.filter') Fields = RankFilter;
   if (component === 'xf.distinct') Fields = Distinct;
   if (component === 'xf.filter') Fields = FilterConditions;
@@ -317,11 +324,28 @@ function RankFilter(props: ListProps) {
   );
 }
 
-function Group(props: ListProps) {
+function Group({ component, ...props }: ListProps & { component: string }) {
+  const subtotal = subtotals.has(component);
+  const keys = props.properties.group_by;
   return (
     <>
-      <p className={styles.help}>Без ключей показатели рассчитываются по всей таблице.</p>
-      <Names {...props} property="group_by" />
+      <p className={styles.help}>
+        {subtotal ? (
+          <>
+            {component === 'xf.rollup'
+              ? 'Подытоги по иерархии ключей от первого к последнему.'
+              : 'Подытоги по всем сочетаниям ключей.'}{' '}
+            От 1 до 6 ключей, до 100 000 строк с итогами. Имя grouping_id занято. Бит 1 означает
+            итог, 0 — исходное значение, включая NULL. Младший бит соответствует последнему ключу.
+          </>
+        ) : (
+          'Без ключей показатели рассчитываются по всей таблице.'
+        )}
+      </p>
+      {subtotal && (!Array.isArray(keys) || !keys.length) && (
+        <p className={styles.help}>Добавьте хотя бы один ключ группировки.</p>
+      )}
+      <Names {...props} property="group_by" max={subtotal ? 6 : undefined} />
       <Aggregations {...props} />
     </>
   );
@@ -354,7 +378,8 @@ function Names({
   properties,
   onChange,
   property = 'fields',
-}: ListProps & { property?: keyof typeof lists }) {
+  max = property === 'tables' ? 3 : Infinity,
+}: ListProps & { property?: keyof typeof lists; max?: number }) {
   const { title, item } = lists[property];
   const path = '/properties/' + property;
   const tables = property === 'tables';
@@ -386,7 +411,7 @@ function Names({
               required
               aria-label={item + ' ' + (index + 1)}
               list={columns}
-              data-field={tables && index === 0 ? path : undefined}
+              data-field={index === 0 && (tables || fields.length >= max) ? path : undefined}
               placeholder={tables ? 'Таблица ' + (index + 1) : undefined}
               value={field}
               onChange={(e) =>
@@ -421,12 +446,7 @@ function Names({
           {tables ? 'Укажите каждую таблицу один раз.' : 'Укажите каждое поле один раз.'}
         </p>
       )}
-      <button
-        disabled={tables && fields.length >= 3}
-        id={'add-' + path}
-        data-field={path}
-        onClick={add}
-      >
+      <button disabled={fields.length >= max} id={'add-' + path} data-field={path} onClick={add}>
         <Plus size={14} />
         Добавить {action}
       </button>

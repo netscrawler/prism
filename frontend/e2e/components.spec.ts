@@ -13,6 +13,11 @@ const join = {
   right_table: 'clients',
   keys: [{ left: 'client', right: 'id' }],
 };
+const group = {
+  table: 'orders',
+  group_by: ['id'],
+  aggregations: [{ func: 'count', output: 'rows' }],
+};
 const examples: Record<string, Record<string, unknown>> = {
   'src.appmetrica': { card_uuid: 'period' },
   'src.jira': { card_uuid: 'JQL' },
@@ -39,11 +44,9 @@ const examples: Record<string, Record<string, unknown>> = {
     target_type: 'string',
     values: [{ column: 'name' }],
   },
-  'xf.groupby': {
-    table: 'orders',
-    group_by: ['id'],
-    aggregations: [{ func: 'count', output: 'rows' }],
-  },
+  'xf.groupby': group,
+  'xf.rollup': group,
+  'xf.cube': group,
   'xf.map': {
     main_table: 'orders',
     lookups: [{ table: 'clients', keys: join.keys }],
@@ -248,6 +251,8 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.addcol': ['Входная таблица', 'Новое поле', 'Выражение', 'Выходная таблица'],
       'xf.coalesce': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.groupby': ['Входная таблица', 'Выходная таблица'],
+      'xf.rollup': ['Входная таблица', 'Выходная таблица'],
+      'xf.cube': ['Входная таблица', 'Выходная таблица'],
       'xf.map': ['Основная таблица', 'Выходная таблица'],
       'xf.join': sides,
       'xf.lookup': sides,

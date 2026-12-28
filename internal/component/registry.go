@@ -305,15 +305,18 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
-	"xf.groupby": {
-		Name:        "xf.groupby",
-		Kind:        Transform,
-		Title:       "Группировка",
-		Description: "Рассчитывает показатели по группам или по всей таблице.",
-		Schema:      groupBySchema,
-		Inputs:      InputRule{Min: 1, Max: 1},
-		Outputs:     1,
-	},
+	"xf.groupby": grouping(
+		"xf.groupby", "Группировка",
+		"Рассчитывает показатели по группам или по всей таблице.",
+	),
+	"xf.rollup": grouping(
+		"xf.rollup", "Подытоги по иерархии",
+		"Рассчитывает показатели по уровням иерархии ключей и общий итог.",
+	),
+	"xf.cube": grouping(
+		"xf.cube", "Подытоги по сочетаниям",
+		"Рассчитывает показатели для всех сочетаний ключей и общий итог.",
+	),
 	"xf.count": {
 		Name:        "xf.count",
 		Kind:        Transform,
@@ -427,6 +430,18 @@ func fieldList(name, title, description string) Def {
 	return Def{
 		Name: name, Kind: Transform, Title: title, Description: description,
 		Schema: fieldListSchema, Inputs: InputRule{Min: 1, Max: 1}, Outputs: 1,
+	}
+}
+
+func grouping(name, title, description string) Def {
+	return Def{
+		Name:        name,
+		Kind:        Transform,
+		Title:       title,
+		Description: description,
+		Schema:      func() map[string]any { return groupBySchema(name != "xf.groupby") },
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
 	}
 }
 

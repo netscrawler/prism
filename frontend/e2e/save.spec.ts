@@ -2,7 +2,7 @@ import charts from '../../internal/export/layout/testdata/valid/charts.json' wit
 import { ownerRights } from './report-rights';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { contracts } from './contracts';
-import { button } from './graph-fixture';
+import { button, mock } from './graph-fixture';
 
 const path = '**/api/v1/reports/42';
 const me = {
@@ -1621,3 +1621,64 @@ test('@D11.09.3 № 037 · константа сохраняет пустую с
     await expect(constant).toHaveValue(value);
   }
 });
+
+for (const component of ['xf.rollup', 'xf.cube']) {
+  test(
+    '@D11.10.1 № 037 · порядок ключей в пробе и после сохранения ' + component,
+    async ({ page }) => {
+      const operation = {
+        id: 'totals',
+        component,
+        inputs: [source.id],
+        output: 'orders',
+        properties: {
+          table: 'raw',
+          group_by: ['amount'],
+          aggregations: [{ func: 'count', output: 'rows' }],
+        },
+      };
+      const { selectOperation, saved } = await fieldOperation(page, operation);
+      await button(page, 'Удалить ключ 1').press('Enter');
+      const add = button(page, 'Добавить ключ');
+      await expect(add).toBeFocused();
+      const hint = page.getByText('Добавьте хотя бы один ключ группировки.');
+      await expect(hint).toBeVisible();
+      for (const [i, key] of ['amount', 'id'].entries()) {
+        await add.press('Enter');
+        const input = field(page, 'Ключ ' + (i + 1));
+        await expect(input).toBeFocused();
+        await input.fill(key);
+      }
+      await expect(hint).toHaveCount(0);
+      await button(page, 'Переместить ключ 2 вверх').press('Enter');
+      const expected = {
+        ...operation,
+        properties: { ...operation.properties, group_by: ['id', 'amount'] },
+      };
+      await mock(page, {
+        tables: [
+          {
+            name: 'orders',
+            columns: ['id', 'amount', 'rows', 'grouping_id'].map((name) => ({
+              name,
+              type: 'integer',
+            })),
+            row_count: 1,
+            rows: [[null, null, 1, 3]],
+          },
+        ],
+      });
+      const preview = page.waitForRequest('**/api/v1/runs/preview');
+      await button(page, 'Предпросмотр узла').click();
+      expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+      await expect(page.getByRole('cell').last()).toHaveText('3');
+      await save(page);
+      await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+      expect(saved()).toEqual(expected);
+      await selectOperation();
+      await expect(field(page, 'Ключ 1')).toHaveValue('id');
+      await expect(field(page, 'Ключ 2')).toHaveValue('amount');
+      await expect(field(page, 'Имя результата 1')).toHaveValue('rows');
+    },
+  );
+}

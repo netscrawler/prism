@@ -38,6 +38,8 @@ export const setOperations: Record<string, string> = {
   'xf.except': 'Оставить строки первой таблицы, которых нет в остальных, без повторов.',
 };
 
+export const subtotals = new Set(['xf.rollup', 'xf.cube']);
+
 export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
 
 export const fieldLists = new Set([
@@ -56,6 +58,7 @@ export const fieldLists = new Set([
   'xf.filter',
   'xf.distinct',
   'xf.groupby',
+  ...subtotals,
   'xf.count',
   'xf.sort',
   'xf.topn',

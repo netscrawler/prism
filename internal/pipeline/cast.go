@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"prism/internal/dsl"
 	"prism/internal/export/table"
@@ -77,7 +78,7 @@ func executeColumns(
 		componentRank,
 		componentFillPrev, componentFillNext, componentFillValue,
 		componentSample,
-		componentGroupBy,
+		componentGroupBy, componentRollup, componentCube,
 		componentCount:
 		return r.executeRows(
 			ctx,
@@ -338,7 +339,7 @@ func (r *execution) executeRows(
 			fields = append(fields, c.Column)
 		}
 
-	case componentGroupBy, componentCount:
+	case componentGroupBy, componentCount, componentRollup, componentCube:
 		code, message = "group_failed", "Не удалось сгруппировать строки. Проверьте поля и функции."
 
 		if node.Component == componentCount {
@@ -347,6 +348,12 @@ func (r *execution) executeRows(
 			}
 		} else {
 			err = json.Unmarshal(node.Properties, &group)
+
+			if node.Component != componentGroupBy {
+				group.Subtotals = strings.TrimPrefix(node.Component, "xf.")
+				message = "Проверьте поля и функции подытогов. Допускается до 100 000 групп с итогами."
+			}
+
 			fields = slices.Clone(group.GroupBy)
 
 			for _, a := range group.Aggregations {
@@ -427,7 +434,7 @@ func (r *execution) executeRows(
 			fill,
 		)
 
-	case componentGroupBy, componentCount:
+	case componentGroupBy, componentCount, componentRollup, componentCube:
 		output, err = r.session.GroupBy(
 			ctx,
 			physicalName(i),
