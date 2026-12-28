@@ -179,4 +179,12 @@ func TestTablesRequireDifferentProducers(t *testing.T) {
 	_, err = checkRunner(t).Run(t.Context(), snap)
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, "invalid_set_inputs", failure.Code)
+
+	snap.DSL.Nodes[3].Component = "xf.map"
+	snap.DSL.Nodes[3].Properties = []byte(
+		`{"main_table":"a","lookups":[{"table":"b","keys":[{"left":"value","right":"value"}]}],"fields":[{"table":"a","field":"value","name":"value"}]}`,
+	)
+	_, err = checkRunner(t).Run(t.Context(), snap)
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "invalid_map_inputs", failure.Code)
 }

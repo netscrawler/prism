@@ -40,6 +40,7 @@ export const setOperations: Record<string, string> = {
 
 export const fieldLists = new Set([
   ...joins,
+  'xf.map',
   ...Object.keys(setOperations),
   'xf.project',
   'xf.dropcol',
@@ -231,4 +232,9 @@ export function context(
       ]
     : ['_params', ...tables.map((t) => sqlName(t)), ...params.map((p) => '_params.' + sqlName(p))];
   return { tables, fieldsByTable, fieldTypes, fields, params, hints: [...hints, ...fields] };
+}
+
+// DuckDB не различает регистр только у латинских букв ASCII.
+export function identifierKey(name: string) {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }

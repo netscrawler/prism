@@ -1337,3 +1337,93 @@ for (const component of ['xf.union', 'xf.unionall', 'xf.intersect', 'xf.except']
     },
   );
 }
+
+test('@D11.07 № 037 · справочник, ключи и порядок одноимённых полей после сохранения', async ({
+  page,
+}) => {
+  const second = {
+    ...source,
+    id: 'clients',
+    output: 'directory',
+    properties: { query: 'select 1 as id' },
+  };
+  const operation = {
+    id: 'mapped',
+    component: 'xf.map',
+    inputs: [second.id, source.id],
+    output: 'orders',
+    properties: {},
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation, second);
+  await field(page, 'Основная таблица').fill('raw');
+  const add = button(page, 'Добавить справочник');
+  await add.press('Enter');
+  await expect(field(page, 'Справочник 1')).toBeFocused();
+  await field(page, 'Справочник 1').fill('directory');
+  const kind = page.getByRole('combobox', { name: 'Вид соединения 1', exact: true });
+  await expect(kind).toHaveValue('left');
+  await kind.selectOption('inner');
+  await field(page, 'Основное поле 1.1').fill('id');
+  await field(page, 'Поле справочника 1.1').fill('id');
+  await button(page, 'Добавить пару в справочник 1').press('Enter');
+  await expect(field(page, 'Основное поле 1.2')).toBeFocused();
+  await button(page, 'Переместить пару 1.2 вверх').press('Enter');
+  await expect(button(page, 'Переместить пару 1.1 вверх')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(field(page, 'Основное поле 1.2')).toHaveValue('id');
+  await button(page, 'Удалить пару 1.1').press('Enter');
+  await add.press('Enter');
+  await button(page, 'Переместить справочник 1 вниз').press('Enter');
+  await expect(button(page, 'Переместить справочник 2 вниз')).toBeFocused();
+  await expect(field(page, 'Справочник 2')).toHaveValue('directory');
+  await expect(page.getByRole('combobox', { name: 'Вид соединения 2', exact: true })).toHaveValue(
+    'inner',
+  );
+  await add.press('Enter');
+  await expect(add).toBeDisabled();
+  const fields = [
+    {
+      path: '/nodes/1/properties/lookups',
+      code: 'input_count',
+      message: 'Проверьте число справочников.',
+    },
+  ];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Справочники' }).press('Enter');
+  await expect(button(page, 'Удалить справочник 3')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(add).toBeEnabled();
+  await button(page, 'Удалить справочник 1').press('Enter');
+  for (const [index, table] of ['raw', 'directory', 'raw'].entries()) {
+    const n = index + 1;
+    await button(page, 'Добавить поле').press('Enter');
+    await expect(field(page, 'Таблица поля ' + n)).toBeFocused();
+    await field(page, 'Таблица поля ' + n).fill(table);
+    await field(page, 'Исходное поле ' + n).fill('id');
+    await field(page, 'Имя результата ' + n).fill(table + '_id');
+  }
+  await button(page, 'Удалить поле 3').press('Enter');
+  await button(page, 'Переместить поле 2 вверх').press('Enter');
+  await expect(button(page, 'Переместить поле 1 вверх')).toBeFocused();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: {
+      main_table: 'raw',
+      lookups: [{ table: 'directory', join_type: 'inner', keys: [{ left: 'id', right: 'id' }] }],
+      fields: [
+        { table: 'directory', field: 'id', name: 'directory_id' },
+        { table: 'raw', field: 'id', name: 'raw_id' },
+      ],
+    },
+  });
+  await selectOperation();
+  await expect(kind).toHaveValue('inner');
+  await expect(field(page, 'Поле справочника 1.1')).toHaveValue('id');
+  await expect(field(page, 'Имя результата 1')).toHaveValue('directory_id');
+  await expect(field(page, 'Таблица поля 2')).toHaveValue('raw');
+});

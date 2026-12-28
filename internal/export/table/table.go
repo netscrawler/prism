@@ -3,6 +3,7 @@ package table
 
 import (
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/google/cel-go/common/types"
@@ -33,6 +34,17 @@ type Column struct {
 type Table struct {
 	Columns []Column `json:"columns"`
 	Rows    [][]any  `json:"rows"`
+}
+
+// IdentifierKey нормализует регистр только для ASCII, как DuckDB.
+func IdentifierKey(name string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+
+		return r
+	}, name)
 }
 
 // ValueKey нормализует сравнимое значение для группировки без потери типа.

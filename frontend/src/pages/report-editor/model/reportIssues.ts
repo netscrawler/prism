@@ -1,7 +1,7 @@
 import { atPointer, luaOutputConflict, parseSource } from '../../../entities/report-draft';
 import { fieldLabel, type FieldError } from '../../../shared/api';
 import { limitHint, type Schema } from './schema';
-import type { ReportValues } from './components';
+import { identifierKey, type ReportValues } from './components';
 
 export const reportNameHint =
   'Введите техническое имя длиной 1–64 символа. Допустимы A–Z, a–z, цифры 0–9, точка, дефис и подчёркивание. Например, sales_2026. Русское название укажите в поле «Заголовок».';
@@ -97,17 +97,34 @@ export function unchangedIssues(original: string, current: string, issues: Field
       return false;
     const column = /^(.*\/properties\/aggregations\/\d+)\/column$/.exec(pointer);
     if (column && !unchanged(column[1] + '/func')) return false;
+    const props = owner[0] + '/properties/';
+    const lookup = /\/properties\/lookups\/(\d+)\/table$/.exec(pointer);
+    if (pointer === props + 'lookups' && !unchanged(owner[0] + '/inputs')) return false;
     const selection = /\/properties\/tables(?:\/(\d+))?$/.exec(pointer);
-    if (selection) {
+    if (lookup || selection || pointer === props + 'main_table') {
       if (!unchanged(owner[0] + '/inputs')) return false;
       if (code === 'unknown_table' && tableSourceChanged(owner[0], pointer)) return false;
       if (code === 'duplicate_reference') {
-        const tables = atPointer(after, owner[0] + '/properties/tables')?.children ?? [];
-        for (let i = 0; i < tables.length && i <= Number(selection[1]); i++) {
-          const table = owner[0] + '/properties/tables/' + i;
-          if (!unchanged(table) || tableSourceChanged(owner[0], table)) return false;
+        const previous = lookup ? [props + 'main_table'] : [];
+        const list = props + (lookup ? 'lookups' : 'tables');
+        const index = Number(lookup?.[1] ?? selection?.[1]);
+        const items = atPointer(after, list)?.children ?? [];
+        for (let i = 0; i < items.length && i <= index; i++) {
+          previous.push(list + '/' + i + (lookup ? '/table' : ''));
         }
+        if (previous.some((side) => !unchanged(side) || tableSourceChanged(owner[0], side)))
+          return false;
       }
+    }
+    if (/\/properties\/fields\/\d+\/table$/.test(pointer) && code === 'unknown_table') {
+      const name = atPointer(after, pointer)?.value;
+      if (
+        name === atPointer(after, props + 'main_table')?.value ||
+        atPointer(after, props + 'lookups')?.children?.some(
+          (item) => atPointer(item, '/table')?.value === name,
+        )
+      )
+        return false;
     }
     if (/\/properties\/(left|right)_table$/.test(pointer)) {
       if (!unchanged(owner[0] + '/inputs')) return false;
@@ -124,10 +141,15 @@ export function unchangedIssues(original: string, current: string, issues: Field
         return false;
     }
     const duplicate =
-      /^(.*\/properties\/(?:columns|order_by|group_by|keys))\/(\d+)(\/(?:left|right))?$/.exec(
+      /^(.*\/properties\/(?:columns|order_by|group_by|(?:lookups\/\d+\/)?keys|fields))\/(\d+)(\/(?:left|right|name))?$/.exec(
         pointer,
       );
     if (code === 'duplicate_reference' && duplicate) {
+      function comparable(value: unknown) {
+        return duplicate?.[3] === '/name' && typeof value === 'string'
+          ? identifierKey(value)
+          : value;
+      }
       const item = atPointer(after, pointer);
       const list = atPointer(after, duplicate[1]!);
       if (
@@ -135,7 +157,7 @@ export function unchangedIssues(original: string, current: string, issues: Field
         !list?.children?.some(
           (other, index) =>
             index < Number(duplicate[2]) &&
-            atPointer(other, duplicate[3] ?? '')?.value === item.value,
+            comparable(atPointer(other, duplicate[3] ?? '')?.value) === comparable(item.value),
         )
       )
         return false;

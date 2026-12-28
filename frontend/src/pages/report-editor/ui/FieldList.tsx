@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { Aggregations } from './Aggregations';
 import { RowOrder } from './RowOrder';
 import { FilterConditions } from './FilterConditions';
+import { FieldMap } from './FieldMap';
 import { Join } from './Join';
 import { comparisons, joins, setOperations, type context } from '../model/components';
 import { NewColumn } from './NewColumn';
@@ -39,6 +40,7 @@ export function FieldList(props: FieldListProps) {
       ))}
     </datalist>
   );
+  if (component === 'xf.map') return <FieldMap {...props} />;
   if (Object.hasOwn(setOperations, component)) {
     const match = String(properties.match_by ?? 'name');
     const union = component === 'xf.union' || component === 'xf.unionall';

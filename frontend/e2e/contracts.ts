@@ -129,6 +129,27 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.map': {
+    main_table: fieldList.table,
+    lookups: {
+      ...array({
+        ...object({
+          table: fieldList.table,
+          join_type: { enum: ['left', 'inner'], default: 'left' },
+          keys: join.keys,
+        }),
+        required: ['table', 'keys'],
+      }),
+      maxItems: 3,
+    },
+    fields: {
+      ...array({
+        ...object({ table: fieldList.table, field: fieldList.table, name: fieldList.table }),
+        required: ['table', 'field', 'name'],
+      }),
+      minItems: 1,
+    },
+  },
   'xf.join': { ...join, join_type: { enum: ['inner', 'left', 'right', 'full'] } },
   'xf.lookup': join,
   'xf.semi': join,
@@ -408,6 +429,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
         ? { ...object(fields), $defs: layoutDefinitions }
         : {
             ...object(fields),
+            ...(name === 'xf.map' && { required: ['main_table', 'fields'] }),
             ...(name === 'xf.addcol' && { $defs: expressionDefs }),
             ...((isFieldList || isJoin || isSet) && {
               required: Object.keys(fields).filter(
@@ -430,7 +452,11 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
     inputs:
       isJoin || isSet
         ? { min: 2, max: isSet ? 3 : 2, ordered: false }
-        : { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
+        : {
+            min: source ? 0 : 1,
+            max: source ? 0 : name === 'xf.map' ? 4 : isFieldList ? 1 : -1,
+            ordered: false,
+          },
     outputs: {
       count: source || (kind === 'transform' && name !== 'xf.lua') ? 1 : name === 'xf.lua' ? -1 : 0,
     },

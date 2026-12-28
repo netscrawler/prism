@@ -385,13 +385,7 @@ func (s *Session) begin(ctx context.Context) (*sql.Tx, error) {
 
 // IdentifierKey нормализует регистр только для ASCII, как DuckDB.
 func IdentifierKey(name string) string {
-	return strings.Map(func(r rune) rune {
-		if 'A' <= r && r <= 'Z' {
-			return r + ('a' - 'A')
-		}
-
-		return r
-	}, name)
+	return table.IdentifierKey(name)
 }
 
 func quoteIdentifier(name string) string {

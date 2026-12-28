@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 35)
+	require.Len(t, definitions, 36)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -597,4 +597,44 @@ func TestSetOperations(t *testing.T) {
 			require.NoError(t, schema.Validate(props))
 		}
 	}
+}
+
+// № 037 @D11.07.
+func TestMapComponent(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.map")
+	require.True(t, ok)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, "Сопоставить поля", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 4}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	props := map[string]any{
+		"main_table": "orders",
+		"fields": []any{
+			map[string]any{
+				"table": "orders",
+				"field": "id",
+				"name":  "order_id",
+			},
+		},
+	}
+	require.NoError(t, schema.Validate(props))
+
+	lookups := make([]any, 0, 4)
+	for _, table := range []string{"cities", "tags", "codes", "users"} {
+		props["lookups"] = lookups
+		require.NoError(t, schema.Validate(props))
+
+		lookups = append(lookups, map[string]any{
+			"table": table,
+			"keys":  []any{map[string]any{"left": "customer", "right": "id"}},
+		})
+	}
+
+	props["lookups"] = lookups
+	require.Error(t, schema.Validate(props))
 }

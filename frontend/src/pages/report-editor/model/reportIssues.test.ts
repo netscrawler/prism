@@ -245,3 +245,57 @@ it('@D11.06 · замена третьей таблицы не исправля�
   const errors = [{ path: '/dsl/nodes/3/properties/tables/1', code: 'duplicate_reference' }];
   expect(unchangedIssues(snapshot('b'), snapshot('c'), errors)).toEqual(errors);
 });
+
+it('@D11.07 · правки основной таблицы, ключей и имён снимают только связанные ошибки', () => {
+  const snapshot = (main_table: string, left: string, name: string) =>
+    JSON.stringify({
+      nodes: [
+        { id: 'a', component: 'src.postgres', output: 'orders' },
+        { id: 'b', component: 'src.postgres', output: 'cities' },
+        {
+          id: 'mapped',
+          component: 'xf.map',
+          inputs: ['a', 'b'],
+          properties: {
+            main_table,
+            lookups: [
+              {
+                table: 'cities',
+                keys: [
+                  { left, right: 'city' },
+                  { left: 'id', right: 'id' },
+                ],
+              },
+            ],
+            fields: [
+              { table: 'orders', field: 'id', name },
+              { table: 'cities', field: 'id', name: 'id' },
+            ],
+          },
+        },
+      ],
+    });
+  const errors = [
+    'lookups/0/table',
+    'lookups/0/keys/1/left',
+    'fields/1/name',
+    'fields/0/table',
+  ].map((path, i) => ({
+    path: '/dsl/nodes/2/properties/' + path,
+    code: i === 3 ? 'unknown_table' : 'duplicate_reference',
+  }));
+  const original = snapshot('cities', 'id', 'ID');
+  expect(reportIssues(original, errors).map((issue) => issue.label)).toEqual([
+    'Узел mapped · Справочник 1',
+    'Узел mapped · Основное поле 1.2',
+    'Узел mapped · Имя результата 2',
+    'Узел mapped · Таблица поля 1',
+  ]);
+  expect(unchangedIssues(original, snapshot('orders', 'id', 'ID'), errors)).toEqual(
+    errors.slice(1, 3),
+  );
+  expect(unchangedIssues(original, snapshot('cities', 'code', 'order_id'), errors)).toEqual([
+    errors[0],
+    errors[3],
+  ]);
+});

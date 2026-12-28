@@ -32,27 +32,15 @@ func executeSet(
 		return nodeOutput{}, failure
 	}
 
-	sources := make([]duck.SetInput, len(props.Tables))
-	seen := make(map[int]bool)
-
-	for j, alias := range props.Tables {
-		input := inputs[alias]
-		if input.table == nil || seen[input.producer] {
-			return nodeOutput{}, &NodeError{
-				NodeID:  node.ID,
-				Code:    "invalid_set_inputs",
-				Message: "Выберите по одной таблице от каждого входного узла.",
-			}
-		}
-
-		seen[input.producer] = true
-
-		source, inputErr := r.physicalInput(ctx, alias, input)
-		if inputErr != nil {
-			return nodeOutput{}, failure
-		}
-
-		sources[j] = duck.SetInput{Source: source, Table: input.table}
+	sources, err := r.tableInputs(
+		ctx,
+		inputs,
+		props.Tables,
+		"invalid_set_inputs",
+		failure,
+	)
+	if err != nil {
+		return nodeOutput{}, err
 	}
 
 	out, err := r.session.SetOperation(
@@ -67,4 +55,37 @@ func executeSet(
 	}
 
 	return singleOutput(node.EffectiveOutput(), out), nil
+}
+
+func (r *execution) tableInputs(
+	ctx context.Context,
+	inputs map[string]inputTable,
+	tables []string,
+	code string,
+	failure *NodeError,
+) ([]duck.SetInput, error) {
+	sources := make([]duck.SetInput, len(tables))
+	seen := make(map[int]bool)
+
+	for j, alias := range tables {
+		input := inputs[alias]
+		if input.table == nil || seen[input.producer] {
+			return nil, &NodeError{
+				NodeID:  failure.NodeID,
+				Code:    code,
+				Message: "Выберите по одной таблице от каждого входного узла.",
+			}
+		}
+
+		seen[input.producer] = true
+
+		source, inputErr := r.physicalInput(ctx, alias, input)
+		if inputErr != nil {
+			return nil, failure
+		}
+
+		sources[j] = duck.SetInput{Source: source, Table: input.table}
+	}
+
+	return sources, nil
 }

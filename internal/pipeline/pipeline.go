@@ -168,6 +168,7 @@ const (
 	componentUnionAll  = "xf.unionall"
 	componentIntersect = "xf.intersect"
 	componentExcept    = "xf.except"
+	componentMap       = "xf.map"
 	componentSort      = "xf.sort"
 	componentTopN      = "xf.topn"
 	componentSkip      = "xf.skip"
@@ -234,6 +235,7 @@ func New(
 		componentUnionAll:  executeSet,
 		componentIntersect: executeSet,
 		componentExcept:    executeSet,
+		componentMap:       executeMap,
 		componentSort:      executeColumns,
 		componentTopN:      executeColumns,
 		componentSkip:      executeColumns,

@@ -839,3 +839,68 @@ func TestSetOperationInputs(t *testing.T) {
 		fieldKeys(result.Fields),
 	)
 }
+
+// № 037 @D11.07.
+func TestMapInputs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"regions"},{"name":"codes"}]}}`
+		pair     = `{"left":"customer","right":"id"}`
+		lookup   = `{"table":"regions","keys":[` + pair + `]}`
+		fields   = `{"table":"orders","field":"id","name":"order_id"},{"table":"regions","field":"id","name":"region_id"}`
+		node     = `{"id":"pick","component":"xf.map","inputs":["a","orders"],"properties":{"main_table":"orders","lookups":[` + lookup + `],"fields":[` + fields + `]}}`
+	)
+
+	for _, tc := range []struct{ old, replacement, want string }{
+		{`["a","orders"]`, `["orders","a"]`, ""},
+		{pair, pair + `,{"left":"date","right":"day"}`, ""},
+		{`"keys":`, `"join_type":"inner","keys":`, ""},
+		{`"keys":`, `"join_type":"left","keys":`, ""},
+		{`"keys":`, `"join_type":"right","keys":`, "lookups/0/join_type invalid_schema"},
+		{pair, "", "lookups/0/keys invalid_schema"},
+		{`,"right":"id"`, "", "lookups/0/keys/0/right required_field"},
+		{pair, pair + `,{"left":"customer","right":"day"}`, "lookups/0/keys/1/left duplicate_reference"},
+		{pair, pair + `,{"left":"date","right":"id"}`, "lookups/0/keys/1/right duplicate_reference"},
+		{`"main_table":"orders"`, `"main_table":"codes"`, "lookups/0/table duplicate_reference"},
+		{"regions", "missing", "lookups/0/table unknown_table"},
+		{lookup, "", "lookups input_count"},
+		{fields, "", "fields invalid_schema"},
+		{fields, "null", "fields/0 invalid_schema"},
+		{`"table":"orders"`, `"table":"codes"`, "fields/0/table unknown_table"},
+		{`"field":"id"`, `"field":""`, "fields/0/field invalid_schema"},
+		{`,"name":"order_id"`, "", "fields/0/name required_field"},
+		{"region_id", "ORDER_ID", "fields/1/name duplicate_reference"},
+		{"order_id", "   ", "fields/0/name invalid_schema"},
+		{"order_id", `x\u0000y`, "fields/0/name invalid_schema"},
+		{`"field":"id"`, `"field":"\t"`, "fields/0/field invalid_schema"},
+		{"customer", " ", "lookups/0/keys/0/left invalid_schema"},
+		{`"field":"id"`, `"expression":"id","field":"id"`, "fields/0/expression unknown_field"},
+	} {
+		pick := strings.Replace(node, tc.old, tc.replacement, 1)
+		raw := reportDocument(
+			sourceNode,
+			declared,
+			pick,
+			sinkNode("pick", "pick"),
+		)
+		_, full := dsl.Validate(raw, dsl.ValidationContext{})
+		projected, _, _ := dsl.PreviewBranch(raw, "pick")
+		_, branch := dsl.ValidateBranch(projected)
+
+		for _, result := range []dsl.ValidationResult{full, branch} {
+			if tc.want == "" {
+				require.True(t, result.Valid, result.Fields)
+
+				continue
+			}
+
+			require.Equal(
+				t,
+				[]string{"/nodes/2/properties/" + tc.want},
+				fieldKeys(result.Fields),
+				pick,
+			)
+		}
+	}
+}

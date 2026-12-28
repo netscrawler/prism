@@ -2,10 +2,10 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { flushSync } from 'react-dom';
 import type { FieldListProps } from './FieldList';
+import { RowActions } from './RowActions';
 import { removeAction } from './listActions';
 import styles from './NodeForm.module.css';
 
-const path = '/properties/keys';
 const sides = ['left', 'right'] as const;
 const types = {
   inner: 'Только совпадения',
@@ -20,17 +20,12 @@ const help: Record<string, string> = {
   'xf.semi': 'Останутся только строки слева с совпадением. Повторы справа не добавят строк.',
   'xf.anti': 'Останутся только строки слева без совпадений. Повторы справа не влияют на результат.',
 };
-type Pair = { left: string; right: string };
+export type Pair = { left: string; right: string };
 
 export function Join({ component, inputs, properties, onChange }: FieldListProps) {
   const tables = useId();
   const type = String(properties.join_type ?? '');
   const pairs = (properties.keys ?? []) as Pair[];
-
-  function add() {
-    flushSync(() => onChange('keys', [...pairs, { left: '', right: '' }]));
-    document.getElementById(path + '/' + pairs.length)?.focus();
-  }
 
   return (
     <>
@@ -52,11 +47,6 @@ export function Join({ component, inputs, properties, onChange }: FieldListProps
               value={table}
               onChange={(e) => onChange(key, e.target.value)}
             />
-            <datalist id={tables + side}>
-              {Array.from(new Set(inputs.fieldsByTable.get(table))).map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
           </label>
         );
       })}
@@ -87,13 +77,52 @@ export function Join({ component, inputs, properties, onChange }: FieldListProps
       <p className={styles.help}>
         Типы полей в каждой паре должны совпадать. NULL не совпадает даже с NULL.
       </p>
+      <JoinKeys
+        path="/properties/keys"
+        pairs={pairs}
+        left={inputs.fieldsByTable.get(String(properties.left_table ?? ''))}
+        right={inputs.fieldsByTable.get(String(properties.right_table ?? ''))}
+        onChange={(next) => onChange('keys', next)}
+      />
+    </>
+  );
+}
+
+type KeyProps = {
+  path: string;
+  lookup?: number;
+  pairs: Pair[];
+  left?: string[];
+  right?: string[];
+  onChange: (next: Pair[]) => void;
+};
+
+export function JoinKeys({ path, lookup, pairs, left, right, onChange }: KeyProps) {
+  const tables = useId();
+  function add() {
+    flushSync(() => onChange([...pairs, { left: '', right: '' }]));
+    document.getElementById(path + '/' + pairs.length)?.focus();
+  }
+  const titles = lookup
+    ? { left: 'Основное поле', right: 'Поле справочника' }
+    : { left: 'Левое поле', right: 'Правое поле' };
+  return (
+    <>
+      {sides.map((side) => (
+        <datalist key={side} id={tables + side}>
+          {Array.from(new Set(side === 'left' ? left : right)).map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+      ))}
       {pairs.map((pair, index) => {
+        const number = (lookup ? lookup + '.' : '') + (index + 1);
         const base = path + '/' + index;
         return (
-          <div key={index} data-error-anchor className={styles.pair}>
+          <div key={index} data-error-anchor className={lookup ? styles.keyPair : styles.pair}>
             {sides.map((side) => {
               const left = side === 'left';
-              const title = left ? 'Левое поле' : 'Правое поле';
+              const title = titles[side];
               return (
                 <label key={side}>
                   {index === 0 && title}
@@ -101,13 +130,12 @@ export function Join({ component, inputs, properties, onChange }: FieldListProps
                     required
                     id={left ? base : undefined}
                     data-field={left ? base : undefined}
-                    aria-label={title + ' ' + (index + 1)}
+                    aria-label={title + ' ' + number}
                     name={base + '/' + side}
                     list={tables + side}
                     value={pair[side] ?? ''}
                     onChange={(e) =>
                       onChange(
-                        'keys',
                         pairs.map((item, i) =>
                           index === i ? { ...item, [side]: e.target.value } : item,
                         ),
@@ -117,21 +145,33 @@ export function Join({ component, inputs, properties, onChange }: FieldListProps
                 </label>
               );
             })}
-            <button
-              aria-label={'Удалить пару ' + (index + 1)}
-              {...removeAction(path, index, pairs.length, () =>
-                onChange(
-                  'keys',
-                  pairs.filter((_, i) => i !== index),
-                ),
-              )}
-            >
-              <Trash2 size={14} />
-            </button>
+            {lookup ? (
+              <RowActions
+                path={path}
+                items={pairs}
+                index={index}
+                label={'пару ' + number}
+                onChange={onChange}
+              />
+            ) : (
+              <button
+                aria-label={'Удалить пару ' + number}
+                {...removeAction(path, index, pairs.length, () =>
+                  onChange(pairs.filter((_, i) => i !== index)),
+                )}
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
           </div>
         );
       })}
-      <button id={'add-' + path} data-field={path} onClick={add}>
+      <button
+        aria-label={lookup ? 'Добавить пару в справочник ' + lookup : undefined}
+        id={'add-' + path}
+        data-field={path}
+        onClick={add}
+      >
         <Plus size={14} /> Добавить пару
       </button>
     </>

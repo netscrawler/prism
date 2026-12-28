@@ -58,6 +58,8 @@ const labels: Record<string, string> = {
   fields: 'Поля',
   mapping: 'Переименование полей',
   casts: 'Смена типов полей',
+  main_table: 'Основная таблица',
+  lookups: 'Справочники',
   left_table: 'Левая таблица',
   right_table: 'Правая таблица',
   join_type: 'Вид соединения',
@@ -142,6 +144,35 @@ export function fieldLabel(
       nulls: 'Положение NULL',
     };
     return object + ' · ' + (names[part] ?? 'Ключ') + ' ' + (Number(order[1]) + 1);
+  }
+  const lookup =
+    /\/properties\/lookups\/(\d+)(?:\/(table|join_type|keys)(?:\/(\d+)(?:\/(left|right))?)?)?$/.exec(
+      path,
+    );
+  if (lookup) {
+    const number = Number(lookup[1]) + 1;
+    if (lookup[3]) {
+      const title =
+        lookup[4] === 'left'
+          ? 'Основное поле'
+          : lookup[4] === 'right'
+            ? 'Поле справочника'
+            : 'Пара';
+      return object + ' · ' + title + ' ' + number + '.' + (Number(lookup[3]) + 1);
+    }
+    const title =
+      lookup[2] === 'keys'
+        ? 'Пары ключей справочника'
+        : lookup[2] === 'join_type'
+          ? 'Вид соединения'
+          : 'Справочник';
+    return object + ' · ' + title + ' ' + number;
+  }
+  const mapped = /\/properties\/fields\/(\d+)\/(table|field|name)$/.exec(path);
+  if (mapped) {
+    const title =
+      part === 'table' ? 'Таблица поля' : part === 'field' ? 'Исходное поле' : 'Имя результата';
+    return object + ' · ' + title + ' ' + (Number(mapped[1]) + 1);
   }
   const table = /\/properties\/tables\/(\d+)$/.exec(path);
   if (table) return object + ' · Таблица ' + (Number(table[1]) + 1);
@@ -288,19 +319,28 @@ const languages: Record<string, string> = {
 export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
+  if (path.endsWith('/properties/lookups'))
+    return 'Укажите по одной таблице от каждого входа. Допустимо до трёх справочников.';
+  if (/\/properties\/fields\/\d+\/table$/.test(path))
+    return 'Укажите основную таблицу или один из справочников.';
+  if (/\/properties\/fields\/\d+\/name$/.test(path))
+    return 'Укажите уникальное имя поля результата.';
+  if (/\/properties\/fields\/\d+\/field$/.test(path)) return 'Укажите исходное поле.';
   if (path.endsWith('/properties/tables'))
     return 'Укажите по одной таблице от каждого из двух или трёх входов.';
-  if (/\/properties\/(?:(?:left|right)_table|tables\/\d+)$/.test(path)) {
+  if (/\/properties\/(?:(?:left|right|main)_table|lookups\/\d+\/table|tables\/\d+)$/.test(path)) {
     if (field.code === 'duplicate_reference') return 'Выберите таблицы разных входных узлов.';
     if (field.code === 'invalid_schema' || field.code === 'unknown_table')
       return 'Укажите таблицу входного узла.';
   }
   if (field.code === 'invalid_schema') {
-    if (path.endsWith('/properties/keys')) return 'Добавьте хотя бы одну пару полей.';
-    if (/\/properties\/keys\/\d+\/(left|right)$/.test(path)) return 'Укажите имя поля.';
+    if (/\/properties\/(?:lookups\/\d+\/)?keys$/.test(path))
+      return 'Добавьте хотя бы одну пару полей.';
+    if (/\/properties\/(?:lookups\/\d+\/)?keys\/\d+\/(left|right)$/.test(path))
+      return 'Укажите имя поля.';
     if (path.endsWith('/properties/match_by'))
       return 'Выберите сопоставление по имени или позиции.';
-    if (path.endsWith('/properties/join_type')) return 'Выберите вид соединения.';
+    if (/\/properties\/(?:lookups\/\d+\/)?join_type$/.test(path)) return 'Выберите вид соединения.';
     if (path.endsWith('/properties/aggregations')) return 'Добавьте хотя бы один показатель.';
     if (/\/properties\/aggregations\/\d+\/func$/.test(path)) return 'Выберите функцию.';
     if (path.endsWith('/properties/group_by')) return 'Укажите ключи группировки списком полей.';

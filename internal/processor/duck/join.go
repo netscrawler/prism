@@ -36,73 +36,42 @@ func (s *Session) Join(
 	rule JoinRule,
 ) (*table.Table, error) {
 	kind := joinKinds[rule.JoinType]
-	if kind == "" || len(rule.Keys) == 0 {
+	if kind == "" {
 		return nil, errJoin
 	}
 
-	leftRelation := "memory.main." + quoteIdentifier(leftSource)
-	rightRelation := "memory.main." + quoteIdentifier(rightSource)
-	leftFields, rightFields := joinFields(left), joinFields(right)
-	leftKeys := make(map[string]string)
-	rightKeys := make(map[string]bool)
-	conditions := make([]string, 0, len(rule.Keys))
+	a := newJoinSide(leftSource, "l", left)
+	b := newJoinSide(rightSource, "r", right)
 
-	for _, key := range rule.Keys {
-		a, lok := leftFields[key.Left]
-		b, rok := rightFields[key.Right]
-
-		if !lok || !rok || leftKeys[key.Left] != "" || rightKeys[key.Right] {
-			return nil, errJoin
-		}
-
-		lt, err := s.comparableType(ctx, leftRelation, left, a)
-		if err != nil {
-			return nil, err
-		}
-
-		rt, err := s.comparableType(ctx, rightRelation, right, b)
-		if err != nil {
-			return nil, err
-		}
-
-		if lt != rt {
-			return nil, errJoin
-		}
-
-		leftKeys[key.Left] = key.Right
-		rightKeys[key.Right] = true
-		conditions = append(
-			conditions,
-			"l."+quoteIdentifier(key.Left)+" = r."+quoteIdentifier(key.Right),
-		)
+	cond, err := s.joinOn(ctx, a, b, rule.Keys)
+	if err != nil {
+		return nil, err
 	}
 
-	l, lp := indexedRows(leftRelation, left)
-	r, rp := indexedRows(rightRelation, right)
-	from := " FROM " + l + " l " + kind + " JOIN " + r + " r ON " +
-		strings.Join(conditions, " AND ") + " ORDER BY l." + lp + " NULLS LAST"
+	from := " FROM " + a.rows + " " + kind + " JOIN " + b.rows + " ON " +
+		cond.sql + " ORDER BY l." + a.position + " NULLS LAST"
 
 	if kind == "SEMI" || kind == "ANTI" {
-		return s.materializeRows(ctx, name, left, lp, "SELECT l.*"+from)
+		return s.materializeRows(ctx, name, left, a.position, "SELECT l.*"+from)
 	}
 
 	// В отличие от semi и anti, здесь все значения перечитываются из DuckDB.
-	if err := s.checkJoinTimes(ctx, leftRelation, left); err != nil {
+	if err := s.checkJoinTimes(ctx, a.relation, left); err != nil {
 		return nil, err
 	}
 
-	if err := s.checkJoinTimes(ctx, rightRelation, right); err != nil {
+	if err := s.checkJoinTimes(ctx, b.relation, right); err != nil {
 		return nil, err
 	}
 
-	fields := make([]string, 0, len(leftFields)+len(rightFields)-len(rule.Keys))
-	seen := make(map[string]bool, len(leftFields))
+	fields := make([]string, 0, len(a.fields)+len(b.fields)-len(rule.Keys))
+	seen := make(map[string]bool, len(a.fields))
 
 	for _, c := range left.Columns {
 		field := quoteIdentifier(c.Name)
 		selection := "l." + field
 
-		if key := leftKeys[c.Name]; key != "" &&
+		if key := cond.leftKeys[c.Name]; key != "" &&
 			(kind == "RIGHT" || kind == "FULL") {
 			selection = "coalesce(" + selection + ", r." +
 				quoteIdentifier(key) + ") AS " + field
@@ -114,7 +83,7 @@ func (s *Session) Join(
 	}
 
 	for _, c := range right.Columns {
-		if rightKeys[c.Name] {
+		if cond.rightKeys[c.Name] {
 			continue
 		}
 
@@ -125,9 +94,89 @@ func (s *Session) Join(
 		fields = append(fields, "r."+quoteIdentifier(c.Name))
 	}
 
-	query := "SELECT " + strings.Join(fields, ", ") + from + ", r." + rp
+	query := "SELECT " + strings.Join(fields, ", ") + from + ", r." + b.position
 
 	return s.materialize(ctx, name, query, nil, true)
+}
+
+type joinSide struct {
+	table                           *table.Table
+	fields                          map[string]int
+	relation, alias, rows, position string
+}
+
+func newJoinSide(source, alias string, data *table.Table) joinSide {
+	relation := "memory.main." + quoteIdentifier(source)
+	rows, position := indexedRows(relation, data)
+
+	return joinSide{
+		table:    data,
+		fields:   joinFields(data),
+		relation: relation,
+		alias:    alias,
+		rows:     rows + " " + alias,
+		position: position,
+	}
+}
+
+type joinCondition struct {
+	sql       string
+	leftKeys  map[string]string
+	rightKeys map[string]bool
+}
+
+func (s *Session) joinOn(
+	ctx context.Context,
+	left, right joinSide,
+	keys []JoinKey,
+) (joinCondition, error) {
+	if len(keys) == 0 {
+		return joinCondition{}, errJoin
+	}
+
+	leftKeys := make(map[string]string)
+	rightKeys := make(map[string]bool)
+	conditions := make([]string, 0, len(keys))
+
+	for _, key := range keys {
+		a, lok := left.fields[key.Left]
+		b, rok := right.fields[key.Right]
+
+		if !lok || !rok || leftKeys[key.Left] != "" || rightKeys[key.Right] {
+			return joinCondition{}, errJoin
+		}
+
+		lt, err := s.comparableType(ctx, left.relation, left.table, a)
+		if err != nil {
+			return joinCondition{}, err
+		}
+
+		rt, err := s.comparableType(ctx, right.relation, right.table, b)
+		if err != nil {
+			return joinCondition{}, err
+		}
+
+		if lt != rt {
+			return joinCondition{}, errJoin
+		}
+
+		leftKeys[key.Left] = key.Right
+		rightKeys[key.Right] = true
+		conditions = append(
+			conditions,
+			left.alias+"."+quoteIdentifier(
+				key.Left,
+			)+" = "+right.alias+"."+quoteIdentifier(
+				key.Right,
+			),
+		)
+	}
+
+	return joinCondition{
+		sql:       strings.Join(conditions, " AND "),
+		leftKeys:  leftKeys,
+		rightKeys: rightKeys,
+	}, nil
 }
 
 func joinFields(input *table.Table) map[string]int {

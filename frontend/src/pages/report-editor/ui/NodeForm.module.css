@@ -16,6 +16,7 @@
   color: var(--bad);
 }
 .field,
+.keyPair,
 .pair {
   display: grid;
   gap: 4px;
@@ -23,6 +24,7 @@
 .field {
   grid-template-columns: minmax(0, 1fr) repeat(3, auto);
 }
+.rowActions button,
 .field button,
 .pair button {
   padding: 0 7px;
@@ -30,6 +32,18 @@
 .pair {
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
   align-items: end;
+}
+.rowActions {
+  display: flex;
+  gap: 4px;
+}
+.keyPair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+.keyPair .rowActions {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 .cast {
   display: grid;

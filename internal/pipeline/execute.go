@@ -310,7 +310,7 @@ func (r *execution) physicalInput(
 		componentCoalesce,
 		componentCompare, componentFilter, componentDistinct,
 		componentSort, componentTopN, componentSkip, componentGroupBy, componentCount,
-		componentJoin, componentLookup, componentSemi, componentAnti,
+		componentJoin, componentLookup, componentSemi, componentAnti, componentMap,
 		componentUnion, componentUnionAll, componentIntersect, componentExcept:
 		return name, nil
 	case componentLua:

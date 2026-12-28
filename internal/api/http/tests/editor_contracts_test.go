@@ -256,6 +256,8 @@ func TestEditorComponents(t *testing.T) {
 				inputs = `{"min":2,"max":2,"ordered":false}`
 			case "xf.union", "xf.unionall", "xf.intersect", "xf.except":
 				inputs = `{"min":2,"max":3,"ordered":false}`
+			case "xf.map":
+				inputs = `{"min":1,"max":4,"ordered":false}`
 			}
 
 			require.JSONEq(t, inputs, string(entry.Inputs))
@@ -311,6 +313,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.unionall",
 		"xf.intersect",
 		"xf.except",
+		"xf.map",
 		"xf.lua",
 		"xf.sql",
 		"qa.assert",

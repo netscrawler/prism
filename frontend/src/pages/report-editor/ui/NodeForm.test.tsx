@@ -497,3 +497,36 @@ it.each(['xf.union', 'xf.unionall', 'xf.intersect', 'xf.except'])(
     expect(bad).toContain('other · недоступно');
   },
 );
+
+it('@D11.07 · подсказки ключей и полей зависят от таблицы, имена результата уникальны', () => {
+  const html = renderColumn('xf.map', {
+    main_table: 'orders',
+    lookups: [
+      { table: 'manual', keys: [{ left: 'amount', right: 'id' }] },
+      { table: 'cities', join_type: 'inner' },
+      { table: 'tags', join_type: 'cross' },
+    ],
+    fields: [
+      { table: 'manual', field: 'id', name: 'ID' },
+      { table: 'orders', field: 'amount', name: 'id' },
+    ],
+  });
+  const hints = (path: string) => {
+    const input = html.match(new RegExp('<input[^>]*name="/properties/' + path + '"[^>]*>'))?.[0];
+    const id = input?.match(/list="([^"]+)"/)?.[1];
+    return html.match(new RegExp('<datalist id="' + id + '">(.*?)</datalist>'))?.[1];
+  };
+  expect(html).toMatch(
+    /<button[^>]*aria-label="Удалить справочник 3"[^>]*data-field="\/properties\/lookups"/,
+  );
+  expect(html).toContain('Переместить справочник 3 вверх');
+  expect(html).toContain('Переместить пару 1.1 вниз');
+  expect(hints('lookups/0/keys/0/left')).toContain('value="amount"');
+  expect(hints('lookups/0/keys/0/right')).toBe('');
+  expect(hints('fields/0/field')).toBe('');
+  expect(hints('fields/1/field')).toContain('value="amount"');
+  expect(html).toContain('value="left" selected=""');
+  expect(html).toContain('value="inner" selected=""');
+  expect(html).toContain('cross · недоступно');
+  expect(html).toContain('Задайте разные имена полей результата.');
+});

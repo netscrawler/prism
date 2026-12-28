@@ -24,6 +24,7 @@ const (
 	tableKey      = "table"
 	leftKey       = "left"
 	rightKey      = "right"
+	joinKeysKey   = "keys"
 	columnKey     = "column"
 	columnsKey    = "columns"
 	orderByKey    = "order_by"
@@ -306,19 +307,48 @@ func setOperationSchema() map[string]any {
 	}, "tables")
 }
 
-func joinSchema(selectType bool) map[string]any {
+func joinKeys() map[string]any {
 	keys := array(object(map[string]any{
 		leftKey: nonEmptyString(), rightKey: nonEmptyString(),
 	}, leftKey, rightKey))
 
 	keys["minItems"] = 1
 
+	return keys
+}
+
+func mapSchema() map[string]any {
+	lookups := array(object(map[string]any{
+		tableKey:    nonEmptyString(),
+		joinKeysKey: joinKeys(),
+		"join_type": map[string]any{
+			schemaEnum:    []string{leftKey, "inner"},
+			schemaDefault: leftKey,
+		},
+	}, tableKey, joinKeysKey))
+	fields := array(object(map[string]any{
+		tableKey: nonEmptyString(),
+		"field":  nonEmptyString(),
+		name:     nonEmptyString(),
+	}, tableKey, "field", name))
+
+	lookups["maxItems"] = 3
+	fields["minItems"] = 1
+
+	return object(map[string]any{
+		"main_table": nonEmptyString(),
+		"lookups":    lookups,
+		"fields":     fields,
+	}, "main_table", "fields")
+}
+
+func joinSchema(selectType bool) map[string]any {
 	props := map[string]any{
 		"left_table":  nonEmptyString(),
 		"right_table": nonEmptyString(),
-		"keys":        keys,
+		joinKeysKey:   joinKeys(),
 	}
-	required := []string{"left_table", "right_table", "keys"}
+	required := []string{"left_table", "right_table", joinKeysKey}
 
 	if selectType {
 		props["join_type"] = map[string]any{

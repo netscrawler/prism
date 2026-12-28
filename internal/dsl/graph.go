@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"slices"
 	"strconv"
+	"strings"
 
 	"prism/internal/component"
 	"prism/internal/connection"
@@ -337,6 +338,9 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	case "xf.union", "xf.unionall", "xf.intersect", "xf.except":
 		g.checkSetTables(index, path.AppendToken(propertiesKey))
 
+	case "xf.map":
+		g.checkMap(index, path.AppendToken(propertiesKey))
+
 	case "xf.project",
 		"xf.dropcol",
 		"xf.reorder",
@@ -451,7 +455,86 @@ func (g *graph) checkSetTables(index int, path jsontext.Pointer) {
 	g.checkInputTables(index, tables)
 }
 
-func (g *graph) checkInputTables(index int, tables []tableOutput) {
+func (g *graph) checkMapNames(
+	path jsontext.Pointer,
+	items []map[string]string,
+	keys ...string,
+) {
+	for i, item := range items {
+		for _, key := range keys {
+			value := item[key]
+			if strings.TrimSpace(value) == "" ||
+				strings.ContainsRune(value, 0) {
+				g.issues = addIssue(
+					g.issues,
+					path.AppendToken(strconv.Itoa(i)).AppendToken(key),
+					"invalid_schema",
+					"Имя поля не может быть пустым или содержать нулевой символ.",
+				)
+			}
+		}
+	}
+}
+
+func (g *graph) checkMap(index int, path jsontext.Pointer) {
+	var props struct {
+		Main    string `json:"main_table"`
+		Lookups []struct {
+			Table string              `json:"table"`
+			Keys  []map[string]string `json:"keys"`
+		} `json:"lookups"`
+		Fields []map[string]string `json:"fields"`
+	}
+
+	lookups := path.AppendToken("lookups")
+	if err := json.Unmarshal(g.nodes[index].Properties, &props); err != nil ||
+		len(props.Lookups)+1 != len(g.inputs[index]) {
+		g.issues = addIssue(g.issues, lookups, "input_count",
+			"Выберите по одной таблице от каждого входного узла.")
+
+		return
+	}
+
+	tables := []tableOutput{
+		{name: props.Main, path: path.AppendToken("main_table")},
+	}
+	for i, lookup := range props.Lookups {
+		p := lookups.AppendToken(strconv.Itoa(i))
+		g.checkMapNames(p.AppendToken("keys"), lookup.Keys, "left", "right")
+		g.checkFieldNames(p.AppendToken("keys"), lookup.Keys, "left", "right")
+
+		tables = append(
+			tables,
+			tableOutput{name: lookup.Table, path: p.AppendToken("table")},
+		)
+	}
+
+	if !g.checkInputTables(index, tables) {
+		return
+	}
+
+	fields := path.AppendToken("fields")
+	g.checkMapNames(fields, props.Fields, "field", "name")
+
+	for i, field := range props.Fields {
+		if !slices.ContainsFunc(tables, func(t tableOutput) bool {
+			return t.name == field["table"]
+		}) {
+			g.issues = addIssue(
+				g.issues,
+				fields.AppendToken(strconv.Itoa(i)).AppendToken("table"),
+				"unknown_table",
+				"Выберите основную таблицу или один из справочников.",
+			)
+		}
+
+		field["name"] = table.IdentifierKey(field["name"])
+	}
+
+	g.checkFieldNames(fields, props.Fields, "name")
+}
+
+func (g *graph) checkInputTables(index int, tables []tableOutput) bool {
 	owners := make(map[string]int)
 	dynamic := 0
 
@@ -476,7 +559,7 @@ func (g *graph) checkInputTables(index int, tables []tableOutput) {
 			g.issues = addIssue(g.issues, selected.path,
 				"unknown_table", "У входных узлов нет такой таблицы.")
 
-			return
+			return false
 
 		case known && !used[input]:
 			used[input] = true
@@ -488,9 +571,11 @@ func (g *graph) checkInputTables(index int, tables []tableOutput) {
 			g.issues = addIssue(g.issues, selected.path,
 				"duplicate_reference", "Выберите таблицы разных входных узлов.")
 
-			return
+			return false
 		}
 	}
+
+	return true
 }
 
 func (g *graph) checkFieldNames(

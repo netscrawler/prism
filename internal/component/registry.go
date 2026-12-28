@@ -293,6 +293,15 @@ var definitions = map[string]Def{
 		"Вычесть строки",
 		"Оставляет без повторов строки первой таблицы, которых нет в остальных.",
 	),
+	"xf.map": {
+		Name:        "xf.map",
+		Kind:        Transform,
+		Title:       "Сопоставить поля",
+		Description: "Собирает выбранные поля основной таблицы и до трёх справочников.",
+		Schema:      mapSchema,
+		Inputs:      InputRule{Min: 1, Max: 4},
+		Outputs:     1,
+	},
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,
