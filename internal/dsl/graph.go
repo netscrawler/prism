@@ -374,7 +374,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
-		"xf.split", "xf.format", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
+		"xf.split", "xf.hash", "xf.format", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count":
@@ -403,6 +403,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		case "xf.split",
 			"xf.concat",
 			"xf.format",
+			"xf.hash",
 			"xf.trim",
 			"xf.case",
 			"xf.length",

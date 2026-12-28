@@ -9,6 +9,19 @@ test('Причина отказа и действие не зависят от �
     duration_ms: 2,
     message: 'private-marker',
   } as const;
+  const hash = { ...failed, component: 'xf.hash' };
+  expect(nodeOutcome({ ...hash, code: 'duplicate_field' })).toBe(
+    'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.',
+  );
+  expect(nodeOutcome({ ...hash, code: 'field_not_found' })).toBe(
+    'Поле не найдено. Выберите поле входной таблицы.',
+  );
+  expect(nodeOutcome({ ...hash, code: 'table_not_found' })).toBe(
+    'Таблица не найдена. Проверьте выход предыдущего узла.',
+  );
+  expect(nodeOutcome({ ...hash, code: 'string_failed' })).toBe(
+    'Не удалось вычислить хеш. Проверьте поле и алгоритм.',
+  );
   expect(nodeOutcome({ ...failed, component: 'xf.format', code: 'string_failed' })).toBe(
     'Не удалось получить текст. Проверьте шаблон и тип поля.',
   );

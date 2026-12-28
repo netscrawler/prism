@@ -17,6 +17,7 @@ type StringRule struct {
 	Table        string   `json:"table"`
 	Column       string   `json:"column"`
 	OutputColumn string   `json:"output_column"`
+	Algorithm    string   `json:"algorithm"`
 	Separator    string   `json:"separator"`
 	Pattern      string   `json:"pattern"`
 	Suffix       string   `json:"suffix"`
@@ -24,6 +25,15 @@ type StringRule struct {
 	Unit         string   `json:"unit"`
 	Start        *float64 `json:"start"`
 	Length       *float64 `json:"length"`
+}
+
+// AddedColumn возвращает имя нового поля или пустую строку для замены исходного.
+func (rule StringRule) AddedColumn() string {
+	if rule.Operation == "xf.hash" && rule.OutputColumn == "" {
+		return rule.Column + "_hash"
+	}
+
+	return rule.OutputColumn
 }
 
 // TransformString сохраняет физический тип результата для следующих SQL-узлов.
@@ -40,8 +50,8 @@ func (s *Session) TransformString(
 	}
 
 	projection := "* REPLACE (" + expr + " AS " + field + ")"
-	if rule.OutputColumn != "" {
-		projection = "*, " + expr + " AS " + quoteIdentifier(rule.OutputColumn)
+	if added := rule.AddedColumn(); added != "" {
+		projection = "*, " + expr + " AS " + quoteIdentifier(added)
 	}
 
 	return s.materialize(
@@ -57,6 +67,19 @@ func (s *Session) TransformString(
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.hash":
+		switch rule.Algorithm {
+		case "", "md5":
+			return "md5(" + value + ")", nil
+		case "sha1":
+			return "sha1(" + value + ")", nil
+		case "sha256":
+			return "sha256(" + value + ")", nil
+		case "hash":
+			// UBIGINT может не поместиться в знаковое целое Prism.
+			return "hash(" + value + ")::VARCHAR", nil
+		}
+
 	case "xf.format":
 		pattern, ok := component.PrintfPattern(rule.Pattern)
 		if !ok {

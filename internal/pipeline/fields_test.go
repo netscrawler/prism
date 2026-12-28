@@ -149,6 +149,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.hash", `{"table":"orders","column":"id","algorithm":"sha512"}`, "string_failed"},
+		{input, "xf.hash", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID_HASH"}}}, "xf.hash", `{"table":"orders","column":"id"}`, "duplicate_field"},
 		{input, "xf.concat", `{"table":"Orders","column":"id"}`, "table_not_found"},
 		{input, "xf.trim", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{input, "xf.case", `{"table":"orders","column":"id","mode":"unknown"}`, "string_failed"},
@@ -378,6 +381,9 @@ func TestStringTransforms(t *testing.T) {
 		component, options, typ string
 		first, second           any
 	}{
+		{"xf.hash", `,"algorithm":"md5"`, "VARCHAR", "15f9fdc4dd8ce8046fcd05090a9aa2e6", nil},
+		{"xf.hash", `,"algorithm":"sha1"`, "VARCHAR", "cb005801e9da48569e94d6e5e2dcc47ba0e67650", nil},
+		{"xf.hash", `,"algorithm":"sha256"`, "VARCHAR", "ee18fac663001101ca5ea4d3782ab2223f6cc8ccd5e89630dea4fd105f2963a4", nil},
 		{"xf.format", `,"pattern":"[%s] 100% done %%"`, "VARCHAR", "[ я🌐  ] 100% done %", nil},
 		{"xf.concat", `,"suffix":"!"`, "VARCHAR", " я🌐  !", "!"},
 		{"xf.trim", "", "VARCHAR", "я🌐", nil},
@@ -454,6 +460,18 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"[я🌐]"}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.hash"
+	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(
+		t,
+		[][]any{{"я🌐", "ee52bb009ad8cb64a3c95b98299071e2"}},
+		preview.Tables[1].Rows,
+	)
 }
 
 // @D11.13.2 № 037.
@@ -551,4 +569,49 @@ func TestFormatValue(t *testing.T) {
 		require.Equal(t, tc.rows, preview.Tables[1].Rows)
 		require.Equal(t, tc.rows, run.FinalTables["next"].Rows)
 	}
+}
+
+// @D11.13.4 № 037.
+func TestHashField(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot("xf.hash", `{"table":"orders","column":"tag"}`)
+
+	snap.DSL.Nodes[0] = sqlNode(
+		"src",
+		"orders",
+		`SELECT * FROM (VALUES (42,'abc'),(7,NULL)) t(id,tag)`,
+	)
+	require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+	preview, err := r.Preview(ctx, snap, "fields")
+	require.NoError(t, err)
+
+	run, err := r.Run(ctx, snap)
+	require.NoError(t, err)
+
+	out := run.Nodes["fields"].Tables["result"]
+	require.Equal(t, out.Columns, preview.Tables[1].Columns)
+	require.Equal(t, out.Rows, preview.Tables[1].Rows)
+	require.Equal(
+		t,
+		table.Column{Name: "tag_hash", Type: table.String},
+		out.Columns[2],
+	)
+	require.Equal(t, [][]any{
+		{int64(42), "abc", "900150983cd24fb0d6963f7d28e17f72"},
+		{int64(7), nil, nil},
+	}, out.Rows)
+
+	empty := fieldRunner(t, &table.Table{Columns: out.Columns[:2]})
+
+	run, err = empty.Run(
+		ctx,
+		fieldSnapshot("xf.hash", `{"table":"orders","column":"tag"}`),
+	)
+	require.NoError(t, err)
+	require.Empty(t, run.Nodes["fields"].Tables["result"].Rows)
+	require.Equal(t, out.Columns, run.Nodes["fields"].Tables["result"].Columns)
 }

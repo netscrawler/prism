@@ -62,6 +62,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.lead': { ...edge, offset: 1 },
   'xf.lag': { ...edge, offset: 0 },
   'xf.split': { table: 'orders', column: 'tags', separator: '|', output_column: 'parts' },
+  'xf.hash': { table: 'orders', column: 'tags', algorithm: 'sha1' },
   'xf.format': { table: 'orders', column: 'tags', pattern: '[%s]' },
   'xf.concat': { table: 'orders', column: 'tags', suffix: ' ! ' },
   'xf.trim': { table: 'orders', column: 'tags' },
@@ -224,7 +225,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -302,6 +303,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 № 037 соз
       'xf.lead': [...windowFields, 'Поле', 'Смещение'],
       'xf.lag': [...windowFields, 'Поле', 'Смещение'],
       'xf.split': ['Входная таблица', 'Поле', 'Разделитель', 'Имя результата'],
+      'xf.hash': aggregateFields,
       'xf.format': [...aggregateFields, 'Шаблон'],
       'xf.concat': [...aggregateFields, 'Суффикс'],
       'xf.trim': aggregateFields,
@@ -377,6 +379,10 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 № 037 соз
     if (component.name === 'xf.case')
       await expect(form.getByRole('combobox', { name: 'Регистр', exact: true })).toHaveValue(
         'upper',
+      );
+    if (component.name === 'xf.hash')
+      await expect(form.getByRole('combobox', { name: 'Алгоритм', exact: true })).toHaveValue(
+        'md5',
       );
     if (component.name === 'xf.length')
       await expect(form.getByRole('combobox', { name: 'Единица длины', exact: true })).toHaveValue(

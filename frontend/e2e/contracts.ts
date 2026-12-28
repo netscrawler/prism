@@ -228,6 +228,10 @@ const properties: Record<string, object> = {
   'xf.lead': neighbour,
   'xf.lag': neighbour,
   'xf.split': { ...textField, separator: string },
+  'xf.hash': {
+    ...textField,
+    algorithm: { enum: ['md5', 'sha1', 'sha256', 'hash'], default: 'md5' },
+  },
   'xf.format': { ...textField, pattern: string },
   'xf.concat': { ...textField, suffix: string },
   'xf.trim': textField,
@@ -541,6 +545,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                     'seed',
                     ...([
                       'xf.split',
+                      'xf.hash',
                       'xf.format',
                       'xf.concat',
                       'xf.trim',
@@ -549,6 +554,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.substring',
                     ].includes(name)
                       ? [
+                          'algorithm',
                           'separator',
                           'suffix',
                           'pattern',

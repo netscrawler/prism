@@ -416,6 +416,13 @@ func stringTransformSchema(name string) map[string]any {
 	switch name {
 	case "xf.split":
 		props["separator"] = map[string]any{schemaType: schemaString}
+	case "xf.hash":
+		props["algorithm"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    []string{"md5", "sha1", "sha256", "hash"},
+			schemaDefault: "md5",
+		}
+
 	case "xf.format":
 		props["pattern"] = map[string]any{schemaType: schemaString}
 	case "xf.concat":
@@ -674,6 +681,8 @@ func uuidSchema() map[string]any {
 }
 
 func surrogateKeySchema() map[string]any {
+	const defaultMode = "hash"
+
 	column := nonEmptyString()
 
 	column[schemaDefault] = "surrogate_key"
@@ -683,8 +692,8 @@ func surrogateKeySchema() map[string]any {
 		columnKey: column,
 		fieldsKey: requiredFields(),
 		"mode": map[string]any{
-			schemaEnum:    []string{"hash", "sequence"},
-			schemaDefault: "hash",
+			schemaEnum:    []string{defaultMode, "sequence"},
+			schemaDefault: defaultMode,
 		},
 	}, tableKey, columnKey, fieldsKey)
 }

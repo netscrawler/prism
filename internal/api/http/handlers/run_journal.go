@@ -364,10 +364,21 @@ func projectRun(
 	nodes := make([]models.RunNodeTelemetry, 0, len(entry.Nodes))
 	for _, node := range entry.Nodes {
 		node.StartedAt = utcRunTime(node.StartedAt)
-		if node.Code == "" {
+		switch {
+		case node.Code == "":
 			node.Message = ""
-		} else if node.Component != "xf.join.cross" || node.Code != "cross_join_limit" ||
-			!crossJoinLimitMessage.MatchString(node.Message) {
+		case node.Component == "xf.hash" && slices.Contains(
+			[]string{
+				"duplicate_field",
+				"field_not_found",
+				"table_not_found",
+				"string_failed",
+			},
+			node.Code,
+		):
+			node.Message = "Field hashing failed"
+		case node.Component != "xf.join.cross" || node.Code != "cross_join_limit" ||
+			!crossJoinLimitMessage.MatchString(node.Message):
 			node.Code, node.Message = safeRunJournalError(node.Code)
 		}
 

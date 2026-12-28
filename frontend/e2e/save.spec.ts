@@ -2098,3 +2098,50 @@ test('@D11.13.3 № 037 · шаблон в пробе и после повтор
   await expect(input).toHaveValue(pattern);
   await expect(result).toHaveValue('');
 });
+
+test('@D11.13.4 № 037 · алгоритм и имя хеша в пробе и после повторного открытия', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'key',
+    component: 'xf.hash',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', output_column: 'key' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const algorithm = page.getByRole('combobox', { name: 'Алгоритм', exact: true });
+  await expect(algorithm).toHaveValue('md5');
+  await expect(algorithm.locator('option')).toHaveText(['MD5', 'SHA-1', 'SHA-256', 'DuckDB hash']);
+  await algorithm.selectOption('hash');
+  await expect(algorithm).toHaveAccessibleDescription(/десятичное.*NULL/);
+  await algorithm.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.clear();
+  await expect(result).toHaveAttribute('placeholder', 'id_hash');
+  const expected = { ...operation, properties: { table: 'raw', column: 'id', algorithm: 'hash' } };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'id_hash', type: 'string' },
+        ],
+        rows: [[1, '15512189757048957329']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: '15512189757048957329' })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(algorithm).toHaveValue('hash');
+  await expect(result).toHaveValue('');
+});

@@ -116,3 +116,59 @@ func TestFormat(t *testing.T) {
 	_, err = s.TransformString(ctx, "invalid", "src", rule)
 	require.Error(t, err)
 }
+
+// @D11.13.4 № 037.
+func TestHashField(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "src", `SELECT * FROM (VALUES
+ (' я🌐  ',42), ('',3), (NULL,4)) t("t""ag",id)`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.hash", Column: `t"ag`}
+	out, err := s.TransformString(ctx, "hashed", "src", rule)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		table.Column{Name: `t"ag_hash`, Type: table.String},
+		out.Columns[2],
+	)
+	require.Equal(t, "15f9fdc4dd8ce8046fcd05090a9aa2e6", out.Rows[0][2])
+	require.Equal(t, "d41d8cd98f00b204e9800998ecf8427e", out.Rows[1][2])
+	require.Nil(t, out.Rows[2][2])
+
+	rule.Algorithm = "hash"
+	out, err = s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+
+	want, err := s.Materialize(
+		ctx,
+		"expected",
+		`SELECT *, hash("t""ag")::VARCHAR AS "t""ag_hash" FROM src`,
+	)
+	require.NoError(t, err)
+	require.Equal(t, want.Rows, out.Rows)
+	require.Len(t, out.Rows[2][2], 20)
+
+	rule.Column = "id"
+	rule.Algorithm = "sha256"
+	out, err = s.TransformString(ctx, "number_input", "src", rule)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		"73475cb40a568e8da8a045ced110137e159f890ac4da883b6b17dc651b3a8049",
+		out.Rows[0][2],
+	)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

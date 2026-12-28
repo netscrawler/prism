@@ -434,3 +434,11 @@ it('@D11.13.3 № 037 · шаблон значения отличается от
     { path, label: 'Узел label · Шаблон', message: expect.stringContaining('1024') },
   ]);
 });
+
+it('@D11.13.4 № 037 · ошибка алгоритма ведёт к полю узла', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'key', component: 'xf.hash' }] });
+  const path = '/dsl/nodes/0/properties/algorithm';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел key · Алгоритм' },
+  ]);
+});

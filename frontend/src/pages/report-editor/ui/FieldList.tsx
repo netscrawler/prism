@@ -350,6 +350,7 @@ function StringOperation(props: ListProps & { component: string }) {
   const hint = useId();
   const outputHint = useId();
   const split = component === 'xf.split';
+  const hash = component === 'xf.hash';
   function text(key: string, label: string, help: string) {
     return (
       <>
@@ -377,6 +378,7 @@ function StringOperation(props: ListProps & { component: string }) {
         <select
           name={'/properties/' + key}
           value={current}
+          aria-describedby={hash ? hint : undefined}
           onChange={(e) => onChange(key, e.target.value)}
         >
           {!Object.hasOwn(options, current) && (
@@ -408,6 +410,21 @@ function StringOperation(props: ListProps & { component: string }) {
           'Суффикс',
           'Пробелы и переносы строк учитываются. Для NULL получится только суффикс.',
         )}
+      {hash && (
+        <>
+          {choice('algorithm', 'Алгоритм', {
+            md5: 'MD5',
+            sha1: 'SHA-1',
+            sha256: 'SHA-256',
+            hash: 'DuckDB hash',
+          })}
+          <p className={styles.help} id={hint}>
+            {properties.algorithm === 'hash'
+              ? 'DuckDB возвращает десятичное число в виде текста даже для NULL. Результат может измениться при обновлении DuckDB.'
+              : 'Хеш записывается шестнадцатеричным текстом. NULL остаётся NULL.'}
+          </p>
+        </>
+      )}
       {component === 'xf.format' &&
         text(
           'pattern',
@@ -457,13 +474,20 @@ function StringOperation(props: ListProps & { component: string }) {
         <input
           name="/properties/output_column"
           aria-describedby={outputHint}
+          placeholder={hash && properties.column ? String(properties.column) + '_hash' : undefined}
           value={String(properties.output_column ?? '')}
           onChange={(e) => onChange('output_column', e.target.value || undefined)}
         />
       </label>
       <p className={styles.help} id={outputHint}>
-        {split ? 'Список' : 'Результат'} попадёт в новое поле справа. Без имени он заменит выбранное
-        поле.
+        {hash ? (
+          'Хеш добавится справа. По умолчанию к имени исходного поля добавляется _hash. Исходное поле сохранится.'
+        ) : (
+          <>
+            {split ? 'Список' : 'Результат'} попадёт в новое поле справа. Без имени он заменит
+            выбранное поле.
+          </>
+        )}
       </p>
     </>
   );

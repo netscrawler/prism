@@ -24,7 +24,7 @@ type columnProperties struct {
 func (props *columnProperties) decode(node dsl.Node) error {
 	switch node.Component {
 	case componentSplit,
-		componentFormat, componentConcat,
+		componentFormat, componentHash, componentConcat,
 		componentTrim,
 		componentCase,
 		componentLength,
@@ -81,9 +81,9 @@ func (props *columnProperties) changedColumns(
 			)
 		}
 
-		if props.text.OutputColumn == "" {
+		if added := props.text.AddedColumn(); added == "" {
 			selected[index] = true
-		} else if _, exists := positions[duck.IdentifierKey(props.text.OutputColumn)]; exists {
+		} else if _, exists := positions[duck.IdentifierKey(added)]; exists {
 			return fail("duplicate_field", "Имя нового поля уже занято.")
 		}
 	}

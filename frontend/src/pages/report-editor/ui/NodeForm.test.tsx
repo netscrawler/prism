@@ -759,3 +759,19 @@ it('@D11.13.3 № 037 · шаблон сохраняет пробелы, пер�
   expect(form).toContain('заменит');
   expect(form).toContain('%04d');
 });
+
+it('@D11.13.4 № 037 · хеш добавляет поле и сохраняет исходное значение', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.hash', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('value="md5" selected=""');
+  expect(form).toContain('amount_hash');
+  expect(form).not.toContain('заменит');
+  expect(form).toContain('шестнадцатерич');
+  const hash = renderColumn('xf.hash', { ...values, algorithm: 'hash' });
+  expect(hash).toContain('десятич');
+  expect(hash).toContain('NULL');
+  expect(renderColumn('xf.hash', { ...values, algorithm: 'sha512' })).toContain(
+    'sha512 · недоступно',
+  );
+});

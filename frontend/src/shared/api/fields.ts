@@ -76,6 +76,7 @@ const labels: Record<string, string> = {
   func: 'Функция',
   separator: 'Разделитель',
   suffix: 'Суффикс',
+  algorithm: 'Алгоритм',
   unit: 'Единица длины',
   start: 'Начальная позиция',
   length: 'Длина',

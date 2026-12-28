@@ -44,3 +44,24 @@ func TestCrossJoinLimitJournal(t *testing.T) {
 		require.Equal(t, "Report execution failed", node.Message)
 	}
 }
+
+// № 037 @D11.13.4.
+func TestHashFieldJournal(t *testing.T) {
+	t.Parallel()
+
+	for _, code := range []string{"duplicate_field", "field_not_found", "table_not_found", "string_failed"} {
+		entry := store.RunJournalEntry{Nodes: []models.RunNodeTelemetry{
+			{Component: "xf.hash", Code: code, Message: "private-marker"},
+			{Component: "xf.sql", Code: code, Message: "private-marker"},
+			{Component: "xf.hash", Code: "unknown", Message: "private-marker"},
+		}}
+		require.IsType(t, dto.RunViewer{}, projectRun(entry, false, ""))
+
+		full, ok := projectRun(entry, true, "").(dto.RunFull)
+		require.True(t, ok)
+		require.Equal(t, code, full.Nodes[0].Code)
+		require.Equal(t, "Field hashing failed", full.Nodes[0].Message)
+		require.Equal(t, runFailedCode, full.Nodes[1].Code)
+		require.Equal(t, runFailedCode, full.Nodes[2].Code)
+	}
+}
