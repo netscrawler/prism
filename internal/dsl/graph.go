@@ -374,21 +374,56 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
+		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count":
 		var props struct {
-			Table        string              `json:"table"`
-			Column       string              `json:"column"`
-			OutputColumn string              `json:"output_column"`
-			Fields       []string            `json:"fields"`
-			Mapping      []map[string]string `json:"mapping"`
-			Casts        []map[string]string `json:"casts"`
-			TargetType   string              `json:"target_type"`
-			Rounding     string              `json:"rounding"`
+			Table         string              `json:"table"`
+			Column        string              `json:"column"`
+			TimeColumn    string              `json:"time_column"`
+			SessionColumn string              `json:"session_column"`
+			SeqColumn     string              `json:"seq_column"`
+			GroupBy       []string            `json:"group_by"`
+			OutputColumn  string              `json:"output_column"`
+			Fields        []string            `json:"fields"`
+			Mapping       []map[string]string `json:"mapping"`
+			Casts         []map[string]string `json:"casts"`
+			TargetType    string              `json:"target_type"`
+			Rounding      string              `json:"rounding"`
 		}
 
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
+
+		if node.Component == "xf.sessionize" {
+			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
+			g.checkFieldName(
+				fieldsPath.AppendToken("time_column"),
+				props.TimeColumn,
+			)
+
+			if props.SessionColumn != "" {
+				g.checkFieldName(
+					fieldsPath.AppendToken("session_column"),
+					props.SessionColumn,
+				)
+			}
+
+			if props.SeqColumn != "" {
+				g.checkFieldName(
+					fieldsPath.AppendToken("seq_column"),
+					props.SeqColumn,
+				)
+			}
+
+			for i, field := range props.GroupBy {
+				g.checkFieldName(
+					fieldsPath.AppendToken("group_by").
+						AppendToken(strconv.Itoa(i)),
+					field,
+				)
+			}
+		}
 
 		if props.OutputColumn != "" {
 			g.checkFieldName(

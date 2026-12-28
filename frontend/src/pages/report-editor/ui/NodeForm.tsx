@@ -84,6 +84,10 @@ export function NodeForm({
   }
   if (name === 'snk.report') delete fields.layout;
   function change(key: string, value: unknown) {
+    if (key === 'emit_seq' && !value) {
+      onChange({ emit_seq: false, seq_column: undefined });
+      return;
+    }
     if (key === 'target_type' && !rounded(String(value))) {
       onChange({ target_type: value, rounding: undefined });
       return;

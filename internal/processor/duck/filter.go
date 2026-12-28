@@ -257,7 +257,7 @@ func fitsTimePrecision(typ, value string) bool {
 			scale = 0
 		case "TIMESTAMP_MS":
 			scale = 3
-		case "TIMESTAMP_NS":
+		case typeTimestampNS:
 			scale = 9
 		}
 

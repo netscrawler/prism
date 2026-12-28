@@ -174,6 +174,7 @@ const (
 	componentLag       = "xf.lag"
 	componentFirst     = "xf.first"
 	componentLast      = "xf.last"
+	componentSessions  = "xf.sessionize"
 	componentCount     = "xf.count"
 	componentJoin      = "xf.join"
 	componentCrossJoin = "xf.join.cross"
@@ -262,6 +263,7 @@ func New(
 		componentLag:       executeColumns,
 		componentFirst:     executeColumns,
 		componentLast:      executeColumns,
+		componentSessions:  executeColumns,
 		componentCount:     executeColumns,
 		componentJoin:      executeJoin,
 		componentCrossJoin: executeJoin,

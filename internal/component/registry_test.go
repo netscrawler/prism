@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 57)
+	require.Len(t, definitions, 58)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -955,4 +955,33 @@ func TestFill(t *testing.T) {
 
 		require.Error(t, schema.Validate(props))
 	}
+}
+
+// № 037 @D11.12.2.
+func TestSessionize(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.sessionize")
+	require.True(t, ok)
+	require.Equal(t, "Сессии событий", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	for key, value := range map[string]any{
+		"gap": json.Number("30"), "gap_unit": "minutes", "emit_seq": true,
+		"session_column": "session_id", "seq_column": "session_seq",
+	} {
+		require.Equal(t, value, *schema.Properties[key].Default)
+	}
+
+	props := map[string]any{"table": "events", "time_column": "ts"}
+	require.Error(t, schema.Validate(props))
+
+	props["gap"] = 0.5
+	require.NoError(t, schema.Validate(props))
+
+	props["order_by"] = []any{}
+	require.Error(t, schema.Validate(props))
 }

@@ -358,6 +358,15 @@ var definitions = map[string]Def{
 		"xf.last", "Последнее значение",
 		"Берёт значение поля из последней строки группы.",
 	),
+	"xf.sessionize": {
+		Name:        "xf.sessionize",
+		Kind:        Transform,
+		Title:       "Сессии событий",
+		Description: "Начинает новую сессию, если пауза между событиями больше заданного порога.",
+		Schema:      sessionizeSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.approx.quantile": {
 		Name:        "xf.approx.quantile",
 		Kind:        Transform,

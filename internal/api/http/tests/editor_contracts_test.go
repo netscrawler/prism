@@ -323,6 +323,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
+		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count",
 		"xf.join",

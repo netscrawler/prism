@@ -61,6 +61,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.last': edge,
   'xf.lead': { ...edge, offset: 1 },
   'xf.lag': { ...edge, offset: 0 },
+  'xf.sessionize': { table: 'orders', time_column: 'ts', gap: 30 },
   'xf.aggwin': aggregate,
   'xf.approx.quantile': {
     table: 'orders',
@@ -216,7 +217,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -293,6 +294,15 @@ test('@F21 @R03 @D11.12.1 создание из каталога, доступн
       'xf.last': [...windowFields, 'Поле'],
       'xf.lead': [...windowFields, 'Поле', 'Смещение'],
       'xf.lag': [...windowFields, 'Поле', 'Смещение'],
+      'xf.sessionize': [
+        'Входная таблица',
+        'Время события',
+        'Порог паузы',
+        'Поле номера сессии',
+        'Нумеровать события в сессии',
+        'Поле номера события',
+        'Выходная таблица',
+      ],
       'xf.aggwin': aggregateFields,
       'xf.approx.quantile': [...aggregateFields, 'Уровень квантиля'],
       'xf.cumulative': [...aggregateFields, 'Поле сортировки 1'],
@@ -350,6 +360,15 @@ test('@F21 @R03 @D11.12.1 создание из каталога, доступн
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.sessionize') {
+      await expect(field('Порог паузы')).toHaveValue('30');
+      await expect(
+        form.getByRole('combobox', { name: 'Единица времени', exact: true }),
+      ).toHaveValue('minutes');
+      await expect(field('Поле номера сессии')).toHaveValue('session_id');
+      await expect(field('Нумеровать события в сессии')).toBeChecked();
+      await expect(field('Поле номера события')).toHaveValue('session_seq');
+    }
     if (component.name === 'xf.ntile') await expect(field('Число частей')).toHaveValue('4');
     if (component.name === 'xf.lead' || component.name === 'xf.lag')
       await expect(field('Смещение')).toHaveValue('1');

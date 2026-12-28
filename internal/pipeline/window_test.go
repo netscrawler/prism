@@ -87,6 +87,7 @@ func TestWindowErrors(t *testing.T) {
 		{"xf.aggwin", `"func":"min","column":"secret","output_column":"total","order_by":[{"column":"unknown"}]`},
 		{"xf.rank", `"output_column":"SECRET","order_by":[{"column":"secret"}]`},
 		{"xf.first", `"column":"unknown","output_column":"x","order_by":[{"column":"secret"}]`},
+		{"xf.sessionize", `"time_column":"secret","gap":30,"session_column":"SECRET"`},
 	} {
 		snap := fieldSnapshot(tc.component, `{"table":"orders",`+tc.props+"}")
 		_, pe := r.Preview(t.Context(), snap, "fields")
@@ -99,5 +100,39 @@ func TestWindowErrors(t *testing.T) {
 			require.Equal(t, "fields", failure.NodeID)
 			require.NotContains(t, err.Error(), "secret")
 		}
+	}
+}
+
+// @D11.12.2 № 037.
+func TestSessionizeEvents(t *testing.T) {
+	t.Parallel()
+
+	const (
+		props  = `{"table":"orders","time_column":"ts","group_by":["client"],"gap":30}`
+		events = `SELECT * FROM (VALUES
+		('A','2026-01-01 11:00:01'), ('B','2026-01-01 10:30:00'),
+		('A','2026-01-01 10:00:00'), ('A','2026-01-01 10:00:00'),
+		('A','2026-01-01 10:30:00')) t(client,ts)`
+	)
+
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot("xf.sessionize", props)
+
+	snap.DSL.Nodes[0] = sqlNode("src", "orders", events)
+	require.NoError(t, snap.LoadDependencies(t.Context(), nil, nil))
+
+	preview, err := r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+
+	run, err := r.Run(t.Context(), snap)
+	require.NoError(t, err)
+
+	out := run.Nodes["fields"].Tables["result"]
+	require.Equal(t, out, run.FinalTables["next"])
+	require.Equal(t, out.Columns, preview.Tables[1].Columns)
+	require.Equal(t, out.Rows, preview.Tables[1].Rows)
+
+	for i, want := range [][2]int64{{2, 1}, {1, 1}, {1, 1}, {1, 2}, {1, 3}} {
+		require.Equal(t, []any{want[0], want[1]}, out.Rows[i][2:])
 	}
 }

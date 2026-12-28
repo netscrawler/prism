@@ -79,7 +79,7 @@ func executeColumns(
 		componentFillPrev, componentFillNext, componentFillValue,
 		componentAggWin, componentRunning,
 		componentRowNum, componentRankWin, componentDenseRank, componentNTile,
-		componentLead, componentLag, componentFirst, componentLast,
+		componentLead, componentLag, componentFirst, componentLast, componentSessions,
 		componentSample,
 		componentGroupBy, componentRollup, componentCube, componentQuantile,
 		componentCount:
@@ -328,6 +328,7 @@ func (r *execution) executeRows(
 		distinct      duck.DistinctRule
 		fill          duck.FillRule
 		window        duck.WindowRule
+		sessions      duck.SessionizeRule
 		order         duck.OrderRule
 		sample        duck.SampleRule
 		fields        []string
@@ -348,21 +349,9 @@ func (r *execution) executeRows(
 		componentRollup,
 		componentCube,
 		componentQuantile:
-		code, message = "group_failed", "Не удалось сгруппировать строки. Проверьте поля и функции."
 		group, err = groupingRule(node)
-
-		if node.Component == componentQuantile {
-			code, message = "quantile_failed", "Проверьте числовое поле, уровень квантиля и ключи. Допустимо до 10 000 групп и 100 000 строк в каждой."
-		} else if group.Subtotals != "" {
-			message = "Проверьте поля и функции подытогов. Допускается до 100 000 групп с итогами."
-		}
-
-		fields = slices.Clone(group.GroupBy)
-		for _, a := range group.Aggregations {
-			if a.Column != "" {
-				fields = append(fields, a.Column)
-			}
-		}
+		code, message = groupingError(node.Component, group)
+		fields = groupingFields(group)
 
 	case componentSample:
 		code, message = "sample_failed", "Не удалось получить выборку. Проверьте количество строк и зерно выборки."
@@ -372,6 +361,12 @@ func (r *execution) executeRows(
 		code, message = "distinct_failed", "Не удалось удалить повторы. Проверьте типы и точность полей."
 		err = json.Unmarshal(node.Properties, &distinct)
 		fields = slices.Concat(distinct.Columns, distinct.OrderBy)
+
+	case componentSessions:
+		code, message = "sessionize_failed", "Проверьте время событий, порог и имена полей. В группе допустимо до 100 000 строк."
+		err = json.Unmarshal(node.Properties, &sessions)
+		fields = append(fields, sessions.TimeColumn)
+		order.GroupBy = sessions.GroupBy
 
 	case componentAggWin, componentRunning,
 		componentRowNum, componentRankWin, componentDenseRank, componentNTile,
@@ -437,6 +432,15 @@ func (r *execution) executeRows(
 	var output *table.Table
 
 	switch node.Component {
+	case componentSessions:
+		output, err = r.session.Sessionize(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			sessions,
+		)
+
 	case componentAggWin, componentRunning,
 		componentRowNum, componentRankWin, componentDenseRank, componentNTile,
 		componentLead, componentLag, componentFirst, componentLast:
@@ -570,4 +574,27 @@ func groupingRule(node dsl.Node) (duck.GroupRule, error) {
 	}
 
 	return group, err
+}
+
+func groupingFields(group duck.GroupRule) []string {
+	fields := slices.Clone(group.GroupBy)
+	for _, a := range group.Aggregations {
+		if a.Column != "" {
+			fields = append(fields, a.Column)
+		}
+	}
+
+	return fields
+}
+
+func groupingError(component string, group duck.GroupRule) (string, string) {
+	if component == componentQuantile {
+		return "quantile_failed", "Проверьте числовое поле, уровень квантиля и ключи. Допустимо до 10 000 групп и 100 000 строк в каждой."
+	}
+
+	if group.Subtotals != "" {
+		return "group_failed", "Проверьте поля и функции подытогов. Допускается до 100 000 групп с итогами."
+	}
+
+	return "group_failed", "Не удалось сгруппировать строки. Проверьте поля и функции."
 }

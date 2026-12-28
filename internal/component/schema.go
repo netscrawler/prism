@@ -405,6 +405,32 @@ func windowSchema(name string) map[string]any {
 	return object(props, required...)
 }
 
+func sessionizeSchema() map[string]any {
+	session, seq := nonEmptyString(), nonEmptyString()
+
+	session[schemaDefault] = "session_id"
+	seq[schemaDefault] = "session_seq"
+
+	return object(map[string]any{
+		tableKey:      nonEmptyString(),
+		"time_column": nonEmptyString(),
+		groupByKey:    uniqueFields(),
+		"gap": map[string]any{
+			schemaType: "number", "exclusiveMinimum": 0, schemaDefault: 30,
+		},
+		"gap_unit": map[string]any{
+			schemaEnum:    []string{"seconds", "minutes", "hours"},
+			schemaDefault: "minutes",
+		},
+		"session_column": session,
+		"emit_seq": map[string]any{
+			schemaType:    "boolean",
+			schemaDefault: true,
+		},
+		"seq_column": seq,
+	}, tableKey, "time_column", "gap")
+}
+
 func approxQuantileSchema() map[string]any {
 	return object(map[string]any{
 		tableKey:     nonEmptyString(),

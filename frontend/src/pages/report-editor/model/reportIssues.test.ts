@@ -387,3 +387,11 @@ it('@D11.12.1 № 037 · ошибки порядка, смещения и чис
     { label: 'Узел tile · Число частей', message: 'Введите целое число от 1 до 100 000.' },
   ]);
 });
+
+it('@D11.12.2 № 037 · ошибка порога ведёт к настройке паузы', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'events', component: 'xf.sessionize' }] });
+  const path = '/dsl/nodes/0/properties/gap';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел events · Порог паузы', message: 'Введите число больше нуля.' },
+  ]);
+});

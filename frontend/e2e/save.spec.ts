@@ -1913,3 +1913,62 @@ test('@D11.12.1 № 037 · нулевое смещение в пробе и по
   await expect(field(page, 'Поле сортировки 1')).toHaveValue('id');
   await expect(field(page, 'Поле сортировки 2')).toHaveValue('amount');
 });
+
+test('@D11.12.2 № 037 · пауза в часах и отключённая нумерация в пробе и после открытия', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'visits',
+    component: 'xf.sessionize',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', time_column: 'ts', gap: 30, seq_column: 'event' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  await field(page, 'Время события').fill('created_at');
+  const gap = field(page, 'Порог паузы');
+  await gap.fill('0');
+  expect(await gap.evaluate((e: HTMLInputElement) => e.validity.rangeUnderflow)).toBe(true);
+  await gap.fill('0.5');
+  await page.getByRole('combobox', { name: 'Единица времени', exact: true }).selectOption('hours');
+  await field(page, 'Поле номера сессии').fill('visit');
+  const emit = field(page, 'Нумеровать события в сессии');
+  await expect(field(page, 'Поле номера события')).toHaveValue('event');
+  await emit.press('Space');
+  await expect(field(page, 'Поле номера события')).toHaveCount(0);
+  await button(page, 'Добавить ключ').press('Enter');
+  await expect(field(page, 'Ключ 1')).toBeFocused();
+  await field(page, 'Ключ 1').fill('user_id');
+  const expected = {
+    ...operation,
+    properties: {
+      table: 'raw',
+      time_column: 'created_at',
+      gap: 0.5,
+      gap_unit: 'hours',
+      session_column: 'visit',
+      emit_seq: false,
+      group_by: ['user_id'],
+    },
+  };
+  await mock(page, {
+    tables: [
+      { name: 'orders', columns: [{ name: 'visit', type: 'integer' }], rows: [[1]], row_count: 1 },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell').last()).toHaveText('1');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(emit).not.toBeChecked();
+  await expect(field(page, 'Поле номера события')).toHaveCount(0);
+  await expect(gap).toHaveValue('0.5');
+  await expect(page.getByRole('combobox', { name: 'Единица времени', exact: true })).toHaveValue(
+    'hours',
+  );
+  await expect(field(page, 'Ключ 1')).toHaveValue('user_id');
+});

@@ -83,6 +83,7 @@ export const fieldLists = new Set([
   ...orderedFills,
   ...windowAggregates,
   ...Object.keys(windowOperations),
+  'xf.sessionize',
   'xf.approx.quantile',
   'xf.fill_constant',
   'xf.coalesce',

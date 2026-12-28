@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	typeDate    = "DATE"
-	typeVarchar = "VARCHAR"
-	typeBigInt  = "BIGINT"
-	typeFloat   = "FLOAT"
-	typeDouble  = "DOUBLE"
-	typeBoolean = "BOOLEAN"
+	typeDate        = "DATE"
+	typeTimestampNS = "TIMESTAMP_NS"
+	typeVarchar     = "VARCHAR"
+	typeBigInt      = "BIGINT"
+	typeFloat       = "FLOAT"
+	typeDouble      = "DOUBLE"
+	typeBoolean     = "BOOLEAN"
 )
 
 // DistinctOptions возвращает упорядоченные значения уже вычисленной колонки.
@@ -197,7 +198,7 @@ func outputType(sqlType, column string) (table.Type, string, error) {
 	case "TIMESTAMP",
 		"TIMESTAMP_S",
 		"TIMESTAMP_MS",
-		"TIMESTAMP_NS",
+		typeTimestampNS,
 		"TIMESTAMP WITH TIME ZONE":
 		return table.DateTime, column, nil
 	case "INTERVAL":

@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		sessions = `{"id":"pick","component":"xf.sessionize","inputs":["a"],"properties":{"table":"archived","time_column":"ts","gap":0.5,"gap_unit":"hours","group_by":["client"]}}`
 		lag      = `{"id":"pick","component":"xf.lag","inputs":["a"],"properties":{"table":"archived","column":"amount","offset":0,"output_column":"prev","order_by":[{"column":"day"}],"group_by":["region"]}}`
 		quantile = `{"id":"pick","component":"xf.approx.quantile","inputs":["a"],"properties":{"table":"archived","column":"amount","quantile":0.95,"output_column":"p95","group_by":["region"]}}`
 		aggwin   = `{"id":"pick","component":"xf.aggwin","inputs":["a"],"properties":{"table":"archived","column":"amount","func":"sum","output_column":"total","group_by":["region"]}}`
@@ -608,6 +609,16 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.12.2.
+		{lua, sessions, ""},
+		{declared, sessions, ""},
+		{declared, strings.Replace(sessions, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(sessions, "0.5", "0", 1), "gap invalid_schema"},
+		{lua, strings.Replace(sessions, "hours", "days", 1), "gap_unit invalid_schema"},
+		{lua, strings.Replace(sessions, `"client"`, `"client","client"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(sessions, "client", " ", 1), "group_by/0 invalid_schema"},
+		{lua, strings.Replace(sessions, `"ts"`, `"x\u0000"`, 1), "time_column invalid_schema"},
+		{lua, strings.Replace(sessions, `"hours"`, `"hours","seq_column":" "`, 1), "seq_column invalid_schema"},
 		// № 037 @D11.12.1.
 		{lua, lag, ""},
 		{declared, lag, ""},

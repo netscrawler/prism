@@ -694,3 +694,18 @@ it.each([
   expect(form).toContain('100 000');
   expect(form).toContain('Добавьте хотя бы один ключ сортировки.');
 });
+
+it('@D11.12.2 № 037 · сессии по времени с необязательным номером события', () => {
+  const props = { table: 'orders', time_column: 'ts', gap: 0.5 };
+  const form = renderColumn('xf.sessionize', props);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toMatch(/name="\/properties\/time_column"[^>]*value="ts"/);
+  expect(form).toMatch(/name="\/properties\/gap"[^>]*value="0.5"/);
+  expect(form).toContain('value="session_id"');
+  expect(form).toContain('value="session_seq"');
+  expect(form).toContain('100 000');
+  expect(form).not.toContain('Ключи сортировки');
+  expect(renderColumn('xf.sessionize', { ...props, emit_seq: false })).not.toContain(
+    'name="/properties/seq_column"',
+  );
+});

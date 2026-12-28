@@ -106,13 +106,23 @@ func (s *Session) Window(
 		query += " QUALIFY count(*)" + fullWindow + " <= 100000 OR error('window limit 100000')"
 	}
 
-	result, err := s.materialize(
+	return s.materializeWindow(
 		ctx,
 		name,
+		input,
 		query+" ORDER BY src."+position,
-		nil,
 		decimalText,
 	)
+}
+
+func (s *Session) materializeWindow(
+	ctx context.Context,
+	name string,
+	input *table.Table,
+	query string,
+	decimalText bool,
+) (*table.Table, error) {
+	result, err := s.materialize(ctx, name, query, nil, decimalText)
 	if err != nil {
 		return nil, err
 	}

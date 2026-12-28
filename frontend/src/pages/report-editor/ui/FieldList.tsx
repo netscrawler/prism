@@ -100,6 +100,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
   if (windowAggregates.has(component)) Fields = WindowAggregate;
   if (Object.hasOwn(windowOperations, component)) Fields = WindowOperation;
+  if (component === 'xf.sessionize') Fields = Sessionize;
   if (component === 'xf.approx.quantile') Fields = ApproxQuantile;
   if (component === 'xf.rank.filter') Fields = RankFilter;
   if (component === 'xf.distinct') Fields = Distinct;
@@ -356,6 +357,87 @@ function AggregateColumns({
           onChange={(e) => onChange('output_column', e.target.value)}
         />
       </label>
+    </>
+  );
+}
+
+function Sessionize(props: ListProps) {
+  const { columns, properties, onChange } = props;
+  const unit = String(properties.gap_unit ?? 'minutes');
+  const units = { seconds: 'Секунды', minutes: 'Минуты', hours: 'Часы' };
+  const emit = properties.emit_seq !== false;
+  function field(key: string, label: string, fallback = '') {
+    return (
+      <label>
+        {label}
+        <input
+          required
+          name={'/properties/' + key}
+          list={key === 'time_column' ? columns : undefined}
+          value={String(properties[key] ?? fallback)}
+          onChange={(e) => onChange(key, e.target.value)}
+        />
+      </label>
+    );
+  }
+  return (
+    <>
+      {field('time_column', 'Время события')}
+      <p className={styles.help}>
+        Новая сессия начинается, если пауза между соседними событиями больше порога. Время без
+        часового пояса считается по UTC.
+      </p>
+      <div className={styles.keyPair}>
+        <label>
+          Порог паузы
+          <input
+            required
+            type="number"
+            step="any"
+            min={Number.MIN_VALUE}
+            name="/properties/gap"
+            value={typeof properties.gap === 'number' ? properties.gap : ''}
+            onChange={(e) =>
+              onChange('gap', e.target.value === '' ? undefined : e.target.valueAsNumber)
+            }
+          />
+        </label>
+        <label>
+          Единица времени
+          <select
+            name="/properties/gap_unit"
+            value={unit}
+            onChange={(e) => onChange('gap_unit', e.target.value)}
+          >
+            {!Object.hasOwn(units, unit) && (
+              <option disabled value={unit}>
+                {unit} · недоступно
+              </option>
+            )}
+            {Object.entries(units).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {field('session_column', 'Поле номера сессии', 'session_id')}
+      <label>
+        <input
+          type="checkbox"
+          name="/properties/emit_seq"
+          checked={emit}
+          onChange={(e) => onChange('emit_seq', e.target.checked)}
+        />
+        Нумеровать события в сессии
+      </label>
+      {emit && field('seq_column', 'Поле номера события', 'session_seq')}
+      <Names {...props} property="group_by" />
+      <p className={styles.help}>
+        До 100 000 строк в каждой группе. Без ключей вся таблица считается одной группой. При равном
+        времени учитывается порядок входа. В результате строки остаются на своих местах.
+      </p>
     </>
   );
 }

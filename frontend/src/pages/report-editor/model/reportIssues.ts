@@ -35,6 +35,11 @@ export function reportIssues(
       (field.code === 'invalid_schema' || field.code === 'required_field')
     )
       message = 'Введите число от 0 до 1 включительно.';
+    if (
+      path.endsWith('/properties/gap') &&
+      (field.code === 'invalid_schema' || field.code === 'required_field')
+    )
+      message = 'Введите число больше нуля.';
     const keys = /^\/nodes\/(\d+)\/properties\/group_by$/.exec(path);
     if (
       keys &&

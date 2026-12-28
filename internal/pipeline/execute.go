@@ -316,7 +316,7 @@ func (r *execution) physicalInput(
 		componentFillPrev, componentFillNext, componentFillValue,
 		componentAggWin, componentRunning,
 		componentRowNum, componentRankWin, componentDenseRank, componentNTile,
-		componentLead, componentLag, componentFirst, componentLast,
+		componentLead, componentLag, componentFirst, componentLast, componentSessions,
 		componentJoin, componentCrossJoin, componentLookup, componentSemi, componentAnti, componentMap,
 		componentUnion, componentUnionAll, componentIntersect, componentExcept:
 		return name, nil
