@@ -68,12 +68,12 @@
                                 {{end}}
                             </tr>{{ $rowIndex = increment $rowIndex }}
                         {{end}}
-                        {{if .Totals}}{{template "totals" (totalCells $table.Columns .Totals)}}{{end}}
+                        {{if .Totals}}{{template "totals" (totalRow $table.Columns .Totals .TotalLabel)}}{{end}}
                     </tbody>
                 {{end}}
             {{end}}
             {{if .Totals}}
-                <tfoot>{{template "totals" (totalCells .Columns .Totals)}}</tfoot>
+                <tfoot>{{template "totals" (totalRow .Columns .Totals .TotalLabel)}}</tfoot>
             {{end}}
         </table>
     </div>
@@ -81,8 +81,13 @@
 {{end}}
 
 {{define "totals"}}
-    <tr class="table-totals" aria-label="Итого">
-        {{range .}}<td class="align-{{.Align}}">{{.Text}}</td>{{end}}
+    <tr class="table-totals" aria-label="{{.Label}}">
+        {{range $i, $cell := .Cells}}
+            <td class="align-{{.Align}}">
+                {{- if eq $i 0}}{{$.Label}}{{if .Text}}<br>{{end}}{{end -}}
+                {{.Text -}}
+            </td>
+        {{end}}
     </tr>
 {{end}}
 

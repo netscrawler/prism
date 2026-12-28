@@ -5,14 +5,16 @@ import { escapeSegment } from '../reveal';
 import { Trash2 } from 'lucide-react';
 import { ItemActions } from './ItemActions';
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import { Code } from '../../../../shared/ui/code-editor/Code';
-import { Format } from './Format';
+import { Format, formatName } from './Format';
 import type { BlockProps } from './fields';
 import styles from './Layout.module.css';
 
 type Column = {
   field: string;
+  format?: string;
   title?: string;
   width?: number;
   align?: string;
@@ -71,6 +73,8 @@ export function Table(props: BlockProps) {
     ?.properties;
   const operations = table?.totals?.additionalProperties;
   const functions = (operations && operations.enum) || [];
+  const hidden = new Set(props.fieldsByTable.get(String(block.table)));
+  for (const column of columns) hidden.delete(column.field);
   const lists = { columns, sort, conditional };
   function add(key: keyof typeof lists, value: object) {
     set([key, lists[key].length], value);
@@ -248,28 +252,51 @@ export function Table(props: BlockProps) {
       {!columns.length ? (
         <p>Все поля в исходном порядке.</p>
       ) : (
-        <button onClick={() => setClear(true)}>Показать все поля</button>
+        <>
+          {hidden.size > 0 && (
+            <button
+              onClick={() =>
+                set(['columns'], [...columns, ...Array.from(hidden, (field) => ({ field }))])
+              }
+            >
+              Показать скрытые поля
+            </button>
+          )}
+          <button onClick={() => setClear(true)}>Сбросить порядок и настройки столбцов</button>
+        </>
       )}
       {clear && !readOnly && (
         <Confirm
-          title="Вернуть все поля?"
-          action="Показать все поля"
+          title="Сбросить порядок и настройки столбцов?"
+          action="Сбросить"
           onCancel={() => setClear(false)}
           onConfirm={() => {
             setClear(false);
             set(['columns'], undefined);
           }}
         >
-          Настройки и порядок столбцов будут удалены.
+          Все поля вернутся в исходный порядок. Подписи, форматы и другие настройки столбцов будут
+          удалены.
         </Confirm>
       )}
       {columns.map((column, i) => {
         const path = ['columns', i];
         const bar = column.bar ? (column.bar.color ?? 'auto') : '';
         return (
-          <details key={i} open>
+          <details
+            key={i}
+            name="table-column"
+            open={i === 0}
+            onToggle={({ currentTarget }) => {
+              const summary = currentTarget.querySelector('summary');
+              if (currentTarget.open && summary?.matches(':focus')) {
+                summary.scrollIntoView({ block: 'nearest' });
+              }
+            }}
+          >
             <summary>
-              Столбец {i + 1} · {column.field || 'Выберите поле'}
+              Столбец {i + 1} · {column.field || 'Выберите поле'} ·{' '}
+              {column.format ? formatName(column.format) : 'По типу поля'}
             </summary>
             <ItemActions editor={props} list="columns" index={i} />
             {fieldInput('Поле столбца', [...path, 'field'], column.field)}
@@ -326,7 +353,18 @@ export function Table(props: BlockProps) {
           </details>
         );
       })}
-      <button id="add-columns" name="columns" onClick={() => add('columns', { field: '' })}>
+      <button
+        id="add-columns"
+        name="columns"
+        onClick={(event) => {
+          flushSync(() => add('columns', { field: '' }));
+          const section = event.currentTarget.previousElementSibling;
+          if (section instanceof HTMLDetailsElement) {
+            section.open = true;
+            section.querySelector('input')?.focus();
+          }
+        }}
+      >
         Добавить столбец
       </button>
       <h3>Строки и итоги</h3>
@@ -357,12 +395,16 @@ export function Table(props: BlockProps) {
           type="number"
           min={0}
           name="limit"
+          aria-describedby="limit-note"
           value={limit ?? ''}
           onChange={(e) =>
             set(['limit'], e.target.value ? e.target.valueAsNumber : undefined, true)
           }
         />
       </label>
+      <p id="limit-note">
+        Лимит ограничивает только показ. Итоги учитывают все доступные строки таблицы или группы.
+      </p>
       <ColumnField
         editor={props}
         label="Группировать по"

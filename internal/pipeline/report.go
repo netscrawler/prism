@@ -195,6 +195,7 @@ func (r *execution) renderReport(
 	}
 
 	page.Title = cmp.Or(props.Title, page.Title)
+	page.Preview = r.preview
 
 	output := export.Render(ctx, export.Input{
 		Tables:      tables,

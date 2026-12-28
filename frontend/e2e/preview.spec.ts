@@ -977,6 +977,7 @@ test('@D09 № 051, 052 от автоматической выборки чер�
   await large.press('Control+z');
   await expect(large).toHaveValue('SELECT src_http.am');
   await button(page, 'Свернуть').click();
+  await expect(large).toHaveCount(0);
   await expect(sql).toHaveValue('SELECT src_http.am');
   await sql.fill('SELECT amount AS total FROM src_http');
   const sent = page.waitForRequest('**/runs/preview');

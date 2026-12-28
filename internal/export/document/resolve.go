@@ -294,6 +294,7 @@ func (r *resolver) resolveBlock(
 				source,
 				block.TableOptions,
 				loc,
+				r.pageCtx.Preview || r.preview != nil,
 			)
 
 		case layout.BlockTypeMetric:

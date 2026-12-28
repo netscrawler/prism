@@ -100,7 +100,7 @@ func TestDashboardSandbox(t *testing.T) {
 		Table: &document.TableView{
 			Columns: []layout.Column{{Title: "Порядок"}},
 			Groups: []document.Group{
-				{Title: "А", Cells: [][]document.Cell{{{Text: "Первый"}}, {{Text: "Второй"}}}, Totals: map[string]document.Cell{"n": {Text: "2"}}},
+				{Title: "А", TotalLabel: "Итого по 2 строкам", Cells: [][]document.Cell{{{Text: "Первый"}}, {{Text: "Второй"}}}, Totals: map[string]document.Cell{"n": {Text: "2"}}},
 				{Title: "Б", Cells: [][]document.Cell{{{Text: "Третий"}}}},
 			},
 			AllCells:  [][]document.Cell{{{Text: "Скрытое поле"}}},

@@ -48,6 +48,60 @@ func (w *reportWriter) writeTable(
 		}
 	}
 
+	writeTotals := func(totals map[string]document.Cell, label string) error {
+		if len(totals) == 0 || len(columns) == 0 {
+			return nil
+		}
+
+		key := cellStyle{
+			border: borderGrid,
+			decor:  document.Decoration{BG: reportHeader, Bold: true},
+		}
+		_, occupied := totals[view.Columns[0].Field]
+		narrow := float64(columns[0].width)*reportGridColumnWidth(w.grid) < 9
+
+		if label != "" && (occupied || narrow) {
+			if err := w.writeTableLabel(row, span, label, key); err != nil {
+				return err
+			}
+
+			label = ""
+			row++
+		}
+
+		for i, column := range columns {
+			field := view.Columns[i]
+
+			key.align = columnAlign(field.Align)
+
+			if i == 0 && label != "" {
+				if err := w.writeTableLabel(
+					row,
+					column,
+					label,
+					key,
+				); err != nil {
+					return err
+				}
+
+				continue
+			}
+
+			if err := w.writeValue(
+				row,
+				column,
+				totals[field.Field],
+				key,
+			); err != nil {
+				return err
+			}
+		}
+
+		row++
+
+		return nil
+	}
+
 	groups := view.Groups
 	grouped := len(groups) != 0
 
@@ -93,36 +147,23 @@ func (w *reportWriter) writeTable(
 
 		row += len(group.Cells)
 
-		if len(group.Totals) != 0 {
-			if err := w.writeTotals(
-				row,
-				view.Columns,
-				columns,
-				group.Totals,
-			); err != nil {
-				return 0, err
-			}
-
-			row++
+		if err := writeTotals(group.Totals, group.TotalLabel); err != nil {
+			return 0, err
 		}
 	}
 
-	if len(view.Totals) != 0 {
-		if err := w.writeTotals(
-			row,
-			view.Columns,
-			columns,
-			view.Totals,
-		); err != nil {
-			return 0, err
-		}
-
-		row++
+	if err := writeTotals(view.Totals, view.TotalLabel); err != nil {
+		return 0, err
 	}
 
 	if view.LimitNote != "" {
 		key := cellStyle{decor: document.Decoration{FG: reportMuted}}
-		if err := w.writeCell(row, span, view.LimitNote, key); err != nil {
+		if err := w.writeTableLabel(
+			row,
+			span,
+			view.LimitNote,
+			key,
+		); err != nil {
 			return 0, err
 		}
 
@@ -162,28 +203,34 @@ func (w *reportWriter) writeTableRows(
 	return nil
 }
 
-func (w *reportWriter) writeTotals(
+func (w *reportWriter) writeTableLabel(
 	row int,
-	fields []layout.Column,
-	columns []columnSpan,
-	totals map[string]document.Cell,
+	span columnSpan,
+	label string,
+	key cellStyle,
 ) error {
-	for i, column := range columns {
-		cell, ok := totals[fields[i].Field]
-		if i == 0 && !ok {
-			cell.Text = "Итого"
+	// Excel не подбирает высоту автоматически у объединённых ячеек.
+	width := float64(span.width) * reportGridColumnWidth(w.grid)
+	lines := math.Ceil(float64(len([]rune(label))) * 1.3 / width)
+
+	if lines > 1 {
+		height, err := w.book.GetRowHeight(w.sheet, row)
+		if err != nil {
+			return err
 		}
 
-		key := cellStyle{
-			align: columnAlign(fields[i].Align), border: borderGrid,
-			decor: document.Decoration{BG: reportHeader, Bold: true},
-		}
-		if err := w.writeValue(row, column, cell, key); err != nil {
+		if err := w.book.SetRowHeight(
+			w.sheet,
+			row,
+			max(height, min(409, lines*15)),
+		); err != nil {
 			return err
 		}
 	}
 
-	return nil
+	key.wrap = true
+
+	return w.writeCell(row, span, label, key)
 }
 
 func (w *reportWriter) writeDataBars(

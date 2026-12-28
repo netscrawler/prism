@@ -38,13 +38,15 @@ export function useRevealField(target?: Pick<GraphTarget, 'path' | 'message'>) {
     hint.setAttribute('aria-hidden', 'true');
     (control.closest('[data-error-anchor]') ?? control).after(hint);
     const invalid = control.ariaInvalid;
+    const description = control.getAttribute('aria-describedby');
     control.ariaInvalid = 'true';
-    control.setAttribute('aria-describedby', hint.id);
+    control.setAttribute('aria-describedby', description ? hint.id + ' ' + description : hint.id);
     // Снимаем серверную ошибку до того, как React применит локальную проверку ввода.
     const clear = () => {
       control.removeEventListener('input', clear);
       control.ariaInvalid = invalid;
-      control.removeAttribute('aria-describedby');
+      if (description) control.setAttribute('aria-describedby', description);
+      else control.removeAttribute('aria-describedby');
       hint.remove();
       cleanup.current = undefined;
     };

@@ -147,7 +147,7 @@ func TestPreviewReportRendersHTMLOnSampledRows(t *testing.T) {
 		"title":"Предпросмотр",
 		"formats":["pdf","html","png","xlsx"],
 		"layout":{"page":{"orientation":"portrait"},"rows":[
-			{"blocks":[{"id":"orders","type":"table","w":12,"table":"orders"}]}
+			{"blocks":[{"id":"orders","type":"table","w":12,"table":"orders","totals":{"item":"count"}}]}
 		]}
 	}`)
 
@@ -181,6 +181,7 @@ func TestPreviewReportRendersHTMLOnSampledRows(t *testing.T) {
 	require.Len(t, got.Tables[0].Rows, 100)
 	require.Contains(t, got.HTML, "Предпросмотр")
 	require.Contains(t, got.HTML, "preview-row-99")
+	require.Contains(t, got.HTML, ">Итого по 100 строкам выборки")
 	require.NotContains(t, got.HTML, "preview-row-100")
 	require.Empty(t, got.ScriptHashes)
 }

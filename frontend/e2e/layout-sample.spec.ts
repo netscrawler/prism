@@ -158,6 +158,7 @@ for (const tabs of [false, true]) {
       await title.fill('Выручка');
       await expect(sales.getByRole('heading')).toHaveText('Выручка');
       await expect(title).toBeFocused();
+      await page.getByText('Столбец 2 · amount').click();
       await button(page, 'Столбец 2 выше').click();
       await expect(sales.getByRole('cell')).toHaveText(['125', 'Север']);
       const width = page.getByLabel('Ширина блока');

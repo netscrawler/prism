@@ -17,6 +17,66 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+// @E05 №138.
+func TestE05FirstColumnTotal(t *testing.T) {
+	out := Render(t.Context(), Input{
+		Formats: []layout.Format{layout.FormatHTML, layout.FormatXLSX},
+		Tables: map[string]table.Table{
+			"daily": {
+				Columns: []table.Column{{Name: "paid", Type: table.Integer}},
+				Rows: [][]any{
+					{220},
+					{312},
+					{225},
+					{386},
+					{210},
+					{220},
+					{272},
+				},
+			},
+		},
+		Layout: layout.Layout{Rows: []layout.Row{{Blocks: []layout.Block{{
+			ID: "paid", Type: layout.BlockTypeTable, Width: 1, Table: "daily",
+			Sort:  []layout.Sort{{Field: "paid", Desc: true}},
+			Limit: new(3), Totals: map[string]string{"paid": "sum"},
+		}}}}},
+	})
+	require.Empty(t, out.Errors)
+
+	markup := string(out.Artifacts[0].Bytes)
+	require.Contains(t, markup, `aria-label="Итого по 7 строкам"`)
+	require.Contains(t, markup, ">Итого по 7 строкам")
+
+	book, err := excelize.OpenReader(bytes.NewReader(out.Artifacts[1].Bytes))
+	require.NoError(t, err)
+
+	defer book.Close()
+
+	label, err := book.GetCellValue("Отчёт", "A5")
+	require.NoError(t, err)
+	require.Equal(t, "Итого по 7 строкам", label)
+
+	height, err := book.GetRowHeight("Отчёт", 5)
+	require.NoError(t, err)
+	require.Greater(t, height, 15.0)
+
+	value, err := book.GetCellValue(
+		"Отчёт",
+		"A6",
+		excelize.Options{RawCellValue: true},
+	)
+	require.NoError(t, err)
+	require.Equal(t, "1845", value)
+
+	kind, err := book.GetCellType("Отчёт", "A6")
+	require.NoError(t, err)
+	require.Contains(
+		t,
+		[]excelize.CellType{excelize.CellTypeNumber, excelize.CellTypeUnset},
+		kind,
+	)
+}
+
 func TestRenderKeepsSuccessfulFormats(t *testing.T) {
 	t.Parallel()
 

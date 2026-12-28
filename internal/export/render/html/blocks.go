@@ -63,22 +63,24 @@ type totalCell struct {
 	Align string
 }
 
-func totalCells(
+type totalRow struct {
+	Label string
+	Cells []totalCell
+}
+
+func makeTotalRow(
 	columns []layout.Column,
 	totals map[string]document.Cell,
-) []totalCell {
-	cells := make([]totalCell, len(columns))
-	for i, column := range columns {
-		cell, ok := totals[column.Field]
-		if i == 0 && !ok {
-			cell.Text = "Итого"
-		}
+	label string,
+) totalRow {
+	row := totalRow{Label: label, Cells: make([]totalCell, len(columns))}
 
-		cells[i] = totalCell{
-			Text:  cell.Text,
+	for i, column := range columns {
+		row.Cells[i] = totalCell{
+			Text:  totals[column.Field].Text,
 			Align: columnAlignment(column.Align),
 		}
 	}
 
-	return cells
+	return row
 }

@@ -4,7 +4,7 @@ import { contracts, openEditor } from './contracts';
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: true });
-async function open(page: Page, archived = false, extra: object = {}) {
+async function open(page: Page, archived = false, extra: object = {}, table: object = {}) {
   await contracts(page);
   await openEditor(
     page,
@@ -16,7 +16,10 @@ async function open(page: Page, archived = false, extra: object = {}) {
         properties: {
           script_name: 'daily',
           outputs: [
-            { name: 'sales', columns: [{ name: 'rate', type: 'integer' }] },
+            {
+              name: 'sales',
+              columns: ['rate', 'paid', 'sent', 'day'].map((name) => ({ name, type: 'integer' })),
+            },
             { name: 'За  месяц', columns: [] },
             { name: 'params', columns: [{ name: 'за месяц', type: 'integer' }] },
           ],
@@ -46,6 +49,7 @@ async function open(page: Page, archived = false, extra: object = {}) {
                     w: 6,
                     table: 'sales',
                     on_click: { action: 'url', url: 'https://example.test' },
+                    ...table,
                   },
                 ],
               },
@@ -191,8 +195,8 @@ test('@F24 столбцы, группировка и итоги сохраняю
   });
   await button(page, /^Блок data ·/).click();
   await expect(page.getByLabel('Валюта')).toHaveValue('EUR');
-  await button(page, 'Показать все поля').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Показать все поля' }).click();
+  await button(page, 'Сбросить порядок и настройки столбцов').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Сбросить' }).click();
   expect((await blocks(page))[1]).not.toHaveProperty('columns');
 });
 test('@F24 отсутствующий вход и архив', async ({ page }) => {
@@ -242,6 +246,7 @@ test('@D06 № 115 перестановка столбца таблицы с к�
   await expect(button(page, 'Столбец 1 выше')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Поле столбца').first()).toHaveValue('amount');
+  await page.getByText('Столбец 2 · region').press('Enter');
   await button(page, 'Удалить столбец 2').press('Enter');
   await expect(button(page, 'Удалить столбец 1')).toBeFocused();
   await page.keyboard.press('Enter');
@@ -349,4 +354,112 @@ test('@E04 №137 образцы пресетов таблицы', async ({ page
   await preset.press('ArrowUp');
   await preset.press('Enter');
   expect((await blocks(page))[1].conditional[0].style).toBe('muted');
+});
+
+const daily = {
+  id: 'daily',
+  columns: [
+    { field: 'paid', format: 'money', currency: 'EUR' },
+    { field: 'day' },
+    { field: 'rate' },
+  ],
+  sort: [{ field: 'paid', desc: true }],
+  totals: { paid: 'sum' },
+  limit: 3,
+};
+async function openDaily(page: Page, archived = false) {
+  await open(page, archived, {}, daily);
+  await button(page, /^Блок daily ·/).click();
+}
+
+test('@E05 №136 столбцы daily, переход к ошибке и фокус', async ({ page }) => {
+  await openDaily(page);
+  const title = page.getByRole('heading', { name: /Таблица · daily/ });
+  const first = page.getByText('Столбец 1 · paid');
+  const second = page.getByText('Столбец 2 · day');
+  const input = page.getByRole('textbox', { name: 'Подпись столбца' });
+  await expect(first).toContainText('Деньги');
+  await input.fill('Не закончено');
+  await second.press('Enter');
+  await expect(second).toBeFocused();
+  await expect(second).toBeInViewport({ ratio: 1 });
+  await expect(input).toHaveValue('');
+  await expect(title).toBeInViewport();
+  await first.press('Enter');
+  await expect(input).toHaveValue('Не закончено');
+  await button(page, 'Столбец 1 ниже').press('Enter');
+  await expect(button(page, 'Столбец 2 ниже')).toBeFocused();
+  await expect(input).toHaveValue('Не закончено');
+  await button(page, 'Добавить правило').scrollIntoViewIfNeeded();
+  await expect(title).toBeInViewport();
+  const path = '/dsl/nodes/2/properties/layout/rows/0/blocks/1/columns/2/title';
+  await page.route('**/reports/42/validate', (r) =>
+    r.fulfill({
+      status: 422,
+      json: { fields: [{ path, code: 'invalid', message: 'Проверьте подпись' }] },
+    }),
+  );
+  await button(page, 'Проверить').click();
+  await page.locator('ol li button').first().press('Enter');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute('name', 'columns/2/title');
+  await expect(input).toBeInViewport();
+  await expect(page.locator('#editor-field-error')).toBeInViewport();
+});
+
+test('@E05 №140 показ скрытых полей, отмена и сброс настроек', async ({ page }) => {
+  await openDaily(page);
+  const show = button(page, 'Показать скрытые поля');
+  const reset = button(page, 'Сбросить порядок и настройки столбцов');
+  await show.click();
+  const shown = { ...daily, columns: [...daily.columns, { field: 'sent' }] };
+  expect((await blocks(page))[1]).toMatchObject(shown);
+  await expect(show).toHaveCount(0);
+  await reset.click();
+  const dialog = page.getByRole('dialog');
+  const cancel = dialog.getByRole('button', { name: 'Отмена' });
+  await expect(cancel).toBeFocused();
+  await cancel.press('Enter');
+  expect((await blocks(page))[1]).toMatchObject(shown);
+  await reset.click();
+  await dialog.getByRole('button', { name: 'Сбросить' }).click();
+  const data = (await blocks(page))[1];
+  expect(data).not.toHaveProperty('columns');
+  expect(data).toMatchObject({ sort: daily.sort, totals: daily.totals, limit: 3 });
+  await expect(page.getByText('Все поля в исходном порядке.')).toBeVisible();
+});
+
+test('@E05 №140 в архиве сброс и добавление полей недоступны', async ({ page }) => {
+  await openDaily(page, true);
+  await expect(button(page, 'Сбросить порядок и настройки столбцов')).toBeDisabled();
+  await expect(button(page, 'Показать скрытые поля')).toBeDisabled();
+});
+
+test('@E05 №136 неизвестный формат из JSON остаётся видимым', async ({ page }) => {
+  await open(page, false, {}, { columns: [{ field: 'paid', format: '__proto__' }] });
+  await button(page, /^Блок data ·/).click();
+  await expect(page.getByText('Столбец 1 · paid · __proto__')).toBeVisible();
+});
+
+test('@E05 №138 лимит показа и область расчёта итогов', async ({ page }) => {
+  await openDaily(page);
+  const limit = page.getByLabel('Лимит строк');
+  await expect(limit).toHaveValue('3');
+  const path = '/dsl/nodes/2/properties/layout/rows/0/blocks/1/limit';
+  await page.route('**/reports/42/validate', (r) =>
+    r.fulfill({
+      status: 422,
+      json: { fields: [{ path, code: 'invalid', message: 'Проверьте лимит' }] },
+    }),
+  );
+  await button(page, 'Проверить').click();
+  await page.locator('ol li button').first().press('Enter');
+  await expect(limit).toHaveAttribute('aria-describedby', 'editor-field-error limit-note');
+  await limit.fill('4');
+  await expect(limit).toHaveAccessibleDescription(/Лимит ограничивает только показ/);
+  await expect(
+    page.getByText(
+      'Лимит ограничивает только показ. Итоги учитывают все доступные строки таблицы или группы.',
+    ),
+  ).toBeVisible();
 });

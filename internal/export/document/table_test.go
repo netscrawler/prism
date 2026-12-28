@@ -12,6 +12,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// @E05 №138.
+func TestE05TableTotalScope(t *testing.T) {
+	source := table.Table{
+		Columns: []table.Column{{Name: "paid", Type: table.Integer}},
+		Rows:    [][]any{{220}, {312}, {225}, {386}, {210}, {220}, {272}},
+	}
+	options := layout.TableOptions{
+		Sort:   []layout.Sort{{Field: "paid", Desc: true}},
+		Limit:  new(3),
+		Totals: map[string]string{"paid": "sum"},
+	}
+	doc, err := resolveTableDocument(t.Context(), source, options)
+	require.NoError(t, err)
+
+	view := doc.Tabs[0].Rows[0].Blocks[0].Table
+	require.Equal(t, []any{386, 312, 272}, cellValues(view.Cells))
+	require.Equal(t, int64(1845), view.Totals["paid"].Raw)
+	require.Equal(t, "показано 3 из 7", view.LimitNote)
+	require.Equal(t, "Итого по 7 строкам", view.TotalLabel)
+
+	options.Limit = nil
+	for n, label := range map[int]string{0: "Итого по 0 строкам", 1: "Итого по 1 строке", 7: "Итого по 7 строкам"} {
+		input := source
+
+		input.Rows = source.Rows[:n]
+
+		doc, err := resolveTableDocument(t.Context(), input, options)
+		require.NoError(t, err)
+
+		view := doc.Tabs[0].Rows[0].Blocks[0].Table
+		require.Equal(t, label, view.TotalLabel)
+		require.Empty(t, view.LimitNote)
+	}
+}
+
 func TestTableRowLimit(t *testing.T) {
 	source := table.Table{
 		Columns: []table.Column{{Name: "amount", Type: table.Integer}},
@@ -125,6 +160,8 @@ func TestTableGroupingAndTotals(t *testing.T) {
 		[]any{"second", "third", "fourth", "first", "fifth"},
 		cellValues(view.Groups[1].AllCells),
 	)
+	require.Equal(t, "Итого по 5 строкам", view.Groups[1].TotalLabel)
+	require.Equal(t, "Итого по 6 строкам", view.TotalLabel)
 	require.Equal(t, int64(5), view.Totals["label"].Raw)
 	require.Equal(t, int64(5), view.Totals["priority"].Raw)
 	require.Equal(t, "А", view.Totals["region"].Raw)

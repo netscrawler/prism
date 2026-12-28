@@ -571,16 +571,20 @@ export default function Layout({
         />
       </div>
       <aside className={styles.panel}>
-        {failure?.text === text && (
-          <p role="alert" className={styles.error}>
-            {failure.message}
-          </p>
-        )}
-        {(active || block) && (
-          <section>
+        <header>
+          {(active || block) && (
             <h3 aria-live="polite" tabIndex={-1} data-field="block">
               {title} · {position + 1} из {count}
             </h3>
+          )}
+          {failure?.text === text && (
+            <p role="alert" className={styles.error}>
+              {failure.message}
+            </p>
+          )}
+        </header>
+        {(active || block) && (
+          <section>
             {active && !block && (
               <>
                 <label>

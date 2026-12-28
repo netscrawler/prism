@@ -86,7 +86,7 @@ var reportTemplate = template.Must(
 		"increment":    func(value int) int { return value + 1 },
 		"miniBar":      miniBar,
 		"tableGroups":  tableGroups,
-		"totalCells":   totalCells,
+		"totalRow":     makeTotalRow,
 	}).ParseFS(assets, "*.gohtml", "report.css"),
 )
 

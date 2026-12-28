@@ -631,7 +631,7 @@ test('@E03 №031, 032 замена всех ролей 14 видов, запи�
   for (const { blocks } of charts.layout.rows)
     for (const chart of blocks) {
       await page.getByRole('button', { name: new RegExp('^Блок ' + chart.id + ' ·') }).click();
-      const fields = page.locator('input[role=combobox][name]');
+      const fields = page.locator('input[role=combobox][name]:not([name=kind], [name$="/color"])');
       expect(await fields.count()).toBeGreaterThan(0);
       for (const input of await fields.all()) {
         const original = (await input.inputValue()) || 'region';

@@ -38,6 +38,7 @@ func resolveTable(
 	source table.Table,
 	options layout.TableOptions,
 	loc *time.Location,
+	preview bool,
 ) (*TableView, [][]any, error) {
 	index, err := indexTable(ctx, source)
 	if err != nil {
@@ -103,7 +104,7 @@ func resolveTable(
 		return nil, nil, err
 	}
 
-	view.setVisibleRows(options.Limit)
+	view.setVisibleRows(options.Limit, preview)
 
 	return view, rows[:view.Shown], nil
 }
@@ -359,7 +360,24 @@ func buildTableView(
 	return view, nil
 }
 
-func (view *TableView) setVisibleRows(limit *int) {
+func totalLabel(count int, preview bool) string {
+	unit := "строкам"
+	if count%10 == 1 && count%100 != 11 {
+		unit = "строке"
+	}
+
+	if preview {
+		unit += " выборки"
+	}
+
+	return fmt.Sprintf("Итого по %d %s", count, unit)
+}
+
+func (view *TableView) setVisibleRows(limit *int, preview bool) {
+	if len(view.Totals) != 0 {
+		view.TotalLabel = totalLabel(view.Total, preview)
+	}
+
 	shown := defaultTableLimit
 	if limit != nil {
 		shown = min(max(*limit, 0), maxTableLimit)
@@ -382,6 +400,9 @@ func (view *TableView) setVisibleRows(limit *int) {
 		count := min(remaining, len(group.AllCells))
 
 		group.Cells = group.AllCells[:count]
+		if count > 0 && len(group.Totals) != 0 {
+			group.TotalLabel = totalLabel(len(group.AllCells), preview)
+		}
 
 		remaining -= count
 	}

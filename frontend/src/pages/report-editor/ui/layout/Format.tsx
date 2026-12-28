@@ -13,6 +13,10 @@ const formats: Record<string, string> = {
   duration: 'Длительность',
   text: 'Текст',
 };
+export function formatName(value: string) {
+  return Object.hasOwn(formats, value) ? formats[value] : value;
+}
+
 const dates: Record<string, string> = {
   short: 'Короткая дата',
   long: 'Полная дата',

@@ -21,6 +21,7 @@ type Doc struct {
 // PageContext содержит данные узла и запуска для разрешения layout.
 type PageContext struct {
 	NodeIndex  int
+	Preview    bool
 	PeriodFrom time.Time
 	PeriodTo   time.Time
 	Params     map[string]any
@@ -61,24 +62,26 @@ type Block struct {
 
 // TableView содержит колонки, данные и итоги таблицы.
 type TableView struct {
-	Columns   []layout.Column
-	BarColors []string // HEX цветов мини-баров в порядке Columns.
-	Groups    []Group
-	Totals    map[string]Cell
-	Shown     int
-	Total     int
-	LimitNote string
-	Cells     [][]Cell
-	AllCells  [][]Cell
-	Clickable bool
+	Columns    []layout.Column
+	BarColors  []string // HEX цветов мини-баров в порядке Columns.
+	Groups     []Group
+	Totals     map[string]Cell
+	TotalLabel string
+	Shown      int
+	Total      int
+	LimitNote  string
+	Cells      [][]Cell
+	AllCells   [][]Cell
+	Clickable  bool
 }
 
 // Group содержит заголовок и итоги одной группы. Подзаголовок показывают, если Cells не пуст.
 type Group struct {
-	Title    string
-	Cells    [][]Cell
-	AllCells [][]Cell
-	Totals   map[string]Cell
+	Title      string
+	Cells      [][]Cell
+	AllCells   [][]Cell
+	Totals     map[string]Cell
+	TotalLabel string
 }
 
 // Cell хранит исходное значение и его оформление для всех форматов.

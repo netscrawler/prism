@@ -127,7 +127,7 @@ body {
 
 .table-row:nth-child(even) { background: #f7f9fb; }
 .table-group th { text-align: left; }
-.table-totals { background: #eef1f4; font-weight: 600; }
+.table-totals { overflow-wrap: anywhere; background: #eef1f4; font-weight: 600; }
 .table-limit { margin: 8px 0 0; color: #4c5773; font-size: 12px; }
 .align-left { text-align: left; }
 .align-center { text-align: center; }

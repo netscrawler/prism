@@ -143,7 +143,10 @@ func TestRenderPreviewLayout(t *testing.T) {
 	require.NoError(t, err)
 
 	raw := []byte(
-		`{"page":{"orientation":"portrait"},"rows":[{"blocks":[` + first + `]}]}`,
+		`{"page":{"orientation":"portrait"},"rows":[{"blocks":[` + strings.TrimSuffix(
+			first,
+			"}",
+		) + `,"totals":{"amount":"sum"}}]}]}`,
 	)
 	got, err := RenderPreviewLayout(
 		ctx,
@@ -154,6 +157,7 @@ func TestRenderPreviewLayout(t *testing.T) {
 	)
 	require.NoError(t, err)
 	require.Contains(t, string(got.HTML), "region")
+	require.Contains(t, string(got.HTML), ">Итого по 0 строкам выборки")
 	require.NotContains(t, string(got.HTML), "Центр")
 
 	source := bytes.Replace(

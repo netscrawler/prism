@@ -244,6 +244,7 @@
   top: calc(132px + var(--report-actions-height));
   max-height: calc(100dvh - 144px - var(--report-actions-height));
   overflow: auto;
+  scroll-padding-top: 5rem;
   font-size: 12px;
 }
 .panel > section {
@@ -294,7 +295,9 @@
 .error {
   color: var(--bad);
 }
-.panel > p {
+.panel > header:not(:empty) {
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
   position: sticky;
   top: 0;
   background: var(--bg1);

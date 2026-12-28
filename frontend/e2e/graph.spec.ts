@@ -399,6 +399,8 @@ test('@R17 полотно без подписи сохраняет масшта�
       await expect(side).toHaveJSProperty('offsetWidth', size);
     }
     await button(page, 'Вписать граф').click();
+    // React Flow применяет fitView в следующем обновлении узлов.
+    await node.hover({ trial: true });
     const fit = await width();
     await button(page, 'Увеличить').click();
     await expect.poll(width).toBeGreaterThan(fit);
