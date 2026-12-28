@@ -374,7 +374,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
-		"xf.split", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
+		"xf.split", "xf.format", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring",
 		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count":
@@ -382,6 +382,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			Table         string              `json:"table"`
 			Column        string              `json:"column"`
 			Suffix        string              `json:"suffix"`
+			Pattern       string              `json:"pattern"`
 			Separator     string              `json:"separator"`
 			TimeColumn    string              `json:"time_column"`
 			SessionColumn string              `json:"session_column"`
@@ -401,12 +402,22 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		switch node.Component {
 		case "xf.split",
 			"xf.concat",
+			"xf.format",
 			"xf.trim",
 			"xf.case",
 			"xf.length",
 			"xf.substring":
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
+
+			if _, ok := component.PrintfPattern(props.Pattern); !ok {
+				g.issues = addIssue(
+					g.issues,
+					fieldsPath.AppendToken("pattern"),
+					"invalid_schema",
+					"Допустима одна подстановка, до 4096 байт в шаблоне и до 1024 для ширины и точности.",
+				)
+			}
 
 			if strings.ContainsRune(props.Suffix, 0) {
 				g.issues = addIssue(

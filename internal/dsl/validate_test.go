@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		fmtNode  = `{"id":"pick","component":"xf.format","inputs":["a"],"properties":{"table":"archived","column":"tags","pattern":"%04d"}}`
 		concat   = `{"id":"pick","component":"xf.concat","inputs":["a"],"properties":{"table":"archived","column":"tags","suffix":" "}}`
 		sub      = `{"id":"pick","component":"xf.substring","inputs":["a"],"properties":{"table":"archived","column":"tags","start":2,"length":-1}}`
 		split    = `{"id":"pick","component":"xf.split","inputs":["a"],"properties":{"table":"archived","column":"tags","separator":" ","output_column":"parts"}}`
@@ -612,6 +613,18 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.13.3.
+		{declared, fmtNode, ""},
+		{lua, strings.Replace(fmtNode, "%04d", "%% 100% done %1024.1024f", 1), ""},
+		{lua, strings.Replace(fmtNode, "%04d", strings.Repeat("я", 2048), 1), ""},
+		{lua, strings.Replace(fmtNode, "%04d", strings.Repeat("я", 2048)+"!", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(fmtNode, "%04d", "%s%d", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(fmtNode, "%04d", "%1025s", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(fmtNode, "%04d", "%.1025f", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(fmtNode, "%04d", "%99999999999999999999999d", 1), "pattern invalid_schema"},
+		{lua, strings.Replace(fmtNode, "%04d", `\u0000`, 1), "pattern invalid_schema"},
+		{lua, strings.Replace(fmtNode, "pattern", "replacement", 1), "replacement unknown_field"},
+		{declared, strings.Replace(fmtNode, "archived", "orders", 1), "table unknown_table"},
 		// № 037 @D11.13.2.
 		{lua, concat, ""},
 		{declared, sub, ""},

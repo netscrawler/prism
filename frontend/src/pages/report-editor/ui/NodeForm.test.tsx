@@ -747,3 +747,15 @@ it('@D11.13.2 № 037 · строковые операции сохраняют 
   expect(part).toMatch(/value="5".*value="-2"/);
   expect(unsupported(1.5, { type: 'integer' }, 'xf.substring/properties/length')).toBeUndefined();
 });
+
+it('@D11.13.3 № 037 · шаблон сохраняет пробелы, переносы и подсказки поля', () => {
+  const form = renderColumn('xf.format', {
+    table: 'orders',
+    column: 'amount',
+    pattern: ' %.2f\n ',
+  });
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain(' %.2f\n </textarea>');
+  expect(form).toContain('заменит');
+  expect(form).toContain('%04d');
+});

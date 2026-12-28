@@ -59,6 +59,7 @@ export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
 
 export const stringOperations = new Set([
   'xf.split',
+  'xf.format',
   'xf.concat',
   'xf.trim',
   'xf.case',

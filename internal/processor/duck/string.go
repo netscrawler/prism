@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 
+	"prism/internal/component"
 	"prism/internal/export/table"
 )
 
@@ -17,6 +18,7 @@ type StringRule struct {
 	Column       string   `json:"column"`
 	OutputColumn string   `json:"output_column"`
 	Separator    string   `json:"separator"`
+	Pattern      string   `json:"pattern"`
 	Suffix       string   `json:"suffix"`
 	Mode         string   `json:"mode"`
 	Unit         string   `json:"unit"`
@@ -31,7 +33,7 @@ func (s *Session) TransformString(
 	rule StringRule,
 ) (*table.Table, error) {
 	field := quoteIdentifier(rule.Column)
-	expr, args := rule.expression(field + "::VARCHAR")
+	expr, args := rule.expression(field)
 
 	if expr == "" {
 		return nil, errors.New("duckdb: invalid string transform")
@@ -52,8 +54,19 @@ func (s *Session) TransformString(
 	)
 }
 
-func (rule StringRule) expression(value string) (string, []driver.NamedValue) {
+func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
+	value := field + "::VARCHAR"
 	switch rule.Operation {
+	case "xf.format":
+		pattern, ok := component.PrintfPattern(rule.Pattern)
+		if !ok {
+			return "", nil
+		}
+
+		return "printf(?, " + field + ")", []driver.NamedValue{
+			{Ordinal: 1, Value: pattern},
+		}
+
 	case "xf.split":
 		return "string_split(" + value + ", ?)", []driver.NamedValue{
 			{Ordinal: 1, Value: rule.Separator},

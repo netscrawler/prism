@@ -416,6 +416,8 @@ func stringTransformSchema(name string) map[string]any {
 	switch name {
 	case "xf.split":
 		props["separator"] = map[string]any{schemaType: schemaString}
+	case "xf.format":
+		props["pattern"] = map[string]any{schemaType: schemaString}
 	case "xf.concat":
 		props["suffix"] = map[string]any{schemaType: schemaString}
 	case "xf.case":

@@ -2060,3 +2060,41 @@ test('@D11.13.2 № 037 · подстрока отличает ноль от п�
   await selectOperation();
   await expect(length).toHaveValue('');
 });
+
+test('@D11.13.3 № 037 · шаблон в пробе и после повторного открытия', async ({ page }) => {
+  const operation = {
+    id: 'label',
+    component: 'xf.format',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', output_column: 'label' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const input = page.getByRole('textbox', { name: 'Шаблон', exact: true });
+  const pattern = ' Заказ № %04d\n100% done ';
+  await input.fill(pattern);
+  await input.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.clear();
+  const expected = { ...operation, properties: { table: 'raw', column: 'id', pattern } };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [{ name: 'id', type: 'string' }],
+        rows: [[' Заказ № 0001\n100% done ']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(input).toHaveValue(pattern);
+  await expect(result).toHaveValue('');
+});

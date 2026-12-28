@@ -378,6 +378,7 @@ func TestStringTransforms(t *testing.T) {
 		component, options, typ string
 		first, second           any
 	}{
+		{"xf.format", `,"pattern":"[%s] 100% done %%"`, "VARCHAR", "[ я🌐  ] 100% done %", nil},
 		{"xf.concat", `,"suffix":"!"`, "VARCHAR", " я🌐  !", "!"},
 		{"xf.trim", "", "VARCHAR", "я🌐", nil},
 		{"xf.case", `,"mode":"upper"`, "VARCHAR", " Я🌐  ", nil},
@@ -443,6 +444,16 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{int64(2)}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.format"
+	snap.DSL.Nodes[1].Properties = []byte(
+		`{"table":"orders","column":"tag","pattern":"[%s]"}`,
+	)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"[я🌐]"}}, preview.Tables[1].Rows)
 }
 
 // @D11.13.2 № 037.
@@ -455,7 +466,7 @@ func TestStringEmpty(t *testing.T) {
 			Columns: []table.Column{{Name: "tag", Type: table.Integer}},
 		},
 	)
-	for _, component := range []string{"xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring"} {
+	for _, component := range []string{"xf.format", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring"} {
 		snap := fieldSnapshot(component, `{"table":"orders","column":"tag"}`)
 		run, err := r.Run(t.Context(), snap)
 		require.NoError(t, err)
@@ -486,5 +497,58 @@ func TestStringEmpty(t *testing.T) {
 		require.ErrorAs(t, err, &failure)
 		require.Equal(t, "duplicate_field", failure.Code)
 		require.Empty(t, run.Nodes["fields"].Tables)
+	}
+}
+
+// @D11.13.3 № 037.
+func TestFormatValue(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		props string
+		rows  [][]any
+	}{
+		{`"id","pattern":"Заказ № %04d","output_column":"label"`, [][]any{{int64(42), "мир", "Заказ № 0042"}, {nil, "тест", nil}}},
+		{`"id","pattern":"Заказ № %04d"`, [][]any{{"Заказ № 0042", "мир"}, {nil, "тест"}}},
+		{`"id"`, [][]any{{"", "мир"}, {nil, "тест"}}},
+		{`"tag","pattern":"%d"`, nil},
+	} {
+		snap := fieldSnapshot(
+			"xf.format",
+			`{"table":"orders","column":`+tc.props+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			`SELECT * FROM (VALUES (42,'мир'),(NULL,'тест')) t(id,tag)`,
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		if tc.rows == nil {
+			require.Error(t, err)
+			require.Empty(t, preview.Tables)
+
+			_, err = r.Run(ctx, snap)
+
+			var failure *pipeline.NodeError
+
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, "string_failed", failure.Code)
+			require.NotContains(t, failure.Message, "мир")
+
+			continue
+		}
+
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+		require.Equal(t, tc.rows, preview.Tables[1].Rows)
+		require.Equal(t, tc.rows, run.FinalTables["next"].Rows)
 	}
 }

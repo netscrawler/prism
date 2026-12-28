@@ -350,7 +350,25 @@ function StringOperation(props: ListProps & { component: string }) {
   const hint = useId();
   const outputHint = useId();
   const split = component === 'xf.split';
-  const literal = split ? 'separator' : 'suffix';
+  function text(key: string, label: string, help: string) {
+    return (
+      <>
+        <label>
+          {label}
+          <textarea
+            name={'/properties/' + key}
+            rows={1}
+            aria-describedby={hint}
+            value={String(properties[key] ?? '')}
+            onChange={(e) => onChange(key, e.target.value)}
+          />
+        </label>
+        <p className={styles.help} id={hint}>
+          {help}
+        </p>
+      </>
+    );
+  }
   function choice(key: string, label: string, options: Record<string, string>) {
     const current = String(properties[key] ?? Object.keys(options)[0]);
     return (
@@ -378,26 +396,24 @@ function StringOperation(props: ListProps & { component: string }) {
   return (
     <>
       <SourceColumn {...props} />
-      {(split || component === 'xf.concat') && (
-        <>
-          <label>
-            {split ? 'Разделитель' : 'Суффикс'}
-            <textarea
-              name={'/properties/' + literal}
-              rows={1}
-              aria-describedby={hint}
-              value={String(properties[literal] ?? '')}
-              onChange={(e) => onChange(literal, e.target.value)}
-            />
-          </label>
-          <p className={styles.help} id={hint}>
-            Пробелы и переносы строк учитываются.{' '}
-            {split
-              ? 'Оставьте пустым, чтобы разбить по символам.'
-              : 'Для NULL получится только суффикс.'}
-          </p>
-        </>
-      )}
+      {split &&
+        text(
+          'separator',
+          'Разделитель',
+          'Пробелы и переносы строк учитываются. Оставьте пустым, чтобы разбить по символам.',
+        )}
+      {component === 'xf.concat' &&
+        text(
+          'suffix',
+          'Суффикс',
+          'Пробелы и переносы строк учитываются. Для NULL получится только суффикс.',
+        )}
+      {component === 'xf.format' &&
+        text(
+          'pattern',
+          'Шаблон',
+          'Следующие узлы получат текст. «Заказ № %04d» превратит 42 в «Заказ № 0042». Для строки используйте %s, для дробного числа — %.2f. Пустой шаблон даёт пустую строку.',
+        )}
       {component === 'xf.case' &&
         choice('mode', 'Регистр', {
           upper: 'Верхний',

@@ -9,6 +9,9 @@ test('Причина отказа и действие не зависят от �
     duration_ms: 2,
     message: 'private-marker',
   } as const;
+  expect(nodeOutcome({ ...failed, component: 'xf.format', code: 'string_failed' })).toBe(
+    'Не удалось получить текст. Проверьте шаблон и тип поля.',
+  );
   expect(nodeOutcome({ ...failed, code: 'sql_failed' })).toBe(
     'Ошибка преобразования SQL. Проверьте запрос и поля входной таблицы.',
   );

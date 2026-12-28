@@ -148,6 +148,7 @@ export function fieldLabel(
   const object =
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
+  if (path.endsWith('/properties/pattern')) return object + ' · Шаблон';
   if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
   if (path.endsWith('/properties/value') && nodes?.[i]?.component === 'xf.fill_constant')
     return object + ' · Константа';
@@ -434,6 +435,8 @@ export function fieldReason(field: FieldError, message: unknown) {
       return `Ошибка ${reason} ${language}, строка ${pos.line}${column}. Проверьте код.`;
     }
   }
+  if (path.endsWith('/properties/pattern'))
+    return 'Укажите шаблон до 4096 байт без нулевого символа. Допустима одна подстановка с шириной и точностью до 1024.';
   if (part === 'pattern') return 'Проверьте синтаксис регулярного выражения RE2.';
   if (path === '/live/cache_ttl_minutes') return 'Введите от 1 до 1 440 минут.';
   if (path === '/history/days') return 'Введите от 1 до 3 650 дней.';

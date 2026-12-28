@@ -83,3 +83,36 @@ func TestStringTransforms(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// @D11.13.3 № 037.
+func TestFormat(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "src", `SELECT 12.5::DOUBLE AS "a""b"`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation: "xf.format",
+		Column:    `a"b`,
+		Pattern:   " 'Цена' %.2f ₽\n100% done %% ",
+	}
+	out, err := s.TransformString(ctx, "formatted", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{" 'Цена' 12.50 ₽\n100% done % "}}, out.Rows)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	rule.Pattern = "%1025f"
+	_, err = s.TransformString(ctx, "invalid", "src", rule)
+	require.Error(t, err)
+}

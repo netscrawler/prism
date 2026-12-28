@@ -135,6 +135,8 @@ export function nodeOutcome(node: RunJournalNode) {
         ? node.message
         : 'Лимит в 100 000 пар превышен. Сократите входные таблицы.';
     }
+    if (node.component === 'xf.format' && node.code === 'string_failed')
+      return 'Не удалось получить текст. Проверьте шаблон и тип поля.';
     if (node.code === 'sql_failed')
       return node.missing_column
         ? 'Столбец «' + node.missing_column + '» не найден. Проверьте имена полей входной таблицы.'

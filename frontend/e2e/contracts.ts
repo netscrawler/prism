@@ -228,6 +228,7 @@ const properties: Record<string, object> = {
   'xf.lead': neighbour,
   'xf.lag': neighbour,
   'xf.split': { ...textField, separator: string },
+  'xf.format': { ...textField, pattern: string },
   'xf.concat': { ...textField, suffix: string },
   'xf.trim': textField,
   'xf.case': { ...textField, mode: { enum: ['upper', 'lower', 'title'], default: 'upper' } },
@@ -540,13 +541,22 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                     'seed',
                     ...([
                       'xf.split',
+                      'xf.format',
                       'xf.concat',
                       'xf.trim',
                       'xf.case',
                       'xf.length',
                       'xf.substring',
                     ].includes(name)
-                      ? ['separator', 'suffix', 'unit', 'start', 'length', 'output_column']
+                      ? [
+                          'separator',
+                          'suffix',
+                          'pattern',
+                          'unit',
+                          'start',
+                          'length',
+                          'output_column',
+                        ]
                       : []),
                     'gap_unit',
                     'session_column',

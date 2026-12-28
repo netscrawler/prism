@@ -326,6 +326,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.sessionize",
 		"xf.split",
 		"xf.concat",
+		"xf.format",
 		"xf.trim",
 		"xf.case",
 		"xf.length",

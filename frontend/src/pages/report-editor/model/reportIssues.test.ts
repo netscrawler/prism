@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { apiError } from '../../../shared/api';
 import { reportIssues, unchangedIssues } from './reportIssues';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
@@ -419,5 +420,17 @@ it('@D11.13.2 № 037 · ошибки указывают на параметры
     { label: 'Узел length · Единица длины' },
     { label: 'Узел substring · Начальная позиция' },
     { label: 'Узел substring · Длина' },
+  ]);
+});
+
+it('@D11.13.3 № 037 · шаблон значения отличается от шаблона параметра', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'label', component: 'xf.format' }] });
+  const path = '/dsl/nodes/0/properties/pattern';
+  const { fields } = apiError({
+    error: { fields: [{ path, code: 'invalid_schema' }] },
+    response: new Response(null, { status: 422 }),
+  });
+  expect(reportIssues(text, fields)).toMatchObject([
+    { path, label: 'Узел label · Шаблон', message: expect.stringContaining('1024') },
   ]);
 });
