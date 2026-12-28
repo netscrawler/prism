@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 58)
+	require.Len(t, definitions, 59)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -983,5 +983,37 @@ func TestSessionize(t *testing.T) {
 	require.NoError(t, schema.Validate(props))
 
 	props["order_by"] = []any{}
+	require.Error(t, schema.Validate(props))
+}
+
+// № 037 @D11.13.1.
+func TestSplit(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.split")
+	require.True(t, ok)
+	require.Equal(t, "Разбить в список", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	props := map[string]any{"table": "orders"}
+	require.Error(t, schema.Validate(props))
+
+	props["column"] = "tags"
+	require.NoError(t, schema.Validate(props))
+
+	props["separator"] = ""
+	require.NoError(t, schema.Validate(props))
+
+	props["separator"] = 1
+	require.Error(t, schema.Validate(props))
+
+	props["separator"] = " "
+	props["output_column"] = "parts"
+	require.NoError(t, schema.Validate(props))
+
+	props["extra"] = true
 	require.Error(t, schema.Validate(props))
 }

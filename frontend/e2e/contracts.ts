@@ -222,6 +222,12 @@ const properties: Record<string, object> = {
   'xf.last': edge,
   'xf.lead': neighbour,
   'xf.lag': neighbour,
+  'xf.split': {
+    table: fieldList.table,
+    column: fieldList.table,
+    separator: string,
+    output_column: fieldList.table,
+  },
   'xf.sessionize': {
     table: fieldList.table,
     time_column: fieldList.table,
@@ -523,6 +529,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                     'order_by',
                     'group_by',
                     'seed',
+                    ...(name === 'xf.split' ? ['separator', 'output_column'] : []),
                     'gap_unit',
                     'session_column',
                     'emit_seq',

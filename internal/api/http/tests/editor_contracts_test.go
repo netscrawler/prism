@@ -324,6 +324,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.first",
 		"xf.last",
 		"xf.sessionize",
+		"xf.split",
 		"xf.approx.quantile",
 		"xf.count",
 		"xf.join",

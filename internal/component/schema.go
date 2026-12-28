@@ -405,6 +405,15 @@ func windowSchema(name string) map[string]any {
 	return object(props, required...)
 }
 
+func splitSchema() map[string]any {
+	return object(map[string]any{
+		tableKey:     nonEmptyString(),
+		columnKey:    nonEmptyString(),
+		"separator":  map[string]any{schemaType: schemaString},
+		outputColKey: nonEmptyString(),
+	}, tableKey, columnKey)
+}
+
 func sessionizeSchema() map[string]any {
 	session, seq := nonEmptyString(), nonEmptyString()
 

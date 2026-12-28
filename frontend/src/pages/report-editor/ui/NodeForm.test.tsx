@@ -709,3 +709,16 @@ it('@D11.12.2 № 037 · сессии по времени с необязате�
     'name="/properties/seq_column"',
   );
 });
+
+it('@D11.13.1 № 037 · разбиение сохраняет буквальный разделитель и подсказки выбранной таблицы', () => {
+  const values = { table: 'orders', column: 'amount', separator: ' |\n ', output_column: 'parts' };
+  const form = renderColumn('xf.split', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain(' |\n </textarea>');
+  expect(form).toContain('value="parts"');
+  const manual = renderColumn('xf.split', { table: 'other', column: 'tags' });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('value="tags"');
+  expect(manual).toContain('по символам');
+  expect(manual).toContain('заменит');
+});

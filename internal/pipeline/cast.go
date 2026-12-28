@@ -12,6 +12,65 @@ import (
 	"prism/internal/processor/duck"
 )
 
+type columnProperties struct {
+	duck.AddColumnRule
+	duck.FilterRule
+
+	Separator    string          `json:"separator"`
+	OutputColumn string          `json:"output_column"`
+	Fields       []string        `json:"fields"`
+	Casts        []duck.CastRule `json:"casts"`
+}
+
+// changedColumns отмечает заменённые поля, чтобы остальные сохранить без потери точности.
+func (props columnProperties) changedColumns(
+	node dsl.Node,
+	positions map[string]int,
+	lookup func(string) (int, bool),
+) ([]bool, error) {
+	fail := func(code, message string) ([]bool, error) {
+		return nil, &NodeError{NodeID: node.ID, Code: code, Message: message}
+	}
+
+	selected := make([]bool, len(positions))
+
+	for j, rule := range props.Casts {
+		index, ok := lookup(rule.Column)
+		if !ok {
+			return fail(
+				"field_not_found",
+				"В выбранной таблице нет указанного поля.",
+			)
+		}
+
+		if selected[index] {
+			return fail("duplicate_field", "Поле указано несколько раз.")
+		}
+
+		selected[index] = true
+		props.Casts[j].OnError = cmp.Or(rule.OnError, props.OnError, "null")
+	}
+
+	if node.Component == componentSplit {
+		index, ok := lookup(props.Column)
+
+		if !ok {
+			return fail(
+				"field_not_found",
+				"В выбранной таблице нет указанного поля.",
+			)
+		}
+
+		if props.OutputColumn == "" {
+			selected[index] = true
+		} else if _, exists := positions[duck.IdentifierKey(props.OutputColumn)]; exists {
+			return fail("duplicate_field", "Имя нового поля уже занято.")
+		}
+	}
+
+	return selected, nil
+}
+
 func executeColumns(
 	ctx context.Context,
 	r *execution,
@@ -27,13 +86,7 @@ func executeColumns(
 		}
 	}
 
-	var props struct {
-		duck.AddColumnRule
-		duck.FilterRule
-
-		Fields []string        `json:"fields"`
-		Casts  []duck.CastRule `json:"casts"`
-	}
+	var props columnProperties
 
 	err := json.Unmarshal(node.Properties, &props)
 	casting := node.Component == componentCast
@@ -93,29 +146,17 @@ func executeColumns(
 		)
 	}
 
-	selected := make([]bool, len(columns))
-
-	for j, rule := range props.Casts {
-		index, ok := lookup(rule.Column)
-		if !ok {
-			return fail(
-				"field_not_found",
-				"В выбранной таблице нет указанного поля.",
-			)
-		}
-
-		if selected[index] {
-			return fail("duplicate_field", "Поле указано несколько раз.")
-		}
-
-		selected[index] = true
-		props.Casts[j].OnError = cmp.Or(rule.OnError, props.OnError, "null")
+	selected, err := props.changedColumns(node, positions, lookup)
+	if err != nil {
+		return nodeOutput{}, err
 	}
 
 	code := "cast_failed"
 	message := "Не удалось изменить типы полей. Проверьте значения и настройки."
 
-	if !casting {
+	if node.Component == componentSplit {
+		code, message = "split_failed", "Не удалось разбить значение в список. Проверьте поле и разделитель."
+	} else if !casting {
 		code = "expression_failed"
 		message = "Не удалось добавить поле. Проверьте значения и настройки."
 
@@ -178,6 +219,16 @@ func executeColumns(
 	var output *table.Table
 
 	switch node.Component {
+	case componentSplit:
+		output, err = r.session.Split(
+			ctx,
+			physicalName(i),
+			source,
+			props.Column,
+			props.Separator,
+			props.OutputColumn,
+		)
+
 	case componentSurrogate:
 		output, err = r.session.SurrogateKey(
 			ctx,

@@ -277,3 +277,86 @@ func TestRenameSampleAndConsumer(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, [][]any{{int64(7)}}, preview.Tables[1].Rows)
 }
+
+// @D11.13.1 № 037.
+func TestSplitList(t *testing.T) {
+	t.Parallel()
+
+	const props = `{"table":"orders","column":"tags","separator":"|","output_column":"parts"}`
+
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot("xf.split", props)
+
+	snap.DSL.Nodes[0] = sqlNode(
+		"src",
+		"orders",
+		"SELECT * FROM (VALUES ('чай||кофе|'), (NULL)) t(tags)",
+	)
+	snap.DSL.Nodes[2] = sqlNode(
+		"next",
+		"",
+		"SELECT typeof(parts), parts[3] FROM result",
+		"fields",
+	)
+	require.NoError(t, snap.LoadDependencies(t.Context(), nil, nil))
+
+	preview, err := r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+
+	run, err := r.Run(t.Context(), snap)
+	require.NoError(t, err)
+
+	out := run.Nodes["fields"].Tables["result"]
+	require.Equal(t, out.Columns, preview.Tables[1].Columns)
+	require.Equal(t, out.Rows, preview.Tables[1].Rows)
+	require.Equal(
+		t,
+		[][]any{{"чай||кофе|", `["чай","","кофе",""]`}, {nil, nil}},
+		out.Rows,
+	)
+	require.Equal(
+		t,
+		[][]any{{"VARCHAR[]", "кофе"}, {"VARCHAR[]", nil}},
+		run.FinalTables["next"].Rows,
+	)
+}
+
+func TestSplitEmpty(t *testing.T) {
+	t.Parallel()
+
+	r := fieldRunner(
+		t,
+		&table.Table{
+			Columns: []table.Column{{Name: "tags", Type: table.Integer}},
+		},
+	)
+	snap := fieldSnapshot("xf.split", `{"table":"orders","column":"tags"}`)
+	run, err := r.Run(t.Context(), snap)
+	require.NoError(t, err)
+
+	out := run.Nodes["fields"].Tables["result"]
+	require.Equal(
+		t,
+		[]table.Column{{Name: "tags", Type: table.String}},
+		out.Columns,
+	)
+	require.Empty(t, out.Rows)
+
+	for _, props := range []string{
+		`{"table":"orders","column":"tags","output_column":"TAGS"}`,
+		`{"table":"orders","column":"secret"}`,
+	} {
+		snap = fieldSnapshot("xf.split", props)
+
+		_, pe := r.Preview(t.Context(), snap, "fields")
+		_, re := r.Run(t.Context(), snap)
+
+		for _, err := range []error{pe, re} {
+			var failure *pipeline.NodeError
+
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, "fields", failure.NodeID)
+			require.NotContains(t, err.Error(), "secret")
+		}
+	}
+}

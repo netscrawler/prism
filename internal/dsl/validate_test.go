@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		split    = `{"id":"pick","component":"xf.split","inputs":["a"],"properties":{"table":"archived","column":"tags","separator":" ","output_column":"parts"}}`
 		sessions = `{"id":"pick","component":"xf.sessionize","inputs":["a"],"properties":{"table":"archived","time_column":"ts","gap":0.5,"gap_unit":"hours","group_by":["client"]}}`
 		lag      = `{"id":"pick","component":"xf.lag","inputs":["a"],"properties":{"table":"archived","column":"amount","offset":0,"output_column":"prev","order_by":[{"column":"day"}],"group_by":["region"]}}`
 		quantile = `{"id":"pick","component":"xf.approx.quantile","inputs":["a"],"properties":{"table":"archived","column":"amount","quantile":0.95,"output_column":"p95","group_by":["region"]}}`
@@ -609,6 +610,13 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.13.1.
+		{lua, split, ""},
+		{declared, split, ""},
+		{declared, strings.Replace(split, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(split, "tags", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(split, "parts", " ", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(split, `" "`, `"x\u0000"`, 1), "separator invalid_schema"},
 		// № 037 @D11.12.2.
 		{lua, sessions, ""},
 		{declared, sessions, ""},

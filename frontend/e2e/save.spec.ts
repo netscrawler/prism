@@ -1972,3 +1972,47 @@ test('@D11.12.2 № 037 · пауза в часах и отключённая н
   );
   await expect(field(page, 'Ключ 1')).toHaveValue('user_id');
 });
+
+test('@D11.13.1 № 037 · пробелы в разделителе и замена поля в пробе и после открытия', async ({
+  page,
+}) => {
+  const operation = {
+    id: 'parts',
+    component: 'xf.split',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', separator: '|', output_column: 'items' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const column = field(page, 'Поле');
+  const separator = page.getByRole('textbox', { name: 'Разделитель', exact: true });
+  const result = field(page, 'Имя результата');
+  await column.fill('tags');
+  await column.press('Tab');
+  await expect(separator).toBeFocused();
+  await separator.fill('  ');
+  await separator.press('Tab');
+  await expect(result).toBeFocused();
+  await result.clear();
+  const expected = {
+    ...operation,
+    properties: { table: 'raw', column: 'tags', separator: '  ' },
+  };
+  const list = '["чай","кофе"]';
+  await mock(page, {
+    tables: [
+      { name: 'orders', columns: [{ name: 'tags', type: 'string' }], rows: [[list]], row_count: 1 },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell').last()).toHaveText(list);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(column).toHaveValue('tags');
+  await expect(separator).toHaveValue('  ');
+  await expect(result).toHaveValue('');
+});

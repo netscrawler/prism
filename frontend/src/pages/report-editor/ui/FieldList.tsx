@@ -100,6 +100,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
   if (windowAggregates.has(component)) Fields = WindowAggregate;
   if (Object.hasOwn(windowOperations, component)) Fields = WindowOperation;
+  if (component === 'xf.split') Fields = Split;
   if (component === 'xf.sessionize') Fields = Sessionize;
   if (component === 'xf.approx.quantile') Fields = ApproxQuantile;
   if (component === 'xf.rank.filter') Fields = RankFilter;
@@ -328,26 +329,62 @@ const windowFunctions = {
   max: 'Максимум',
 };
 
-function AggregateColumns({
-  columns,
-  properties,
-  onChange,
-  withColumn = true,
-}: ListProps & { withColumn?: boolean }) {
+function SourceColumn({ columns, properties, onChange }: ListProps) {
+  return (
+    <label>
+      Поле
+      <input
+        required
+        list={columns}
+        name="/properties/column"
+        value={String(properties.column ?? '')}
+        onChange={(e) => onChange('column', e.target.value)}
+      />
+    </label>
+  );
+}
+
+function Split(props: ListProps) {
+  const { properties, onChange } = props;
+  const separatorHint = useId();
+  const outputHint = useId();
   return (
     <>
-      {withColumn && (
-        <label>
-          Поле
-          <input
-            required
-            list={columns}
-            name="/properties/column"
-            value={String(properties.column ?? '')}
-            onChange={(e) => onChange('column', e.target.value)}
-          />
-        </label>
-      )}
+      <SourceColumn {...props} />
+      <label>
+        Разделитель
+        <textarea
+          name="/properties/separator"
+          rows={1}
+          aria-describedby={separatorHint}
+          value={String(properties.separator ?? '')}
+          onChange={(e) => onChange('separator', e.target.value)}
+        />
+      </label>
+      <p className={styles.help} id={separatorHint}>
+        Пробелы и переносы строк учитываются. Оставьте пустым, чтобы разбить по символам.
+      </p>
+      <label>
+        Имя результата
+        <input
+          name="/properties/output_column"
+          aria-describedby={outputHint}
+          value={String(properties.output_column ?? '')}
+          onChange={(e) => onChange('output_column', e.target.value || undefined)}
+        />
+      </label>
+      <p className={styles.help} id={outputHint}>
+        Список попадёт в одно новое поле. Без имени он заменит выбранное поле в результате.
+      </p>
+    </>
+  );
+}
+
+function AggregateColumns({ withColumn = true, ...props }: ListProps & { withColumn?: boolean }) {
+  const { properties, onChange } = props;
+  return (
+    <>
+      {withColumn && <SourceColumn {...props} />}
       <label>
         Имя результата
         <input

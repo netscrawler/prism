@@ -61,6 +61,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.last': edge,
   'xf.lead': { ...edge, offset: 1 },
   'xf.lag': { ...edge, offset: 0 },
+  'xf.split': { table: 'orders', column: 'tags', separator: '|', output_column: 'parts' },
   'xf.sessionize': { table: 'orders', time_column: 'ts', gap: 30 },
   'xf.aggwin': aggregate,
   'xf.approx.quantile': {
@@ -217,7 +218,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -294,6 +295,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 № 037 создание из каталог
       'xf.last': [...windowFields, 'Поле'],
       'xf.lead': [...windowFields, 'Поле', 'Смещение'],
       'xf.lag': [...windowFields, 'Поле', 'Смещение'],
+      'xf.split': ['Входная таблица', 'Поле', 'Разделитель', 'Имя результата'],
       'xf.sessionize': [
         'Входная таблица',
         'Время события',

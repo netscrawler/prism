@@ -74,6 +74,7 @@ const labels: Record<string, string> = {
   op: 'Сравнение',
   column: 'Поле',
   func: 'Функция',
+  separator: 'Разделитель',
   time_column: 'Время события',
   gap: 'Порог паузы',
   gap_unit: 'Единица времени',

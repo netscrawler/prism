@@ -374,12 +374,14 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.lag",
 		"xf.first",
 		"xf.last",
+		"xf.split",
 		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count":
 		var props struct {
 			Table         string              `json:"table"`
 			Column        string              `json:"column"`
+			Separator     string              `json:"separator"`
 			TimeColumn    string              `json:"time_column"`
 			SessionColumn string              `json:"session_column"`
 			SeqColumn     string              `json:"seq_column"`
@@ -394,6 +396,20 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
+
+		if node.Component == "xf.split" {
+			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
+			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
+
+			if strings.ContainsRune(props.Separator, 0) {
+				g.issues = addIssue(
+					g.issues,
+					fieldsPath.AppendToken("separator"),
+					"invalid_schema",
+					"В разделителе недопустим нулевой символ.",
+				)
+			}
+		}
 
 		if node.Component == "xf.sessionize" {
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)

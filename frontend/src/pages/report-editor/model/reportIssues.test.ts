@@ -395,3 +395,11 @@ it('@D11.12.2 № 037 · ошибка порога ведёт к настрой�
     { path, label: 'Узел events · Порог паузы', message: 'Введите число больше нуля.' },
   ]);
 });
+
+it('@D11.13.1 № 037 · ошибка разделителя ведёт к полю узла', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'parts', component: 'xf.split' }] });
+  const path = '/dsl/nodes/0/properties/separator';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел parts · Разделитель' },
+  ]);
+});

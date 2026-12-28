@@ -358,6 +358,15 @@ var definitions = map[string]Def{
 		"xf.last", "Последнее значение",
 		"Берёт значение поля из последней строки группы.",
 	),
+	"xf.split": {
+		Name:        "xf.split",
+		Kind:        Transform,
+		Title:       "Разбить в список",
+		Description: "Делит значение поля по разделителю или по символам и возвращает список частей.",
+		Schema:      splitSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.sessionize": {
 		Name:        "xf.sessionize",
 		Kind:        Transform,
