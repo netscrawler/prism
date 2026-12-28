@@ -331,6 +331,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.text.similarity",
 		"xf.text.base64",
 		"xf.text.padding",
+		"xf.text.reverse",
 		"xf.hash",
 		"xf.regex",
 		"xf.regex.extract",

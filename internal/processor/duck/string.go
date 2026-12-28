@@ -136,11 +136,9 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 		return rule.textMatch(value)
 
 	case "xf.hash":
-		switch rule.Algorithm {
-		case "", "md5":
-			return "md5(" + value + ")", nil
-		case "sha1", "sha256":
-			return rule.Algorithm + "(" + value + ")", nil
+		switch algorithm := cmp.Or(rule.Algorithm, "md5"); algorithm {
+		case "md5", "sha1", "sha256":
+			return algorithm + "(" + value + ")", nil
 		case "hash":
 			// UBIGINT может не поместиться в знаковое целое Prism.
 			return "hash(" + value + ")::VARCHAR", nil
@@ -166,6 +164,8 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 			{Ordinal: 1, Value: rule.Suffix},
 		}
 
+	case "xf.text.reverse":
+		return "reverse(" + value + ")", nil
 	case "xf.trim":
 		return "trim(" + value + ")", nil
 	case "xf.case":

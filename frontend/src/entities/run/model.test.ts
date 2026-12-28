@@ -10,6 +10,10 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  const reverse = { ...failed, component: 'xf.text.reverse' };
+  expect(nodeOutcome({ ...reverse, code: 'string_failed' })).toBe(
+    'Не удалось развернуть строку. Проверьте исходное поле.',
+  );
   const padding = { ...failed, component: 'xf.text.padding' };
   expect(nodeOutcome({ ...padding, code: 'string_failed' })).toBe(
     'Не удалось дополнить строку. Проверьте поле, длину и заполнитель.',

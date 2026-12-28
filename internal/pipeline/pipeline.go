@@ -180,6 +180,7 @@ const (
 	componentTextMatch = "xf.text.match"
 	componentSimilar   = "xf.text.similarity"
 	componentPadding   = "xf.text.padding"
+	componentReverse   = "xf.text.reverse"
 	componentBase64    = "xf.text.base64"
 	componentURLParse  = "xf.url.parse"
 	componentReplace   = "xf.text.replace"
@@ -287,6 +288,7 @@ func New(
 		componentTextMatch: executeColumns,
 		componentSimilar:   executeColumns,
 		componentPadding:   executeColumns,
+		componentReverse:   executeColumns,
 		componentBase64:    executeColumns,
 		componentURLParse:  executeColumns,
 		componentReplace:   executeColumns,

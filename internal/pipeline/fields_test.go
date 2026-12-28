@@ -188,6 +188,11 @@ func TestFieldListFailures(t *testing.T) {
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id"}`, "duplicate_field"},
 		{&table.Table{Columns: input.Columns}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "a"}, {Name: "b"}, {Name: "A_B_LEVENSHTEIN_SCORE"}}}, "xf.text.similarity", `{"table":"orders","left_column":"a","right_column":"b"}`, "duplicate_field"},
+		{input, "xf.text.reverse", `{"table":"orders","column":"id","output_column":"sensitive\u0000"}`, "string_failed"},
+		{input, "xf.text.reverse", `{"table":"Orders","column":"id"}`, "table_not_found"},
+		{input, "xf.text.reverse", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{input, "xf.text.reverse", `{"table":"orders","column":"id","output_column":"id"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.reverse", `{"table":"orders","column":"id"}`, "duplicate_field"},
 		{input, "xf.text.padding", `{"table":"Orders","column":"id","length":1}`, "table_not_found"},
 		{input, "xf.text.padding", `{"table":"orders","column":"ID","length":1}`, "field_not_found"},
 		{input, "xf.text.padding", `{"table":"orders","column":"id","length":1025}`, "string_failed"},
@@ -515,6 +520,13 @@ func TestStringSample(t *testing.T) {
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{int64(2)}}, preview.Tables[1].Rows)
 
+	snap.DSL.Nodes[1].Component = "xf.text.reverse"
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"🌐я"}}, preview.Tables[1].Rows)
+
 	snap.DSL.Nodes[1].Component = "xf.format"
 	snap.DSL.Nodes[1].Properties = []byte(
 		`{"table":"orders","column":"tag","pattern":"[%s]"}`,
@@ -634,7 +646,7 @@ func TestStringEmpty(t *testing.T) {
 			Columns: []table.Column{{Name: "tag", Type: table.Integer}},
 		},
 	)
-	for _, component := range []string{"xf.format", "xf.concat", "xf.trim", "xf.case", "xf.length", "xf.substring"} {
+	for _, component := range []string{"xf.format", "xf.concat", "xf.trim", "xf.text.reverse", "xf.case", "xf.length", "xf.substring"} {
 		snap := fieldSnapshot(component, `{"table":"orders","column":"tag"}`)
 		run, err := r.Run(t.Context(), snap)
 		require.NoError(t, err)
@@ -1398,4 +1410,78 @@ func TestNumericPadding(t *testing.T) {
 		[][]any{{"VARCHAR", "00042"}},
 		run.FinalTables["next"].Rows,
 	)
+}
+
+// № 037 @D11.15.5.
+func TestTextReverse(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	columns := []table.Column{
+		{Name: "id", Type: table.Integer},
+		{Name: "code", Type: table.String},
+	}
+
+	for _, tc := range []struct {
+		options string
+		columns []table.Column
+		rows    [][]any
+	}{
+		{"", columns, [][]any{
+			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
+		}},
+		{`,"output_column":"reversed"`, append(columns, table.Column{Name: "reversed", Type: table.String}), [][]any{
+			{int64(1), " яА", "Ая "},
+			{int64(2), "яé👩‍💻👍🏽", "👍🏽👩‍💻éя"},
+			{int64(3), "", ""},
+			{int64(4), nil, nil},
+		}},
+	} {
+		snap := fieldSnapshot(
+			"xf.text.reverse",
+			`{"table":"orders","column":"code"`+tc.options+`}`,
+		)
+		for _, filter := range []string{"", " WHERE FALSE"} {
+			snap.DSL.Nodes[0] = sqlNode(
+				"src",
+				"orders",
+				`SELECT * FROM (VALUES (1,' яА'),(2,'яé👩‍💻👍🏽'),(3,''),(4,NULL)) t(id,code)`+filter,
+			)
+			require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+			preview, err := r.Preview(ctx, snap, "fields")
+			require.NoError(t, err)
+
+			run, err := r.Run(ctx, snap)
+			require.NoError(t, err)
+
+			out := run.Nodes["fields"].Tables["result"]
+			require.Equal(t, tc.columns, out.Columns)
+			require.Equal(t, out.Columns, preview.Tables[1].Columns)
+			require.Equal(t, out.Rows, preview.Tables[1].Rows)
+
+			if filter == "" {
+				require.Equal(t, tc.rows, out.Rows)
+			} else {
+				require.Empty(t, out.Rows)
+			}
+		}
+	}
+
+	snap := fieldSnapshot("xf.text.reverse", `{"table":"orders","column":"id"}`)
+
+	snap.DSL.Nodes[0] = sqlNode("src", "orders", "SELECT 120 AS id")
+	snap.DSL.Nodes[1].Output = ""
+	snap.DSL.Nodes[2] = sqlNode(
+		"next",
+		"",
+		"SELECT typeof(id), id FROM fields",
+		"fields",
+	)
+	require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+	run, err := r.Run(ctx, snap)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{"VARCHAR", "021"}}, run.FinalTables["next"].Rows)
 }

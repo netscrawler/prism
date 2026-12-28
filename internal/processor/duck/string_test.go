@@ -631,3 +631,42 @@ func TestTextPadding(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// № 037 @D11.15.5.
+func TestTextReverse(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "src", `SELECT 120 AS id, * FROM (VALUES
+ (' яé👩‍💻👍🏽'), (E'A\r\nB'), (''), (NULL)) t(code)`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.text.reverse", Column: "code"}
+	out, err := s.TransformString(ctx, "rev", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{
+		{
+			int64(120),
+			"👍🏽👩‍💻éя ",
+		},
+		{int64(120), "B\n\rA"},
+		{int64(120), ""},
+		{int64(120), nil},
+	}, out.Rows)
+
+	rule.Column = "id"
+	out, err = s.TransformString(ctx, "numeric", "src", rule)
+	require.NoError(t, err)
+	require.Equal(t, "021", out.Rows[0][0])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

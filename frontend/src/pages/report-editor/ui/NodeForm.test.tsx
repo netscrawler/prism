@@ -945,3 +945,18 @@ it('@D11.15.4 № 037 · длина и заполнитель считаются
   expect(manual).not.toContain('<option value="amount"');
   expect(manual).toContain('future · недоступно');
 });
+
+it('@D11.15.5 № 037 · разворот строки предлагает поля выбранной таблицы и ручной ввод', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.text.reverse', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('Без имени он заменит');
+  const manual = renderColumn('xf.text.reverse', {
+    table: 'other',
+    column: 'code',
+    output_column: 'reversed',
+  });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('value="code"');
+  expect(manual).toContain('value="reversed"');
+});

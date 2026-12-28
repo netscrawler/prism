@@ -2671,3 +2671,59 @@ test('@D11.15.4 № 037 дополнение строки, проба и пов�
   await expect(fill).toHaveValue(' а ');
   await expect(result).toHaveValue('');
 });
+
+test('@D11.15.5 № 037 разворот строки, замена поля и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'reverse',
+    component: 'xf.text.reverse',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', output_column: 'reversed' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select 1 as id, 'я👩‍💻' as code",
+  );
+  const column = page.getByRole('combobox', { name: 'Поле', exact: true });
+  const result = page.getByRole('textbox', { name: 'Имя результата', exact: true });
+  await column.fill('code');
+  await column.press('Tab');
+  await expect(result).toBeFocused();
+  await expect(result).toHaveAccessibleDescription(/Без имени он заменит/);
+  await result.fill(' ');
+  const fields = [{ path: '/nodes/1/properties/output_column', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Имя результата' }).press('Enter');
+  await expect(result).toBeFocused();
+  await expect(result).toHaveAttribute('aria-invalid', 'true');
+  await result.clear();
+  const expected = { ...operation, properties: { table: 'raw', column: 'code' } };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'code', type: 'string' },
+        ],
+        rows: [[1, '👩‍💻я']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell').last()).toHaveText('👩‍💻я');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(column).toHaveValue('code');
+  await expect(result).toHaveValue('');
+});
