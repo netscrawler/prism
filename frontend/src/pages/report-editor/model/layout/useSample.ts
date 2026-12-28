@@ -56,6 +56,7 @@ export function useSample(
   );
   return {
     page,
+    errors: 'errors' in page ? page.errors : undefined,
     status: [result.artifact.sampled ? 'На выборке' : 'Выборка', current.time, ...counts].join(
       ' · ',
     ),

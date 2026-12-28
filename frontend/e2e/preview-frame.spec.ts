@@ -67,7 +67,9 @@ for (const trusted of [true, false]) {
   });
 }
 
-test('@R20 макет изолирует график и показывает результат остальных блоков', async ({ page }) => {
+test('@R20 @E01 № 133 макет изолирует график и показывает результат остальных блоков', async ({
+  page,
+}) => {
   const leaks: string[] = [];
   await page.route('**/blocked*', (route) => {
     leaks.push(route.request().url());
@@ -96,13 +98,13 @@ test('@R20 макет изолирует график и показывает р
     ],
   };
   const rendered = ['<h2>Отделы</h2>', '<b>1 203 ₽</b>', '<p>Продажи</p>', '<hr>'];
-  const sections = rendered
-    .map((value, i) => `<section class="blk" data-block-id="${blocks[i]!.id}">${value}</section>`)
-    .join('');
+  const sections = rendered.map(
+    (value, i) => `<section class="blk" data-block-id="${blocks[i]!.id}">${value}</section>`,
+  );
   await mock(page, {
     tables: [],
     script_hashes: hashes,
-    html: html.replace('<body>', '<style>' + css + '</style><body>' + sections),
+    html: html.replace('<body>', '<style>' + css + '</style><body>' + sections.join('')),
   });
   await open(page, {
     uses_period: false,
@@ -133,5 +135,40 @@ test('@R20 макет изолирует график и показывает р
   await expect(text).toBeVisible();
   await expect(text).toHaveCSS('overflow-wrap', 'anywhere');
   await expect(inner('divider').contentFrame().getByRole('separator')).toBeVisible();
+
+  await page.route('**/preview/render', (route) => {
+    const field = route.request().postDataJSON().layout.tabs[1].rows[1].blocks[0].field;
+    if (field === 'expired') return route.fulfill({ status: 403, json: { error: 'forbidden' } });
+    return route.fulfill({
+      json: {
+        html: html.replace(
+          '<body>',
+          '<body>' + sections.filter((_, i) => blocks[i]!.id !== 'metric').join(''),
+        ),
+        script_hashes: hashes,
+        blocks: blocks.map(({ id }) =>
+          id === 'metric'
+            ? {
+                id,
+                status: 'error',
+                error: { code: 'render_failed', path: '', message: 'Нужна одна строка' },
+              }
+            : { id, status: 'ok' },
+        ),
+      },
+    });
+  });
+  await page.getByRole('button', { name: /^Блок metric ·/ }).click();
+  const field = page.getByLabel('Поле метрики');
+  await field.fill('incorrect');
+  await button(page, 'Исправить блок metric').click();
+  await expect(page.getByRole('heading', { name: /Метрика · metric/ })).toBeFocused();
+  await expect(shell('metric')).toHaveCount(0);
+  await expect(graph.locator('[data-chart-canvas] svg')).toBeVisible();
+  await expect(graph.locator('[data-clickable], a[href], [data-untrusted]')).toHaveCount(0);
+  await field.fill('expired');
+  await expect(page.getByRole('alert').filter({ hasText: 'Недостаточно прав' })).toBeVisible();
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(0);
+  await expect(page.getByText('Нужна одна строка')).toHaveCount(0);
   expect(leaks).toEqual([]);
 });

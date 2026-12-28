@@ -119,6 +119,7 @@ func (h *RunsHandler) RenderPreview(maxBody int64) http.HandlerFunc {
 				http.StatusOK,
 				httplib.JSON{
 					"html":          string(result.HTML),
+					"blocks":        result.Blocks,
 					"script_hashes": append([]string{}, hashes...),
 				},
 				"write preview layout",

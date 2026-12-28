@@ -1,4 +1,5 @@
 import {
+  CircleAlert,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -9,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useDraft } from '../../../../entities/report-draft';
 import { Confirm } from '../../../../shared/ui/Confirm';
 import {
@@ -17,6 +19,7 @@ import {
   layout,
   minHeight,
   maxHeight,
+  type Block,
   type Place,
 } from '../../model/layout/rows';
 import { Code } from '../../../../shared/ui/code-editor/Code';
@@ -212,7 +215,7 @@ export default function Layout({
       selectLayout({ output, tab: tabId, row: rowIndex, block: blockId });
   }, [layoutSelection, output, tabId, rowIndex, blockId, selectLayout]);
   const container = useRef<HTMLElement>(null);
-  const revealField = useRevealField(target);
+  const revealField = useRevealField(target ?? (block && sample.errors?.get(block.id)));
   const handled = useRef<NodeTarget>(undefined);
   useLayoutEffect(() => {
     if (!target || target === handled.current) return;
@@ -308,6 +311,40 @@ export default function Layout({
       onDrop: (e: DragEvent) => drop(e, place),
       onClick: () => select(place),
     };
+  }
+  function previewBlock(item: Block, place: Place) {
+    const height = frameHeight(item);
+    if (sample.pending) return <div aria-hidden style={{ height }} />;
+    if (!sample.page?.html) return null;
+    const issue = sample.errors?.get(item.id);
+    if (issue) {
+      const correct = () => {
+        flushSync(() => select(place));
+        if (!revealField(container.current, issue.path.slice(1), issue.message))
+          revealField(container.current, 'block', issue.message);
+      };
+      return (
+        <div className={styles.issue} role="alert">
+          <span>
+            <CircleAlert aria-hidden size={15} />
+            {issue.message}
+          </span>
+          <button onClick={correct}>
+            Исправить<span className={styles.srOnly}> блок {item.id}</span>
+          </button>
+        </div>
+      );
+    }
+    return (
+      <div>
+        <PreviewFrame
+          html={sample.page.html}
+          hashes={sample.page.script_hashes}
+          blockId={item.id}
+          height={height}
+        />
+      </div>
+    );
   }
   function convert() {
     commit(() => model.convert(), { tab: 0 });
@@ -407,17 +444,7 @@ export default function Layout({
                         <span>{columnTitles(b, inputs.fieldsByTable)}</span>
                       )}
                     </button>
-                    {sample.pending && <div aria-hidden style={{ height: frameHeight(b) }} />}
-                    {sample.page?.html && (
-                      <div>
-                        <PreviewFrame
-                          html={sample.page.html}
-                          hashes={sample.page.script_hashes}
-                          blockId={b.id}
-                          height={frameHeight(b)}
-                        />
-                      </div>
-                    )}
+                    {previewBlock(b, { ...place, block: j })}
                     {b === selected &&
                       resize.handles((size) =>
                         commit(() => model.resize(at, size.w, size.height_px)),
@@ -469,7 +496,7 @@ export default function Layout({
         )}
         {(active || row) && (
           <section>
-            <h3 aria-live="polite">
+            <h3 aria-live="polite" tabIndex={-1} data-field="block">
               {row && !block ? 'Строка' : title + ' ·'} {position + 1} из {count}
             </h3>
             {active && !row && (

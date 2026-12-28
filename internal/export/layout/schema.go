@@ -131,7 +131,16 @@ func chartSchema() Schema {
 		variants[string(name)] = chartKindSchema(def)
 	}
 
-	return discriminatedUnion(chartKindField, variants)
+	// Каркас графика проверяется и до выбора вида в редакторе.
+	schema := blockSchema(BlockTypeChart, map[string]Schema{
+		tableField:     fieldReference(),
+		chartKindField: stringEnum(slices.Sorted(maps.Keys(variants))...),
+	}, tableField, chartKindField)
+	delete(schema, schemaAdditionalProperties)
+
+	schema[schemaOneOf] = discriminatedUnion(chartKindField, variants)[schemaOneOf]
+
+	return schema
 }
 
 func chartKindSchema(def ChartDef) Schema {

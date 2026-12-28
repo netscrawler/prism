@@ -141,12 +141,26 @@ it('передаёт только представление и сохраняе
       title: 'Итоги',
       layout: { max: 1e2, min: Number('9223372036854775807') },
     });
-    return Response.json(result);
+    return Response.json({ ...result, blocks: [] });
   });
   vi.stubGlobal('fetch', fetch);
   const raw = '{"max":1e2,"min":9223372036854775807}';
-  await expect(renderSample(id, 'a', raw, 'Итоги', new AbortController().signal)).resolves.toEqual(
-    result,
-  );
+  await expect(renderSample(id, 'a', raw, 'Итоги', new AbortController().signal)).resolves.toEqual({
+    ...result,
+    errors: new Map(),
+  });
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('отклоняет ответ с неоднозначным ID или неполной ошибкой блока', async () => {
+  const block = { id: 'value', status: 'ok' };
+  for (const blocks of [[block, block], [{ id: 'value', status: 'error' }]]) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ html: '<main></main>', script_hashes: [], blocks })),
+    );
+    await expect(renderSample(id, 'a', '{}', '', new AbortController().signal)).rejects.toThrow(
+      /предпросмотр/,
+    );
+  }
 });

@@ -3,6 +3,7 @@ package document
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 
 	"prism/internal/export/expr"
@@ -16,6 +17,7 @@ const (
 )
 
 type formattingRule struct {
+	index int
 	when  string
 	style Decoration
 	scale *tableColorScale
@@ -49,13 +51,13 @@ func applyTableStyles(
 		bars:  bars,
 		cells: make([][]formattingRule, len(view.Columns)),
 	}
-	for _, condition := range conditions {
+	for i, condition := range conditions {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 
 		if err := styles.addRule(
-			ctx,
+			ctx, i,
 			condition,
 			view.Columns,
 			source,
@@ -98,6 +100,7 @@ func applyTableStyles(
 
 func (s *tableStyles) addRule(
 	ctx context.Context,
+	position int,
 	condition layout.Condition,
 	columns []layout.Column,
 	source []table.Column,
@@ -106,7 +109,7 @@ func (s *tableStyles) addRule(
 ) error {
 	if condition.Scale != nil {
 		scale, err := prepareColorScale(
-			ctx,
+			ctx, position,
 			*condition.Scale,
 			source,
 			rows,
@@ -129,6 +132,8 @@ func (s *tableStyles) addRule(
 	if err != nil {
 		return err
 	}
+
+	rule.index = position
 
 	switch condition.Target {
 	case targetRow:
@@ -252,7 +257,7 @@ func (s *tableStyles) applyRow(
 	var rowStyle Decoration
 
 	for _, rule := range s.rules {
-		matched, err := s.match(ctx, rule.when, row, nil, rows)
+		matched, err := s.match(ctx, rule, row, nil, rows)
 		if err != nil {
 			return err
 		}
@@ -295,7 +300,7 @@ func (s *tableStyles) applyCell(
 			continue
 		}
 
-		matched, err := s.match(ctx, rule.when, row, cell.Raw, rows)
+		matched, err := s.match(ctx, rule, row, cell.Raw, rows)
 		if err != nil {
 			return err
 		}
@@ -310,18 +315,21 @@ func (s *tableStyles) applyCell(
 
 func (s *tableStyles) match(
 	ctx context.Context,
-	when string,
+	rule formattingRule,
 	row map[string]any,
 	value any,
 	rows []map[string]any,
 ) (bool, error) {
-	matched, err := s.engine.Match(ctx, when, row, value, rows)
+	matched, err := s.engine.Match(ctx, rule.when, row, value, rows)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr
 		}
 
-		return false, blockFailure("Не удалось вычислить условие оформления.")
+		return false, withBlockPath(
+			blockFailure("Не удалось вычислить условие оформления."),
+			fmt.Sprintf("/conditional/%d/when", rule.index),
+		)
 	}
 
 	return matched, nil

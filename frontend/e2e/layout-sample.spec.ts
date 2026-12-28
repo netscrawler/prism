@@ -20,7 +20,12 @@ const chart = {
   x: 'region',
   series: [{ field: 'amount' }],
 };
-const rows = [{ blocks: [table] }, { blocks: [chart] }];
+const baseRows = [{ blocks: [table] }, { blocks: [chart] }];
+const orders = [
+  { id: 'value', type: 'metric', w: 4, table: 'data', field: 'paid' },
+  { id: 'count', type: 'metric', w: 4, table: 'data', field: 'amount' },
+  { id: 'region', type: 'metric', w: 4, table: 'data', field: 'region' },
+];
 const section = (id: string, content: string) =>
   `<section class="blk" data-block-id="${id}">${content}</section>`;
 function report(title: string, reversed = false, empty = false) {
@@ -37,6 +42,7 @@ function report(title: string, reversed = false, empty = false) {
         '<h2>По регионам</h2><div data-chart><div data-chart-canvas style="height:320px"></div></div>',
       ),
     script_hashes: [],
+    blocks: [table, chart].map(({ id }) => ({ id, status: 'ok' })),
   };
 }
 const frame = (page: Page, id = 'sales') =>
@@ -44,8 +50,11 @@ const frame = (page: Page, id = 'sales') =>
 
 async function open(
   page: Page,
-  { tabs = false, empty = false, parameters = false, sampled = false } = {},
+  { tabs = false, empty = false, parameters = false, sampled = false, withOrders = false } = {},
 ) {
+  const rows = withOrders ? [{ blocks: orders }, ...baseRows] : baseRows;
+  const initial = report(table.title, false, empty);
+  if (withOrders) initial.html += orders.map(({ id }) => section(id, '125')).join('');
   const requests = await mock(page, {
     ...(sampled && { sampled }),
     tables: [
@@ -55,14 +64,16 @@ async function open(
         columns: [
           { name: 'region', type: 'string' },
           { name: 'amount', type: 'integer' },
+          ...(withOrders ? [{ name: 'paid', type: 'integer' }] : []),
         ],
         row_count: empty ? 0 : 1,
-        rows: empty ? [] : [['Север', 125]],
+        rows: empty ? [] : [['Север', 125, ...(withOrders ? [125] : [])]],
       },
     ],
-    ...report(table.title, false, empty),
+    html: initial.html,
+    script_hashes: [],
   });
-  const title = 'Продажи по регионам';
+  const title = withOrders ? 'Orders' : 'Продажи по регионам';
   const layout = {
     page: { orientation: 'portrait' },
     ...(tabs ? { tabs: [{ id: 'sales', title, rows }] } : { rows }),
@@ -374,4 +385,110 @@ test('@D08 № 051/2 поздний ответ макета не попадае�
   release();
   await expect(button(page, 'Предпросмотр узла')).toBeEnabled();
   await expect(page.locator('footer')).not.toContainText(/Север|amount|HTML/);
+});
+
+test('@E01 № 133 Orders · ошибка метрики сохраняет четыре соседних блока', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const requests = await open(page, { withOrders: true });
+  await mockOrders(page);
+  const field = page.getByLabel('Поле метрики');
+  await expect(field).toHaveValue('paid');
+  await field.fill('incorrect');
+  const error = page.getByRole('alert').filter({ hasText: 'В таблице нет выбранного поля' });
+  await expect(error).toBeInViewport();
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(4);
+  for (const id of ['count', 'region', 'sales', 'trend'])
+    await expect(frame(page, id).locator('[data-block-id]')).toBeVisible();
+  await page.getByRole('button', { name: /^Блок count ·/ }).click();
+  await error.getByRole('button').press('Enter');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('incorrect');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await field.fill('paid');
+  await expect(error).toHaveCount(0);
+  await expect(frame(page, 'value').getByText('125')).toBeVisible();
+  expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(1);
+});
+
+for (const [action, id, path] of [
+  ['Добавить серию', 'trend', '/series/1/field'],
+  ['Добавить столбец', 'sales', '/columns/2/field'],
+  ['Добавить шкалу', 'sales', '/conditional/0/scale/field'],
+] as const) {
+  test('@E01 № 133 вкладки · ' + action, async ({ page }) => {
+    const requests = await open(page, { tabs: true });
+    const message = 'Заполните поле';
+    await page.route(render, (route) => {
+      const current = route.request().postDataJSON().layout.tabs[0].rows[id === 'trend' ? 1 : 0]
+        .blocks[0];
+      const result = report(table.title);
+      let value = current;
+      for (const key of path.slice(1).split('/')) value = value[key];
+      if (value) return route.fulfill({ json: result });
+      const blocks = result.blocks.map((block) =>
+        block.id === id ? { id, status: 'error', error: { code: 'schema', path, message } } : block,
+      );
+      return route.fulfill({ json: { ...result, blocks } });
+    });
+    if (id === 'trend') await page.getByRole('button', { name: /^Блок trend ·/ }).click();
+    await button(page, action).click();
+    const error = page.getByRole('alert').filter({ hasText: message });
+    await error.getByRole('button').click();
+    const input = page.locator(`[name="${path.slice(1)}"]`);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(
+      frame(page, id === 'trend' ? 'sales' : 'trend').getByRole('heading'),
+    ).toBeVisible();
+    await input.fill('amount');
+    await expect(error).toHaveCount(0);
+    await expect(frame(page, id).getByRole('heading')).toBeVisible();
+    expect(requests.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(1);
+  });
+}
+
+async function mockOrders(page: Page) {
+  const message = 'В таблице нет выбранного поля';
+  await page.route(render, (route) => {
+    const current = route.request().postDataJSON().layout.rows[0].blocks as typeof orders;
+    const result = report(table.title);
+    const blocks = current.map(({ id, field }) => {
+      if (field === 'incorrect')
+        return { id, status: 'error', error: { code: 'render_failed', path: '/field', message } };
+      result.html += section(id, '125');
+      return { id, status: 'ok' };
+    });
+    return route.fulfill({ json: { ...result, blocks: [...blocks, ...result.blocks] } });
+  });
+  await page.getByRole('button', { name: /^Блок value ·/ }).click();
+}
+
+test('@E01 № 133 перестановка и удаление блока до ответа', async ({ page }) => {
+  await open(page, { withOrders: true });
+  await mockOrders(page);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    render,
+    async (route) => {
+      await wait;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const sent = page.waitForRequest(render);
+  await page.getByLabel('Поле метрики').fill('incorrect');
+  await sent;
+  await button(page, 'Переместить блок позже').click();
+  await button(page, 'Исправить блок value').click();
+  await expect(page.getByLabel('Поле метрики')).toHaveValue('incorrect');
+  await button(page, 'Удалить блок').click();
+  await button(page, 'Удалить').click();
+  await expect(frame(page, 'count').getByText('125')).toBeVisible();
+  release();
+  await expect(frame(page, 'region').getByText('125')).toBeVisible();
+  await expect(page.getByText('В таблице нет выбранного поля')).toHaveCount(0);
+  await expect(page.locator('iframe[title^="Блок отчёта"]')).toHaveCount(4);
 });

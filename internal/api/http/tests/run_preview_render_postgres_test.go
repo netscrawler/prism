@@ -13,6 +13,7 @@ import (
 
 	"prism/internal/auth"
 	"prism/internal/collector"
+	"prism/internal/export/document"
 	"prism/internal/export/table"
 	"prism/internal/pipeline"
 	"prism/internal/pkg/httplib"
@@ -91,7 +92,7 @@ func TestPostgresPreviewRender(t *testing.T) {
 	require.NoError(t, json.Unmarshal(before, &original))
 	require.Equal(t, 150, original.Tables[0].RowCount)
 
-	render := func(token, payload string, status int) pipeline.PreviewResult {
+	render := func(token, payload string, status int) renderedSample {
 		t.Helper()
 
 		return renderPreview(t, f, url, token, payload, status)
@@ -101,6 +102,39 @@ func TestPostgresPreviewRender(t *testing.T) {
 	require.Equal(t, []string{}, result.ScriptHashes)
 	require.Contains(t, result.HTML, "day-099")
 	require.NotContains(t, result.HTML, "day-100")
+
+	// @E01 № 133. Ошибка поля не скрывает исправную таблицу на той же выборке.
+	const mixed = `[{"blocks":[{"id":"sample","type":"table","w":6,"table":"pg"},{"id":"broken","type":"table","w":6,"table":"pg","columns":[{"field":"incorrect"}]}]}]`
+
+	partial := render(
+		owner,
+		strings.Replace(request, rows, mixed, 1),
+		http.StatusOK,
+	)
+	require.Contains(t, partial.HTML, "day-099")
+	require.Len(t, partial.Blocks, 2)
+	require.Equal(t, "sample", partial.Blocks[0].ID)
+	require.Equal(t, "ok", partial.Blocks[0].Status)
+	require.Nil(t, partial.Blocks[0].Error)
+
+	broken := partial.Blocks[1]
+	require.Equal(t, "broken", broken.ID)
+	require.Equal(t, "error", broken.Status)
+	require.NotNil(t, broken.Error)
+	require.Equal(t, "/columns/0/field", broken.Error.Path)
+	require.NotEmpty(t, broken.Error.Code)
+	require.NotEmpty(t, broken.Error.Message)
+	require.NotContains(t, broken.Error.Message, "day-")
+	render(
+		owner,
+		strings.Replace(
+			strings.Replace(request, rows, mixed, 1),
+			"broken",
+			"sample",
+			1,
+		),
+		http.StatusUnprocessableEntity,
+	)
 
 	const tabs = `{"page":` + page + `,"tabs":[{"id":"one","title":"Выручка","rows":` + rows + `}]}`
 
@@ -324,12 +358,18 @@ func TestPostgresD08SampleExecution(t *testing.T) {
 	require.Equal(t, int32(2), source.calls.Load())
 }
 
+type renderedSample struct {
+	pipeline.PreviewResult
+
+	Blocks []document.PreviewBlock `json:"blocks"`
+}
+
 func renderPreview(
 	t *testing.T,
 	f *webRunFixture,
 	url, token, payload string,
 	status int,
-) pipeline.PreviewResult {
+) renderedSample {
 	t.Helper()
 
 	req := httptest.NewRequest(
@@ -352,7 +392,7 @@ func renderPreview(
 		)
 	}
 
-	var result pipeline.PreviewResult
+	var result renderedSample
 
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 

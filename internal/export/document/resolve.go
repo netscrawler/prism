@@ -43,7 +43,7 @@ func Resolve(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, false, noClicks)
+	return resolve(ctx, tables, l, pageCtx, false, noClicks, nil)
 }
 
 // ResolveDashboard строит HTML-документ и его серверную карту кликов.
@@ -53,7 +53,7 @@ func ResolveDashboard(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, false, allClicks)
+	return resolve(ctx, tables, l, pageCtx, false, allClicks, nil)
 }
 
 // ResolvePrint строит документ и разрешает ссылки для PDF.
@@ -63,7 +63,7 @@ func ResolvePrint(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, false, urlClicks)
+	return resolve(ctx, tables, l, pageCtx, false, urlClicks, nil)
 }
 
 // ResolveTables разрешает табличные блоки для CSV с исходными путями ошибок.
@@ -73,7 +73,7 @@ func ResolveTables(
 	l layout.Layout,
 	pageCtx PageContext,
 ) (*Doc, error) {
-	return resolve(ctx, tables, l, pageCtx, true, noClicks)
+	return resolve(ctx, tables, l, pageCtx, true, noClicks, nil)
 }
 
 func resolve(
@@ -83,6 +83,7 @@ func resolve(
 	pageCtx PageContext,
 	onlyTables bool,
 	clicks clickMode,
+	preview *previewState,
 ) (*Doc, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -94,7 +95,16 @@ func resolve(
 	}
 
 	path := fmt.Sprintf("/nodes/%d/properties/layout", pageCtx.NodeIndex)
-	resolver := resolver{tables: tables, pageCtx: pageCtx, clicks: clicks}
+	resolver := resolver{
+		tables:  tables,
+		pageCtx: pageCtx,
+		clicks:  clicks,
+		preview: preview,
+	}
+
+	if preview != nil {
+		path = "/layout"
+	}
 
 	if !onlyTables {
 		var err error
@@ -176,13 +186,15 @@ func (r *resolver) resolveRows(
 ) ([]Row, error) {
 	resolved := make([]Row, len(rows))
 	for rowIndex, row := range rows {
-		blocks := make([]Block, len(row.Blocks))
+		blocks := make([]Block, 0, len(row.Blocks))
 		for blockIndex, block := range row.Blocks {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 
 			if onlyTables && block.Type != layout.BlockTypeTable {
+				blocks = append(blocks, Block{})
+
 				continue
 			}
 
@@ -193,12 +205,37 @@ func (r *resolver) resolveRows(
 				blockIndex,
 			)
 
+			if r.preview != nil {
+				if issue := r.preview.issues[blockPath]; issue != nil {
+					r.preview.record(block.ID, issue)
+
+					continue
+				}
+			}
+
 			view, err := r.resolveBlock(ctx, block, blockPath)
 			if err != nil {
+				if failure, ok := errors.AsType[BlockError](
+					err,
+				); r.preview != nil &&
+					ok {
+					r.preview.record(block.ID, &layout.FieldError{
+						Path:    failure.Path,
+						Code:    failure.Code,
+						Message: failure.Message,
+					})
+
+					continue
+				}
+
 				return nil, withBlockPath(err, blockPath)
 			}
 
-			blocks[blockIndex] = view
+			if r.preview != nil {
+				r.preview.record(block.ID, nil)
+			}
+
+			blocks = append(blocks, view)
 		}
 
 		resolved[rowIndex] = Row{Blocks: blocks}
@@ -224,7 +261,7 @@ func (r *resolver) resolveBlock(
 	case layout.BlockTypeHeading:
 		content, err := r.interpolate(ctx, block.Text, nil)
 		if err != nil {
-			return Block{}, err
+			return Block{}, withBlockPath(err, "/text")
 		}
 
 		view.Heading = &HeadingView{Text: content}
@@ -232,7 +269,7 @@ func (r *resolver) resolveBlock(
 	case layout.BlockTypeText:
 		content, err := r.interpolateMarkdown(ctx, block.Text)
 		if err != nil {
-			return Block{}, err
+			return Block{}, withBlockPath(err, "/text")
 		}
 
 		view.Text = content

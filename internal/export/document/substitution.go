@@ -15,6 +15,7 @@ import (
 )
 
 type resolver struct {
+	preview  *previewState
 	tables   map[string]table.Table
 	pageCtx  PageContext
 	env      *cel.Env

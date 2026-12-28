@@ -159,11 +159,12 @@ func projectColumns(
 	}
 
 	result := make([]tableColumn, 0, len(request))
-	for _, column := range request {
+	for n, column := range request {
 		i, exists := index[column.Field]
 		if !exists {
-			return nil, blockFailure(
-				"Колонка вывода отсутствует во входной таблице.",
+			return nil, withBlockPath(
+				blockFailure("Колонка вывода отсутствует во входной таблице."),
+				fmt.Sprintf("/columns/%d/field", n),
 			)
 		}
 

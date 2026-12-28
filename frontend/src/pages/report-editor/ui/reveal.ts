@@ -21,7 +21,7 @@ export function codePosition(message: string) {
 
 export type GraphTarget = NodeTarget | { path: '/nodes'; field: '/nodes'; message: string };
 
-export function useRevealField(target?: GraphTarget) {
+export function useRevealField(target?: Pick<GraphTarget, 'path' | 'message'>) {
   const cleanup = useRef<() => void>(undefined);
   useLayoutEffect(() => () => cleanup.current?.(), [target]);
   return useCallback((root: HTMLElement | null, field: string, message: string) => {

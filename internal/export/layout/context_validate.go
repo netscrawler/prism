@@ -40,6 +40,10 @@ func ParseReport(
 		return Report{}, sortFieldErrors(schemaErrors(nil, err))
 	}
 
+	return report, validateContext(report, inputTables)
+}
+
+func validateContext(report Report, inputTables []string) []FieldError {
 	v := layoutValidator{
 		tables:   make(map[string]bool, len(inputTables)),
 		blockIDs: make(map[string]bool),
@@ -67,7 +71,7 @@ func ParseReport(
 		}
 	}
 
-	return report, sortFieldErrors(v.issues)
+	return sortFieldErrors(v.issues)
 }
 
 type layoutValidator struct {

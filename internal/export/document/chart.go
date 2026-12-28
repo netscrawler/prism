@@ -3,6 +3,7 @@ package document
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"time"
 
 	"prism/internal/export/format"
@@ -25,16 +26,21 @@ type chartInput struct {
 }
 
 type chartField struct {
+	path    string
 	name    string
 	index   int
 	numeric bool
 	spec    format.Spec
 }
 
-func categoryField(name string) *chartField { return &chartField{name: name} }
+func categoryField(
+	name, path string,
+) *chartField {
+	return &chartField{name: name, path: path}
+}
 
-func measureField(name string) *chartField {
-	return &chartField{name: name, numeric: true}
+func measureField(name, path string) *chartField {
+	return &chartField{name: name, numeric: true, path: path}
 }
 
 func (field *chartField) value(row []any) any {
@@ -61,19 +67,23 @@ func (input chartInput) bind(fields ...*chartField) error {
 
 		index, ok := input.index[field.name]
 		if !ok || field.name == "" {
-			return blockFailure(
-				"Колонка графика отсутствует во входной таблице.",
+			return withBlockPath(
+				blockFailure("Колонка графика отсутствует во входной таблице."),
+				field.path,
 			)
 		}
 
 		kind := input.source.Columns[index].Type
 		if field.numeric && !numericTableColumn(kind) {
-			return blockFailure("График требует числовую колонку.")
+			return withBlockPath(
+				blockFailure("График требует числовую колонку."),
+				field.path,
+			)
 		}
 
 		spec, _, err := prepareCellFormat(input.formats[field.name], kind)
 		if err != nil {
-			return err
+			return withBlockPath(err, field.path)
 		}
 
 		field.index = index
@@ -139,8 +149,12 @@ func resolveChart(
 			err = input.wide(ctx, view, options.X, options.Series)
 		} else {
 			err = input.points(ctx, view, chartProjection{
-				x: categoryField(options.X), y: measureField(options.Value),
-				split: categoryField(options.SplitBy),
+				x: categoryField(
+					options.X,
+					"/x",
+				),
+				y:     measureField(options.Value, "/value"),
+				split: categoryField(options.SplitBy, "/split_by"),
 			})
 		}
 
@@ -180,12 +194,17 @@ func (input chartInput) wide(
 		return blockFailure("Не заданы ряды данных графика.")
 	}
 
-	axis := categoryField(category)
+	radar := view.Kind == layout.ChartKindRadar
+	axis := categoryField(category, "/x")
+
+	if radar {
+		axis.path = "/label"
+	}
+
 	if err := input.bind(axis); err != nil {
 		return err
 	}
 
-	radar := view.Kind == layout.ChartKindRadar
 	if radar {
 		view.Formats.Label = axis.spec
 	} else {
@@ -206,7 +225,7 @@ func (input chartInput) wide(
 			)
 		}
 
-		field := measureField(spec.Field)
+		field := measureField(spec.Field, fmt.Sprintf("/series/%d/field", i))
 		if err := input.bind(field); err != nil {
 			return err
 		}
@@ -284,35 +303,35 @@ func (input chartInput) otherPoints(
 
 	switch options.Kind {
 	case layout.ChartKindScatter, layout.ChartKindBubble:
-		projection.x = categoryField(options.X)
-		projection.y = measureField(options.Y)
+		projection.x = categoryField(options.X, "/x")
+		projection.y = measureField(options.Y, "/y")
 
 		if options.Kind == layout.ChartKindBubble {
-			projection.size = measureField(options.Size)
+			projection.size = measureField(options.Size, "/size")
 		}
 
 		if options.SplitBy != "" {
-			projection.split = categoryField(options.SplitBy)
+			projection.split = categoryField(options.SplitBy, "/split_by")
 		}
 
 	case layout.ChartKindPie, layout.ChartKindDoughnut,
 		layout.ChartKindFunnel, layout.ChartKindTreemap:
-		projection.label = categoryField(label)
-		projection.value = measureField(options.Value)
+		projection.label = categoryField(label, "/label")
+		projection.value = measureField(options.Value, "/value")
 
 		if options.Kind == layout.ChartKindTreemap && options.Parent != "" {
-			projection.parent = categoryField(options.Parent)
+			projection.parent = categoryField(options.Parent, "/parent")
 		}
 
 	case layout.ChartKindHeatmap:
-		projection.x = categoryField(options.X)
-		projection.y = categoryField(options.Y)
-		projection.value = measureField(options.Value)
+		projection.x = categoryField(options.X, "/x")
+		projection.y = categoryField(options.Y, "/y")
+		projection.value = measureField(options.Value, "/value")
 
 	case layout.ChartKindSankey:
-		projection.source = categoryField(options.Source)
-		projection.target = categoryField(options.Target)
-		projection.value = measureField(options.Value)
+		projection.source = categoryField(options.Source, "/source")
+		projection.target = categoryField(options.Target, "/target")
+		projection.value = measureField(options.Value, "/value")
 
 	default:
 		return blockFailure("Неизвестный вид графика.")
@@ -442,7 +461,7 @@ func (input chartInput) gauge(
 		)
 	}
 
-	value := measureField(options.Value)
+	value := measureField(options.Value, "/value")
 	if err := input.bind(value); err != nil {
 		return nil, err
 	}

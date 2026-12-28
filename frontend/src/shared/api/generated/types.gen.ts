@@ -9897,6 +9897,24 @@ export type RenderPreviewLayoutResponses = {
      */
     200: {
         /**
+         * Состояния всех блоков в порядке макета. В HTML входят только исправные блоки.
+         */
+        blocks: Array<{
+            id: string;
+            status: 'ok';
+        } | {
+            id: string;
+            status: 'error';
+            error: {
+                code: string;
+                /**
+                 * JSON Pointer от корня блока
+                 */
+                path: string;
+                message: string;
+            };
+        }>;
+        /**
          * HTML для snk.report. Показывать в sandbox без same-origin, сети, форм и навигации.
          */
         html: string;

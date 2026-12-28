@@ -2,6 +2,7 @@ package document
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"reflect"
 
@@ -29,6 +30,7 @@ type miniBarStyle struct {
 
 func prepareColorScale(
 	ctx context.Context,
+	position int,
 	scale layout.ColorScale,
 	source []table.Column,
 	rows [][]any,
@@ -36,8 +38,11 @@ func prepareColorScale(
 ) (*tableColorScale, error) {
 	field, found := index[scale.Field]
 	if !found || !numericTableColumn(source[field].Type) {
-		return nil, blockFailure(
-			"Цветовая шкала требует числовую колонку из входной таблицы.",
+		return nil, withBlockPath(
+			blockFailure(
+				"Цветовая шкала требует числовую колонку из входной таблицы.",
+			),
+			fmt.Sprintf("/conditional/%d/scale/field", position),
 		)
 	}
 
@@ -52,7 +57,10 @@ func prepareColorScale(
 
 	limits, err = scaleLimits(limits, scale.Min, scale.Max)
 	if err != nil {
-		return nil, err
+		return nil, withBlockPath(
+			err,
+			fmt.Sprintf("/conditional/%d/scale/min", position),
+		)
 	}
 
 	stops := make([]colorful.Color, 0, len(scale.Stops))

@@ -31,8 +31,9 @@ func resolveMetric(
 
 	field, found := index[block.Field]
 	if !found {
-		return nil, blockFailure(
-			"Колонка метрики отсутствует во входной таблице.",
+		return nil, withBlockPath(
+			blockFailure("Колонка метрики отсутствует во входной таблице."),
+			"/field",
 		)
 	}
 
@@ -50,8 +51,11 @@ func resolveMetric(
 	if block.Compare != "" {
 		compare, found := index[block.Compare]
 		if !found {
-			return nil, blockFailure(
-				"Колонка сравнения отсутствует во входной таблице.",
+			return nil, withBlockPath(
+				blockFailure(
+					"Колонка сравнения отсутствует во входной таблице.",
+				),
+				"/compare",
 			)
 		}
 
@@ -228,13 +232,24 @@ func resolveSpark(
 	y, yFound := index[request.Y]
 
 	if !xFound || !yFound {
-		return nil, blockFailure(
-			"Колонка мини-графика отсутствует во входной таблице.",
+		path := "/spark/y"
+		if !xFound {
+			path = "/spark/x"
+		}
+
+		return nil, withBlockPath(
+			blockFailure(
+				"Колонка мини-графика отсутствует во входной таблице.",
+			),
+			path,
 		)
 	}
 
 	if !numericTableColumn(source.Columns[y].Type) {
-		return nil, blockFailure("Мини-график требует числовую колонку Y.")
+		return nil, withBlockPath(
+			blockFailure("Мини-график требует числовую колонку Y."),
+			"/spark/y",
+		)
 	}
 
 	spark := &SparkView{

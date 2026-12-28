@@ -79,6 +79,27 @@
   display: flex;
   flex-direction: column;
 }
+.issue {
+  color: var(--bad);
+  gap: 6px;
+  padding: 8px;
+  align-items: start;
+  background: var(--bg1);
+}
+.issue span {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.issue svg {
+  flex: none;
+  align-self: start;
+  margin-top: 2px;
+}
+.issue button {
+  max-width: 100%;
+  white-space: normal;
+}
 .cell iframe {
   flex: none;
 }

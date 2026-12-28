@@ -190,8 +190,23 @@ export async function renderSample(
     !data.html ||
     typeof data.html !== 'string' ||
     !Array.isArray(data.script_hashes) ||
-    data.script_hashes.some((hash) => typeof hash !== 'string')
+    data.script_hashes.some((hash) => typeof hash !== 'string') ||
+    !Array.isArray(data.blocks) ||
+    data.blocks.some(
+      (block) =>
+        typeof block?.id !== 'string' ||
+        !block.id ||
+        (block.status !== 'ok' &&
+          (block.status !== 'error' ||
+            typeof block.error?.path !== 'string' ||
+            typeof block.error.code !== 'string' ||
+            typeof block.error.message !== 'string')),
+    ) ||
+    new Set(data.blocks.map((block) => block.id)).size !== data.blocks.length
   )
     invalid();
-  return data;
+  const errors = new Map(
+    data.blocks.filter((block) => block.status === 'error').map(({ id, error }) => [id, error]),
+  );
+  return { html: data.html, script_hashes: data.script_hashes, errors };
 }

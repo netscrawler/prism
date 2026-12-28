@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"maps"
 	"slices"
@@ -20,6 +19,13 @@ import (
 	"prism/internal/runqueue"
 )
 
+// PreviewLayoutResult содержит HTML исправных блоков и состояния всех блоков.
+type PreviewLayoutResult struct {
+	html.Result
+
+	Blocks []document.PreviewBlock
+}
+
 // RenderPreviewLayout строит HTML на выборке автора, не разрешая зависимости запуска повторно.
 func RenderPreviewLayout(
 	ctx context.Context,
@@ -27,15 +33,15 @@ func RenderPreviewLayout(
 	file io.Reader,
 	title string,
 	raw json.RawMessage,
-) (html.Result, error) {
+) (PreviewLayoutResult, error) {
 	page, err := previewPage(snapshot)
 	if err != nil {
-		return html.Result{}, err
+		return PreviewLayoutResult{}, err
 	}
 
 	tables, err := pipeline.ReadPreviewTables(file)
 	if err != nil {
-		return html.Result{}, err
+		return PreviewLayoutResult{}, err
 	}
 
 	properties, err := json.Marshal(map[string]any{
@@ -44,25 +50,33 @@ func RenderPreviewLayout(
 		"layout":  raw,
 	})
 	if err != nil {
-		return html.Result{}, err
+		return PreviewLayoutResult{}, err
 	}
 
-	report, issues := layout.ParseReport(
+	report, issues, err := layout.ParsePreview(
 		properties,
 		slices.Sorted(maps.Keys(tables)),
 	)
-	if len(issues) > 0 {
-		return html.Result{}, errors.New("invalid preview layout")
+	if err != nil {
+		return PreviewLayoutResult{}, err
 	}
 
 	page.Title = cmp.Or(report.Title, page.Title)
 
-	doc, err := document.ResolveDashboard(ctx, tables, report.Layout, page)
+	doc, blocks, err := document.ResolvePreview(
+		ctx,
+		tables,
+		report.Layout,
+		page,
+		issues,
+	)
 	if err != nil {
-		return html.Result{}, err
+		return PreviewLayoutResult{}, err
 	}
 
-	return html.Render(doc)
+	result, err := html.Render(doc)
+
+	return PreviewLayoutResult{Result: result, Blocks: blocks}, err
 }
 
 func previewPage(snapshot []byte) (document.PageContext, error) {

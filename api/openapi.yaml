@@ -6252,8 +6252,33 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [html, script_hashes]
+                required: [html, script_hashes, blocks]
                 properties:
+                  blocks:
+                    type: array
+                    description: Состояния всех блоков в порядке макета. В HTML входят только исправные блоки.
+                    items:
+                      oneOf:
+                        - type: object
+                          additionalProperties: false
+                          required: [id, status]
+                          properties:
+                            id: {type: string}
+                            status: {type: string, const: ok}
+                        - type: object
+                          additionalProperties: false
+                          required: [id, status, error]
+                          properties:
+                            id: {type: string}
+                            status: {type: string, const: error}
+                            error:
+                              type: object
+                              additionalProperties: false
+                              required: [code, path, message]
+                              properties:
+                                code: {type: string}
+                                path: {type: string, description: JSON Pointer от корня блока}
+                                message: {type: string}
                   html:
                     $ref: "#/components/schemas/PreviewArtifact/properties/html"
                   script_hashes:
