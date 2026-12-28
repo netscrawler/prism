@@ -7533,7 +7533,7 @@ components:
             required: [name, columns, row_count, rows]
             properties:
               name: {type: string}
-              input_node_id: {type: string, description: Узел прямого входа для входной таблицы при расчёте на выборках}
+              input_node_id: {type: string, description: ID производителя входной таблицы при любой пробе. У выходных таблиц отсутствует.}
               columns:
                 type: array
                 items:

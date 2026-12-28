@@ -9,6 +9,10 @@ const object = (properties: object) => ({
   additionalProperties: false,
 });
 const array = (items: object) => ({ type: 'array', items });
+const fieldList = {
+  table: { ...string, minLength: 1 },
+  fields: { ...array({ ...string, minLength: 1 }), minItems: 1, uniqueItems: true },
+};
 const card = { card_uuid: string, params: pairs };
 const query = { query: string, params: pairs };
 const properties: Record<string, object> = {
@@ -45,6 +49,9 @@ const properties: Record<string, object> = {
       }),
     ),
   },
+  'xf.project': fieldList,
+  'xf.dropcol': fieldList,
+  'xf.reorder': fieldList,
   'qa.assert': { sql: string, on_fail: { enum: ['fail', 'warn'], default: 'fail' } },
   'snk.report': {
     title: string,
@@ -198,6 +205,7 @@ const layoutDefinitions = {
   },
 };
 export const catalog = Object.entries(properties).map(([name, fields]) => {
+  const isFieldList = fields === fieldList;
   const source = name.startsWith('src.');
   const kind = source
     ? 'source'
@@ -213,9 +221,13 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
     title: name,
     kind,
     properties_schema:
-      name === 'snk.report' ? { ...object(fields), $defs: layoutDefinitions } : object(fields),
-    inputs: { min: source ? 0 : 1, max: source ? 0 : -1, ordered: false },
-    outputs: { count: source || name === 'xf.sql' ? 1 : name === 'xf.lua' ? -1 : 0 },
+      name === 'snk.report'
+        ? { ...object(fields), $defs: layoutDefinitions }
+        : { ...object(fields), ...(isFieldList && { required: ['table', 'fields'] }) },
+    inputs: { min: source ? 0 : 1, max: source ? 0 : isFieldList ? 1 : -1, ordered: false },
+    outputs: {
+      count: source || (kind === 'transform' && name !== 'xf.lua') ? 1 : name === 'xf.lua' ? -1 : 0,
+    },
     connection: {
       kinds: source ? [type] : [],
       required: source && !singleton && type !== 'http',

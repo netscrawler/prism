@@ -7,13 +7,14 @@ import {
 } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { inputCompletion } from '../model/inputCompletion';
-import { context, type ReportValues } from '../model/components';
+import { context, fieldLists, type ReportValues } from '../model/components';
 import type { GraphNode } from '../model/graph';
 import type { Schema } from '../model/schema';
 import { Code, type CodeExtras } from '../../../shared/ui/code-editor/Code';
 import { Connection } from './Connection';
 import { HttpOptions } from './HttpOptions';
 import { SchemaFields } from './SchemaFields';
+import { FieldList } from './FieldList';
 import styles from './NodeForm.module.css';
 
 type Props = {
@@ -81,6 +82,10 @@ export function NodeForm({
     delete fields.card_uuid;
   }
   if (name === 'snk.report') delete fields.layout;
+  if (fieldLists.has(name)) {
+    delete fields.table;
+    delete fields.fields;
+  }
   function change(key: string, value: unknown) {
     const input = document.activeElement;
     const editing =
@@ -102,6 +107,9 @@ export function NodeForm({
         typing.current = undefined;
       }}
     >
+      {fieldLists.has(name) && (
+        <FieldList inputs={inputs} properties={properties} onChange={change} />
+      )}
       {component.kind === 'source' && (
         <Connection
           component={component}

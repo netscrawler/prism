@@ -131,6 +131,9 @@ func TestPostgresPreviewAdmissionAndArtifact(t *testing.T) {
 	)
 	require.Nil(t, preview.Sample)
 	require.Len(t, preview.Tables, 3)
+	require.Equal(t, "pg", preview.Tables[0].InputNodeID)
+	require.Equal(t, "web", preview.Tables[1].InputNodeID)
+	require.Empty(t, preview.Tables[2].InputNodeID)
 	require.Contains(t, preview.Tables[2].Rows, []any{"explicit-value"})
 }
 

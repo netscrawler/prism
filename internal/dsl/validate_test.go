@@ -364,3 +364,76 @@ func TestHTTPOptionPaths(t *testing.T) {
 		require.NotContains(t, fmt.Sprint(got.Fields), "private")
 	}
 }
+
+// № 037 @D11.01.1.
+func TestFieldListInputs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		node     = `{"id":"pick","component":"%s","inputs":["a"],"properties":{"table":"archived","fields":["id"]}}`
+		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
+		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"orders"},{"name":"archived"}]}}`
+		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+	)
+
+	for _, name := range []string{"xf.project", "xf.dropcol", "xf.reorder"} {
+		pick := fmt.Sprintf(node, name)
+		for _, input := range []string{lua, declared} {
+			_, result := dsl.Validate(
+				reportDocument(
+					sourceNode,
+					input,
+					pick,
+					sinkNode("pick", "pick"),
+				),
+				dsl.ValidationContext{},
+			)
+			require.True(t, result.Valid, result.Fields)
+		}
+
+		for _, tc := range []struct{ input, old, newValue, want string }{
+			{check, "", "", "properties/table unknown_table"},
+			{strings.Replace(lua, `"script"`, `"outputs":[],"script"`, 1), "", "", "properties/table unknown_table"},
+			{declared, "archived", "Archived", "properties/table unknown_table"},
+			{declared, `["a"]`, `["missing"]`, "inputs/0 unknown_input"},
+			{declared, `["a"]`, `[]`, "inputs input_count"},
+			{declared, `["a"]`, `["orders","a"]`, "inputs input_count"},
+			{declared, `["id"]`, `["id","id"]`, "properties/fields/1 duplicate_reference"},
+			{declared, `["id"]`, `[1]`, "properties/fields/0 invalid_schema"},
+			{declared, `["id"]`, `[]`, "properties/fields invalid_schema"},
+			{declared, `"fields"`, `"extra":1,"fields"`, "properties/extra unknown_field"},
+		} {
+			raw := reportDocument(
+				sourceNode,
+				tc.input,
+				strings.Replace(pick, tc.old, tc.newValue, 1),
+				sinkNode("pick", "pick"),
+			)
+			_, result := dsl.Validate(raw, dsl.ValidationContext{})
+			require.Equal(
+				t,
+				[]string{"/nodes/2/" + tc.want},
+				fieldKeys(result.Fields),
+			)
+		}
+	}
+
+	wrong := strings.Replace(
+		fmt.Sprintf(node, "xf.project"),
+		`["a"]`,
+		`["orders"]`,
+		1,
+	)
+	raw := reportDocument(sourceNode, wrong, declared, sinkNode("pick", "pick"))
+	_, full := dsl.Validate(raw, dsl.ValidationContext{})
+	projected, _, _ := dsl.PreviewBranch(raw, "pick")
+	_, branch := dsl.ValidateBranch(projected)
+
+	for _, result := range []dsl.ValidationResult{full, branch} {
+		require.Equal(
+			t,
+			[]string{"/nodes/1/properties/table unknown_table"},
+			fieldKeys(result.Fields),
+		)
+	}
+}

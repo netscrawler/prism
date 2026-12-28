@@ -135,7 +135,7 @@ export function previewSchemas() {
         active.set(id, schema.fields);
         expires = Math.min(expires, schema.expires, origin.expires);
       }
-      return { expires, columns: (id: string, table: string) => active.get(id)?.get(table) };
+      return { expires, columns: active };
     },
   };
 }

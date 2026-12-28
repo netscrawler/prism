@@ -657,3 +657,77 @@ test('@E03 №031, 032 замена всех ролей 14 видов, запи�
   await button(page, 'Макет').click();
   await expect(button(page, 'Отменить')).toBeDisabled();
 });
+
+test('@D11.01.1 № 037 порядок полей после сохранения и открытия схемы', async ({ page }) => {
+  const operation = {
+    id: 'selection',
+    component: 'xf.project',
+    inputs: ['prepare'],
+    output: 'orders',
+    properties: { table: 'raw', fields: ['paid'] },
+  };
+  let server = {
+    ...report,
+    nodes: [
+      { ...source, output: 'raw', properties: { query: 'select 1 as id, true as paid' } },
+      {
+        id: 'prepare',
+        component: 'xf.lua',
+        inputs: [source.id],
+        properties: {
+          script: 'return {raw = inputs.raw}',
+          outputs: [
+            {
+              name: 'raw',
+              columns: [
+                { name: 'id', type: 'integer' },
+                { name: 'paid', type: 'boolean' },
+              ],
+            },
+          ],
+        },
+      },
+      operation,
+      { ...output, inputs: [operation.id] },
+    ],
+  };
+  let revision = 1;
+  await page.route(path, async (route) => {
+    if (route.request().method() === 'PUT') {
+      server = route.request().postDataJSON().dsl;
+      revision++;
+    }
+    await respond(route, server, revision);
+  });
+  async function selectOperation() {
+    await page.goto('/reports/42/edit');
+    await button(page, 'Схема').click();
+    await button(page, 'Выбрать selection').click();
+  }
+  await selectOperation();
+  await button(page, 'Добавить поле').click();
+  await expect(field(page, 'Поле 2')).toBeFocused();
+  const suggestions = await field(page, 'Поле 2').evaluate((input: HTMLInputElement) =>
+    Array.from(input.list!.options, (option) => option.value),
+  );
+  expect(suggestions).toEqual(['id', 'paid']);
+  await field(page, 'Поле 1').fill('id');
+  await field(page, 'Поле 2').fill(suggestions[1]!);
+  await button(page, 'Переместить поле 2 вверх').press('Enter');
+  await expect(field(page, 'Поле 1')).toHaveValue('paid');
+  await expect(button(page, 'Переместить поле 1 вверх')).toBeFocused();
+  await button(page, 'Добавить поле').press('Enter');
+  await button(page, 'Удалить поле 3').press('Enter');
+  await expect(button(page, 'Удалить поле 2')).toBeFocused();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(server.nodes[2]).toEqual({
+    ...operation,
+    properties: { table: 'raw', fields: ['paid', 'id'] },
+  });
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Поле 1')).toHaveValue('paid');
+  await expect(field(page, 'Поле 2')).toHaveValue('id');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+});

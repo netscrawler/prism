@@ -402,5 +402,5 @@ export function useOptionColumns(
         )
       : undefined;
   useExpiry(schemas?.expires ?? Infinity);
-  return schemas?.columns;
+  return (id: string, table: string) => schemas?.columns.get(id)?.get(table);
 }

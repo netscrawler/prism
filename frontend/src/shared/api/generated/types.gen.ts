@@ -557,7 +557,7 @@ export type PreviewArtifact = {
     tables: Array<{
         name: string;
         /**
-         * Узел прямого входа для входной таблицы при расчёте на выборках
+         * ID производителя входной таблицы при любой пробе. У выходных таблиц отсутствует.
          */
         input_node_id?: string;
         columns: Array<{

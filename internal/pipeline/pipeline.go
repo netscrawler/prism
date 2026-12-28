@@ -171,7 +171,7 @@ type Runner struct {
 	slots     chan struct{}
 }
 
-// New связывает компоненты источников с коллекторами и регистрирует SQL.
+// New связывает компоненты источников с коллекторами и регистрирует обработчики графа.
 func New(
 	config Config,
 	fetchers map[string]collector.SourceFetcher,
@@ -198,9 +198,12 @@ func New(
 	}
 
 	executors := map[string]executor{
-		"xf.sql":    executeSQL,
-		"xf.lua":    executeLua,
-		"qa.assert": executeAssert,
+		"xf.sql":     executeSQL,
+		"xf.project": executeFields,
+		"xf.dropcol": executeFields,
+		"xf.reorder": executeFields,
+		"xf.lua":     executeLua,
+		"qa.assert":  executeAssert,
 	}
 	for _, def := range component.All() {
 		if def.Kind == component.Source {

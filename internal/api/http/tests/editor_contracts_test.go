@@ -248,6 +248,21 @@ func TestEditorComponents(t *testing.T) {
 		require.True(t, ok)
 		require.JSONEq(t, rules[def.Outputs], string(entry.Outputs), entry.Name)
 
+		if slices.Contains(
+			[]string{"xf.project", "xf.dropcol", "xf.reorder"},
+			entry.Name,
+		) {
+			require.JSONEq(
+				t,
+				`{"min":1,"max":1,"ordered":false}`,
+				string(entry.Inputs),
+			)
+
+			properties, err := json.Marshal(def.Schema())
+			require.NoError(t, err)
+			require.JSONEq(t, string(properties), string(entry.Properties))
+		}
+
 		if entry.Name == "xf.lua" {
 			require.JSONEq(t, rules[-1], string(entry.Outputs))
 		}
@@ -271,6 +286,9 @@ func TestEditorComponents(t *testing.T) {
 		"src.postgres",
 		"src.prometheus",
 		"src.zabbix",
+		"xf.project",
+		"xf.dropcol",
+		"xf.reorder",
 		"xf.lua",
 		"xf.sql",
 		"qa.assert",

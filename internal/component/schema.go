@@ -159,6 +159,19 @@ func validateHTTP(properties []byte, _ []string) []layout.FieldError {
 	return issues
 }
 
+func fieldListSchema() map[string]any {
+	fields := array(nonEmptyString())
+
+	fields["minItems"] = 1
+	fields["uniqueItems"] = true
+
+	return object(
+		map[string]any{"table": nonEmptyString(), "fields": fields},
+		"table",
+		"fields",
+	)
+}
+
 func sqlSchema() map[string]any {
 	return object(map[string]any{sql: nonEmptyString()}, sql)
 }

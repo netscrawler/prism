@@ -127,3 +127,70 @@ it('защищает ссылки options_from с неизвестным пол�
     ).toContain('Параметр № 1');
   }
 });
+
+it.each(['xf.project', 'xf.dropcol', 'xf.reorder'])(
+  '@D11.01.1 № 037 · %s сохраняет порядок имён и предлагает поля только выбранной таблицы прямого входа',
+  (name) => {
+    const component = {
+      ...sql,
+      name,
+      properties_schema: {
+        type: 'object',
+        properties: {
+          table: { type: 'string' },
+          fields: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    } as EditorComponent;
+    const catalog = [lua, sql, component];
+    function form(table: string, input: string) {
+      const draft = {
+        schema_version: 2,
+        nodes: [
+          {
+            id: 'a',
+            component: 'xf.lua',
+            properties: {
+              outputs: [
+                { name: 'orders', columns: [{ name: 'amount' }] },
+                { name: 'archive', columns: [{ name: 'year' }] },
+              ],
+            },
+          },
+          { id: 'b', component: 'xf.sql', inputs: ['a'] },
+          {
+            id: 'c',
+            component: name,
+            inputs: [input],
+            output: 'result',
+            properties: { table, fields: ['paid', 'id'] },
+          },
+        ],
+      };
+      const { nodes } = graph(JSON.stringify(draft), catalog);
+      return renderToStaticMarkup(
+        <NodeForm
+          node={nodes[2]!}
+          nodes={nodes}
+          report={draft}
+          component={component}
+          dictionaries={{} as EditorDictionaries}
+          readOnly={false}
+          onChange={vi.fn()}
+        />,
+      );
+    }
+    const orders = form('orders', 'a');
+    expect(orders).toContain('Входная таблица');
+    expect(orders).toContain('<option value="amount"');
+    expect(orders).not.toContain('value="year"');
+    const archive = form('archive', 'a');
+    expect(archive).toContain('<option value="year"');
+    expect(archive).not.toContain('value="amount"');
+    const manual = form('archive', 'b');
+    expect(manual).not.toContain('value="year"');
+    expect(manual).toContain('<option value="b"');
+    expect(manual).toMatch(/value="archive".*value="paid".*value="id"/);
+    expect(manual).toContain('value="result"');
+  },
+);

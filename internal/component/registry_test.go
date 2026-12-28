@@ -16,7 +16,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 12)
+	require.Len(t, definitions, 15)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -177,4 +177,37 @@ func TestGrafanaRejectsUnknownMode(t *testing.T) {
 	require.ErrorContains(t, err, "active")
 	require.ErrorContains(t, err, "rules")
 	require.ErrorContains(t, err, "history")
+}
+
+func TestFieldLists(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"xf.project", "xf.dropcol", "xf.reorder"} {
+		def, ok := component.Lookup(name)
+		require.True(t, ok, name)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		require.NoError(
+			t,
+			schema.Validate(
+				map[string]any{
+					"table":  "orders",
+					"fields": []any{"paid", "id"},
+				},
+			),
+		)
+
+		for _, fields := range [][]any{{}, {""}, {"id", "id"}, {1}} {
+			require.Error(
+				t,
+				schema.Validate(
+					map[string]any{"table": "orders", "fields": fields},
+				),
+			)
+		}
+	}
 }

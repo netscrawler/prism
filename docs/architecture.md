@@ -289,7 +289,7 @@ flowchart TB
 
 [Правки графа](../frontend/src/pages/report-editor/model/graph.ts) и [макета](../frontend/src/pages/report-editor/model/layout/) применяются к общему тексту по смещениям `jsonc-parser`. Так при перемещении узла сохраняются неизвестные поля и числовые литералы, которые нельзя точно представить как JavaScript `number`. Координаты хранятся в `x-ui.graph`. Порядок вычисления определяют связи `inputs`. Изменения можно отменить и вернуть. При расхождении серверной основы и локальных правок [`Transfer`](../frontend/src/app/Transfer.tsx) помогает перенести изменения.
 
-[`useGraphContracts`](../frontend/src/pages/report-editor/model/useGraphContracts.ts) читает `/components`, `/schema/report` и `/dictionaries`. На сервере [`internal/component`](../internal/component/) описывает 12 типов узлов, их входы, выходы, подключение и схему свойств. [`internal/dsl`](../internal/dsl/) строит общую JSON Schema и проверяет документ. [`internal/lualang`](../internal/lualang/) анализирует и форматирует Lua. Проба Lua и подсказки PostgreSQL имеют отдельные маршруты `/editor/lua/trial` и `/editor/postgres/completions`.
+[`useGraphContracts`](../frontend/src/pages/report-editor/model/useGraphContracts.ts) читает `/components`, `/schema/report` и `/dictionaries`. На сервере [`internal/component`](../internal/component/) описывает типы узлов, их входы, выходы, подключение и схему свойств. [`internal/dsl`](../internal/dsl/) строит общую JSON Schema и проверяет документ. [`internal/lualang`](../internal/lualang/) анализирует и форматирует Lua. Проба Lua и подсказки PostgreSQL имеют отдельные маршруты `/editor/lua/trial` и `/editor/postgres/completions`.
 
 ### Как проходит сохранение
 
@@ -508,7 +508,7 @@ flowchart TB
 flowchart TB
     snap["pipeline.Snapshot"] --> plan["План по выбранным выходам"]
     plan --> src["src.* · параллельный сбор"]
-    src --> process["По зависимостям · xf.sql, xf.lua, qa.assert"]
+    src --> process["По зависимостям · преобразования и проверки"]
     process -->|"Готово"| final["Итоговые таблицы · FinalTables"]
     process -->|"Ошибка"| fail["Остановить запуск"]
     final --> cel{"Условие CEL"}
@@ -550,7 +550,8 @@ flowchart TB
 
 | Механизм | Что видит и как меняет данные |
 | --- | --- |
-| `xf.sql` · [`processor/duck`](../internal/processor/duck/) | На запуск открывается одна DuckDB в памяти с одним соединением. Таблицы источников и Lua регистрируются по мере надобности. На время запроса создаются представления с именами входов. Результат материализуется в таблицу узла. Следующий SQL использует сохранённые типы DuckDB. Внешний доступ DuckDB выключен. |
+| `xf.project`, `xf.dropcol`, `xf.reorder` · [операции над полями](../internal/pipeline/fields.go) | По списку имён исполнитель выбирает, удаляет или переставляет поля одной входной таблицы. Он копирует столбцы и значения в новую таблицу, сохраняя типы, NULL и порядок строк. Вход остаётся доступен другим веткам. |
+| `xf.sql` · [`processor/duck`](../internal/processor/duck/) | На запуск открывается одна DuckDB в памяти с одним соединением. Таблицы источников, операций над полями и Lua регистрируются по мере надобности. На время запроса создаются представления с именами входов. Результат материализуется в таблицу узла. Следующий SQL использует сохранённые типы DuckDB. Внешний доступ DuckDB выключен. |
 | `xf.lua` · [`processor/lua`](../internal/processor/lua/) | [Исполнитель Lua](../internal/pipeline/lua.go) берёт встроенный `script` либо закреплённый текст `script_name`. Отдельная виртуальная машина с ограниченными библиотеками получает `inputs` с колонками, строками и записями и доступные только для чтения `params`. Результат — именованные таблицы. Объявленные имена и схемы выходов сверяются с полученными. |
 | `qa.assert` · [`executeAssert`](../internal/pipeline/assert.go) | SQL должен вернуть ровно одну строку с логическим `ok`. При `false` режим `on_fail=warn` даёт предупреждение и продолжает граф. Иначе проверка прерывает запуск с `assertion_failed`. Новая таблица для потребителей не создаётся. |
 | `evaluation` · [`internal/evaluator`](../internal/evaluator/) | Общее выражение CEL читает `report` и `params`. `false` пропускает вывод, ошибка вычисления даёт `evaluation_failed`. В тестовом запуске условие отправки отключено, проверки данных продолжают работать. |

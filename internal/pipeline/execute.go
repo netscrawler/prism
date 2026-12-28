@@ -78,7 +78,7 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 	producers := make(map[string]int)
 
 	node.result.Inputs = make(map[string]*table.Table)
-	if r.sampleInputs != nil {
+	if r.preview {
 		node.result.inputNodes = make(map[string]string)
 	}
 

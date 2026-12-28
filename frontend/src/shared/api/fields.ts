@@ -53,6 +53,7 @@ const labels: Record<string, string> = {
   sheet: 'Лист',
   root: 'Корневой элемент',
   columns: 'Столбцы',
+  fields: 'Поля',
   kind: 'Вид графика',
   table: 'Таблица',
   series: 'Ряды',

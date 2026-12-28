@@ -165,6 +165,10 @@ func (g *graph) declaredOutputs(
 		return nil
 	}
 
+	if props.Outputs == nil {
+		return nil
+	}
+
 	outputs := make([]tableOutput, 0, len(props.Outputs))
 	outputPath := properties.AppendToken("outputs")
 	seen := make(map[string]bool, len(props.Outputs))
@@ -323,6 +327,32 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		); issue != nil {
 			issue.Path = string(path) + issue.Path
 			g.issues = append(g.issues, *issue)
+		}
+	}
+
+	switch node.Component {
+	case "xf.project", "xf.dropcol", "xf.reorder":
+		input := g.inputs[index][0]
+		if g.definitions[input].Outputs < 0 && g.outputs[input] == nil {
+			// Имена необъявленных выходов Lua известны только при исполнении.
+			return
+		}
+
+		var props struct {
+			Table string `json:"table"`
+		}
+
+		if err := json.Unmarshal(
+			node.Properties,
+			&props,
+		); err != nil ||
+			!slices.Contains(g.tables[index], props.Table) {
+			g.issues = addIssue(
+				g.issues,
+				path.AppendToken(propertiesKey).AppendToken("table"),
+				"unknown_table",
+				"У входного узла нет такой таблицы.",
+			)
 		}
 	}
 

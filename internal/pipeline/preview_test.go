@@ -119,6 +119,8 @@ func TestPreviewSQLUsesOnlyTargetAndAncestors(t *testing.T) {
 
 	input, output := got.Tables[0], got.Tables[1]
 	require.Equal(t, "input", input.Name)
+	require.Equal(t, "ancestor", input.InputNodeID)
+	require.Empty(t, output.InputNodeID)
 	require.Equal(t, "output", output.Name)
 	require.Equal(t, 130, input.RowCount)
 	require.Equal(t, 130, output.RowCount)

@@ -63,20 +63,64 @@ it('@D09 №051 схема привязана к производителю и �
   const ambiguous = context({ nodes }, conflict, graph[2]!, read('sql'));
   expect(ambiguous.tables).toEqual([]);
   expect(ambiguous.fields).toEqual([]);
-  expect(read('sql')('a', 'b')).toBeUndefined();
-  expect(read('lua')('sql', 'sql')).toEqual(empty.columns);
-  expect(read('lua', 'yesterday')('sql', 'sql')).toBeUndefined();
-  expect(read('lua', 'today', 40)('sql', 'sql')).toBeUndefined();
-  expect(read('sql', 'today', 40)('b', 'b')).toBeDefined();
+  expect(read('sql').get('a')?.get('b')).toBeUndefined();
+  expect(read('lua').get('sql')?.get('sql')).toEqual(empty.columns);
+  expect(read('lua', 'yesterday').get('sql')?.get('sql')).toBeUndefined();
+  expect(read('lua', 'today', 40).get('sql')?.get('sql')).toBeUndefined();
+  expect(read('sql', 'today', 40).get('b')?.get('b')).toBeDefined();
   sql.properties.sql = 'select * from b';
-  expect(read('sql')('a', 'a')).toBeDefined();
-  expect(read('lua')('sql', 'sql')).toBeUndefined();
+  expect(read('sql').get('a')?.get('a')).toBeDefined();
+  expect(read('lua').get('sql')?.get('sql')).toBeUndefined();
   sql.properties.sql = 'select * from a';
   const late = branch('a');
   nodes[0] = { ...a, properties: { query: 'changed' } };
   schemas.save(late, 'today', requested, 100, [{ ...empty, name: 'a' }]);
-  expect(read('sql')('a', 'a')).toBeUndefined();
-  expect(read('lua')('sql', 'sql')).toBeUndefined();
+  expect(read('sql').get('a')?.get('a')).toBeUndefined();
+  expect(read('lua').get('sql')?.get('sql')).toBeUndefined();
   schemas.clear();
-  expect(read('sql')('b', 'b')).toBeUndefined();
+  expect(read('sql').get('b')?.get('b')).toBeUndefined();
+});
+
+it('@D11.01.1 № 037 · предлагает динамический выход Lua до смены связи или истечения пробы', () => {
+  const lua = { id: 'lua', component: 'xf.lua', inputs: ['a'] };
+  const consumer = { id: 'c', component: 'xf.project', inputs: ['lua'] };
+  const nodes = [lua, consumer];
+  const schemas = previewSchemas();
+  const branch = (node: string) => branchSources(nodes, node, [], []);
+  const requested = new Map();
+  schemas.save(branch('lua'), 'today', requested, 10, [
+    {
+      name: 'raw',
+      input_node_id: 'a',
+      columns: [{ name: 'hidden', type: 'string' }],
+      rows: [],
+      row_count: 0,
+    },
+    { name: 'dynamic', columns: [{ name: 'amount', type: 'number' }], rows: [], row_count: 0 },
+  ]);
+  function suggestions(now: number) {
+    const graph = nodes.map((n) => ({
+      ...n,
+      tables: [],
+      title: n.id,
+      kind: 'transform',
+      x: 0,
+      y: 0,
+      collapsed: false,
+    })) as GraphNode[];
+    return context(
+      { nodes },
+      graph,
+      graph[1]!,
+      schemas.inputs(branch('c'), 'today', requested, now).columns,
+    );
+  }
+  expect(suggestions(1).tables).toEqual(['dynamic']);
+  expect(suggestions(1).fieldsByTable.get('dynamic')).toEqual(['amount']);
+  expect(suggestions(10).tables).toEqual([]);
+  consumer.inputs = ['other'];
+  expect(suggestions(1).tables).toEqual([]);
+  consumer.inputs = ['lua'];
+  lua.inputs = ['b'];
+  expect(suggestions(1).tables).toEqual([]);
 });

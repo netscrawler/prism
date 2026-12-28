@@ -137,6 +137,21 @@ var definitions = map[string]Def{
 		Outputs:     1,
 		Validate:    validateZabbix,
 	},
+	"xf.project": fieldList(
+		"xf.project",
+		"Выбор полей",
+		"Оставляет выбранные поля в указанном порядке.",
+	),
+	"xf.dropcol": fieldList(
+		"xf.dropcol",
+		"Удаление полей",
+		"Удаляет выбранные поля, сохраняя порядок остальных.",
+	),
+	"xf.reorder": fieldList(
+		"xf.reorder",
+		"Порядок полей",
+		"Ставит выбранные поля первыми в указанном порядке.",
+	),
 	"xf.sql": {
 		Name:        "xf.sql",
 		Kind:        Transform,
@@ -193,6 +208,13 @@ func All() []Def {
 	}
 
 	return result
+}
+
+func fieldList(name, title, description string) Def {
+	return Def{
+		Name: name, Kind: Transform, Title: title, Description: description,
+		Schema: fieldListSchema, Inputs: InputRule{Min: 1, Max: 1}, Outputs: 1,
+	}
 }
 
 func source(

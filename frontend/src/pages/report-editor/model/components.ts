@@ -20,7 +20,10 @@ export type ReportValues = {
   parameters?: { name?: string; type?: string; options_from?: unknown }[];
 };
 
+export const fieldLists = new Set(['xf.project', 'xf.dropcol', 'xf.reorder']);
+
 const supported = new Set([
+  ...fieldLists,
   'src.appmetrica',
   'src.jira',
   'src.metabase',
@@ -133,7 +136,7 @@ export function context(
   report: ReportValues,
   nodes: GraphNode[],
   node: GraphNode,
-  columns?: (id: string, table: string) => PreviewArtifact['tables'][number]['columns'] | undefined,
+  columns?: ReadonlyMap<string, ReadonlyMap<string, PreviewArtifact['tables'][number]['columns']>>,
 ) {
   const fields: string[] = [];
   const tables: string[] = [];
@@ -145,7 +148,11 @@ export function context(
     const index = nodes.findIndex((n) => n.id === id);
     const source = nodes[index];
     if (!source || source.outputConflict) continue;
-    for (const name of source.tables) owners.set(name, owners.has(name) ? -1 : index);
+    const names =
+      fieldLists.has(node.component) && source.component === 'xf.lua' && !source.tables.length
+        ? (columns?.get(id)?.keys() ?? [])
+        : source.tables;
+    for (const name of names) owners.set(name, owners.has(name) ? -1 : index);
   }
   for (const [name, index] of owners) {
     if (index < 0) continue;
@@ -155,7 +162,8 @@ export function context(
       source.component === 'xf.lua' ? report.nodes?.[index]?.properties?.outputs : undefined
     ) as { name?: string; columns?: { name?: string; type?: string }[] }[] | undefined;
     const known =
-      columns?.(source.id, name) ?? outputs?.find((output) => output.name === name)?.columns;
+      columns?.get(source.id)?.get(name) ??
+      outputs?.find((output) => output.name === name)?.columns;
     if (!known) continue;
     const names: string[] = [];
     const types = new Map<string, string>();
