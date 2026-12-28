@@ -460,6 +460,13 @@ func stringTransformSchema(name string) map[string]any {
 
 		return object(props, tableKey, columnKey, "needle")
 
+	case "xf.text.base64":
+		props["mode"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    []string{"encode", "decode"},
+			schemaDefault: "encode",
+		}
+
 	case "xf.text.similarity":
 		delete(props, columnKey)
 

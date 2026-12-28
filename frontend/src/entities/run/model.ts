@@ -128,6 +128,12 @@ export function nodeOutcome(node: RunJournalNode) {
       return 'Условие не выполнено. Выполнение остановлено.';
   }
   if (node.state === 'failed') {
+    if (node.component === 'xf.text.base64') {
+      if (node.code === 'invalid_base64')
+        return 'Неверный Base64. Проверьте алфавит, знаки «=» в конце и отсутствие пробелов и переносов.';
+      if (node.code === 'invalid_utf8')
+        return 'После декодирования получен неверный UTF-8. Выберите поле с закодированным текстом UTF-8.';
+    }
     if (node.component === 'xf.join.cross' && node.code === 'cross_join_limit') {
       const limit =
         /^Число пар \([1-9]\d{0,18} × [1-9]\d{0,18}\) превышает 100 000 строк\. Сократите входные таблицы\.$/;
@@ -138,6 +144,7 @@ export function nodeOutcome(node: RunJournalNode) {
     if (
       [
         'xf.text.similarity',
+        'xf.text.base64',
         'xf.url.parse',
         'xf.hash',
         'xf.text.match',
@@ -155,6 +162,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.text.base64')
+            return 'Не удалось преобразовать Base64. Проверьте, что поле текстовое и режим выбран верно.';
           if (node.component === 'xf.text.similarity')
             return 'Не удалось сравнить строки. Проверьте, что оба поля текстовые и каждое значение содержит не более 1024 символов.';
           if (node.component === 'xf.url.parse')

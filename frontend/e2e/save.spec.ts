@@ -2529,3 +2529,70 @@ test('@D11.15.2 № 037 сходство строк, проба и повтор�
   await expect(algorithm).toHaveValue('jaccard');
   await expect(result).toHaveValue('');
 });
+
+test('@D11.15.3 № 037 Base64, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'decode_body',
+    component: 'xf.text.base64',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'body', output_column: 'original' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select 'я' as body, '0Y8=' as encoded",
+  );
+  const column = page.getByRole('combobox', { name: 'Поле', exact: true });
+  const mode = page.getByRole('combobox', { name: 'Режим', exact: true });
+  await expect(mode).toHaveValue('encode');
+  await expect(mode).toHaveAccessibleDescription(/UTF-8.*0Y8=/);
+  await column.fill('encoded');
+  await column.press('Tab');
+  await expect(mode).toBeFocused();
+  const fields = [{ path: '/nodes/1/properties/mode', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Режим' }).press('Enter');
+  await expect(mode).toBeFocused();
+  await expect(mode).toHaveAttribute('aria-invalid', 'true');
+  await mode.selectOption('decode');
+  await expect(mode).toHaveAccessibleDescription(/Base64.*UTF-8.*остановится/);
+  await mode.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.clear();
+  await expect(result).toHaveAttribute('placeholder', 'encoded_decode');
+  const expected = {
+    ...operation,
+    properties: { table: 'raw', column: 'encoded', mode: 'decode' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'body', type: 'string' },
+          { name: 'encoded', type: 'string' },
+          { name: 'encoded_decode', type: 'string' },
+        ],
+        rows: [['я', '0Y8=', 'я']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('columnheader', { name: /encoded_decode/ })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(mode).toHaveValue('decode');
+  await expect(column).toHaveValue('encoded');
+  await expect(result).toHaveValue('');
+});

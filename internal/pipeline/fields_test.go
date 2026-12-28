@@ -188,6 +188,14 @@ func TestFieldListFailures(t *testing.T) {
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id"}`, "duplicate_field"},
 		{&table.Table{Columns: input.Columns}, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "a"}, {Name: "b"}, {Name: "A_B_LEVENSHTEIN_SCORE"}}}, "xf.text.similarity", `{"table":"orders","left_column":"a","right_column":"b"}`, "duplicate_field"},
+		{input, "xf.text.base64", `{"table":"Orders","column":"id"}`, "table_not_found"},
+		{input, "xf.text.base64", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{input, "xf.text.base64", `{"table":"orders","column":"id","mode":"decode"}`, "invalid_base64"},
+		{&table.Table{Columns: input.Columns, Rows: [][]any{{"0Y8="}, {"/w=="}}}, "xf.text.base64", `{"table":"orders","column":"id","mode":"decode"}`, "invalid_utf8"},
+		{&table.Table{Columns: []table.Column{{Name: "id", Type: table.Integer}}}, "xf.text.base64", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID"}}}, "xf.text.base64", `{"table":"orders","column":"id"}`, "duplicate_field"},
+		{&table.Table{Columns: input.Columns}, "xf.text.base64", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "body"}, {Name: "BODY_ENCODE"}}}, "xf.text.base64", `{"table":"orders","column":"body"}`, "duplicate_field"},
 		{input, "xf.url.parse", `{"table":"Orders","column":"id"}`, "table_not_found"},
 		{input, "xf.url.parse", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{input, "xf.url.parse", `{"table":"orders","column":"id","kind":"sensitive"}`, "string_failed"},
@@ -569,6 +577,14 @@ func TestStringSample(t *testing.T) {
 	require.True(t, preview.Sampled)
 	require.Empty(t, preview.HTML)
 	require.Equal(t, [][]any{{"я🌐", int64(0)}}, preview.Tables[1].Rows)
+
+	snap.DSL.Nodes[1].Component = "xf.text.base64"
+	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
+	preview, err = r.Preview(t.Context(), snap, "fields")
+	require.NoError(t, err)
+	require.True(t, preview.Sampled)
+	require.Empty(t, preview.HTML)
+	require.Equal(t, [][]any{{"я🌐", "0Y/wn4yQ"}}, preview.Tables[1].Rows)
 
 	snap.DSL.Nodes[1].Component = "xf.url.parse"
 	snap.DSL.Nodes[1].Properties = []byte(`{"table":"orders","column":"tag"}`)
@@ -1181,5 +1197,87 @@ func TestTextSimilarity(t *testing.T) {
 
 			snap.DSL.Nodes[0] = sqlNode("src", "names", source+" WHERE FALSE")
 		}
+	}
+}
+
+// № 037 @D11.15.3.
+func TestTextBase64(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot(
+		"xf.text.base64",
+		`{"table":"messages","column":"body"}`,
+	)
+
+	snap.DSL.Nodes[2] = dsl.Node{
+		ID:        "decoded",
+		Component: "xf.text.base64",
+		Inputs:    []string{"fields"},
+		Properties: []byte(
+			`{"table":"result","column":"body_encode","mode":"decode","output_column":"original"}`,
+		),
+	}
+	snap.DSL.Nodes = append(
+		snap.DSL.Nodes[:3],
+		sqlNode(
+			"next",
+			"",
+			"SELECT typeof(first(body_encode)), typeof(first(original)) FROM decoded",
+			"decoded",
+		),
+		sink("next"),
+	)
+
+	for _, filter := range []string{"", " WHERE FALSE"} {
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"messages",
+			`SELECT * FROM (VALUES (1,'я'),(2,'я🌐'),(3,''),(4,NULL)) t(id,body)`+filter,
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "decoded")
+		require.NoError(t, err)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err)
+
+		out := run.Nodes["decoded"].Tables["decoded"]
+		require.Equal(
+			t,
+			[]table.Column{
+				{Name: "id", Type: table.Integer},
+				{Name: "body", Type: table.String},
+				{Name: "body_encode", Type: table.String},
+				{Name: "original", Type: table.String},
+			},
+			out.Columns,
+		)
+		require.Equal(
+			t,
+			[]any{"VARCHAR", "VARCHAR"},
+			run.FinalTables["next"].Rows[0],
+		)
+		require.Equal(t, out.Columns, preview.Tables[1].Columns)
+		require.Equal(t, out.Rows, preview.Tables[1].Rows)
+
+		if filter != "" {
+			require.Empty(t, out.Rows)
+
+			continue
+		}
+
+		require.Equal(
+			t,
+			[][]any{
+				{int64(1), "я", "0Y8=", "я"},
+				{int64(2), "я🌐", "0Y/wn4yQ", "я🌐"},
+				{int64(3), "", "", ""},
+				{int64(4), nil, nil, nil},
+			},
+			out.Rows,
+		)
 	}
 }

@@ -915,3 +915,17 @@ it('@D11.15.2 № 037 · два текстовых поля и имя резул
   expect(manual).not.toContain('<option value="amount"');
   expect(manual).toContain('unknown · недоступно');
 });
+
+it('@D11.15.3 № 037 · Base64 добавляет текстовое поле с именем по режиму', () => {
+  const values = { table: 'orders', column: 'body' };
+  const form = renderColumn('xf.text.base64', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('value="encode" selected=""');
+  expect(form).toContain('body_encode');
+  expect(form).not.toContain('заменит');
+  const decode = renderColumn('xf.text.base64', { ...values, table: 'other', mode: 'decode' });
+  expect(decode).not.toContain('<option value="amount"');
+  expect(decode).toContain('value="decode" selected=""');
+  expect(decode).toContain('body_decode');
+  expect(decode).toContain('UTF-8');
+});

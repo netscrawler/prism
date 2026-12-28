@@ -263,6 +263,10 @@ const properties: Record<string, object> = {
     },
     output_column: fieldList.table,
   },
+  'xf.text.base64': {
+    ...textField,
+    mode: { type: 'string', enum: ['encode', 'decode'], default: 'encode' },
+  },
   'xf.url.parse': {
     ...textField,
     kind: { enum: ['scheme', 'host', 'port', 'path', 'query', 'fragment'], default: 'host' },
@@ -590,6 +594,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.regex.match',
                       'xf.regex.extract',
                       'xf.text.similarity',
+                      'xf.text.base64',
                       'xf.url.parse',
                       'xf.hash',
                       'xf.format',

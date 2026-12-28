@@ -265,6 +265,8 @@ export function fieldLabel(
   if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
   if (path.endsWith('/properties/kind') && nodes?.[i]?.component === 'xf.url.parse')
     return object + ' · Часть URL';
+  if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.text.base64')
+    return object + ' · Режим';
   if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.case')
     return object + ' · Регистр';
   if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.text.match')

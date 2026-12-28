@@ -361,7 +361,9 @@ function StringOperation(props: ListProps & { component: string }) {
   const match = component === 'xf.text.match';
   const url = component === 'xf.url.parse';
   const similarity = component === 'xf.text.similarity';
+  const base64 = component === 'xf.text.base64';
   let suffix: string | undefined;
+  if (base64) suffix = String(properties.mode ?? 'encode');
   if (hash) suffix = 'hash';
   if (match) suffix = String(properties.mode ?? 'contains');
   if (url) suffix = String(properties.kind ?? 'host');
@@ -423,7 +425,7 @@ function StringOperation(props: ListProps & { component: string }) {
         <select
           name={'/properties/' + key}
           value={current}
-          aria-describedby={hash || url || similarity ? hint : undefined}
+          aria-describedby={hash || url || similarity || base64 ? hint : undefined}
           onChange={(e) => onChange(key, e.target.value)}
         >
           {!Object.hasOwn(options, current) && (
@@ -554,6 +556,19 @@ function StringOperation(props: ListProps & { component: string }) {
           )}
         </>
       )}
+      {base64 && (
+        <>
+          {choice('mode', 'Режим', {
+            encode: 'Кодировать в Base64',
+            decode: 'Декодировать из Base64',
+          })}
+          <p className={styles.help} id={hint}>
+            {properties.mode === 'decode'
+              ? 'Нужен стандартный Base64 без пробелов и переносов, со знаками «=» при необходимости. При ошибке Base64 или UTF-8 узел остановится.'
+              : 'Текст UTF-8 преобразуется в стандартный Base64. Например, «я» станет «0Y8=».'}
+          </p>
+        </>
+      )}
       {url && (
         <>
           {choice('kind', 'Часть URL', {
@@ -642,9 +657,9 @@ function StringOperation(props: ListProps & { component: string }) {
       <p className={styles.help} id={outputHint}>
         {similarity ? (
           'Справа добавится число. По умолчанию имя состоит из имён полей, алгоритма и слова score через подчёркивания. NULL останется NULL.'
-        ) : match || url ? (
+        ) : match || url || base64 ? (
           <>
-            Справа добавится {url ? 'текстовое' : 'логическое'} поле. По умолчанию к имени поля
+            Справа добавится {match ? 'логическое' : 'текстовое'} поле. По умолчанию к имени поля
             добавится _{suffix}. NULL останется NULL.
           </>
         ) : hash ? (

@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 73)
+	require.Len(t, definitions, 74)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1050,6 +1050,34 @@ func TestStringTransforms(t *testing.T) {
 
 		props["extra"] = true
 		require.Error(t, schema.Validate(props))
+	}
+}
+
+// № 037 @D11.15.3.
+func TestTextBase64(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.text.base64")
+	require.True(t, ok)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	properties, ok := def.Schema()["properties"].(map[string]any)
+	require.True(t, ok)
+
+	mode, ok := properties["mode"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "encode", mode["default"])
+
+	schema := compileSchema(t, def)
+	props := map[string]any{"table": "messages", "column": "body"}
+	require.NoError(t, schema.Validate(props))
+
+	props["output_column"] = "result"
+	for _, value := range []string{"encode", "decode"} {
+		props["mode"] = value
+		require.NoError(t, schema.Validate(props))
 	}
 }
 

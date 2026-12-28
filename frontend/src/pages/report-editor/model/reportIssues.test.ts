@@ -542,3 +542,11 @@ it('@D11.15.2 № 037 · ошибки сравнения ведут к соот�
     ]);
   }
 });
+
+it('@D11.15.3 № 037 · ошибка режима Base64 ведёт к списку режимов', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'body', component: 'xf.text.base64' }] });
+  const path = '/dsl/nodes/0/properties/mode';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел body · Режим' },
+  ]);
+});

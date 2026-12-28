@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -36,7 +37,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 
 	case componentSplit,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
-		componentURLParse, componentHash, componentConcat,
+		componentBase64, componentURLParse, componentHash, componentConcat,
 		componentTrim,
 		componentCase,
 		componentLength,
@@ -287,7 +288,7 @@ func executeColumns(
 	}
 
 	if err != nil {
-		return fail(code, message)
+		return fail(columnExecutionError(err, code, message))
 	}
 
 	if err := restoreColumns(
@@ -302,6 +303,17 @@ func executeColumns(
 	}
 
 	return singleOutput(node.EffectiveOutput(), output), nil
+}
+
+func columnExecutionError(err error, code, message string) (string, string) {
+	switch {
+	case errors.Is(err, duck.ErrInvalidBase64):
+		return "invalid_base64", "Проверьте алфавит и дополнение Base64. Удалите пробелы и переносы строк."
+	case errors.Is(err, duck.ErrInvalidUTF8):
+		return "invalid_utf8", "После декодирования получен неверный UTF-8. Выберите поле с закодированным текстом."
+	default:
+		return code, message
+	}
 }
 
 func addColumnError(component string) (string, string) {

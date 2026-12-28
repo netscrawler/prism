@@ -388,6 +388,11 @@ var definitions = map[string]Def{
 		"Поиск текста",
 		"Проверить, содержит ли поле текст, начинается или заканчивается им. Результат добавляется справа в логическое поле.",
 	),
+	"xf.text.base64": stringTransform(
+		"xf.text.base64",
+		"Base64",
+		"Кодирует текст UTF-8 в Base64 или декодирует его и добавляет результат справа.",
+	),
 	"xf.text.similarity": stringTransform(
 		"xf.text.similarity",
 		"Сходство строк",

@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"database/sql/driver"
+	"encoding/base64"
 	"errors"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"prism/internal/component"
 	"prism/internal/export/table"
@@ -48,6 +50,8 @@ func (rule StringRule) AddedColumn() string {
 	}
 
 	switch rule.Operation {
+	case "xf.text.base64":
+		return rule.Column + "_" + cmp.Or(rule.Mode, "encode")
 	case "xf.url.parse":
 		return rule.Column + "_" + cmp.Or(rule.Kind, urlHost)
 	case "xf.text.match":
@@ -66,7 +70,22 @@ func (s *Session) TransformString(
 	rule StringRule,
 ) (*table.Table, error) {
 	field := quoteIdentifier(rule.Column)
-	expr, args := rule.expression(field)
+
+	var (
+		expr string
+		args []driver.NamedValue
+	)
+
+	if rule.Operation == "xf.text.base64" {
+		var err error
+
+		expr, err = s.base64SQL(ctx, source, field, rule.Mode)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		expr, args = rule.expression(field)
+	}
 
 	if expr == "" {
 		return nil, errors.New("duckdb: invalid string transform")
@@ -306,4 +325,60 @@ func (rule StringRule) regexExtract(
 
 func quoteLiteral(text string) string {
 	return "'" + strings.ReplaceAll(text, "'", "''") + "'"
+}
+
+// Проверяем до from_base64, чтобы DuckDB не включила значение в текст ошибки.
+func (s *Session) base64SQL(
+	ctx context.Context,
+	source, field, mode string,
+) (string, error) {
+	relation := "memory.main." + quoteIdentifier(source)
+
+	var typ string
+
+	if err := s.conn.QueryRowContext(ctx, "SELECT typeof(first("+field+")) FROM "+relation+" WHERE false").
+		Scan(&typ); err != nil {
+		return "", err
+	}
+
+	if typ != typeVarchar {
+		return "", errors.New("duckdb: expected a text field")
+	}
+
+	switch mode {
+	case "", "encode":
+		return "base64(encode(" + field + "))", nil
+	case "decode":
+	default:
+		return "", errors.New("duckdb: invalid base64 mode")
+	}
+
+	//nolint:gosec // Имена таблицы и поля экранированы через quoteIdentifier.
+	query := "SELECT " + field + " FROM " + relation + " WHERE " + field + " IS NOT NULL"
+
+	rows, err := s.conn.QueryContext(ctx, query)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+
+	encoding := base64.StdEncoding.Strict()
+	for rows.Next() {
+		var value string
+
+		if err := rows.Scan(&value); err != nil {
+			return "", err
+		}
+
+		decoded, err := encoding.DecodeString(value)
+		if err != nil || strings.ContainsAny(value, "\r\n") {
+			return "", ErrInvalidBase64
+		}
+
+		if !utf8.Valid(decoded) {
+			return "", ErrInvalidUTF8
+		}
+	}
+
+	return "decode(from_base64(" + field + "))", rows.Err()
 }

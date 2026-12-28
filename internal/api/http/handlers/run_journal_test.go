@@ -50,6 +50,7 @@ func TestStringFieldJournal(t *testing.T) {
 	t.Parallel()
 
 	for component, message := range map[string]string{
+		"xf.text.base64":     "Base64 conversion failed",
 		"xf.text.similarity": "Text similarity failed",
 		"xf.url.parse":       "URL parsing failed",
 		"xf.hash":            "Field hashing failed",
@@ -59,7 +60,17 @@ func TestStringFieldJournal(t *testing.T) {
 		"xf.regex.extract":   "Regex extraction failed",
 		"xf.regex.match":     "Regex search failed",
 	} {
-		for _, code := range []string{"duplicate_field", "field_not_found", "table_not_found", "string_failed"} {
+		codes := []string{
+			"duplicate_field",
+			"field_not_found",
+			"table_not_found",
+			"string_failed",
+		}
+		if component == "xf.text.base64" {
+			codes = append(codes, "invalid_base64", "invalid_utf8")
+		}
+
+		for _, code := range codes {
 			entry := store.RunJournalEntry{Nodes: []models.RunNodeTelemetry{
 				{Component: component, Code: code, Message: "private-marker"},
 				{Component: "xf.sql", Code: code, Message: "private-marker"},

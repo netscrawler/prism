@@ -362,6 +362,7 @@ func projectRun(
 	}
 
 	stringErrors := map[string]string{
+		"xf.text.base64":     "Base64 conversion failed",
 		"xf.text.similarity": "Text similarity failed",
 		"xf.url.parse":       "URL parsing failed",
 		"xf.hash":            "Field hashing failed",
@@ -378,6 +379,8 @@ func projectRun(
 		switch {
 		case node.Code == "":
 			node.Message = ""
+		case node.Component == "xf.text.base64" && (node.Code == "invalid_base64" || node.Code == "invalid_utf8"):
+			node.Message = stringErrors[node.Component]
 		case stringErrors[node.Component] != "" && slices.Contains(
 			[]string{
 				"duplicate_field",

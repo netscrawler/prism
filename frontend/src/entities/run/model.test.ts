@@ -10,6 +10,16 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  const base64 = { ...failed, component: 'xf.text.base64' };
+  expect(nodeOutcome({ ...base64, code: 'invalid_base64' })).toBe(
+    'Неверный Base64. Проверьте алфавит, знаки «=» в конце и отсутствие пробелов и переносов.',
+  );
+  expect(nodeOutcome({ ...base64, code: 'invalid_utf8' })).toBe(
+    'После декодирования получен неверный UTF-8. Выберите поле с закодированным текстом UTF-8.',
+  );
+  expect(nodeOutcome({ ...base64, code: 'string_failed' })).toBe(
+    'Не удалось преобразовать Base64. Проверьте, что поле текстовое и режим выбран верно.',
+  );
   const similarity = { ...failed, component: 'xf.text.similarity' };
   expect(nodeOutcome({ ...similarity, code: 'string_failed' })).toBe(
     'Не удалось сравнить строки. Проверьте, что оба поля текстовые и каждое значение содержит не более 1024 символов.',
@@ -33,7 +43,17 @@ test('Причина отказа и действие не зависят от �
   expect(nodeOutcome({ ...regexReplace, code: 'string_failed' })).toBe(
     'Не удалось заменить текст. Проверьте поле, регулярное выражение и подстановки. Предел результата — 1 МиБ на ячейку.',
   );
-  for (const node of [similarity, url, hash, match, replace, regex, extract, regexReplace]) {
+  for (const node of [
+    base64,
+    similarity,
+    url,
+    hash,
+    match,
+    replace,
+    regex,
+    extract,
+    regexReplace,
+  ]) {
     expect(nodeOutcome({ ...node, code: 'duplicate_field' })).toBe(
       'Имена полей совпадают. Проверьте входные поля и задайте уникальное имя результата.',
     );
