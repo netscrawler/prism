@@ -56,10 +56,11 @@ export function branchSources(
   connections: EditorDictionaries['connections'],
 ) {
   const byId = new Map(nodes?.map((node) => [node.id, node]));
-  const source = sourceSample(byId.get(target), catalog, connections);
+  const selected = byId.get(target);
+  const source = sourceSample(selected, catalog, connections);
   const keys = new Map<string, string>();
   if (!source) {
-    const ancestors = new Set(byId.get(target)?.inputs);
+    const ancestors = new Set(selected?.inputs);
     for (const id of ancestors) {
       const node = byId.get(id);
       const sample = sourceSample(node, catalog, connections);
@@ -85,7 +86,14 @@ export function branchSources(
     }
     return { key: JSON.stringify(parts), expires };
   }
-  return { source, keys, target, inputs: byId.get(target)?.inputs ?? [], identity };
+  return {
+    source,
+    keys,
+    target,
+    component: selected?.component,
+    inputs: selected?.inputs ?? [],
+    identity,
+  };
 }
 
 type Requests = ReadonlyMap<string, { id?: string; expires?: number }>;

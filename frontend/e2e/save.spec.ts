@@ -1753,3 +1753,61 @@ for (const component of ['xf.aggwin', 'xf.cumulative']) {
     },
   );
 }
+
+test('@D11.10.3 № 037 · приближённый квантиль в пробе и после сохранения', async ({ page }) => {
+  const operation = {
+    id: 'estimate',
+    component: 'xf.approx.quantile',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id', quantile: 0.5, output_column: 'estimate' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const level = field(page, 'Уровень квантиля');
+  await level.fill('95');
+  expect(await level.evaluate((e: HTMLInputElement) => e.validity.rangeOverflow)).toBe(true);
+  await level.clear();
+  await level.pressSequentially('0.105');
+  await expect(level).toHaveValue('0.105');
+  await field(page, 'Поле').fill('amount');
+  await button(page, 'Добавить ключ').press('Enter');
+  await expect(field(page, 'Ключ 1')).toBeFocused();
+  await field(page, 'Ключ 1').fill('id');
+  const properties = {
+    ...operation.properties,
+    column: 'amount',
+    quantile: 0.105,
+    group_by: ['id'],
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'estimate', type: 'number' },
+        ],
+        rows: [[1, 2]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual({ ...operation, properties });
+  await expect(page.getByRole('cell').last()).toHaveText('2');
+  const estimate = page.locator('footer').getByText(/Приближённый результат/);
+  await expect(estimate).toBeInViewport();
+  await button(page, 'Выбрать ' + source.id).click();
+  await expect(estimate).toContainText('Результат устарел');
+  await button(page, 'Выбрать ' + operation.id).click();
+  await level.fill('0');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({ ...operation, properties: { ...properties, quantile: 0 } });
+  await selectOperation();
+  await expect(level).toHaveValue('0');
+  await expect(field(page, 'Ключ 1')).toHaveValue('id');
+  await expect(field(page, 'Поле')).toHaveValue('amount');
+  await expect(field(page, 'Имя результата')).toHaveValue('estimate');
+});

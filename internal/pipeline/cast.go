@@ -79,7 +79,7 @@ func executeColumns(
 		componentFillPrev, componentFillNext, componentFillValue,
 		componentAggWin, componentRunning,
 		componentSample,
-		componentGroupBy, componentRollup, componentCube,
+		componentGroupBy, componentRollup, componentCube, componentQuantile,
 		componentCount:
 		return r.executeRows(
 			ctx,
@@ -341,27 +341,24 @@ func (r *execution) executeRows(
 			fields = append(fields, c.Column)
 		}
 
-	case componentGroupBy, componentCount, componentRollup, componentCube:
+	case componentGroupBy,
+		componentCount,
+		componentRollup,
+		componentCube,
+		componentQuantile:
 		code, message = "group_failed", "Не удалось сгруппировать строки. Проверьте поля и функции."
+		group, err = groupingRule(node)
 
-		if node.Component == componentCount {
-			group.Aggregations = []duck.Aggregation{
-				{Func: "count", Output: "row_count"},
-			}
-		} else {
-			err = json.Unmarshal(node.Properties, &group)
+		if node.Component == componentQuantile {
+			code, message = "quantile_failed", "Проверьте числовое поле, уровень квантиля и ключи. Допустимо до 10 000 групп и 100 000 строк в каждой."
+		} else if group.Subtotals != "" {
+			message = "Проверьте поля и функции подытогов. Допускается до 100 000 групп с итогами."
+		}
 
-			if node.Component != componentGroupBy {
-				group.Subtotals = strings.TrimPrefix(node.Component, "xf.")
-				message = "Проверьте поля и функции подытогов. Допускается до 100 000 групп с итогами."
-			}
-
-			fields = slices.Clone(group.GroupBy)
-
-			for _, a := range group.Aggregations {
-				if a.Column != "" {
-					fields = append(fields, a.Column)
-				}
+		fields = slices.Clone(group.GroupBy)
+		for _, a := range group.Aggregations {
+			if a.Column != "" {
+				fields = append(fields, a.Column)
 			}
 		}
 
@@ -452,7 +449,11 @@ func (r *execution) executeRows(
 			fill,
 		)
 
-	case componentGroupBy, componentCount, componentRollup, componentCube:
+	case componentGroupBy,
+		componentCount,
+		componentRollup,
+		componentCube,
+		componentQuantile:
 		output, err = r.session.GroupBy(
 			ctx,
 			physicalName(i),
@@ -507,4 +508,45 @@ func (r *execution) executeRows(
 	}
 
 	return singleOutput(node.EffectiveOutput(), output), nil
+}
+
+func groupingRule(node dsl.Node) (duck.GroupRule, error) {
+	var (
+		group duck.GroupRule
+		err   error
+	)
+
+	switch node.Component {
+	case componentCount:
+		group.Aggregations = []duck.Aggregation{
+			{Func: "count", Output: "row_count"},
+		}
+
+	case componentQuantile:
+		var q struct {
+			GroupBy  []string `json:"group_by"`
+			Column   string   `json:"column"`
+			Quantile *float64 `json:"quantile"`
+			Output   string   `json:"output_column"`
+		}
+
+		err = json.Unmarshal(node.Properties, &q)
+		group.GroupBy = q.GroupBy
+		group.Aggregations = []duck.Aggregation{
+			{
+				Func:     "approx_quantile",
+				Column:   q.Column,
+				Output:   q.Output,
+				Quantile: q.Quantile,
+			},
+		}
+
+	default:
+		err = json.Unmarshal(node.Properties, &group)
+		if node.Component != componentGroupBy {
+			group.Subtotals = strings.TrimPrefix(node.Component, "xf.")
+		}
+	}
+
+	return group, err
 }

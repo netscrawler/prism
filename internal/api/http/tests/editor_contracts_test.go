@@ -315,6 +315,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.cube",
 		"xf.aggwin",
 		"xf.cumulative",
+		"xf.approx.quantile",
 		"xf.count",
 		"xf.join",
 		"xf.lookup",

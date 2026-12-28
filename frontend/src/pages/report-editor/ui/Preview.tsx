@@ -92,6 +92,9 @@ export function Preview({ preview, tables, inputs, issues }: Props) {
           {attempt && (
             <>
               Последнее выполнение · {attempt.node} · {attempt.time} · {attempt.status}
+              {result &&
+                attempt.origins.component === 'xf.approx.quantile' &&
+                ' · Приближённый результат'}
               {result?.artifact.sampled && ' · На выборке'}
               {stale && ' · Результат устарел'}
             </>

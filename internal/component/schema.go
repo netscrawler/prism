@@ -27,6 +27,7 @@ const (
 	rightKey      = "right"
 	joinKeysKey   = "keys"
 	columnKey     = "column"
+	outputColKey  = "output_column"
 	fieldsKey     = "fields"
 	columnsKey    = "columns"
 	orderByKey    = "order_by"
@@ -357,7 +358,7 @@ func groupBySchema(subtotals bool) map[string]any {
 }
 
 func windowSchema(cumulative bool) map[string]any {
-	required := []string{tableKey, columnKey, funcKey, "output_column"}
+	required := []string{tableKey, columnKey, funcKey, outputColKey}
 	order := sortKeys()
 
 	if cumulative {
@@ -367,9 +368,9 @@ func windowSchema(cumulative bool) map[string]any {
 	}
 
 	return object(map[string]any{
-		tableKey:        nonEmptyString(),
-		columnKey:       nonEmptyString(),
-		"output_column": nonEmptyString(),
+		tableKey:     nonEmptyString(),
+		columnKey:    nonEmptyString(),
+		outputColKey: nonEmptyString(),
 		funcKey: map[string]any{
 			schemaEnum:    []string{sumFunc, "avg", "count", "min", "max"},
 			schemaDefault: sumFunc,
@@ -377,6 +378,21 @@ func windowSchema(cumulative bool) map[string]any {
 		groupByKey: uniqueFields(),
 		orderByKey: order,
 	}, required...)
+}
+
+func approxQuantileSchema() map[string]any {
+	return object(map[string]any{
+		tableKey:     nonEmptyString(),
+		columnKey:    nonEmptyString(),
+		outputColKey: nonEmptyString(),
+		groupByKey:   uniqueFields(),
+		"quantile": map[string]any{
+			schemaType:    "number",
+			"minimum":     0,
+			"maximum":     1,
+			schemaDefault: 0.5,
+		},
+	}, tableKey, columnKey, "quantile", outputColKey)
 }
 
 func setOperationSchema() map[string]any {

@@ -147,6 +147,7 @@ func TestGroupErrors(t *testing.T) {
 	require.Equal(t, "duplicate_field", duplicate.Code)
 
 	for _, tc := range []struct{ component, keys, metrics string }{
+		{"xf.groupby", `[]`, `{"func":"approx_quantile","column":"Grouping_ID","output":"n","quantile":0.5}`},
 		{"xf.groupby", `["secret","secret"]`, `{"func":"count","output":"n"}`},
 		{"xf.groupby", `["secret"]`, `{"func":"count","output":"SECRET"}`},
 		{"xf.groupby", `[]`, `{"func":"count","output":"n"},{"func":"count","output":"N"}`},

@@ -49,6 +49,12 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.rollup': group,
   'xf.cube': group,
   'xf.aggwin': aggregate,
+  'xf.approx.quantile': {
+    table: 'orders',
+    column: 'amount',
+    quantile: 0.5,
+    output_column: 'median',
+  },
   'xf.cumulative': { ...aggregate, order_by: [{ column: 'id' }] },
   'xf.map': {
     main_table: 'orders',
@@ -231,7 +237,7 @@ test('@F21 @R03 создание из каталога, доступность �
     const form = page.getByRole('region', { name: 'Свойства компонента' });
     const tables = ['Таблица 1', 'Таблица 2', 'Выходная таблица'];
     const fill = ['Входная таблица', 'Заполняемое поле', 'Поле сортировки 1', 'Выходная таблица'];
-    const windowFields = ['Входная таблица', 'Поле', 'Имя результата', 'Выходная таблица'];
+    const aggregateFields = ['Входная таблица', 'Поле', 'Имя результата', 'Выходная таблица'];
     const sides = ['Левая таблица', 'Правая таблица', 'Выходная таблица'];
     const expected: Record<string, string[]> = {
       'src.http': [
@@ -257,8 +263,9 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.groupby': ['Входная таблица', 'Выходная таблица'],
       'xf.rollup': ['Входная таблица', 'Выходная таблица'],
       'xf.cube': ['Входная таблица', 'Выходная таблица'],
-      'xf.aggwin': windowFields,
-      'xf.cumulative': [...windowFields, 'Поле сортировки 1'],
+      'xf.aggwin': aggregateFields,
+      'xf.approx.quantile': [...aggregateFields, 'Уровень квантиля'],
+      'xf.cumulative': [...aggregateFields, 'Поле сортировки 1'],
       'xf.map': ['Основная таблица', 'Выходная таблица'],
       'xf.join': sides,
       'xf.lookup': sides,
@@ -312,6 +319,8 @@ test('@F21 @R03 создание из каталога, доступность �
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.approx.quantile')
+      await expect(field('Уровень квантиля')).toHaveValue('0.5');
     if (component.name === 'xf.aggwin' || component.name === 'xf.cumulative')
       await expect(form.getByRole('combobox', { name: 'Функция', exact: true })).toHaveValue('sum');
     if (component.name === 'xf.join')

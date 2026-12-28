@@ -366,6 +366,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.cube",
 		"xf.aggwin",
 		"xf.cumulative",
+		"xf.approx.quantile",
 		"xf.count":
 		var props struct {
 			Table        string              `json:"table"`

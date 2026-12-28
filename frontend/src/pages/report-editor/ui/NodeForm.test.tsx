@@ -647,3 +647,20 @@ it.each(['xf.aggwin', 'xf.cumulative'])(
     expect(form.includes('Добавьте хотя бы один ключ сортировки.')).toBe(name === 'xf.cumulative');
   },
 );
+
+it('@D11.10.3 № 037 · форма поясняет приближение, группировку и границы', () => {
+  const form = renderColumn('xf.approx.quantile', {
+    table: 'orders',
+    column: 'amount',
+    quantile: 0,
+    output_column: 'estimate',
+  });
+  expect(form).toContain('Результат приближённый');
+  expect(form).toContain('0,5 — медиана');
+  expect(form).toContain('0,95');
+  expect(form).toContain('10 000 групп');
+  expect(form).toContain('100 000 строк');
+  expect(form).toContain('<option value="amount"');
+  expect(form).toMatch(/name="\/properties\/quantile"[^>]*value="0"/);
+  expect(form).not.toContain('Ключи сортировки');
+});

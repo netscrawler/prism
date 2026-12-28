@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 47)
+	require.Len(t, definitions, 48)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -687,6 +687,36 @@ func TestWindowAggregates(t *testing.T) {
 		props["func"] = "first"
 		require.Error(t, schema.Validate(props))
 	}
+}
+
+// № 037 @D11.10.3.
+func TestApproxQuantile(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.approx.quantile")
+	require.True(t, ok)
+	require.Equal(t, "Приближённый квантиль", def.Title)
+	require.Equal(t, component.Transform, def.Kind)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+	require.Zero(t, def.Connection)
+
+	schema := compileSchema(t, def)
+	require.Equal(t, json.Number("0.5"), *schema.Properties["quantile"].Default)
+
+	props := map[string]any{
+		"table":         "orders",
+		"column":        "amount",
+		"quantile":      0.95,
+		"output_column": "p95",
+	}
+	require.NoError(t, schema.Validate(props))
+
+	props["group_by"] = []any{}
+	require.NoError(t, schema.Validate(props))
+
+	props["group_by"] = []any{""}
+	require.Error(t, schema.Validate(props))
 }
 
 // № 037 @D11.05.

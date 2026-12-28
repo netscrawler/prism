@@ -325,6 +325,15 @@ var definitions = map[string]Def{
 		"xf.cumulative", "Нарастающий итог",
 		"Считает итог от начала группы до текущей строки включительно.",
 	),
+	"xf.approx.quantile": {
+		Name:        "xf.approx.quantile",
+		Kind:        Transform,
+		Title:       "Приближённый квантиль",
+		Description: "Оценивает квантиль числового поля по группам или по всей таблице.",
+		Schema:      approxQuantileSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.count": {
 		Name:        "xf.count",
 		Kind:        Transform,

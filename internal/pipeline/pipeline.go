@@ -163,6 +163,7 @@ const (
 	componentGroupBy   = "xf.groupby"
 	componentRollup    = "xf.rollup"
 	componentCube      = "xf.cube"
+	componentQuantile  = "xf.approx.quantile"
 	componentAggWin    = "xf.aggwin"
 	componentRunning   = "xf.cumulative"
 	componentCount     = "xf.count"
@@ -241,6 +242,7 @@ func New(
 		componentGroupBy:   executeColumns,
 		componentRollup:    executeColumns,
 		componentCube:      executeColumns,
+		componentQuantile:  executeColumns,
 		componentAggWin:    executeColumns,
 		componentRunning:   executeColumns,
 		componentCount:     executeColumns,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"prism/internal/export/table"
@@ -18,14 +19,16 @@ type GroupRule struct {
 
 // Aggregation без Column допустима только для подсчёта строк.
 type Aggregation struct {
-	Func   string `json:"func"`
-	Column string `json:"column"`
-	Output string `json:"output"`
+	Func     string   `json:"func"`
+	Column   string   `json:"column"`
+	Output   string   `json:"output"`
+	Quantile *float64 `json:"-"` // Только для узла xf.approx.quantile.
 }
 
 const (
-	countFunc = "count"
-	sumFunc   = "sum"
+	countFunc    = "count"
+	sumFunc      = "sum"
+	quantileFunc = "approx_quantile"
 )
 
 var errGroup = errors.New("duckdb: invalid grouping")
@@ -104,6 +107,8 @@ func (s *Session) GroupBy(
 		selections = append(selections, quoteIdentifier(key))
 	}
 
+	keys := quotedFields(rule.GroupBy)
+
 	for _, a := range rule.Aggregations {
 		if !addName(a.Output) {
 			return nil, errGroup
@@ -119,10 +124,20 @@ func (s *Session) GroupBy(
 			return nil, errGroup
 		}
 
+		if a.Func == quantileFunc {
+			if err := s.checkQuantileLimits(
+				ctx,
+				relation,
+				keys,
+				len(input.Rows),
+			); err != nil {
+				return nil, err
+			}
+		}
+
 		selections = append(selections, expr+" AS "+quoteIdentifier(a.Output))
 	}
 
-	keys := quotedFields(rule.GroupBy)
 	order := "min(" + position + ")"
 	group := keys
 
@@ -156,10 +171,20 @@ func (a Aggregation) expression(typ, position, window string) string {
 	switch a.Func {
 	case "count_distinct":
 		return "count(DISTINCT " + col + ")"
-	case sumFunc, "avg":
+	case sumFunc, "avg", quantileFunc:
 		kind, _, err := outputType(typ, "")
 		if err != nil || (kind != table.Integer && kind != table.Number) {
 			return ""
+		}
+
+		if a.Func == quantileFunc {
+			if a.Quantile == nil || !(*a.Quantile >= 0 && *a.Quantile <= 1) {
+				return ""
+			}
+
+			level := strconv.FormatFloat(*a.Quantile, 'g', -1, 64)
+
+			return quantileFunc + "(" + col + "::DOUBLE, " + level + ")"
 		}
 
 		// DuckDB расширяет целую сумму до HUGEINT, который при чтении округляется через DOUBLE.
@@ -176,4 +201,43 @@ func (a Aggregation) expression(typ, position, window string) string {
 	}
 
 	return a.Func + "(" + col + ")" + window
+}
+
+// Проверяем обе границы до выделения состояний T-Digest по группам.
+func (s *Session) checkQuantileLimits(
+	ctx context.Context,
+	relation, keys string,
+	rows int,
+) error {
+	const (
+		maxRows   = 100_000
+		maxGroups = 10_000
+	)
+
+	if keys == "" {
+		if rows > maxRows {
+			return errGroup
+		}
+
+		return nil
+	}
+
+	if rows <= maxGroups {
+		return nil
+	}
+
+	query := "SELECT count(*), max(n) FROM (SELECT count(*) AS n FROM " + relation + " GROUP BY " + keys + ")"
+
+	var groups, largest int
+
+	if err := s.conn.QueryRowContext(ctx, query).
+		Scan(&groups, &largest); err != nil {
+		return err
+	}
+
+	if groups > maxGroups || largest > maxRows {
+		return errGroup
+	}
+
+	return nil
 }

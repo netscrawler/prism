@@ -142,6 +142,8 @@ export function graph(text: string, catalog: EditorComponent[]) {
         properties.column = schema.properties?.column?.default;
       if (component === 'xf.surrogatekey') properties.mode = schema.properties?.mode?.default;
       if (component === 'xf.sample') properties.seed = schema.properties?.seed?.default;
+      if (component === 'xf.approx.quantile')
+        properties.quantile = schema.properties?.quantile?.default;
       if (windowAggregates.has(component)) properties.func = schema.properties?.func?.default;
       if (orderedFills.has(component) || component === 'xf.cumulative')
         properties.order_by = [{ column: '' }];

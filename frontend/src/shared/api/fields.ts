@@ -72,6 +72,7 @@ const labels: Record<string, string> = {
   op: 'Сравнение',
   column: 'Поле',
   func: 'Функция',
+  quantile: 'Уровень квантиля',
   output_column: 'Имя результата',
   target_type: 'Тип',
   rounding: 'Округление',

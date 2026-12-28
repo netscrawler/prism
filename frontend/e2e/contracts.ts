@@ -199,6 +199,13 @@ const properties: Record<string, object> = {
   'xf.cube': subtotal,
   'xf.aggwin': { ...cumulative, order_by: orderBy },
   'xf.cumulative': cumulative,
+  'xf.approx.quantile': {
+    table: fieldList.table,
+    column: fieldList.table,
+    group_by: names,
+    output_column: fieldList.table,
+    quantile: { type: 'number', minimum: 0, maximum: 1, default: 0.5 },
+  },
   'xf.sort': { table: fieldList.table, order_by: { ...orderBy, minItems: 1 } },
   'xf.topn': take,
   'xf.fill_forward': fill,

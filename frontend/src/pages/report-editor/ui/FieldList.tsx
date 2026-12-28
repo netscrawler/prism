@@ -98,6 +98,7 @@ export function FieldList(props: FieldListProps) {
   if (component === 'xf.count') Fields = Count;
   if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
   if (windowAggregates.has(component)) Fields = WindowAggregate;
+  if (component === 'xf.approx.quantile') Fields = ApproxQuantile;
   if (component === 'xf.rank.filter') Fields = RankFilter;
   if (component === 'xf.distinct') Fields = Distinct;
   if (component === 'xf.filter') Fields = FilterConditions;
@@ -324,8 +325,66 @@ const windowFunctions = {
   max: 'Максимум',
 };
 
+function AggregateColumns({ columns, properties, onChange }: ListProps) {
+  return (
+    <>
+      <label>
+        Поле
+        <input
+          required
+          list={columns}
+          name="/properties/column"
+          value={String(properties.column ?? '')}
+          onChange={(e) => onChange('column', e.target.value)}
+        />
+      </label>
+      <label>
+        Имя результата
+        <input
+          required
+          name="/properties/output_column"
+          value={String(properties.output_column ?? '')}
+          onChange={(e) => onChange('output_column', e.target.value)}
+        />
+      </label>
+    </>
+  );
+}
+
+function ApproxQuantile(props: ListProps) {
+  const { properties, onChange } = props;
+  return (
+    <>
+      <p className={styles.help}>
+        Результат приближённый. Укажите уровень от 0 до 1. 0,5 — медиана, 0,95 — 95-й процентиль.
+      </p>
+      <label>
+        Уровень квантиля
+        <input
+          type="number"
+          required
+          min={0}
+          max={1}
+          step="any"
+          name="/properties/quantile"
+          value={typeof properties.quantile === 'number' ? properties.quantile : ''}
+          onChange={(e) =>
+            onChange('quantile', e.target.value === '' ? undefined : e.target.valueAsNumber)
+          }
+        />
+      </label>
+      <AggregateColumns {...props} />
+      <p className={styles.help}>
+        Выберите числовое поле. NULL пропускаются. Без ключей вся таблица считается одной группой.
+        До 10 000 групп, до 100 000 строк в каждой.
+      </p>
+      <Names {...props} property="group_by" />
+    </>
+  );
+}
+
 function WindowAggregate(props: ListProps & { component: string }) {
-  const { columns, component, properties, onChange } = props;
+  const { component, properties, onChange } = props;
   const func = String(properties.func ?? '');
   return (
     <>
@@ -349,25 +408,7 @@ function WindowAggregate(props: ListProps & { component: string }) {
           ))}
         </select>
       </label>
-      <label>
-        Поле
-        <input
-          required
-          list={columns}
-          name="/properties/column"
-          value={String(properties.column ?? '')}
-          onChange={(e) => onChange('column', e.target.value)}
-        />
-      </label>
-      <label>
-        Имя результата
-        <input
-          required
-          name="/properties/output_column"
-          value={String(properties.output_column ?? '')}
-          onChange={(e) => onChange('output_column', e.target.value)}
-        />
-      </label>
+      <AggregateColumns {...props} />
       <p className={styles.help}>
         {component === 'xf.cumulative'
           ? 'Укажите порядок расчёта от начала группы до текущей строки включительно.'

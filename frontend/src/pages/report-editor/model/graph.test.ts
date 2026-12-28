@@ -263,3 +263,14 @@ it.each(['xf.aggwin', 'xf.cumulative'])(
     );
   },
 );
+
+it('@D11.10.3 № 037 · уровень квантиля для нового узла задаёт каталог', () => {
+  const name = 'xf.approx.quantile';
+  const component = {
+    ...catalog[1]!,
+    name,
+    properties_schema: { properties: { quantile: { default: 0.95 } } },
+  };
+  const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(name);
+  expect(JSON.parse(draft).nodes[0].properties).toEqual({ quantile: 0.95 });
+});

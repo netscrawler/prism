@@ -562,6 +562,7 @@ func TestFieldExpressions(t *testing.T) {
 		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
 		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
 		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
+		quantile = `{"id":"pick","component":"xf.approx.quantile","inputs":["a"],"properties":{"table":"archived","column":"amount","quantile":0.95,"output_column":"p95","group_by":["region"]}}`
 		aggwin   = `{"id":"pick","component":"xf.aggwin","inputs":["a"],"properties":{"table":"archived","column":"amount","func":"sum","output_column":"total","group_by":["region"]}}`
 		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
 		first    = `{"id":"pick","component":"xf.topn","inputs":["a"],"properties":{"table":"archived","count":10}}`
@@ -606,6 +607,21 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.10.3.
+		{lua, strings.Replace(quantile, "0.95", "0", 1), ""},
+		{declared, strings.Replace(quantile, "0.95", "1", 1), ""},
+		{declared, strings.Replace(quantile, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(quantile, `"table":"archived",`, "", 1), "table required_field"},
+		{lua, strings.Replace(quantile, `"column":"amount",`, "", 1), "column required_field"},
+		{lua, strings.Replace(quantile, `"quantile":0.95,`, "", 1), "quantile required_field"},
+		{lua, strings.Replace(quantile, "0.95", "-0.1", 1), "quantile invalid_schema"},
+		{lua, strings.Replace(quantile, "0.95", "95", 1), "quantile invalid_schema"},
+		{lua, strings.Replace(quantile, "0.95", `"0.95"`, 1), "quantile invalid_schema"},
+		{lua, strings.Replace(quantile, `"region"`, `"region","region"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(quantile, `"output_column":"p95",`, "", 1), "output_column required_field"},
+		{lua, strings.Replace(quantile, "p95", "  ", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(quantile, "p95", `x\u0000y`, 1), "output_column invalid_schema"},
+		{lua, strings.Replace(quantile, `"group_by"`, `"sql":"x","group_by"`, 1), "sql unknown_field"},
 		// № 037 @D11.10.2.
 		{lua, aggwin, ""},
 		{declared, running, ""},

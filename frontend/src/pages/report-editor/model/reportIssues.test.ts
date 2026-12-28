@@ -359,3 +359,11 @@ it('@D11.10.2 № 037 · ошибки окна указывают на свой�
     { label: 'Узел win · Ключи сортировки', message: 'Добавьте хотя бы один ключ сортировки.' },
   ]);
 });
+
+it('@D11.10.3 № 037 · ошибка уровня квантиля указывает допустимый диапазон', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'q', component: 'xf.approx.quantile' }] });
+  const path = '/dsl/nodes/0/properties/quantile';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел q · Уровень квантиля', message: 'Введите число от 0 до 1 включительно.' },
+  ]);
+});

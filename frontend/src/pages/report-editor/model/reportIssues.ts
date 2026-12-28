@@ -24,6 +24,11 @@ export function reportIssues(
       if (typeof format === 'string')
         message = `Формат ${format.toUpperCase()} не поддерживает ни одного блока отчёта.`;
     }
+    if (
+      path.endsWith('/properties/quantile') &&
+      (field.code === 'invalid_schema' || field.code === 'required_field')
+    )
+      message = 'Введите число от 0 до 1 включительно.';
     const keys = /^\/nodes\/(\d+)\/properties\/group_by$/.exec(path);
     if (
       keys &&

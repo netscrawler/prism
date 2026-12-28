@@ -69,6 +69,7 @@ export const fieldLists = new Set([
   'xf.rank.filter',
   ...orderedFills,
   ...windowAggregates,
+  'xf.approx.quantile',
   'xf.fill_constant',
   'xf.coalesce',
 ]);
