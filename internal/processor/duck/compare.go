@@ -75,3 +75,25 @@ func comparisonGroup(typ string) string {
 func scaledInteger(column string) string {
 	return "(split_part(" + column + "::VARCHAR, '.', 1) || rpad(split_part(" + column + "::VARCHAR, '.', 2), 38, '0'))::BIGNUM"
 }
+
+func (s *Session) comparableType(
+	ctx context.Context,
+	relation string,
+	input *table.Table,
+	index int,
+) (string, error) {
+	column := quoteIdentifier(input.Columns[index].Name)
+
+	var typ string
+
+	if err := s.conn.QueryRowContext(ctx, "SELECT typeof(first("+column+")) FROM "+relation+" WHERE false").
+		Scan(&typ); err != nil {
+		return "", err
+	}
+
+	if comparisonGroup(typ) == "" || !preciseTimes(typ, input, index) {
+		return "", errors.New("duckdb: unsupported comparison field")
+	}
+
+	return typ, nil
+}

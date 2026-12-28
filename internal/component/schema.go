@@ -2,6 +2,7 @@ package component
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 
 	"prism/internal/collector/httpcoll"
@@ -21,6 +22,7 @@ const (
 	tableKey      = "table"
 	columnKey     = "column"
 	columnsKey    = "columns"
+	orderByKey    = "order_by"
 	fail          = "fail"
 	query         = "query"
 	params        = "params"
@@ -189,7 +191,7 @@ func distinctSchema() map[string]any {
 	schema := object(map[string]any{
 		tableKey:   nonEmptyString(),
 		columnsKey: fields,
-		"order_by": fields,
+		orderByKey: fields,
 	}, tableKey)
 
 	schema["if"] = map[string]any{
@@ -199,11 +201,49 @@ func distinctSchema() map[string]any {
 	}
 	schema["then"] = map[string]any{
 		propertiesKey: map[string]any{
-			"order_by": map[string]any{"maxItems": 0},
+			orderByKey: map[string]any{"maxItems": 0},
 		},
 	}
 
 	return schema
+}
+
+func sortKeys() map[string]any {
+	return array(object(map[string]any{
+		columnKey: nonEmptyString(),
+		"direction": map[string]any{
+			schemaEnum:    []string{"asc", "desc"},
+			schemaDefault: "asc",
+		},
+		"nulls": map[string]any{
+			schemaEnum:    []string{"first", "last"},
+			schemaDefault: "last",
+		},
+	}, columnKey))
+}
+
+func sortSchema() map[string]any {
+	keys := sortKeys()
+
+	keys["minItems"] = 1
+
+	return object(map[string]any{
+		tableKey:   nonEmptyString(),
+		orderByKey: keys,
+	}, tableKey, orderByKey)
+}
+
+func sliceSchema() map[string]any {
+	return object(map[string]any{
+		tableKey:   nonEmptyString(),
+		orderByKey: sortKeys(),
+		"count": map[string]any{
+			schemaType:    "integer",
+			"minimum":     0,
+			"maximum":     math.MaxInt32,
+			schemaDefault: 100,
+		},
+	}, tableKey, "count")
 }
 
 func renameSchema() map[string]any {

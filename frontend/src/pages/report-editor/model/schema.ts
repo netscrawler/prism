@@ -6,7 +6,7 @@ export type Schema = {
   type?: string;
   const?: string | number;
   enum?: string[];
-  default?: string;
+  default?: string | number;
   properties?: Record<string, Schema>;
   additionalProperties?: false | Schema;
   required?: string[];

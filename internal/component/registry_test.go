@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 22)
+	require.Len(t, definitions, 25)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -446,5 +446,49 @@ func TestDistinct(t *testing.T) {
 
 		require.NoError(t, json.Unmarshal([]byte(tc.props), &props))
 		require.Equal(t, tc.valid, schema.Validate(props) == nil, tc.props)
+	}
+}
+
+// № 037 @D11.03.3.
+func TestRowOrder(t *testing.T) {
+	t.Parallel()
+
+	for name, title := range map[string]string{
+		"xf.sort": "Сортировка",
+		"xf.topn": "Первые N строк",
+		"xf.skip": "Пропустить N строк",
+	} {
+		def, ok := component.Lookup(name)
+		require.True(t, ok, name)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, title, def.Title)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		props := map[string]any{"table": "orders"}
+		require.Error(t, schema.Validate(props))
+
+		if name != "xf.sort" {
+			props["count"] = 0
+			require.NoError(t, schema.Validate(props))
+		}
+
+		props["order_by"] = []any{}
+		require.Equal(t, name == "xf.sort", schema.Validate(props) != nil)
+
+		props["order_by"] = []any{
+			map[string]any{"column": "client"},
+			map[string]any{
+				"column":    "amount",
+				"direction": "desc",
+				"nulls":     "first",
+			},
+		}
+		require.NoError(t, schema.Validate(props))
+
+		props["count"] = 2147483647
+		require.Equal(t, name == "xf.sort", schema.Validate(props) != nil)
 	}
 }

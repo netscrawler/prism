@@ -1129,3 +1129,47 @@ test('@D11.03.2 № 037 уникальные строки с клавиатур�
   await expect(first).toHaveValue('amount');
   await expect(second).toHaveValue('id');
 });
+
+test('@D11.03.3 № 037 порядок ключей и нулевое количество после сохранения', async ({ page }) => {
+  const operation = {
+    id: 'ranked',
+    component: 'xf.topn',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', count: 5 },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const count = field(page, 'Количество строк');
+  const first = field(page, 'Поле сортировки 1');
+  const second = field(page, 'Поле сортировки 2');
+  const add = button(page, 'Добавить ключ');
+  const choice = (name: string) => page.getByRole('combobox', { name, exact: true });
+  await count.fill('0');
+  await add.press('Enter');
+  await expect(first).toBeFocused();
+  await first.fill('id');
+  await add.press('Enter');
+  await second.fill('amount');
+  await choice('Направление 2').selectOption('desc');
+  await choice('Положение NULL 2').selectOption('first');
+  await button(page, 'Поднять ключ 2').press('Enter');
+  await expect(button(page, 'Поднять ключ 1')).toBeFocused();
+  await add.press('Enter');
+  await button(page, 'Удалить ключ 3').press('Enter');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toMatchObject({
+    ...operation,
+    properties: {
+      table: 'raw',
+      count: 0,
+      order_by: [{ column: 'amount', direction: 'desc', nulls: 'first' }, { column: 'id' }],
+    },
+  });
+  await selectOperation();
+  await expect(count).toHaveValue('0');
+  await expect(first).toHaveValue('amount');
+  await expect(choice('Направление 1')).toHaveValue('desc');
+  await expect(choice('Положение NULL 1')).toHaveValue('first');
+  await expect(second).toHaveValue('id');
+});

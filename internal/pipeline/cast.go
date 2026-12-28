@@ -29,7 +29,6 @@ func executeColumns(
 	var props struct {
 		duck.AddColumnRule
 		duck.FilterRule
-		duck.DistinctRule
 
 		Casts []duck.CastRule `json:"casts"`
 	}
@@ -68,15 +67,18 @@ func executeColumns(
 		return index, ok && columns[index].Name == name
 	}
 
-	if node.Component == componentFilter ||
-		node.Component == componentDistinct {
+	switch node.Component {
+	case componentFilter,
+		componentDistinct,
+		componentSort,
+		componentTopN,
+		componentSkip:
 		return r.executeRows(
 			ctx,
 			i,
 			input,
 			props.Table,
 			props.FilterRule,
-			props.DistinctRule,
 			lookup,
 		)
 	}
@@ -238,18 +240,48 @@ func (r *execution) executeRows(
 	input inputTable,
 	alias string,
 	rule duck.FilterRule,
-	distinct duck.DistinctRule,
 	lookup func(string) (int, bool),
 ) (nodeOutput, error) {
 	node := r.nodes[i].node
-	code, message := "filter_failed", "Не удалось отобрать строки. Проверьте типы полей и значения условий."
-	fields := slices.Concat(distinct.Columns, distinct.OrderBy)
 
-	if node.Component == componentDistinct {
-		code, message = "distinct_failed", "Не удалось удалить повторы. Проверьте типы и точность полей."
-	} else {
+	var (
+		distinct      duck.DistinctRule
+		order         duck.OrderRule
+		fields        []string
+		code, message string
+		err           error
+	)
+
+	switch node.Component {
+	case componentFilter:
+		code, message = "filter_failed", "Не удалось отобрать строки. Проверьте типы полей и значения условий."
+
 		for _, c := range rule.Conditions {
 			fields = append(fields, c.Column)
+		}
+
+	case componentDistinct:
+		code, message = "distinct_failed", "Не удалось удалить повторы. Проверьте типы и точность полей."
+		err = json.Unmarshal(node.Properties, &distinct)
+		fields = slices.Concat(distinct.Columns, distinct.OrderBy)
+
+	default:
+		code, message = "order_failed", "Не удалось упорядочить строки. Проверьте типы полей и количество строк."
+		err = json.Unmarshal(node.Properties, &order)
+		order.Skip = node.Component == componentSkip
+
+		for _, key := range order.OrderBy {
+			fields = append(fields, key.Column)
+		}
+	}
+
+	needsCount := node.Component == componentTopN ||
+		node.Component == componentSkip
+	if err != nil || needsCount != (order.Count != nil) {
+		return nodeOutput{}, &NodeError{
+			NodeID:  node.ID,
+			Code:    code,
+			Message: message,
 		}
 	}
 
@@ -274,7 +306,8 @@ func (r *execution) executeRows(
 
 	var output *table.Table
 
-	if node.Component == componentDistinct {
+	switch node.Component {
+	case componentDistinct:
 		output, err = r.session.Distinct(
 			ctx,
 			physicalName(i),
@@ -282,13 +315,23 @@ func (r *execution) executeRows(
 			input.table,
 			distinct,
 		)
-	} else {
+
+	case componentFilter:
 		output, err = r.session.Filter(
 			ctx,
 			physicalName(i),
 			source,
 			input.table,
 			rule,
+		)
+
+	default:
+		output, err = r.session.Order(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			order,
 		)
 	}
 

@@ -117,3 +117,22 @@ it('@D11.03.2 № 037 · различает ошибки ключей и пор�
     fieldReason({ path: '/nodes/0/properties/order_by', code: 'invalid_schema' }, undefined),
   ).toBe('Укажите порядок выбора списком полей и добавьте хотя бы одно ключевое поле.');
 });
+
+it('@D11.03.3 № 037 · указывает номер ключа и свойство сортировки', () => {
+  const label = (name: string) =>
+    fieldLabel({ path: '/dsl/nodes/0/properties/' + name }, [
+      { id: 'ordered', component: 'xf.topn' },
+    ]);
+  expect(label('count')).toBe('Узел ordered · Количество строк');
+  expect(label('order_by')).toBe('Узел ordered · Ключи сортировки');
+  expect(label('order_by/1/column')).toBe('Узел ordered · Поле сортировки 2');
+  expect(label('order_by/0/direction')).toBe('Узел ordered · Направление 1');
+  expect(label('order_by/0/nulls')).toBe('Узел ordered · Положение NULL 1');
+  const reason = (key: string) =>
+    fieldReason(
+      { path: '/dsl/nodes/0/properties/order_by/0/' + key, code: 'invalid_schema' },
+      undefined,
+    );
+  expect(reason('direction')).toBe('Выберите направление сортировки.');
+  expect(reason('nulls')).toBe('Выберите положение NULL.');
+});

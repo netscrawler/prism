@@ -54,6 +54,7 @@ const labels: Record<string, string> = {
   root: 'Корневой элемент',
   columns: 'Столбцы',
   order_by: 'Порядок выбора',
+  count: 'Количество строк',
   fields: 'Поля',
   mapping: 'Переименование полей',
   casts: 'Смена типов полей',
@@ -100,7 +101,7 @@ function key(field: Pick<FieldError, 'field' | 'path'>) {
 
 export function fieldLabel(
   field: Pick<FieldError, 'field' | 'path'>,
-  nodes?: readonly { id?: string }[],
+  nodes?: readonly { id?: string; component?: string }[],
   parameters?: readonly { name?: string; title?: string }[],
 ) {
   const path = field.path ?? field.field ?? '';
@@ -123,6 +124,19 @@ export function fieldLabel(
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
   if (path.endsWith('/properties/values')) return object + ' · Значения для подстановки';
+  const order = /\/properties\/order_by(?:\/(\d+)(?:\/(column|direction|nulls))?)?$/.exec(path);
+  if (
+    order &&
+    (order[2] || ['xf.sort', 'xf.topn', 'xf.skip'].includes(nodes?.[i]?.component ?? ''))
+  ) {
+    if (!order[1]) return object + ' · Ключи сортировки';
+    const names: Record<string, string> = {
+      column: 'Поле сортировки',
+      direction: 'Направление',
+      nulls: 'Положение NULL',
+    };
+    return object + ' · ' + (names[part] ?? 'Ключ') + ' ' + (Number(order[1]) + 1);
+  }
   const distinct = /\/properties\/(columns|order_by)(?:\/(\d+))?$/.exec(path);
   if (distinct) {
     const keys = distinct[1] === 'columns';
@@ -250,6 +264,10 @@ export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
   if (field.code === 'invalid_schema') {
+    if (path.endsWith('/properties/count')) return 'Введите целое число от 0 до 2 147 483 647.';
+    if (/\/properties\/order_by\/\d+\/direction$/.test(path))
+      return 'Выберите направление сортировки.';
+    if (/\/properties\/order_by\/\d+\/nulls$/.test(path)) return 'Выберите положение NULL.';
     if (path.endsWith('/properties/order_by'))
       return 'Укажите порядок выбора списком полей и добавьте хотя бы одно ключевое поле.';
     if (path.endsWith('/properties/conditions')) return 'Добавьте хотя бы одно условие.';

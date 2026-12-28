@@ -116,6 +116,11 @@ func TestValidateGraph(t *testing.T) {
 			[]string{"/nodes/1/properties/query unknown_field"},
 		},
 		{
+			"topn output name conflict",
+			[]string{sourceNode, `{"id":"second","component":"xf.topn","inputs":["orders"],"output":"orders","properties":{"table":"orders","count":1}}`, conflict, sinkNode("a", "a")},
+			[]string{"/nodes/0/output table_name_conflict", "/nodes/1/output table_name_conflict"},
+		},
+		{
 			"distinct output name conflict",
 			[]string{sourceNode, `{"id":"second","component":"xf.distinct","inputs":["orders"],"output":"orders","properties":{"table":"orders"}}`, conflict, sinkNode("a", "a")},
 			[]string{"/nodes/0/output table_name_conflict", "/nodes/1/output table_name_conflict"},
@@ -554,6 +559,9 @@ func TestFieldExpressions(t *testing.T) {
 		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
 		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
 		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
+		first    = `{"id":"pick","component":"xf.topn","inputs":["a"],"properties":{"table":"archived","count":10}}`
+		skip     = `{"id":"pick","component":"xf.skip","inputs":["a"],"properties":{"table":"archived","count":0}}`
 		distinct = `{"id":"pick","component":"xf.distinct","inputs":["a"],"properties":{"table":"archived","columns":["client"],"order_by":["amount"]}}`
 		filter   = `{"id":"pick","component":"xf.filter","inputs":["a"],"properties":{"table":"archived","mode":"reject","match":"any","conditions":[{"column":"id","op":"is_null"},{"column":"qty","op":"between","values":["1","2"]}]}}`
 		compare  = `{"id":"pick","component":"xf.compare","inputs":["a"],"properties":{"table":"archived","left":"amount","op":"gt","right":"limit","column":"over"}}`
@@ -578,6 +586,22 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.03.3.
+		{lua, ordered, ""},
+		{declared, first, ""},
+		{lua, skip, ""},
+		{check, ordered, "table unknown_table"},
+		{check, first, "table unknown_table"},
+		{declared, strings.Replace(skip, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(ordered, `[{"column":"id","direction":"asc","nulls":"last"}]`, "[]", 1), "order_by invalid_schema"},
+		{lua, strings.Replace(ordered, `"column":"id"`, `"column":""`, 1), "order_by/0/column invalid_schema"},
+		{lua, strings.Replace(ordered, "asc", "up", 1), "order_by/0/direction invalid_schema"},
+		{lua, strings.Replace(ordered, "last", "end", 1), "order_by/0/nulls invalid_schema"},
+		{lua, strings.Replace(ordered, "nulls", "sql", 1), "order_by/0/sql unknown_field"},
+		{lua, strings.Replace(first, `,"count":10`, "", 1), "count required_field"},
+		{lua, strings.Replace(first, "10", "0.5", 1), "count invalid_schema"},
+		{lua, strings.Replace(first, "10", "-1", 1), "count invalid_schema"},
+		{lua, strings.Replace(first, "10", "2147483648", 1), "count invalid_schema"},
 		// № 037 @D11.03.2.
 		{lua, distinct, ""},
 		{declared, distinct, ""},

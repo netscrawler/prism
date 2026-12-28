@@ -24,6 +24,13 @@ export function reportIssues(
       if (typeof format === 'string')
         message = `Формат ${format.toUpperCase()} не поддерживает ни одного блока отчёта.`;
     }
+    const sort = /^\/nodes\/(\d+)\/properties\/order_by$/.exec(path);
+    if (
+      sort &&
+      nodes?.[Number(sort[1])]?.component === 'xf.sort' &&
+      field.code === 'invalid_schema'
+    )
+      message = 'Добавьте хотя бы один ключ сортировки.';
     if (properties) message = limitHint(properties, path) ?? message;
     if (field.code === 'invalid_schema' && path === '/name') message = reportNameHint;
     if ((label === 'Документ' || field.code === 'unknown_field') && !message.includes('JSON'))

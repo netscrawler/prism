@@ -180,3 +180,16 @@ it('добавляет источник с выбранным подключен
     { id: 'src_http', component: 'src.http', connection: 'api', properties: {} },
   ]);
 });
+
+it.each(['xf.topn', 'xf.skip'])(
+  '@D11.03.3 № 037 · %s получает количество строк из каталога',
+  (name) => {
+    const component = {
+      ...catalog[1]!,
+      name,
+      properties_schema: { properties: { count: { default: 100 } } },
+    };
+    const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(name);
+    expect(JSON.parse(draft).nodes[0].properties).toEqual({ count: 100 });
+  },
+);

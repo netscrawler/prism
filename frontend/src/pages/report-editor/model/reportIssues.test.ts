@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { unchangedIssues } from './reportIssues';
+import { reportIssues, unchangedIssues } from './reportIssues';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
@@ -91,4 +91,16 @@ it('@D11.03.2 № 037 исправление ключей снимает оши�
   expect(
     unchangedIssues(both, snapshot({ columns: repeated, order_by: fixed }), duplicates),
   ).toEqual([duplicates[0]]);
+});
+
+it('@D11.03.3 № 037 · пустой порядок сортировки не требует ключей удаления дублей', () => {
+  const snapshot = (order_by: object[]) =>
+    JSON.stringify({
+      nodes: [{ id: 'sort', component: 'xf.sort', properties: { order_by } }],
+    });
+  const errors = [{ path: '/dsl/nodes/0/properties/order_by', code: 'invalid_schema' }];
+  expect(reportIssues(snapshot([]), errors)[0]?.message).toBe(
+    'Добавьте хотя бы один ключ сортировки.',
+  );
+  expect(unchangedIssues(snapshot([]), snapshot([{ column: 'amount' }]), errors)).toEqual([]);
 });

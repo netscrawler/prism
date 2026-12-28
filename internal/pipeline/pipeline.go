@@ -158,6 +158,9 @@ const (
 	componentCompare   = "xf.compare"
 	componentFilter    = "xf.filter"
 	componentDistinct  = "xf.distinct"
+	componentSort      = "xf.sort"
+	componentTopN      = "xf.topn"
+	componentSkip      = "xf.skip"
 	componentLua       = "xf.lua"
 	componentAssert    = "qa.assert"
 )
@@ -211,6 +214,9 @@ func New(
 		componentCompare:   executeColumns,
 		componentFilter:    executeColumns,
 		componentDistinct:  executeColumns,
+		componentSort:      executeColumns,
+		componentTopN:      executeColumns,
+		componentSkip:      executeColumns,
 		"xf.project":       executeFields,
 		"xf.dropcol":       executeFields,
 		"xf.reorder":       executeFields,

@@ -39,6 +39,9 @@ export const fieldLists = new Set([
   'xf.compare',
   'xf.filter',
   'xf.distinct',
+  'xf.sort',
+  'xf.topn',
+  'xf.skip',
   'xf.coalesce',
 ]);
 
@@ -99,7 +102,10 @@ export function unsupported(
     if (
       schema.type === 'integer' &&
       typeof value === 'number' &&
-      (defs || path.startsWith('history/') || path === 'live/cache_ttl_minutes')
+      (defs ||
+        path.startsWith('history/') ||
+        path === 'live/cache_ttl_minutes' ||
+        path.endsWith('/properties/count'))
     )
       return;
     const types = Array.isArray(schema.type) ? schema.type : [schema.type ?? 'string'];

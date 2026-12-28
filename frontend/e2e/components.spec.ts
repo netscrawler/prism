@@ -33,6 +33,9 @@ const examples: Record<string, Record<string, unknown>> = {
     target_type: 'string',
     values: [{ column: 'name' }],
   },
+  'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
+  'xf.topn': { table: 'orders', count: 10 },
+  'xf.skip': { table: 'orders', count: 0 },
   'xf.distinct': { table: 'orders', columns: ['id'], order_by: ['amount'] },
   'xf.filter': { table: 'orders', conditions: [{ column: 'amount', op: 'gt', values: ['2'] }] },
   'xf.compare': { table: 'orders', left: 'amount', op: 'gt', right: 'limit', column: 'over' },
@@ -204,6 +207,9 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.reorder': ['Входная таблица', 'Выходная таблица'],
       'xf.addcol': ['Входная таблица', 'Новое поле', 'Выражение', 'Выходная таблица'],
       'xf.coalesce': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
+      'xf.sort': ['Входная таблица', 'Выходная таблица'],
+      'xf.topn': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
+      'xf.skip': ['Входная таблица', 'Количество строк', 'Выходная таблица'],
       'xf.distinct': ['Входная таблица', 'Выходная таблица'],
       'xf.filter': ['Входная таблица', 'Выходная таблица'],
       'xf.compare': [
@@ -232,6 +238,10 @@ test('@F21 @R03 создание из каталога, доступность �
     ];
     for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'xf.topn' || component.name === 'xf.skip') {
+      await expect(field('Количество строк')).toHaveValue('100');
+      await expect(form.getByText(/Без ключей результат зависит/)).toBeVisible();
+    }
     if (component.name === 'xf.addcol' || component.name === 'xf.coalesce')
       await expect(
         form.getByRole('combobox', { name: 'Тип результата', exact: true }),

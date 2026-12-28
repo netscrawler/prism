@@ -340,7 +340,10 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.coalesce",
 		"xf.compare",
 		"xf.filter",
-		"xf.distinct":
+		"xf.distinct",
+		"xf.sort",
+		"xf.topn",
+		"xf.skip":
 		var props struct {
 			Table      string              `json:"table"`
 			Mapping    []map[string]string `json:"mapping"`

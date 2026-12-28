@@ -172,22 +172,12 @@ func (s *Session) filterCondition(
 		}
 	}
 
-	var typ string
-
-	if err := s.conn.QueryRowContext(ctx, "SELECT typeof(first("+column+")) FROM "+relation+" WHERE false").
-		Scan(&typ); err != nil {
+	typ, err := s.comparableType(ctx, relation, input, index)
+	if err != nil {
 		return "", nil, err
 	}
 
 	group := comparisonGroup(typ)
-	if group == "" {
-		return "", nil, errFilter
-	}
-
-	if !preciseTimes(typ, input, index) {
-		return "", nil, errFilter
-	}
-
 	args := make([]any, len(c.Values))
 	casts := make([]string, len(c.Values))
 

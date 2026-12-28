@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { flushSync } from 'react-dom';
+import { RowOrder } from './RowOrder';
 import { FilterConditions } from './FilterConditions';
 import { comparisons, type context } from '../model/components';
 import { NewColumn } from './NewColumn';
@@ -57,7 +58,14 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
           <option key={name} value={name} />
         ))}
       </datalist>
-      {component === 'xf.addcol' || component === 'xf.coalesce' ? (
+      {component === 'xf.sort' || component === 'xf.topn' || component === 'xf.skip' ? (
+        <RowOrder
+          sort={component === 'xf.sort'}
+          columns={columns}
+          properties={properties}
+          onChange={onChange}
+        />
+      ) : component === 'xf.addcol' || component === 'xf.coalesce' ? (
         <NewColumn
           coalesce={component === 'xf.coalesce'}
           columns={columns}

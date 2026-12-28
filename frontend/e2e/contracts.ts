@@ -14,6 +14,19 @@ const fieldList = {
   table: { ...string, minLength: 1 },
   fields: { ...names, minItems: 1 },
 };
+const orderBy = array({
+  ...object({
+    column: fieldList.table,
+    direction: { enum: ['asc', 'desc'], default: 'asc' },
+    nulls: { enum: ['first', 'last'], default: 'last' },
+  }),
+  required: ['column'],
+});
+const take = {
+  table: fieldList.table,
+  order_by: orderBy,
+  count: { type: 'integer', minimum: 0, maximum: 2147483647, default: 100 },
+};
 const onError = { enum: ['null', 'fail'] };
 const targetType = {
   enum: [
@@ -90,6 +103,9 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.sort': { table: fieldList.table, order_by: { ...orderBy, minItems: 1 } },
+  'xf.topn': take,
+  'xf.skip': take,
   'xf.distinct': { table: fieldList.table, columns: names, order_by: names },
   'xf.filter': {
     table: fieldList.table,
@@ -342,6 +358,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
             ...(isFieldList && {
               required: Object.keys(fields).filter(
                 (key) =>
+                  name === 'xf.sort' ||
                   !['op', 'on_error', 'rounding', 'mode', 'match', 'columns', 'order_by'].includes(
                     key,
                   ),

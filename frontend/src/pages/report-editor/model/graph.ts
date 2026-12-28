@@ -1,3 +1,4 @@
+import type { Schema } from './schema';
 import { removeArrayItem } from './removeArrayItem';
 import {
   applyEdits,
@@ -130,10 +131,15 @@ export function graph(text: string, catalog: EditorComponent[]) {
       return links;
     },
     add(component: string, connection?: string) {
-      if (!definitions.has(component)) throw new Error('Неизвестный компонент.');
+      const definition = definitions.get(component);
+      if (!definition) throw new Error('Неизвестный компонент.');
       const id = fresh(component.replace(/[^a-z0-9_]/g, '_'));
-      const properties =
-        component === 'src.http' && connection === undefined ? { card_uuid: '' } : {};
+      const properties: Record<string, unknown> = {};
+      if (component === 'src.http' && connection === undefined) properties.card_uuid = '';
+      if (component === 'xf.topn' || component === 'xf.skip') {
+        const schema = definition.properties_schema as Schema;
+        properties.count = schema.properties?.count?.default;
+      }
       const item = { id, component, connection, properties };
       return list ? set(text, ['nodes', -1], item) : set(text, ['nodes'], [item]);
     },

@@ -346,3 +346,29 @@ it('@D11.03.2 № 037 · ключи и порядок выбора незави�
   const error = renderColumn('xf.distinct', { table: 'orders', order_by: ['id'] });
   expect(error).toContain('Для порядка выбора добавьте ключевое поле.');
 });
+
+it('@D11.03.3 № 037 · порядок ключей, настройки NULL и пути ошибок сортировки', () => {
+  const order_by = [{ column: 'amount' }, { column: 'client', direction: 'desc', nulls: 'first' }];
+  const form = renderColumn('xf.sort', { table: 'orders', order_by });
+  expect(form).not.toContain('Количество строк');
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('data-field="/properties/order_by"');
+  expect(form).toMatch(/name="\/properties\/order_by\/0\/column".*value="amount".*value="client"/);
+  expect(form).toContain('name="/properties/order_by/1/direction"');
+  expect(form).toContain('name="/properties/order_by/1/nulls"');
+  expect(form).toMatch(
+    /value="asc" selected="".*value="last" selected="".*value="desc" selected="".*value="first" selected=""/,
+  );
+  expect(renderColumn('xf.sort', {})).toContain('Добавьте хотя бы один ключ');
+});
+
+it.each(['xf.topn', 'xf.skip'])(
+  '@D11.03.3 № 037 · %s допускает ноль и отбор по порядку входа',
+  (name) => {
+    const form = renderColumn(name, { table: 'other', count: 0 });
+    expect(form).not.toContain('<option value="amount"');
+    expect(form).toMatch(/name="\/properties\/count".*value="0"/);
+    expect(form).toContain('зависит от порядка строк источника');
+    expect(unsupported(1.5, { type: 'integer' }, name + '/properties/count')).toBeUndefined();
+  },
+);
