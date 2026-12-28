@@ -263,6 +263,8 @@ func TestEditorComponents(t *testing.T) {
 				"xf.sort",
 				"xf.topn",
 				"xf.skip",
+				"xf.groupby",
+				"xf.count",
 			},
 			entry.Name,
 		) {
@@ -313,6 +315,8 @@ func TestEditorComponents(t *testing.T) {
 		"xf.sort",
 		"xf.topn",
 		"xf.skip",
+		"xf.groupby",
+		"xf.count",
 		"xf.lua",
 		"xf.sql",
 		"qa.assert",

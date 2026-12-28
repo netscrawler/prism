@@ -39,6 +39,8 @@ export const fieldLists = new Set([
   'xf.compare',
   'xf.filter',
   'xf.distinct',
+  'xf.groupby',
+  'xf.count',
   'xf.sort',
   'xf.topn',
   'xf.skip',

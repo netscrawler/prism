@@ -1,0 +1,156 @@
+package duck
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"prism/internal/export/table"
+)
+
+// GroupRule задаёт ключи и показатели в порядке вывода.
+type GroupRule struct {
+	GroupBy      []string      `json:"group_by"`
+	Aggregations []Aggregation `json:"aggregations"`
+}
+
+// Aggregation без Column допустима только для подсчёта строк.
+type Aggregation struct {
+	Func   string `json:"func"`
+	Column string `json:"column"`
+	Output string `json:"output"`
+}
+
+const (
+	countFunc = "count"
+)
+
+var errGroup = errors.New("duckdb: invalid grouping")
+
+// GroupBy упорядочивает группы и значения внутри них по позиции во входной таблице.
+func (s *Session) GroupBy(
+	ctx context.Context,
+	name, source string,
+	input *table.Table,
+	rule GroupRule,
+) (*table.Table, error) {
+	if len(rule.Aggregations) == 0 {
+		return nil, errGroup
+	}
+
+	relation := "memory.main." + quoteIdentifier(source)
+	indexed, position := indexedRows(relation, input)
+	types := make(map[string]string)
+	fieldType := func(field string, countOnly bool) (string, error) {
+		if typ, ok := types[field]; ok || field == "" {
+			return typ, nil
+		}
+
+		i := slices.IndexFunc(
+			input.Columns,
+			func(c table.Column) bool { return c.Name == field },
+		)
+		if i < 0 || strings.ContainsRune(field, 0) {
+			return "", errGroup
+		}
+
+		// Для count достаточно отличить NULL, даже если поле содержит список.
+		if countOnly {
+			return "", nil
+		}
+
+		typ, err := s.comparableType(ctx, relation, input, i)
+
+		types[field] = typ
+
+		return typ, err
+	}
+	seen := make(map[string]bool)
+	addName := func(field string) bool {
+		key := IdentifierKey(field)
+		if seen[key] || strings.TrimSpace(field) == "" ||
+			strings.ContainsRune(field, 0) {
+			return false
+		}
+
+		seen[key] = true
+
+		return true
+	}
+	selections := make([]string, 0, len(rule.GroupBy)+len(rule.Aggregations))
+
+	for _, key := range rule.GroupBy {
+		if !addName(key) {
+			return nil, errGroup
+		}
+
+		if _, err := fieldType(key, false); err != nil {
+			return nil, err
+		}
+
+		selections = append(selections, quoteIdentifier(key))
+	}
+
+	for _, a := range rule.Aggregations {
+		if !addName(a.Output) {
+			return nil, errGroup
+		}
+
+		typ, err := fieldType(a.Column, a.Func == countFunc)
+		if err != nil {
+			return nil, err
+		}
+
+		expr := a.expression(typ, position)
+		if expr == "" {
+			return nil, errGroup
+		}
+
+		selections = append(selections, expr+" AS "+quoteIdentifier(a.Output))
+	}
+
+	query := "SELECT " + strings.Join(selections, ", ") + " FROM " + indexed
+	if len(rule.GroupBy) > 0 {
+		query += " GROUP BY " + quotedFields(
+			rule.GroupBy,
+		) + " ORDER BY min(" + position + ")"
+	}
+
+	return s.materialize(ctx, name, query, nil, true)
+}
+
+func (a Aggregation) expression(typ, position string) string {
+	if a.Column == "" {
+		if a.Func == countFunc {
+			return "count(*)"
+		}
+
+		return ""
+	}
+
+	col := quoteIdentifier(a.Column)
+	switch a.Func {
+	case "count_distinct":
+		return "count(DISTINCT " + col + ")"
+	case "sum", "avg":
+		kind, _, err := outputType(typ, "")
+		if err != nil || (kind != table.Integer && kind != table.Number) {
+			return ""
+		}
+
+		// DuckDB расширяет целую сумму до HUGEINT, который при чтении округляется через DOUBLE.
+		if a.Func == "sum" &&
+			(kind == table.Integer || typ == "HUGEINT" || typ == "UHUGEINT") {
+			return "sum(" + col + ")::BIGINT"
+		}
+
+	case "first", "last", "array_agg":
+		col += " ORDER BY " + position
+	case countFunc, "approx_count_distinct", "min", "max":
+	default:
+		return ""
+	}
+
+	return a.Func + "(" + col + ")"
+}

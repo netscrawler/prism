@@ -1173,3 +1173,70 @@ test('@D11.03.3 № 037 порядок ключей и нулевое колич
   await expect(choice('Положение NULL 1')).toHaveValue('first');
   await expect(second).toHaveValue('id');
 });
+
+test('@D11.04 № 037 подсчёт всех строк после сохранения', async ({ page }) => {
+  const operation = {
+    id: 'total',
+    component: 'xf.count',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: '' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  await expect(page.getByText(/row_count/)).toBeVisible();
+  await field(page, 'Входная таблица').fill('raw');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toMatchObject({ ...operation, properties: { table: 'raw' } });
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+});
+
+test('@D11.04 № 037 порядок показателей и два вида подсчёта после сохранения', async ({ page }) => {
+  const operation = {
+    id: 'grouped',
+    component: 'xf.groupby',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', aggregations: [{ func: 'count', output: 'rows' }] },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const key = field(page, 'Ключ 1');
+  const add = button(page, 'Добавить показатель');
+  const fn = (n: number) => page.getByRole('combobox', { name: 'Функция ' + n, exact: true });
+  await button(page, 'Добавить ключ').press('Enter');
+  await expect(key).toBeFocused();
+  await key.fill('id');
+  await add.press('Enter');
+  await fn(1).selectOption('sum');
+  await field(page, 'Поле 1').fill('amount');
+  await fn(1).selectOption('count');
+  await expect(field(page, 'Поле 1')).toHaveCount(0);
+  await fn(2).selectOption('count_values');
+  await field(page, 'Поле 2').fill('amount');
+  await field(page, 'Имя результата 2').fill('filled');
+  await button(page, 'Переместить показатель 2 вверх').press('Enter');
+  await add.press('Enter');
+  await button(page, 'Удалить показатель 3').press('Enter');
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({
+    ...operation,
+    properties: {
+      table: 'raw',
+      group_by: ['id'],
+      aggregations: [
+        { func: 'count', column: 'amount', output: 'filled' },
+        { func: 'count', output: 'rows' },
+      ],
+    },
+  });
+  await selectOperation();
+  await expect(key).toHaveValue('id');
+  await expect(fn(1)).toHaveValue('count_values');
+  await expect(field(page, 'Поле 1')).toHaveValue('amount');
+  await expect(field(page, 'Имя результата 1')).toHaveValue('filled');
+  await expect(fn(2)).toHaveValue('count');
+  await expect(field(page, 'Поле 2')).toHaveCount(0);
+});

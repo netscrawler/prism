@@ -559,6 +559,9 @@ func TestFieldExpressions(t *testing.T) {
 		lua      = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}"}}`
 		declared = `{"id":"a","component":"xf.lua","inputs":["orders"],"properties":{"script":"return {}","outputs":[{"name":"archived"}]}}`
 		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
+		count    = `{"id":"pick","component":"xf.count","inputs":["a"],"properties":{"table":"archived"}}`
+		metrics  = `{"func":"count","output":"rows"},{"func":"sum","column":"amount","output":"total"}`
+		group    = `{"id":"pick","component":"xf.groupby","inputs":["a"],"properties":{"table":"archived","group_by":["region"],"aggregations":[` + metrics + `]}}`
 		ordered  = `{"id":"pick","component":"xf.sort","inputs":["a"],"properties":{"table":"archived","order_by":[{"column":"id","direction":"asc","nulls":"last"}]}}`
 		first    = `{"id":"pick","component":"xf.topn","inputs":["a"],"properties":{"table":"archived","count":10}}`
 		skip     = `{"id":"pick","component":"xf.skip","inputs":["a"],"properties":{"table":"archived","count":0}}`
@@ -586,6 +589,22 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.04.
+		{lua, count, ""},
+		{declared, group, ""},
+		{check, count, "table unknown_table"},
+		{declared, strings.Replace(group, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(count, "archived", "", 1), "table invalid_schema"},
+		{lua, strings.Replace(group, "region", "", 1), "group_by/0 invalid_schema"},
+		{lua, strings.Replace(group, `"region"`, `"region","region"`, 1), "group_by/1 duplicate_reference"},
+		{lua, strings.Replace(count, "xf.count", "xf.groupby", 1), "aggregations required_field"},
+		{lua, strings.Replace(group, metrics, "", 1), "aggregations invalid_schema"},
+		{lua, strings.Replace(count, `"table"`, `"aggregations":[],"table"`, 1), "aggregations unknown_field"},
+		{lua, strings.Replace(group, "sum", "sql", 1), "aggregations/1/func invalid_schema"},
+		{lua, strings.Replace(group, `,"column":"amount"`, "", 1), "aggregations/1/column required_field"},
+		{lua, strings.Replace(group, `"rows"`, `"rows","column":""`, 1), "aggregations/0/column invalid_schema"},
+		{lua, strings.Replace(group, `,"output":"total"`, "", 1), "aggregations/1/output required_field"},
+		{lua, strings.Replace(group, `"rows"`, `"rows","sql":""`, 1), "aggregations/0/sql unknown_field"},
 		// № 037 @D11.03.3.
 		{lua, ordered, ""},
 		{declared, first, ""},

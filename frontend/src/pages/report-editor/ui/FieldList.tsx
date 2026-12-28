@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId } from 'react';
 import { flushSync } from 'react-dom';
+import { Aggregations } from './Aggregations';
 import { RowOrder } from './RowOrder';
 import { FilterConditions } from './FilterConditions';
 import { comparisons, type context } from '../model/components';
@@ -12,6 +13,7 @@ import styles from './NodeForm.module.css';
 
 const lists = {
   fields: { title: 'Поля', item: 'Поле' },
+  group_by: { title: 'Ключи группировки', item: 'Ключ' },
   columns: { title: 'Ключевые поля', item: 'Ключевое поле' },
   order_by: { title: 'Порядок выбора', item: 'Поле порядка' },
 };
@@ -30,6 +32,8 @@ export function FieldList({ component, inputs, properties, onChange }: Props) {
   const known = inputs.fieldsByTable.get(table) ?? [];
 
   let Fields = Names;
+  if (component === 'xf.count') Fields = Count;
+  if (component === 'xf.groupby') Fields = Group;
   if (component === 'xf.distinct') Fields = Distinct;
   if (component === 'xf.filter') Fields = FilterConditions;
   if (component === 'xf.compare') Fields = Compare;
@@ -124,6 +128,22 @@ function Compare({
 }
 
 type ListProps = Pick<Props, 'properties' | 'onChange'> & { columns: string };
+
+function Count() {
+  return (
+    <p className={styles.help}>Поле row_count покажет количество всех строк входной таблицы.</p>
+  );
+}
+
+function Group(props: ListProps) {
+  return (
+    <>
+      <p className={styles.help}>Без ключей показатели рассчитываются по всей таблице.</p>
+      <Names {...props} property="group_by" />
+      <Aggregations {...props} />
+    </>
+  );
+}
 
 function Distinct(props: ListProps) {
   const { columns, order_by } = props.properties;

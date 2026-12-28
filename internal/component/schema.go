@@ -14,6 +14,8 @@ import (
 
 const (
 	valuesKey     = "values"
+	funcKey       = "func"
+	last          = "last"
 	equalOp       = "eq"
 	opKey         = "op"
 	propertiesKey = "properties"
@@ -216,8 +218,8 @@ func sortKeys() map[string]any {
 			schemaDefault: "asc",
 		},
 		"nulls": map[string]any{
-			schemaEnum:    []string{"first", "last"},
-			schemaDefault: "last",
+			schemaEnum:    []string{"first", last},
+			schemaDefault: last,
 		},
 	}, columnKey))
 }
@@ -244,6 +246,46 @@ func sliceSchema() map[string]any {
 			schemaDefault: 100,
 		},
 	}, tableKey, "count")
+}
+
+func countSchema() map[string]any {
+	return object(map[string]any{tableKey: nonEmptyString()}, tableKey)
+}
+
+func groupBySchema() map[string]any {
+	columnFuncs := []string{
+		"count_distinct", "approx_count_distinct", "sum", "avg",
+		"min", "max", "first", last, "array_agg",
+	}
+	metric := object(map[string]any{
+		funcKey: map[string]any{
+			schemaEnum: append([]string{"count"}, columnFuncs...),
+		},
+		columnKey: nonEmptyString(),
+		"output":  nonEmptyString(),
+	}, funcKey, "output")
+
+	metric["if"] = map[string]any{
+		requiredKey: []string{funcKey},
+		propertiesKey: map[string]any{
+			funcKey: map[string]any{schemaEnum: columnFuncs},
+		},
+	}
+	metric["then"] = map[string]any{requiredKey: []string{columnKey}}
+
+	keys := array(nonEmptyString())
+
+	keys["uniqueItems"] = true
+
+	aggregations := array(metric)
+
+	aggregations["minItems"] = 1
+
+	return object(map[string]any{
+		tableKey:       nonEmptyString(),
+		"group_by":     keys,
+		"aggregations": aggregations,
+	}, tableKey, "aggregations")
 }
 
 func renameSchema() map[string]any {

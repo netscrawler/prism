@@ -104,3 +104,29 @@ it('@D11.03.3 № 037 · пустой порядок сортировки не �
   );
   expect(unchangedIssues(snapshot([]), snapshot([{ column: 'amount' }]), errors)).toEqual([]);
 });
+
+it('@D11.04 № 037 · ошибка поля снимается при выборе подсчёта строк', () => {
+  const snapshot = (func: string) =>
+    JSON.stringify({
+      nodes: [{ id: 'group', component: 'xf.groupby', properties: { aggregations: [{ func }] } }],
+    });
+  const errors = [
+    'group_by/0',
+    'aggregations/0/func',
+    'aggregations/0/column',
+    'aggregations/0/output',
+  ].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(snapshot('sum'), errors).map((issue) => issue.label)).toEqual([
+    'Узел group · Ключ 1',
+    'Узел group · Функция 1',
+    'Узел group · Поле 1',
+    'Узел group · Имя результата 1',
+  ]);
+  expect(unchangedIssues(snapshot('sum'), snapshot('count'), errors)).toEqual([
+    errors[0],
+    errors[3],
+  ]);
+});

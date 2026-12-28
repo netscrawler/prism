@@ -372,3 +372,43 @@ it.each(['xf.topn', 'xf.skip'])(
     expect(unsupported(1.5, { type: 'integer' }, name + '/properties/count')).toBeUndefined();
   },
 );
+
+it('@D11.04 № 037 · счётчик всех строк не запрашивает поле', () => {
+  const form = renderColumn('xf.count', { table: 'orders' });
+  expect(form).toContain('row_count');
+  expect(form).toContain('name="/properties/table"');
+  expect(form).not.toContain('Добавить');
+});
+
+it('@D11.04 № 037 · ключи и показатели сохраняют порядок и различают строки и значения', () => {
+  const aggregations = [
+    { func: 'count', output: 'rows' },
+    { func: 'count', column: 'amount', output: 'filled' },
+    { func: 'sum', column: 'price', output: 'total' },
+  ];
+  const form = renderColumn('xf.groupby', {
+    table: 'orders',
+    group_by: ['region', 'client'],
+    aggregations,
+  });
+  expect(form).toContain('<option value="amount"');
+  expect(form).toMatch(/name="\/properties\/group_by\/0".*value="region".*value="client"/);
+  expect(form).toMatch(
+    /value="count" selected="".*value="rows".*value="count_values" selected="".*value="filled".*value="sum" selected="".*value="total"/,
+  );
+  expect(form).not.toContain('name="/properties/aggregations/0/column"');
+  expect(form).toContain('name="/properties/aggregations/1/column"');
+  expect(form).toContain('Приближённое');
+  const manual = renderColumn('xf.groupby', { table: 'other', aggregations });
+  expect(manual).not.toContain('<option value="amount"');
+  expect(manual).toContain('Без ключей');
+  expect(manual).toContain('value="price"');
+});
+
+it('@D11.04 № 037 · внутренний вариант формы не является функцией DSL', () => {
+  const form = renderColumn('xf.groupby', {
+    table: 'orders',
+    aggregations: [{ func: 'count_values', column: 'amount', output: 'filled' }],
+  });
+  expect(form).toContain('count_values · недоступно');
+});

@@ -8,12 +8,12 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"prism/internal/component"
 	"prism/internal/export/table"
 	"prism/internal/params"
+	"prism/internal/processor/duck"
 )
 
 type inputTable struct {
@@ -63,15 +63,6 @@ func (r *execution) next() (int, bool) {
 	return -1, pending
 }
 
-// DuckDB сравнивает идентификаторы без учёта регистра ASCII.
-func lowerASCII(r rune) rune {
-	if 'A' <= r && r <= 'Z' {
-		return r + ('a' - 'A')
-	}
-
-	return r
-}
-
 func (r *execution) inputs(i int) (map[string]inputTable, error) {
 	node := r.nodes[i]
 	inputs := make(map[string]inputTable)
@@ -97,7 +88,7 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 					}
 				}
 
-				key = strings.Map(lowerASCII, name)
+				key = duck.IdentifierKey(name)
 			}
 
 			if previous, ok := producers[key]; ok {
@@ -318,7 +309,7 @@ func (r *execution) physicalInput(
 		componentAddColumn,
 		componentCoalesce,
 		componentCompare, componentFilter, componentDistinct,
-		componentSort, componentTopN, componentSkip:
+		componentSort, componentTopN, componentSkip, componentGroupBy, componentCount:
 		return name, nil
 	case componentLua:
 		name += "_" + alias

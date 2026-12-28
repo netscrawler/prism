@@ -14,6 +14,17 @@ const fieldList = {
   table: { ...string, minLength: 1 },
   fields: { ...names, minItems: 1 },
 };
+const columnFunctions = [
+  'count_distinct',
+  'approx_count_distinct',
+  'sum',
+  'avg',
+  'min',
+  'max',
+  'first',
+  'last',
+  'array_agg',
+];
 const orderBy = array({
   ...object({
     column: fieldList.table,
@@ -103,6 +114,24 @@ const properties: Record<string, object> = {
   'xf.project': fieldList,
   'xf.dropcol': fieldList,
   'xf.reorder': fieldList,
+  'xf.count': { table: fieldList.table },
+  'xf.groupby': {
+    table: fieldList.table,
+    group_by: names,
+    aggregations: {
+      ...array({
+        ...object({
+          func: { enum: ['count', ...columnFunctions] },
+          column: fieldList.table,
+          output: fieldList.table,
+        }),
+        required: ['func', 'output'],
+        if: { required: ['func'], properties: { func: { enum: columnFunctions } } },
+        then: { required: ['column'] },
+      }),
+      minItems: 1,
+    },
+  },
   'xf.sort': { table: fieldList.table, order_by: { ...orderBy, minItems: 1 } },
   'xf.topn': take,
   'xf.skip': take,
@@ -359,9 +388,16 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
               required: Object.keys(fields).filter(
                 (key) =>
                   name === 'xf.sort' ||
-                  !['op', 'on_error', 'rounding', 'mode', 'match', 'columns', 'order_by'].includes(
-                    key,
-                  ),
+                  ![
+                    'op',
+                    'on_error',
+                    'rounding',
+                    'mode',
+                    'match',
+                    'columns',
+                    'order_by',
+                    'group_by',
+                  ].includes(key),
               ),
             }),
           },

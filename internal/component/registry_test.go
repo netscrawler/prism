@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 25)
+	require.Len(t, definitions, 27)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -490,5 +490,49 @@ func TestRowOrder(t *testing.T) {
 
 		props["count"] = 2147483647
 		require.Equal(t, name == "xf.sort", schema.Validate(props) != nil)
+	}
+}
+
+// № 037 @D11.04.
+func TestGroupCount(t *testing.T) {
+	t.Parallel()
+
+	for name, title := range map[string]string{
+		"xf.count":   "Количество строк",
+		"xf.groupby": "Группировка",
+	} {
+		def, ok := component.Lookup(name)
+		require.True(t, ok, name)
+		require.Equal(t, component.Transform, def.Kind)
+		require.Equal(t, title, def.Title)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
+		require.Zero(t, def.Connection)
+
+		schema := compileSchema(t, def)
+		props := map[string]any{"table": "orders"}
+		require.Equal(t, name == "xf.count", schema.Validate(props) == nil)
+
+		metric := map[string]any{"func": "count", "output": "total"}
+
+		props["aggregations"] = []any{metric}
+		require.Equal(t, name == "xf.groupby", schema.Validate(props) == nil)
+
+		if name == "xf.count" {
+			continue
+		}
+
+		props["group_by"] = []any{}
+		require.NoError(t, schema.Validate(props))
+
+		for _, fn := range []string{"count", "count_distinct", "approx_count_distinct", "sum", "avg", "min", "max", "first", "last", "array_agg"} {
+			metric["func"] = fn
+			delete(metric, "column")
+			require.Equal(t, fn == "count", schema.Validate(props) == nil, fn)
+
+			metric["column"] = "amount"
+
+			require.NoError(t, schema.Validate(props), fn)
+		}
 	}
 }

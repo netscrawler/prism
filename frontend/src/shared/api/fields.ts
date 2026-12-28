@@ -137,6 +137,21 @@ export function fieldLabel(
     };
     return object + ' · ' + (names[part] ?? 'Ключ') + ' ' + (Number(order[1]) + 1);
   }
+  const group = /\/properties\/group_by(?:\/(\d+))?$/.exec(path);
+  if (group)
+    return object + (group[1] ? ' · Ключ ' + (Number(group[1]) + 1) : ' · Ключи группировки');
+  const aggregation = /\/properties\/aggregations(?:\/(\d+)(?:\/(func|column|output))?)?$/.exec(
+    path,
+  );
+  if (aggregation) {
+    if (!aggregation[1]) return object + ' · Показатели';
+    const names: Record<string, string> = {
+      func: 'Функция',
+      column: 'Поле',
+      output: 'Имя результата',
+    };
+    return object + ' · ' + (names[part] ?? 'Показатель') + ' ' + (Number(aggregation[1]) + 1);
+  }
   const distinct = /\/properties\/(columns|order_by)(?:\/(\d+))?$/.exec(path);
   if (distinct) {
     const keys = distinct[1] === 'columns';
@@ -264,6 +279,10 @@ export function fieldReason(field: FieldError, message: unknown) {
   const path = (field.path ?? '').replace(/^\/dsl(?=\/)/, '');
   const part = path.startsWith('/params/') ? '' : key(field);
   if (field.code === 'invalid_schema') {
+    if (path.endsWith('/properties/aggregations')) return 'Добавьте хотя бы один показатель.';
+    if (/\/properties\/aggregations\/\d+\/func$/.test(path)) return 'Выберите функцию.';
+    if (path.endsWith('/properties/group_by')) return 'Укажите ключи группировки списком полей.';
+    if (/\/properties\/group_by\/\d+$/.test(path)) return 'Укажите имя поля.';
     if (path.endsWith('/properties/count')) return 'Введите целое число от 0 до 2 147 483 647.';
     if (/\/properties\/order_by\/\d+\/direction$/.test(path))
       return 'Выберите направление сортировки.';

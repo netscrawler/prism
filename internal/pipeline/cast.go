@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 
 	"prism/internal/export/table"
 	"prism/internal/processor/duck"
@@ -50,7 +49,7 @@ func executeColumns(
 	positions := make(map[string]int, len(columns))
 
 	for index, column := range columns {
-		key := strings.Map(lowerASCII, column.Name)
+		key := duck.IdentifierKey(column.Name)
 		if _, ok := positions[key]; ok {
 			return fail(
 				"duplicate_field",
@@ -62,7 +61,7 @@ func executeColumns(
 	}
 
 	lookup := func(name string) (int, bool) {
-		index, ok := positions[strings.Map(lowerASCII, name)]
+		index, ok := positions[duck.IdentifierKey(name)]
 
 		return index, ok && columns[index].Name == name
 	}
@@ -72,7 +71,9 @@ func executeColumns(
 		componentDistinct,
 		componentSort,
 		componentTopN,
-		componentSkip:
+		componentSkip,
+		componentGroupBy,
+		componentCount:
 		return r.executeRows(
 			ctx,
 			i,
@@ -114,7 +115,7 @@ func executeColumns(
 			message = "Не удалось сравнить поля. Проверьте совместимость типов."
 		}
 
-		if _, exists := positions[strings.Map(lowerASCII, props.Column)]; exists {
+		if _, exists := positions[duck.IdentifierKey(props.Column)]; exists {
 			return fail("duplicate_field", "Имя нового поля уже занято.")
 		}
 
@@ -245,6 +246,7 @@ func (r *execution) executeRows(
 	node := r.nodes[i].node
 
 	var (
+		group         duck.GroupRule
 		distinct      duck.DistinctRule
 		order         duck.OrderRule
 		fields        []string
@@ -258,6 +260,24 @@ func (r *execution) executeRows(
 
 		for _, c := range rule.Conditions {
 			fields = append(fields, c.Column)
+		}
+
+	case componentGroupBy, componentCount:
+		code, message = "group_failed", "Не удалось сгруппировать строки. Проверьте поля и функции."
+
+		if node.Component == componentCount {
+			group.Aggregations = []duck.Aggregation{
+				{Func: "count", Output: "row_count"},
+			}
+		} else {
+			err = json.Unmarshal(node.Properties, &group)
+			fields = slices.Clone(group.GroupBy)
+
+			for _, a := range group.Aggregations {
+				if a.Column != "" {
+					fields = append(fields, a.Column)
+				}
+			}
 		}
 
 	case componentDistinct:
@@ -307,6 +327,15 @@ func (r *execution) executeRows(
 	var output *table.Table
 
 	switch node.Component {
+	case componentGroupBy, componentCount:
+		output, err = r.session.GroupBy(
+			ctx,
+			physicalName(i),
+			source,
+			input.table,
+			group,
+		)
+
 	case componentDistinct:
 		output, err = r.session.Distinct(
 			ctx,

@@ -136,3 +136,14 @@ it('@D11.03.3 № 037 · указывает номер ключа и свойс�
   expect(reason('direction')).toBe('Выберите направление сортировки.');
   expect(reason('nulls')).toBe('Выберите положение NULL.');
 });
+
+it.each([
+  ['aggregations', 'Добавьте хотя бы один показатель.'],
+  ['aggregations/0/func', 'Выберите функцию.'],
+  ['group_by', 'Укажите ключи группировки списком полей.'],
+  ['group_by/0', 'Укажите имя поля.'],
+])('@D11.04 № 037 · исправление %s в форме группировки', (key, reason) => {
+  expect(
+    fieldReason({ path: '/dsl/nodes/0/properties/' + key, code: 'invalid_schema' }, undefined),
+  ).toBe(reason);
+});

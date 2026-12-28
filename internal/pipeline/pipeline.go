@@ -158,6 +158,8 @@ const (
 	componentCompare   = "xf.compare"
 	componentFilter    = "xf.filter"
 	componentDistinct  = "xf.distinct"
+	componentGroupBy   = "xf.groupby"
+	componentCount     = "xf.count"
 	componentSort      = "xf.sort"
 	componentTopN      = "xf.topn"
 	componentSkip      = "xf.skip"
@@ -214,6 +216,8 @@ func New(
 		componentCompare:   executeColumns,
 		componentFilter:    executeColumns,
 		componentDistinct:  executeColumns,
+		componentGroupBy:   executeColumns,
+		componentCount:     executeColumns,
 		componentSort:      executeColumns,
 		componentTopN:      executeColumns,
 		componentSkip:      executeColumns,

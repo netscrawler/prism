@@ -78,7 +78,12 @@ export function unchangedIssues(original: string, current: string, issues: Field
       !unchanged(owner[0] + '/properties/columns')
     )
       return false;
-    if (code === 'duplicate_reference' && /\/properties\/(columns|order_by)\/\d+$/.test(pointer)) {
+    const column = /^(.*\/properties\/aggregations\/\d+)\/column$/.exec(pointer);
+    if (column && !unchanged(column[1] + '/func')) return false;
+    if (
+      code === 'duplicate_reference' &&
+      /\/properties\/(columns|order_by|group_by)\/\d+$/.test(pointer)
+    ) {
       const item = atPointer(after, pointer);
       if (
         !item?.parent?.children?.some(

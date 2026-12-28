@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 
 	"prism/internal/pkg/secret"
+	"prism/internal/processor/duck"
 )
 
 func executeAssert(
@@ -43,7 +43,7 @@ func executeAssert(
 	var passed, hasOK bool
 
 	for col, column := range result.Columns {
-		switch strings.Map(lowerASCII, column.Name) {
+		switch duck.IdentifierKey(column.Name) {
 		case "ok":
 			passed, hasOK = result.Rows[0][col].(bool)
 		case "message":
