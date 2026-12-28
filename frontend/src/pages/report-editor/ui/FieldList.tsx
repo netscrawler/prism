@@ -83,6 +83,7 @@ export function FieldList(props: FieldListProps) {
   const known = inputs.fieldsByTable.get(table) ?? [];
 
   let Fields = Names;
+  if (component === 'xf.uuid') Fields = UUID;
   if (component === 'xf.count') Fields = Count;
   if (component === 'xf.groupby') Fields = Group;
   if (component === 'xf.distinct') Fields = Distinct;
@@ -175,6 +176,35 @@ function Compare({
 }
 
 type ListProps = Pick<FieldListProps, 'properties' | 'onChange'> & { columns: string };
+
+function UUID({ properties, onChange }: ListProps) {
+  const hint = useId();
+  const column = String(properties.column ?? '');
+  const empty = !column.trim();
+  return (
+    <>
+      <label>
+        Новое поле
+        <input
+          required
+          name="/properties/column"
+          value={column}
+          aria-invalid={empty}
+          aria-describedby={hint}
+          onChange={(e) => onChange('column', e.target.value)}
+        />
+      </label>
+      <div id={hint}>
+        {empty && (
+          <p className={styles.error} role="alert">
+            Укажите имя нового поля.
+          </p>
+        )}
+        <p className={styles.help}>Строки получают новые UUID при каждой пробе и запуске.</p>
+      </div>
+    </>
+  );
+}
 
 function Count() {
   return (

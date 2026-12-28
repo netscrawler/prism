@@ -135,9 +135,10 @@ export function graph(text: string, catalog: EditorComponent[]) {
       if (!definition) throw new Error('Неизвестный компонент.');
       const id = fresh(component.replace(/[^a-z0-9_]/g, '_'));
       const properties: Record<string, unknown> = {};
+      const schema = definition.properties_schema as Schema;
       if (component === 'src.http' && connection === undefined) properties.card_uuid = '';
+      if (component === 'xf.uuid') properties.column = schema.properties?.column?.default;
       if (component === 'xf.topn' || component === 'xf.skip') {
-        const schema = definition.properties_schema as Schema;
         properties.count = schema.properties?.count?.default;
       }
       const item = { id, component, connection, properties };

@@ -188,6 +188,15 @@ var definitions = map[string]Def{
 		Inputs:      InputRule{Min: 1, Max: 1},
 		Outputs:     1,
 	},
+	"xf.uuid": {
+		Name:        "xf.uuid",
+		Kind:        Transform,
+		Title:       "Добавить UUID",
+		Description: "Добавляет каждой строке случайный UUID. При каждой пробе и запуске значения меняются.",
+		Schema:      uuidSchema,
+		Inputs:      InputRule{Min: 1, Max: 1},
+		Outputs:     1,
+	},
 	"xf.compare": {
 		Name:        "xf.compare",
 		Kind:        Transform,

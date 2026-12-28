@@ -159,6 +159,7 @@ const properties: Record<string, object> = {
   'xf.intersect': setOperation,
   'xf.except': setOperation,
   'xf.count': { table: fieldList.table },
+  'xf.uuid': { table: fieldList.table, column: { ...fieldList.table, default: 'row_id' } },
   'xf.groupby': {
     table: fieldList.table,
     group_by: names,

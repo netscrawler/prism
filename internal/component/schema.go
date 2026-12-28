@@ -459,6 +459,17 @@ func coalesceSchema() map[string]any {
 	return object(props, tableKey, columnKey, "target_type", valuesKey)
 }
 
+func uuidSchema() map[string]any {
+	column := nonEmptyString()
+
+	column[schemaDefault] = "row_id"
+
+	return object(map[string]any{
+		tableKey:  nonEmptyString(),
+		columnKey: column,
+	}, tableKey, columnKey)
+}
+
 func compareSchema() map[string]any {
 	return object(map[string]any{
 		tableKey: nonEmptyString(),

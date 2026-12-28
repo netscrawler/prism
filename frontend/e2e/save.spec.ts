@@ -1427,3 +1427,30 @@ test('@D11.07 № 037 · справочник, ключи и порядок од
   await expect(field(page, 'Имя результата 1')).toHaveValue('directory_id');
   await expect(field(page, 'Таблица поля 2')).toHaveValue('raw');
 });
+
+test('@D11.08.1 № 037 · имя UUID с клавиатуры и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'tagged',
+    component: 'xf.uuid',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'row_id' },
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation);
+  const column = field(page, 'Новое поле');
+  await field(page, 'Входная таблица').press('Tab');
+  await expect(column).toBeFocused();
+  await column.press('ControlOrMeta+a');
+  await column.press('Backspace');
+  const error = page.getByText('Укажите имя нового поля.');
+  await expect(error).toBeVisible();
+  await column.pressSequentially('event_id');
+  await expect(error).toHaveCount(0);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({ ...operation, properties: { table: 'raw', column: 'event_id' } });
+  await selectOperation();
+  await expect(column).toHaveValue('event_id');
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+});

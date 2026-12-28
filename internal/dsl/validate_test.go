@@ -568,6 +568,7 @@ func TestFieldExpressions(t *testing.T) {
 		distinct = `{"id":"pick","component":"xf.distinct","inputs":["a"],"properties":{"table":"archived","columns":["client"],"order_by":["amount"]}}`
 		filter   = `{"id":"pick","component":"xf.filter","inputs":["a"],"properties":{"table":"archived","mode":"reject","match":"any","conditions":[{"column":"id","op":"is_null"},{"column":"qty","op":"between","values":["1","2"]}]}}`
 		compare  = `{"id":"pick","component":"xf.compare","inputs":["a"],"properties":{"table":"archived","left":"amount","op":"gt","right":"limit","column":"over"}}`
+		uuid     = `{"id":"pick","component":"xf.uuid","inputs":["a"],"properties":{"table":"archived","column":"event_id"}}`
 		field    = `{"column":"id"}`
 		value    = `{"type":"decimal","value":"1.23445"}`
 		node     = `{"id":"pick","component":"xf.%s","inputs":["a"],"properties":{"table":"archived","column":"total","target_type":"decimal","rounding":"half_even","on_error":"fail",%s}}`
@@ -589,6 +590,16 @@ func TestFieldExpressions(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ input, node, want string }{
+		// № 037 @D11.08.1.
+		{lua, uuid, ""},
+		{declared, uuid, ""},
+		{declared, strings.Replace(uuid, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(uuid, `"table":"archived",`, "", 1), "table required_field"},
+		{lua, strings.Replace(uuid, `,"column":"event_id"`, "", 1), "column required_field"},
+		{lua, strings.Replace(uuid, "event_id", "", 1), "column invalid_schema"},
+		{lua, strings.Replace(uuid, "event_id", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(uuid, "event_id", `x\u0000y`, 1), "column invalid_schema"},
+		{lua, strings.Replace(uuid, `"column"`, `"target_type":"string","column"`, 1), "target_type unknown_field"},
 		// № 037 @D11.04.
 		{lua, count, ""},
 		{declared, group, ""},

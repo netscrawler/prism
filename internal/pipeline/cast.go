@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"prism/internal/dsl"
 	"prism/internal/export/table"
 	"prism/internal/processor/duck"
 )
@@ -119,12 +120,27 @@ func executeColumns(
 			return fail("duplicate_field", "Имя нового поля уже занято.")
 		}
 
-		if !knownOperands(props.AddColumnRule, lookup) {
+		props.UUID = node.Component == componentUUID
+		if !props.UUID && !knownOperands(props.AddColumnRule, lookup) {
 			return fail(
 				"field_not_found",
 				"В выбранной таблице нет указанного поля.",
 			)
 		}
+	}
+
+	if props.UUID && len(columns) == 0 {
+		output, uuidErr := r.session.UUIDOnly(
+			ctx,
+			physicalName(i),
+			props.Column,
+			len(input.table.Rows),
+		)
+		if uuidErr != nil {
+			return fail(code, message)
+		}
+
+		return singleOutput(node.EffectiveOutput(), output), nil
 	}
 
 	source, err := r.physicalInput(ctx, props.Table, input)
@@ -149,6 +165,28 @@ func executeColumns(
 		return fail(code, message)
 	}
 
+	if err := restoreColumns(
+		ctx,
+		node,
+		input.table,
+		output,
+		selected,
+		props.AddColumnRule,
+	); err != nil {
+		return nodeOutput{}, err
+	}
+
+	return singleOutput(node.EffectiveOutput(), output), nil
+}
+
+func restoreColumns(
+	ctx context.Context,
+	node dsl.Node,
+	input, output *table.Table,
+	selected []bool,
+	rule duck.AddColumnRule,
+) error {
+	columns := input.Columns
 	// При регистрации DuckDB сокращает длительности и время до микросекунд.
 	// Для нетронутых полей оставляем исходное представление, включая точные суммы.
 	var timeOperands []int
@@ -159,24 +197,25 @@ func executeColumns(
 		}
 
 		if node.Component == componentCompare &&
-			isTimeOperand(columns[j], props.AddColumnRule) {
+			isTimeOperand(columns[j], rule) {
 			timeOperands = append(timeOperands, j)
 		}
 
 		output.Columns[j] = columns[j]
 	}
 
-	for k, row := range input.table.Rows {
+	for k, row := range input.Rows {
 		if err := ctx.Err(); err != nil {
-			return nodeOutput{}, err
+			return err
 		}
 
 		for _, j := range timeOperands {
 			if table.ValueKey(output.Rows[k][j]) != table.ValueKey(row[j]) {
-				return fail(
-					code,
-					"При сравнении теряется точность времени или длительности. Округлите значения до микросекунд.",
-				)
+				return &NodeError{
+					NodeID:  node.ID,
+					Code:    "comparison_failed",
+					Message: "При сравнении теряется точность времени или длительности. Округлите значения до микросекунд.",
+				}
 			}
 		}
 
@@ -187,7 +226,7 @@ func executeColumns(
 		}
 	}
 
-	return singleOutput(node.EffectiveOutput(), output), nil
+	return nil
 }
 
 func isTimeOperand(col table.Column, rule duck.AddColumnRule) bool {

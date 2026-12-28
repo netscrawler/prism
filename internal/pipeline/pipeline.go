@@ -154,6 +154,7 @@ const (
 	componentSQL       = "xf.sql"
 	componentCast      = "xf.cast"
 	componentAddColumn = "xf.addcol"
+	componentUUID      = "xf.uuid"
 	componentCoalesce  = "xf.coalesce"
 	componentCompare   = "xf.compare"
 	componentFilter    = "xf.filter"
@@ -221,6 +222,7 @@ func New(
 		"xf.sql":           executeSQL,
 		componentCast:      executeColumns,
 		componentAddColumn: executeColumns,
+		componentUUID:      executeColumns,
 		componentCoalesce:  executeColumns,
 		componentCompare:   executeColumns,
 		componentFilter:    executeColumns,

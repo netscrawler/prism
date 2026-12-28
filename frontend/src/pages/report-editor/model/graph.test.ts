@@ -193,3 +193,16 @@ it.each(['xf.topn', 'xf.skip'])(
     expect(JSON.parse(draft).nodes[0].properties).toEqual({ count: 100 });
   },
 );
+
+it('@D11.08.1 № 037 · начальное имя UUID берётся из каталога только при создании', () => {
+  const component = {
+    ...catalog[1]!,
+    name: 'xf.uuid',
+    properties_schema: { properties: { column: { default: 'event_id' } } },
+  };
+  const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(component.name);
+  const { id, properties } = JSON.parse(draft).nodes[0];
+  expect(properties).toEqual({ column: 'event_id' });
+  const cleared = graph(draft, [component]).configure(id, { column: '' });
+  expect(JSON.parse(cleared).nodes[0].properties.column).toBe('');
+});

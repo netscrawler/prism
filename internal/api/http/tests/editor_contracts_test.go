@@ -298,6 +298,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.addcol",
 		"xf.coalesce",
 		"xf.compare",
+		"xf.uuid",
 		"xf.filter",
 		"xf.distinct",
 		"xf.sort",

@@ -348,6 +348,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.cast",
 		"xf.addcol",
 		"xf.coalesce",
+		"xf.uuid",
 		"xf.compare",
 		"xf.filter",
 		"xf.distinct",
@@ -358,6 +359,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.count":
 		var props struct {
 			Table      string              `json:"table"`
+			Column     string              `json:"column"`
 			Mapping    []map[string]string `json:"mapping"`
 			Casts      []map[string]string `json:"casts"`
 			TargetType string              `json:"target_type"`
@@ -366,6 +368,10 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
+
+		if node.Component == "xf.uuid" {
+			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
+		}
 
 		g.checkFieldNames(
 			fieldsPath.AppendToken("mapping"),
@@ -455,6 +461,17 @@ func (g *graph) checkSetTables(index int, path jsontext.Pointer) {
 	g.checkInputTables(index, tables)
 }
 
+func (g *graph) checkFieldName(path jsontext.Pointer, value string) {
+	if strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) {
+		g.issues = addIssue(
+			g.issues,
+			path,
+			"invalid_schema",
+			"Имя поля не может быть пустым или содержать нулевой символ.",
+		)
+	}
+}
+
 func (g *graph) checkMapNames(
 	path jsontext.Pointer,
 	items []map[string]string,
@@ -462,16 +479,10 @@ func (g *graph) checkMapNames(
 ) {
 	for i, item := range items {
 		for _, key := range keys {
-			value := item[key]
-			if strings.TrimSpace(value) == "" ||
-				strings.ContainsRune(value, 0) {
-				g.issues = addIssue(
-					g.issues,
-					path.AppendToken(strconv.Itoa(i)).AppendToken(key),
-					"invalid_schema",
-					"Имя поля не может быть пустым или содержать нулевой символ.",
-				)
-			}
+			g.checkFieldName(
+				path.AppendToken(strconv.Itoa(i)).AppendToken(key),
+				item[key],
+			)
 		}
 	}
 }

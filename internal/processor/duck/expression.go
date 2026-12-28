@@ -19,6 +19,7 @@ import (
 type AddColumnRule struct {
 	Table      string       `json:"table"`
 	Column     string       `json:"column"`
+	UUID       bool         `json:"-"`
 	TargetType string       `json:"target_type"`
 	Rounding   string       `json:"rounding"`
 	OnError    string       `json:"on_error"`
@@ -37,6 +38,22 @@ type Expression struct {
 	Op     string      `json:"op"`
 	Left   *Expression `json:"left"`
 	Right  *Expression `json:"right"`
+}
+
+const (
+	uuidSQL = "uuid()::VARCHAR"
+)
+
+// UUIDOnly сохраняет число строк Lua, если у входа нет столбцов для регистрации в DuckDB.
+func (s *Session) UUIDOnly(
+	ctx context.Context,
+	name, column string,
+	rows int,
+) (*table.Table, error) {
+	query := "SELECT " + uuidSQL + " AS " + quoteIdentifier(column) +
+		" FROM range(" + strconv.Itoa(rows) + ")"
+
+	return s.materialize(ctx, name, query, nil, true)
 }
 
 // AddColumn вычисляет выражение над физической таблицей, до чтения DECIMAL в Go.
@@ -68,6 +85,10 @@ func (s *Session) columnSQL(
 	source string,
 	rule AddColumnRule,
 ) (string, error) {
+	if rule.UUID {
+		return uuidSQL, nil
+	}
+
 	if rule.Left != "" {
 		return s.comparisonSQL(ctx, source, rule)
 	}
