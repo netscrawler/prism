@@ -29,7 +29,7 @@ export const comparisons = {
   ge: '≥ Больше или равно',
 };
 
-export const joins = new Set(['xf.join', 'xf.lookup', 'xf.semi', 'xf.anti']);
+export const joins = new Set(['xf.join', 'xf.join.cross', 'xf.lookup', 'xf.semi', 'xf.anti']);
 
 export const setOperations: Record<string, string> = {
   'xf.union': 'Объединить строки без повторов.',

@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"time"
 
@@ -20,6 +21,10 @@ import (
 
 const (
 	runFailedCode = "run_failed"
+)
+
+var crossJoinLimitMessage = regexp.MustCompile(
+	`^Число пар \([1-9][0-9]{0,18} × [1-9][0-9]{0,18}\) превышает 100 000 строк\. Сократите входные таблицы\.$`,
 )
 
 // List returns a page of runs visible to the authenticated account.
@@ -359,9 +364,10 @@ func projectRun(
 	nodes := make([]models.RunNodeTelemetry, 0, len(entry.Nodes))
 	for _, node := range entry.Nodes {
 		node.StartedAt = utcRunTime(node.StartedAt)
-		node.Message = ""
-
-		if node.Code != "" {
+		if node.Code == "" {
+			node.Message = ""
+		} else if node.Component != "xf.join.cross" || node.Code != "cross_join_limit" ||
+			!crossJoinLimitMessage.MatchString(node.Message) {
 			node.Code, node.Message = safeRunJournalError(node.Code)
 		}
 

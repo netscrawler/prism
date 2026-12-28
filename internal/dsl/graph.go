@@ -332,7 +332,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	}
 
 	switch node.Component {
-	case "xf.join", "xf.lookup", "xf.semi", "xf.anti":
+	case "xf.join", "xf.join.cross", "xf.lookup", "xf.semi", "xf.anti":
 		g.checkJoin(index, path.AppendToken(propertiesKey))
 
 	case "xf.union", "xf.unionall", "xf.intersect", "xf.except":

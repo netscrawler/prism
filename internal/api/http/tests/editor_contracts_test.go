@@ -252,7 +252,7 @@ func TestEditorComponents(t *testing.T) {
 			entry.Name != "xf.sql" {
 			inputs := `{"min":1,"max":1,"ordered":false}`
 			switch entry.Name {
-			case "xf.join", "xf.lookup", "xf.semi", "xf.anti":
+			case "xf.join", "xf.join.cross", "xf.lookup", "xf.semi", "xf.anti":
 				inputs = `{"min":2,"max":2,"ordered":false}`
 			case "xf.union", "xf.unionall", "xf.intersect", "xf.except":
 				inputs = `{"min":2,"max":3,"ordered":false}`
@@ -318,6 +318,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.approx.quantile",
 		"xf.count",
 		"xf.join",
+		"xf.join.cross",
 		"xf.lookup",
 		"xf.semi",
 		"xf.anti",

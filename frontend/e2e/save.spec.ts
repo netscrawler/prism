@@ -1811,3 +1811,52 @@ test('@D11.10.3 № 037 · приближённый квантиль в проб
   await expect(field(page, 'Поле')).toHaveValue('amount');
   await expect(field(page, 'Имя результата')).toHaveValue('estimate');
 });
+
+test('@D11.11 № 037 · все пары строк без ключей после сохранения', async ({ page }) => {
+  const second = {
+    ...source,
+    id: 'days',
+    output: 'days',
+    properties: { query: 'select 1 as day_no' },
+  };
+  const operation = {
+    id: 'pairs',
+    component: 'xf.join.cross',
+    inputs: [second.id, source.id],
+    output: 'orders',
+    properties: {},
+  };
+  const { selectOperation, saved } = await fieldOperation(page, operation, second);
+  const left = field(page, 'Левая таблица');
+  const right = field(page, 'Правая таблица');
+  await left.fill('raw');
+  await left.press('Tab');
+  await expect(right).toBeFocused();
+  await right.pressSequentially('days');
+  await expect(field(page, 'Вид соединения')).toHaveCount(0);
+  await expect(button(page, 'Добавить пару')).toHaveCount(0);
+  await expect(page.getByText(/100 000 строк/)).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual({ ...operation, properties: { left_table: 'raw', right_table: 'days' } });
+  await selectOperation();
+  await expect(left).toHaveValue('raw');
+  await expect(right).toHaveValue('days');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+
+  const message = 'Число пар (101 × 1000) превышает 100 000 строк. Сократите входные таблицы.';
+  await mock(
+    page,
+    {},
+    {
+      node_id: operation.id,
+      component: operation.component,
+      duration_ms: 2,
+      state: 'failed',
+      code: 'cross_join_limit',
+      message,
+    },
+  );
+  await button(page, 'Предпросмотр узла').click();
+  await expect(page.locator('footer')).toContainText(message);
+});

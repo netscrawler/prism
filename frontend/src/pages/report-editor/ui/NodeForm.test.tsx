@@ -664,3 +664,13 @@ it('@D11.10.3 № 037 · форма поясняет приближение, г�
   expect(form).toMatch(/name="\/properties\/quantile"[^>]*value="0"/);
   expect(form).not.toContain('Ключи сортировки');
 });
+
+it('@D11.11 № 037 · все пары строк без ключей с подсказкой о размере', () => {
+  const html = renderColumn('xf.join.cross', { left_table: 'orders', right_table: 'days' });
+  expect(html).toContain('<option value="orders"');
+  expect(html).toMatch(/name="\/properties\/left_table".*value="orders"/);
+  expect(html).toMatch(/name="\/properties\/right_table".*value="days"/);
+  expect(html).toContain('100 000 строк');
+  expect(html).not.toContain('Пары ключей');
+  expect(html).not.toContain('name="/properties/join_type"');
+});

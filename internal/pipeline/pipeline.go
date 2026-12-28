@@ -168,6 +168,7 @@ const (
 	componentRunning   = "xf.cumulative"
 	componentCount     = "xf.count"
 	componentJoin      = "xf.join"
+	componentCrossJoin = "xf.join.cross"
 	componentLookup    = "xf.lookup"
 	componentSemi      = "xf.semi"
 	componentAnti      = "xf.anti"
@@ -247,6 +248,7 @@ func New(
 		componentRunning:   executeColumns,
 		componentCount:     executeColumns,
 		componentJoin:      executeJoin,
+		componentCrossJoin: executeJoin,
 		componentLookup:    executeJoin,
 		componentSemi:      executeJoin,
 		componentAnti:      executeJoin,

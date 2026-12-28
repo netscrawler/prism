@@ -8,9 +8,12 @@ test.beforeEach(mockLuaAnalysis);
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const setOperation = { tables: ['orders', 'archive'], match_by: 'name' };
-const join = {
+const crossJoin = {
   left_table: 'orders',
   right_table: 'clients',
+};
+const join = {
+  ...crossJoin,
   keys: [{ left: 'client', right: 'id' }],
 };
 const group = {
@@ -62,6 +65,7 @@ const examples: Record<string, Record<string, unknown>> = {
     fields: [{ table: 'clients', field: 'id', name: 'client_id' }],
   },
   'xf.join': { ...join, join_type: 'inner' },
+  'xf.join.cross': crossJoin,
   'xf.lookup': join,
   'xf.semi': join,
   'xf.anti': join,
@@ -268,6 +272,7 @@ test('@F21 @R03 создание из каталога, доступность �
       'xf.cumulative': [...aggregateFields, 'Поле сортировки 1'],
       'xf.map': ['Основная таблица', 'Выходная таблица'],
       'xf.join': sides,
+      'xf.join.cross': sides,
       'xf.lookup': sides,
       'xf.semi': sides,
       'xf.anti': sides,

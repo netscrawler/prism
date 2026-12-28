@@ -87,6 +87,7 @@ func (n graphNode) finishTelemetry(
 	case err != nil:
 		record.State = string(Failed)
 		record.Code = "node_failed"
+		record.Message = "Не удалось выполнить узел."
 
 		if failure != nil {
 			record.Code = failure.Code
@@ -94,12 +95,13 @@ func (n graphNode) finishTelemetry(
 				record.Code = "renderer_unavailable"
 			}
 
-			if failure.Code == "sql_failed" {
+			switch failure.Code {
+			case "sql_failed":
 				record.MissingColumn = missingColumnName(failure)
+			case "cross_join_limit":
+				record.Message = failure.Message
 			}
 		}
-
-		record.Message = "Не удалось выполнить узел."
 
 	case n.result.Status == Warned:
 		record.Code = "assertion_failed"

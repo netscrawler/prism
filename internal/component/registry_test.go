@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 48)
+	require.Len(t, definitions, 49)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -719,15 +719,16 @@ func TestApproxQuantile(t *testing.T) {
 	require.Error(t, schema.Validate(props))
 }
 
-// № 037 @D11.05.
+// № 037 @D11.05 @D11.11.
 func TestJoinComponents(t *testing.T) {
 	t.Parallel()
 
 	for name, title := range map[string]string{
-		"xf.join":   "Соединить таблицы",
-		"xf.lookup": "Дополнить из справочника",
-		"xf.semi":   "Оставить совпадения",
-		"xf.anti":   "Исключить совпадения",
+		"xf.join":       "Соединить таблицы",
+		"xf.join.cross": "Все пары строк",
+		"xf.lookup":     "Дополнить из справочника",
+		"xf.semi":       "Оставить совпадения",
+		"xf.anti":       "Исключить совпадения",
 	} {
 		def, ok := component.Lookup(name)
 		require.True(t, ok, name)
@@ -740,9 +741,15 @@ func TestJoinComponents(t *testing.T) {
 		schema := compileSchema(t, def)
 		props := map[string]any{
 			"left_table": "orders", "right_table": "regions",
-			"keys": []any{map[string]any{"left": "customer", "right": "id"}},
 		}
-		require.Equal(t, name != "xf.join", schema.Validate(props) == nil)
+		require.Equal(t, name == "xf.join.cross", schema.Validate(props) == nil)
+
+		props["keys"] = []any{map[string]any{"left": "customer", "right": "id"}}
+		require.Equal(
+			t,
+			name != "xf.join" && name != "xf.join.cross",
+			schema.Validate(props) == nil,
+		)
 
 		for _, kind := range []string{"inner", "left", "right", "full"} {
 			props["join_type"] = kind

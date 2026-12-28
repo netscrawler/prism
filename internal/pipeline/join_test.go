@@ -174,6 +174,14 @@ func TestTablesRequireDifferentProducers(t *testing.T) {
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, "invalid_join_inputs", failure.Code)
 
+	snap.DSL.Nodes[3].Component = "xf.join.cross"
+	snap.DSL.Nodes[3].Properties = []byte(
+		`{"left_table":"a","right_table":"b"}`,
+	)
+	_, err = checkRunner(t).Run(t.Context(), snap)
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "invalid_join_inputs", failure.Code)
+
 	snap.DSL.Nodes[3].Component = "xf.union"
 	snap.DSL.Nodes[3].Properties = []byte(`{"tables":["a","b"]}`)
 	_, err = checkRunner(t).Run(t.Context(), snap)
@@ -187,4 +195,99 @@ func TestTablesRequireDifferentProducers(t *testing.T) {
 	_, err = checkRunner(t).Run(t.Context(), snap)
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, "invalid_map_inputs", failure.Code)
+}
+
+// @D11.11 № 037.
+func TestCrossJoin(t *testing.T) {
+	t.Parallel()
+
+	const (
+		codes  = "SELECT * FROM (VALUES (2),(1)) t(code)"
+		labels = "SELECT * FROM (VALUES ('а'),(NULL),('а')) t(label)"
+	)
+
+	r := runner(t, pipeline.Config{}, nil)
+
+	for _, tc := range []struct {
+		left, right string
+		count       int
+		code        string
+	}{
+		{codes, labels, 6, ""},
+		{codes + " WHERE false", labels, 0, ""},
+		{codes, labels + " WHERE false", 0, ""},
+		{"SELECT i AS code FROM range(100) t(i)", "SELECT i::VARCHAR AS label FROM range(1000) t(i)", 100_000, ""},
+		{"SELECT i AS code FROM range(101) t(i)", "SELECT i FROM range(1000) t(i)", 0, "cross_join_limit"},
+		{codes, "SELECT 'secret' AS CODE WHERE false", 0, "join_failed"},
+	} {
+		snap := fieldSnapshot(
+			"xf.join.cross",
+			`{"left_table":"orders","right_table":"labels"}`,
+		)
+		nodes := snap.DSL.Nodes
+
+		nodes[0] = sqlNode("src", "orders", tc.left)
+		nodes[1].Inputs = []string{"labels", "src"}
+		snap.DSL.Nodes = slices.Insert(
+			nodes,
+			1,
+			sqlNode("labels", "", tc.right),
+		)
+		require.NoError(t, snap.LoadDependencies(t.Context(), nil, nil))
+
+		preview, pe := r.Preview(t.Context(), snap, "fields")
+		slices.Reverse(snap.DSL.Nodes[2].Inputs)
+
+		result, re := r.Run(t.Context(), snap)
+		if tc.code != "" {
+			for _, err := range []error{pe, re} {
+				var failure *pipeline.NodeError
+
+				require.ErrorAs(t, err, &failure)
+				require.Equal(t, tc.code, failure.Code)
+				require.NotContains(t, failure.Message, "secret")
+			}
+
+			if tc.code == "cross_join_limit" {
+				const message = "Число пар (101 × 1000) превышает 100 000 строк. Сократите входные таблицы."
+
+				require.Equal(t, message, preview.Telemetry[2].Message)
+				require.Equal(t, message, result.Telemetry[2].Message)
+			}
+
+			continue
+		}
+
+		require.NoError(t, pe)
+		require.NoError(t, re)
+
+		out := result.Nodes["fields"].Tables["result"]
+		require.Len(t, out.Rows, tc.count)
+		require.Equal(
+			t,
+			[]table.Column{
+				{Name: "code", Type: table.Integer},
+				{Name: "label", Type: table.String},
+			},
+			out.Columns,
+		)
+		require.Equal(t, out, result.FinalTables["next"])
+		require.Len(t, preview.Tables, 3)
+
+		sample := preview.Tables[2]
+		require.Equal(t, tc.count, sample.RowCount)
+		require.Equal(t, out.Columns, sample.Columns)
+
+		if tc.count == 6 {
+			require.Equal(t, [][]any{
+				{int64(2), "а"},
+				{int64(2), nil},
+				{int64(2), "а"},
+				{int64(1), "а"},
+				{int64(1), nil},
+				{int64(1), "а"},
+			}, out.Rows)
+			require.Equal(t, out.Rows, sample.Rows)
+		}
+	}
 }

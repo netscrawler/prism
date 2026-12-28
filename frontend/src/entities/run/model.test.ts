@@ -16,3 +16,19 @@ test('Причина отказа и действие не зависят от �
     nodeOutcome({ ...failed, component: 'snk.report', code: 'timeout', failed_format: 'pdf' }),
   ).toBe('Истекло время формирования PDF. Повторите запуск.');
 });
+
+test('@D11.11 · размеры входов доступны только в проверенном сообщении', () => {
+  const message = 'Число пар (101 × 1000) превышает 100 000 строк. Сократите входные таблицы.';
+  const node = {
+    node_id: 'pairs',
+    component: 'xf.join.cross',
+    state: 'failed',
+    duration_ms: 2,
+    code: 'cross_join_limit',
+    message,
+  } as const;
+  expect(nodeOutcome(node)).toBe(message);
+  expect(nodeOutcome({ ...node, message: message + 'private-marker' })).toBe(
+    'Лимит в 100 000 пар превышен. Сократите входные таблицы.',
+  );
+});

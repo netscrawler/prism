@@ -347,6 +347,11 @@ var definitions = map[string]Def{
 		"xf.join", "Соединить таблицы",
 		"Соединяет таблицы по ключам. Возвращает все пары совпавших строк.",
 	),
+	"xf.join.cross": join(
+		"xf.join.cross",
+		"Все пары строк",
+		"Соединяет каждую строку слева с каждой строкой справа. До 100 000 пар.",
+	),
 	"xf.lookup": join(
 		"xf.lookup", "Дополнить из справочника",
 		"Сохраняет все строки слева и добавляет каждое совпадение справа.",
@@ -489,7 +494,7 @@ func setOperation(name, title, description string) Def {
 func join(name, title, description string) Def {
 	return Def{
 		Name: name, Kind: Transform, Title: title, Description: description,
-		Schema: func() map[string]any { return joinSchema(name == "xf.join") },
+		Schema: func() map[string]any { return joinSchema(name) },
 		Inputs: InputRule{Min: 2, Max: 2}, Outputs: 1,
 	}
 }

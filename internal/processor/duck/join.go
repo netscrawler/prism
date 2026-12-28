@@ -10,6 +10,7 @@ import (
 
 // JoinRule задаёт вид соединения и пары полей, равенство которых требуется одновременно.
 type JoinRule struct {
+	Cross    bool      `json:"-"` // Только для xf.join.cross.
 	JoinType string    `json:"join_type"`
 	Keys     []JoinKey `json:"keys"`
 }
@@ -35,21 +36,37 @@ func (s *Session) Join(
 	left, right *table.Table,
 	rule JoinRule,
 ) (*table.Table, error) {
-	kind := joinKinds[rule.JoinType]
-	if kind == "" {
-		return nil, errJoin
-	}
-
 	a := newJoinSide(leftSource, "l", left)
 	b := newJoinSide(rightSource, "r", right)
 
-	cond, err := s.joinOn(ctx, a, b, rule.Keys)
-	if err != nil {
-		return nil, err
+	kind := joinKinds[rule.JoinType]
+
+	var cond joinCondition
+
+	from := " FROM " + a.rows
+
+	if rule.Cross {
+		if rule.JoinType != "" || len(rule.Keys) != 0 {
+			return nil, errJoin
+		}
+
+		from += " CROSS JOIN " + b.rows
+	} else {
+		if kind == "" {
+			return nil, errJoin
+		}
+
+		var err error
+
+		cond, err = s.joinOn(ctx, a, b, rule.Keys)
+		if err != nil {
+			return nil, err
+		}
+
+		from += " " + kind + " JOIN " + b.rows + " ON " + cond.sql
 	}
 
-	from := " FROM " + a.rows + " " + kind + " JOIN " + b.rows + " ON " +
-		cond.sql + " ORDER BY l." + a.position + " NULLS LAST"
+	from += " ORDER BY l." + a.position + " NULLS LAST"
 
 	if kind == "SEMI" || kind == "ANTI" {
 		return s.materializeRows(ctx, name, left, a.position, "SELECT l.*"+from)

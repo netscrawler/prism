@@ -809,7 +809,7 @@ func TestFieldExpressions(t *testing.T) {
 	}
 }
 
-// № 037 @D11.05.
+// № 037 @D11.05 @D11.11.
 func TestJoinInputs(t *testing.T) {
 	t.Parallel()
 
@@ -819,9 +819,16 @@ func TestJoinInputs(t *testing.T) {
 		check    = `{"id":"a","component":"qa.assert","inputs":["orders"],"properties":{"sql":"select 1"}}`
 		pair     = `{"left":"customer","right":"id"}`
 		node     = `{"id":"pick","component":"xf.join","inputs":["orders","a"],"properties":{"left_table":"orders","right_table":"regions","join_type":"inner","keys":[` + pair + `]}}`
+		cross    = `{"id":"pick","component":"xf.join.cross","inputs":["a","orders"],"properties":{"left_table":"orders","right_table":"regions"}}`
 	)
 
 	for _, tc := range []struct{ input, old, replacement, want string }{
+		{declared, node, cross, ""},
+		{lua, node, cross, ""},
+		{declared, node, strings.Replace(cross, "regions", "missing", 1), "properties/right_table unknown_table"},
+		{declared, node, strings.Replace(cross, "regions", "orders", 1), "properties/right_table duplicate_reference"},
+		{declared, node, strings.Replace(cross, `"a","orders"`, `"a"`, 1), "inputs input_count"},
+		{declared, node, strings.Replace(cross, `"regions"`, `"regions","join_type":"inner"`, 1), "properties/join_type unknown_field"},
 		{declared, `["orders","a"]`, `["a","orders"]`, ""},
 		{lua, pair, pair + `,{"left":"date","right":"day"}`, ""},
 		{declared, `["orders","a"]`, `["a"]`, "inputs input_count"},

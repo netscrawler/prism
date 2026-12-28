@@ -18,9 +18,12 @@ const setOperation = {
   tables: { ...names, minItems: 2, maxItems: 3 },
   match_by: { enum: ['name', 'position'], default: 'name' },
 };
-const join = {
+const crossJoin = {
   left_table: fieldList.table,
   right_table: fieldList.table,
+};
+const join = {
+  ...crossJoin,
   keys: {
     ...array({
       ...object({ left: fieldList.table, right: fieldList.table }),
@@ -180,6 +183,7 @@ const properties: Record<string, object> = {
     },
   },
   'xf.join': { ...join, join_type: { enum: ['inner', 'left', 'right', 'full'] } },
+  'xf.join.cross': crossJoin,
   'xf.lookup': join,
   'xf.semi': join,
   'xf.anti': join,

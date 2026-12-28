@@ -446,15 +446,19 @@ func mapSchema() map[string]any {
 	}, "main_table", fieldsKey)
 }
 
-func joinSchema(selectType bool) map[string]any {
+func joinSchema(name string) map[string]any {
 	props := map[string]any{
 		"left_table":  nonEmptyString(),
 		"right_table": nonEmptyString(),
-		joinKeysKey:   joinKeys(),
 	}
-	required := []string{"left_table", "right_table", joinKeysKey}
+	required := []string{"left_table", "right_table"}
 
-	if selectType {
+	if name != "xf.join.cross" {
+		props[joinKeysKey] = joinKeys()
+		required = append(required, joinKeysKey)
+	}
+
+	if name == "xf.join" {
 		props["join_type"] = map[string]any{
 			schemaEnum: []string{"inner", "left", "right", "full"},
 		}

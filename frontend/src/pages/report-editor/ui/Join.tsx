@@ -15,6 +15,8 @@ const types = {
 };
 const help: Record<string, string> = {
   'xf.join': 'Каждое совпадение даёт отдельную строку.',
+  'xf.join.cross':
+    'Число строк слева × число строк справа — не более 100 000 строк. Имена полей двух таблиц должны различаться.',
   'xf.lookup':
     'Все строки слева сохранятся. Каждое совпадение в справочнике даст отдельную строку.',
   'xf.semi': 'Останутся только строки слева с совпадением. Повторы справа не добавят строк.',
@@ -73,17 +75,21 @@ export function Join({ component, inputs, properties, onChange }: FieldListProps
         </label>
       )}
       <p className={styles.help}>{help[component]}</p>
-      <h3>Пары ключей</h3>
-      <p className={styles.help}>
-        Типы полей в каждой паре должны совпадать. NULL не совпадает даже с NULL.
-      </p>
-      <JoinKeys
-        path="/properties/keys"
-        pairs={pairs}
-        left={inputs.fieldsByTable.get(String(properties.left_table ?? ''))}
-        right={inputs.fieldsByTable.get(String(properties.right_table ?? ''))}
-        onChange={(next) => onChange('keys', next)}
-      />
+      {component !== 'xf.join.cross' && (
+        <>
+          <h3>Пары ключей</h3>
+          <p className={styles.help}>
+            Типы полей в каждой паре должны совпадать. NULL не совпадает даже с NULL.
+          </p>
+          <JoinKeys
+            path="/properties/keys"
+            pairs={pairs}
+            left={inputs.fieldsByTable.get(String(properties.left_table ?? ''))}
+            right={inputs.fieldsByTable.get(String(properties.right_table ?? ''))}
+            onChange={(next) => onChange('keys', next)}
+          />
+        </>
+      )}
     </>
   );
 }

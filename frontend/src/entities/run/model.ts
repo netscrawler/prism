@@ -128,6 +128,13 @@ export function nodeOutcome(node: RunJournalNode) {
       return 'Условие не выполнено. Выполнение остановлено.';
   }
   if (node.state === 'failed') {
+    if (node.component === 'xf.join.cross' && node.code === 'cross_join_limit') {
+      const limit =
+        /^Число пар \([1-9]\d{0,18} × [1-9]\d{0,18}\) превышает 100 000 строк\. Сократите входные таблицы\.$/;
+      return node.message && limit.test(node.message)
+        ? node.message
+        : 'Лимит в 100 000 пар превышен. Сократите входные таблицы.';
+    }
     if (node.code === 'sql_failed')
       return node.missing_column
         ? 'Столбец «' + node.missing_column + '» не найден. Проверьте имена полей входной таблицы.'

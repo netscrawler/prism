@@ -161,7 +161,7 @@ it('@D11.05 № 037 · исправление первой пары и лево�
   expect(unchangedIssues(original, snapshot('clients', 'order'), errors)).toEqual(errors.slice(1));
 });
 
-it('@D11.05 № 037 · ошибка стороны зависит от имён таблиц прямых входов, но не от полей', () => {
+it.each(['xf.join', 'xf.join.cross'])('@D11.05 @D11.11 № 037 · входы %s', (component) => {
   const snapshot = (output: string, name: string, column = 'id', other = 'elsewhere') =>
     JSON.stringify({
       nodes: [
@@ -174,7 +174,7 @@ it('@D11.05 № 037 · ошибка стороны зависит от имён 
         { id: 'c', component: 'src.postgres', output: other },
         {
           id: 'join',
-          component: 'xf.join',
+          component,
           inputs: ['b', 'a'],
           properties: { left_table: 'orders', right_table: 'regions' },
         },
