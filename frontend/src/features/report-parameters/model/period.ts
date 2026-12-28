@@ -57,23 +57,19 @@ type Resolution = {
   toOffsets?: string[];
 };
 
-export function resolvePeriod(draft: PeriodDraft, zone: string): Resolution {
-  const { preset, from, to } = draft;
-  if (preset === 'today' || preset === 'yesterday' || preset === 'week' || preset === 'month')
-    return { period: { preset } };
-  if (preset !== 'custom') return { error: 'Выберите период.' };
+export function offsetsInZone(zone: string) {
   let formatter: Intl.DateTimeFormat;
   try {
     formatter = zoneFormatter(zone);
   } catch {
-    return { error: 'Неизвестный часовой пояс отчётов.' };
+    return;
   }
   function offsetAt(time: number) {
     return offset(
       formatter.formatToParts(time).find((part) => part.type === 'timeZoneName')?.value,
     );
   }
-  function offsets(local: string) {
+  return function offsets(local: string) {
     const wall = Date.parse(local + 'Z');
     if (!Number.isFinite(wall) || new Date(wall).toISOString().slice(0, 16) !== local) return [];
     // Берём смещения по обе стороны перехода и проверяем каждое в получившийся момент.
@@ -84,7 +80,16 @@ export function resolvePeriod(draft: PeriodDraft, zone: string): Resolution {
         return Number.isFinite(time) && offsetAt(time) === offset;
       },
     );
-  }
+  };
+}
+
+export function resolvePeriod(draft: PeriodDraft, zone: string): Resolution {
+  const { preset, from, to } = draft;
+  if (preset === 'today' || preset === 'yesterday' || preset === 'week' || preset === 'month')
+    return { period: { preset } };
+  if (preset !== 'custom') return { error: 'Выберите период.' };
+  const offsets = offsetsInZone(zone);
+  if (!offsets) return { error: 'Неизвестный часовой пояс отчётов.' };
   const fromOffsets = offsets(from);
   const toOffsets = offsets(to);
   const choices = { fromOffsets, toOffsets };

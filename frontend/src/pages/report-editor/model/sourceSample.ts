@@ -94,10 +94,20 @@ type Tables = PreviewArtifact['tables'];
 type Fields = Map<string, Tables[number]['columns']>;
 
 export function previewSchemas() {
-  const saved = new Map<string, { key: string; input: string; expires: number; fields: Fields }>();
+  const saved = new Map<
+    string,
+    { key: string; input: string; expires: number; fields: Fields; form?: string }
+  >();
   return {
     clear: () => saved.clear(),
-    save(branch: Branch, input: string, requested: Requests, expires: number, tables: Tables) {
+    save(
+      branch: Branch,
+      input: string,
+      requested: Requests,
+      expires: number,
+      tables: Tables,
+      form?: string,
+    ) {
       for (const id of [branch.target, ...branch.inputs]) {
         const fields: Fields = new Map();
         for (const table of tables)
@@ -109,15 +119,17 @@ export function previewSchemas() {
           input,
           expires: Math.min(expires, origin.expires),
           fields,
+          form,
         });
       }
     },
-    inputs(branch: Branch, input: string | null, requested: Requests, now: number) {
+    inputs(branch: Branch, input: string | null, requested: Requests, now: number, form?: string) {
       const active = new Map<string, Fields>();
       let expires = Infinity;
       for (const id of branch.inputs) {
         const schema = saved.get(id);
         if (!schema || schema.input !== input || schema.expires <= now) continue;
+        if (form !== undefined && schema.form !== form) continue;
         const origin = branch.identity(id, requested);
         if (schema.key !== origin.key || origin.expires <= now) continue;
         active.set(id, schema.fields);

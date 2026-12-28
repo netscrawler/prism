@@ -27,9 +27,18 @@ it('показывает ошибки вместе, скрывает вариа�
   expect(html).toContain('Ошибка x');
   expect(html).toContain('Ошибка y');
   expect(html).not.toContain('Варианты · x');
+  expect(html).toContain('Источник вариантов не проверен');
   expect(html).toContain('Варианты · y');
   expect(html).not.toContain('Период');
   expect(html).toMatch(/type="submit" disabled/);
+});
+it('@D10 не выдаёт ручной ввод за проверку источника черновика', () => {
+  const html = renderToStaticMarkup(
+    <Parameters zone="UTC" fields={fields} initial={{ values: { x: 'Север' } }} />,
+  );
+  expect(html).toContain('Источник вариантов не проверен');
+  expect(html).not.toContain('Варианты · x');
+  expect(html).toContain('Север');
 });
 it('показывает фактические границы и разрешает применение умолчаний', () => {
   const html = renderToStaticMarkup(

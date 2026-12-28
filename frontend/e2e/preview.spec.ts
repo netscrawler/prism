@@ -1007,3 +1007,90 @@ test('@D09 № 051, 052 от автоматической выборки чер�
   expect(calls.filter((url) => url.endsWith('/runs/preview'))).toHaveLength(2);
   expect(external).toEqual([]);
 });
+
+test('@D10 № 114 Shift проверяет поле и тип на пустой выборке после ручного ввода', async ({
+  page,
+}) => {
+  const requests = await mock(page, {
+    sample: { row_count: 0, truncated: false, expires_at: new Date(Date.now() + 300000) },
+    tables: [
+      {
+        name: 'data',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'region', type: 'string' },
+        ],
+        rows: [],
+        row_count: 0,
+      },
+    ],
+  });
+  await open(page, {
+    name: 'Shift',
+    uses_period: false,
+    nodes: [{ id: 'data', component: 'src.http' }],
+    parameters: [
+      {
+        name: 'region',
+        title: 'Регион',
+        type: 'string',
+        required: true,
+        options_from: { node: 'data', field: 'unknown_column' },
+      },
+    ],
+  });
+  await button(page, 'Параметры').click();
+  await page.getByLabel('Регион').fill('Север');
+  await button(page, 'Предпросмотр узла').click();
+  await expect(page.getByText(/Готово/).first()).toBeVisible();
+  await button(page, 'Свойства').click();
+  await expect(page.getByText(/data\.unknown_column.*нет такого поля/)).toBeVisible();
+  const field = page.getByLabel('Поле', { exact: true });
+  await field.fill('id');
+  await expect(page.getByText(/data\.id.*Целое число.*Строка/)).toBeVisible();
+  await field.fill('region');
+  await expect(page.getByText(/data\.region.*совместим/)).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
+
+test('@D10 № 114 поздняя проба не подтверждает список после смены типа', async ({ page }) => {
+  const requests = await mock(page, {
+    sample: { row_count: 0, truncated: false, expires_at: new Date(Date.now() + 300000) },
+    tables: [{ name: 'data', columns: [{ name: 'id', type: 'integer' }], rows: [], row_count: 0 }],
+  });
+  let release!: () => void;
+  const reply = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/artifacts/*', async (r) => {
+    await reply;
+    await r.fallback();
+  });
+  await open(page, {
+    uses_period: false,
+    nodes: [{ id: 'data', component: 'src.http' }],
+    parameters: [
+      {
+        name: 'region',
+        title: 'Регион',
+        type: 'string',
+        options_from: { node: 'data', field: 'id' },
+      },
+    ],
+  });
+  const pending = page.waitForRequest('**/artifacts/*');
+  await button(page, 'Предпросмотр узла').click();
+  await pending;
+  await button(page, 'Свойства').click();
+  const status = page.getByText(/Источник вариантов не проверен/);
+  await expect(status).toBeVisible();
+  await page.getByRole('combobox', { name: 'Тип параметра', exact: true }).selectOption('integer');
+  const response = page.waitForResponse('**/artifacts/*');
+  release();
+  await (await response).finished();
+  await button(page, 'Схема').click();
+  await expect(page.getByText(/Готово/).first()).toBeVisible();
+  await button(page, 'Свойства').click();
+  await expect(status).toBeVisible();
+  expect(requests).toHaveLength(1);
+});

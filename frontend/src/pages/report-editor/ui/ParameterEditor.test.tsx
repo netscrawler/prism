@@ -142,3 +142,74 @@ it('сохраняет дробь в целочисленном списке с�
   expect(render(JSON.parse(next).parameters)).toContain('Введите целое число');
   expect(parameters(next).scalar(0, ['enum', 0], 'integer', '1')).toBe(text);
 });
+
+it('@D10 возвращает точные варианты и умолчание из истории только тому же параметру', () => {
+  const text =
+    '{"parameters":[{"name":"n","type":"integer","enum":[0,9223372036854775807],"default":9223372036854775807},{"name":"b","type":"string"}]}';
+  const node = parameters(text).changeSource(0, 'node', 0);
+  const updated = parameters(node).set(0, ['default'], 0);
+  const moved = parameters(updated).move(0, 1);
+  const restored = parameters(moved).changeSource(1, 'enum', 0, [text, node, updated]);
+  expect(restored).toContain('[0,9223372036854775807]');
+  expect(restored).toContain('"default":9223372036854775807');
+  expect(restored).not.toContain('options_from');
+  const renamed = parameters(moved).set(1, ['name'], 'amount');
+  expect(parameters(renamed).changeSource(1, 'enum', 0, [text, node, updated, moved])).toContain(
+    '[0,9223372036854775807]',
+  );
+  const replaced = parameters(renamed).set(1, ['default'], 456);
+  expect(
+    JSON.parse(parameters(replaced).changeSource(1, 'enum', 0, [text, node, updated, moved]))
+      .parameters[1],
+  ).toMatchObject({ enum: [0], default: 456 });
+  const recreated = parameters(node).changeSource(0, 'enum', 0, [text, parameters(text).remove(0)]);
+  expect(JSON.parse(recreated).parameters[0].enum).toEqual([0]);
+});
+
+it('@D10 сохраняет совместимые значения при смене типа', () => {
+  const text =
+    '{"parameters":[{"name":"n","type":"integer","default":0,"minimum":0,"maximum":8,"enum":[0,8]}]}';
+  expect(JSON.parse(parameters(text).changeType(0, 'number')).parameters[0]).toEqual({
+    name: 'n',
+    type: 'number',
+    default: 0,
+    minimum: 0,
+    maximum: 8,
+  });
+  expect(JSON.parse(parameters(text).changeType(0, 'boolean')).parameters[0]).toEqual({
+    name: 'n',
+    type: 'boolean',
+  });
+});
+
+it('@D10 при повторном часе показывает оба смещения и сохраняет дробные секунды до правки', () => {
+  const instant = '2026-10-25T01:15:30.123456789Z';
+  const text = JSON.stringify({
+    parameters: [{ name: 'time', type: 'datetime', default: instant }],
+  });
+  const html = renderToStaticMarkup(
+    <ParameterEditor zone="Europe/Berlin" text={text} nodes={[]} onCommit={vi.fn()} />,
+  );
+  expect(html).toContain('value="2026-10-25T02:15"');
+  expect(html).toContain('UTC+02:00');
+  expect(html).toContain('value="+01:00" selected=""');
+  expect(parameters(text).previewInputs()?.fields[0]?.default).toBe(instant);
+});
+
+it('@D10 № 114 сверяет тип только с выбранным выходом Lua', () => {
+  const nodes = [{ id: 'lua', tables: ['names', 'ids'] } as GraphNode];
+  const text = JSON.stringify({
+    parameters: [
+      { name: 'region', type: 'string', options_from: { node: 'lua', table: 'ids', field: 'id' } },
+    ],
+  });
+  const html = renderToStaticMarkup(
+    <ParameterEditor
+      text={text}
+      nodes={nodes}
+      onCommit={vi.fn()}
+      columns={(_, table) => [{ name: 'id', type: table === 'ids' ? 'integer' : 'string' }]}
+    />,
+  );
+  expect(html).toContain('ids.id — тип поля «Целое число», нужен «Строка»');
+});

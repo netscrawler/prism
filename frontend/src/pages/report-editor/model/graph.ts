@@ -108,6 +108,7 @@ export function graph(text: string, catalog: EditorComponent[]) {
 
   return {
     nodes,
+    optionNodes: options.map((o) => o.id),
     issues,
     configure(id: string, changes: Record<string, unknown>) {
       const index = nodes.indexOf(find(id));

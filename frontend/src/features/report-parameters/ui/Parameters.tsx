@@ -135,6 +135,8 @@ export function Parameters({
           const select = (v: string | undefined) =>
             update({ draft, values: { ...values, [f.name]: v } });
           const error = localErrors[f.name];
+          const dynamic = f.has_options && !f.enum;
+          const optionsId = dynamic && !changed?.has(f.name) ? reportId : undefined;
           const input = {
             id: key,
             required: f.required && (f.enum !== undefined || value !== ''),
@@ -187,6 +189,11 @@ export function Parameters({
               )}
               <div id={key + '-info'}>
                 {f.description && <small>{f.description}</small>}
+                {dynamic && !optionsId && (
+                  <small>
+                    Источник вариантов не проверен. При ручном вводе список не загружается.
+                  </small>
+                )}
                 {error && <small className={styles.error}>{error}</small>}
                 {messages.map((m, i) => (
                   <small role="alert" key={i}>
@@ -194,12 +201,18 @@ export function Parameters({
                   </small>
                 ))}
               </div>
-              {reportId && f.has_options && !f.enum && !changed?.has(f.name) && (
+              {optionsId && (
                 <Options
+                  key={optionsId + ':' + f.type}
                   onUnavailable={onUnavailable}
-                  id={reportId}
+                  id={optionsId}
                   name={f.name}
                   title={title}
+                  manual={
+                    f.type === 'boolean'
+                      ? 'Выберите «Да» или «Нет» в поле выше.'
+                      : 'Введите значение вручную.'
+                  }
                   select={select}
                 />
               )}

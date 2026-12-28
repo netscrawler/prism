@@ -749,3 +749,60 @@ test('@D06 № 125 недоступная таблица вариантов не
   await expect(field(page, 'Поле')).toHaveValue('first');
   await expect(page.locator('#parameter-columns-0 option')).toHaveCount(0);
 });
+
+test('@D10 № 112 список и умолчание следуют за параметром', async ({ page }) => {
+  const region = { name: 'region', type: 'string', enum: ['Север', 'Юг'] };
+  const neighbor = { name: 'limit', type: 'integer' };
+  await open(page, { parameters: [neighbor, region] });
+  await field(page, 'Задать умолчание').last().check();
+  const fallback = page.getByRole('combobox', { name: 'Умолчание', exact: true });
+  await fallback.selectOption({ label: 'Юг' });
+  const source = page.getByRole('combobox', { name: 'Источник вариантов', exact: true });
+  await source.last().selectOption('node');
+  await button(page, 'Переместить вверх').last().click();
+  await button(page, 'JSON').click();
+  const dsl = async () => JSON.parse(await field(page, 'JSON отчёта').inputValue()).parameters;
+  expect(await dsl()).toEqual([
+    { name: 'region', type: 'string', default: 'Юг', options_from: { node: '', field: '' } },
+    neighbor,
+  ]);
+  await button(page, 'Свойства').click();
+  await source.first().selectOption('enum');
+  await expect(fallback).toHaveValue('Юг');
+  await button(page, 'Отменить').click();
+  await expect(source.first()).toHaveValue('node');
+  await button(page, 'Повторить').click();
+  await button(page, 'JSON').click();
+  expect(await dsl()).toEqual([{ ...region, default: 'Юг' }, neighbor]);
+});
+
+test('@D10 № 113 смена типа, отмена и календарь', async ({ page }) => {
+  await open(page, {
+    parameters: [{ name: 'limit', type: 'integer', default: 8, minimum: 1, maximum: 10 }],
+  });
+  const type = page.getByRole('combobox', { name: 'Тип параметра', exact: true });
+  await type.selectOption('boolean');
+  await expect(field(page, 'Задать умолчание')).not.toBeChecked();
+  await expect(field(page, 'Минимум')).toHaveCount(0);
+  await expect(page.getByText(/несовместимые значения/i)).toBeVisible();
+  await button(page, 'Отменить').click();
+  await expect(field(page, 'Умолчание')).toHaveValue('8');
+  await expect(field(page, 'Минимум')).toHaveValue('1');
+  await expect(field(page, 'Максимум')).toHaveValue('10');
+  await button(page, 'Повторить').click();
+  await field(page, 'Задать умолчание').check();
+  await expect(page.getByRole('combobox', { name: 'Умолчание', exact: true })).toHaveValue('false');
+  await type.selectOption('date');
+  await field(page, 'Задать умолчание').check();
+  await expect(field(page, 'Умолчание')).toHaveAttribute('type', 'date');
+  await field(page, 'Умолчание').fill('2026-01-02');
+  await type.selectOption('datetime');
+  await field(page, 'Задать умолчание').check();
+  await expect(field(page, 'Умолчание')).toHaveAttribute('type', 'datetime-local');
+  await field(page, 'Умолчание').fill('2026-01-02T13:15');
+  await expect(page.getByText(/UTC\+03:00/)).toBeVisible();
+  await button(page, 'JSON').click();
+  expect(JSON.parse(await field(page, 'JSON отчёта').inputValue()).parameters[0].default).toBe(
+    '2026-01-02T13:15:00+03:00',
+  );
+});

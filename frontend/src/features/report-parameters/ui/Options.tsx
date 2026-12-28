@@ -6,12 +6,14 @@ export function Options({
   id,
   name,
   title,
+  manual,
   select,
   onUnavailable,
 }: {
   id: string;
   name: string;
   title: string;
+  manual: string;
   onUnavailable?: (error: Error & { requestId?: string }) => void;
   select: (value: string) => void;
 }) {
@@ -21,7 +23,12 @@ export function Options({
     values: Awaited<ReturnType<typeof loadOptions>>;
     focus: boolean;
   }>();
-  const [error, setError] = useState<{ message: string; requestId?: string; status?: number }>();
+  const [error, setError] = useState<{
+    message: string;
+    requestId?: string;
+    status?: number;
+    code?: string;
+  }>();
   const [busy, setBusy] = useState(false);
   useLayoutEffect(() => () => active.current?.abort(), []);
   useLayoutEffect(() => {
@@ -73,7 +80,7 @@ export function Options({
           </label>
         ) : (
           <small tabIndex={-1} ref={empty} role="status">
-            Вариантов нет. Введите значение вручную.
+            Вариантов нет. {manual}
           </small>
         )}
         {values.length >= 1000 && (
@@ -84,10 +91,16 @@ export function Options({
     );
   }
   const label = error ? 'Обновить варианты' : 'Варианты';
+  const denied = [401, 403, 404].includes(error?.status ?? 0);
   return (
     <>
-      {error && <div role="alert">{error.message}</div>}
-      {![401, 403, 404].includes(error?.status ?? 0) && (
+      {error && (
+        <small role="alert">
+          Варианты для «{title}» недоступны.{' '}
+          {error.code !== 'invalid_options_column' && error.message} {!denied && manual}
+        </small>
+      )}
+      {!denied && (
         <button
           type="button"
           aria-disabled={busy}

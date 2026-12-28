@@ -10,7 +10,7 @@ import { applyEdit, parseSource } from '../../../entities/report-draft';
 import { validateParameter } from '../../../features/report-parameters';
 import type { ReportParameterViewer } from '../../../shared/api';
 
-type Kind = ReportParameterViewer['type'];
+export type Kind = ReportParameterViewer['type'];
 export const kinds: Record<Kind, string> = {
   string: 'Строка',
   integer: 'Целое число',
@@ -52,6 +52,11 @@ function filters(root: Node) {
   return links;
 }
 
+function scalarType(type: Kind) {
+  if (type === 'integer' || type === 'number') return 'number';
+  return type === 'boolean' ? 'boolean' : 'string';
+}
+
 export function parameters(text: string) {
   const root = parseSource(text);
   const items = entries(root, ['parameters']);
@@ -67,7 +72,47 @@ export function parameters(text: string) {
     }
     return applyEdits(text, modify(text, target, next, {}));
   }
-  function changeSource(index: number, mode: string, initial: string | number | boolean) {
+  function previousSource(index: number, key: string, past: string[]) {
+    let name = names[index]!;
+    if (names.indexOf(name) !== names.lastIndexOf(name)) return;
+    let position = index;
+    const type = value(items[index]!, ['type']);
+    for (let i = past.length - 1; i >= 0; i--) {
+      const previous = past[i]!;
+      const rows = entries(parseSource(previous), ['parameters']);
+      const before = rows.map((row) => value(row, ['name']));
+      const match = before.indexOf(name);
+      if (match >= 0) position = match;
+      else {
+        // Отличаем переименование от замены параметра через JSON.
+        if (!rows[position]) return;
+        const renamed = applyEdits(
+          previous,
+          modify(previous, ['parameters', position, 'name'], name, {}),
+        );
+        if (renamed !== (past[i + 1] ?? text)) return;
+        name = before[position]!;
+      }
+      const row = rows[position]!;
+      if (before.indexOf(name) !== before.lastIndexOf(name) || value(row, ['type']) !== type)
+        return;
+      const source = at(row, [key]);
+      if (source) {
+        const fallback = at(row, ['default']);
+        return {
+          source: previous.slice(source.offset, source.offset + source.length),
+          fallback: fallback && previous.slice(fallback.offset, fallback.offset + fallback.length),
+        };
+      }
+    }
+  }
+
+  function changeSource(
+    index: number,
+    mode: string,
+    initial: string | number | boolean,
+    past: string[] = [],
+  ) {
     const item = items[index]!;
     let next = text;
     for (const [key, selected, empty] of [
@@ -80,7 +125,37 @@ export function parameters(text: string) {
           next,
           modify(next, ['parameters', index, key], present ? undefined : empty, {}),
         );
+        const saved = !present && previousSource(index, key, past);
+        if (saved) {
+          next = applyEdit(next, '/parameters/' + index + '/' + key, saved.source);
+          if (key === 'enum' && saved.fallback !== undefined) {
+            if (!at(item, ['default']))
+              next = applyEdits(next, modify(next, ['parameters', index, 'default'], null, {}));
+            next = applyEdit(next, '/parameters/' + index + '/default', saved.fallback);
+          }
+        }
       }
+    }
+    return next;
+  }
+
+  function changeType(index: number, type: Kind) {
+    const item = items[index]!;
+    if (value(item, ['type']) === type) return text;
+    let next = set(index, ['type'], type);
+    const field = { name: names[index]!, type, required: false, has_options: false };
+    for (const key of ['default', 'minimum', 'maximum', 'pattern', 'enum']) {
+      const node = at(item, [key]);
+      if (!node) continue;
+      if (key === 'pattern' && type === 'string') continue;
+      if (
+        (key === 'default' ||
+          (['minimum', 'maximum'].includes(key) && !['boolean', 'string'].includes(type))) &&
+        node.type === scalarType(type) &&
+        !validateParameter(field, display(node))
+      )
+        continue;
+      next = applyEdits(next, modify(next, ['parameters', index, key], undefined, {}));
     }
     return next;
   }
@@ -137,17 +212,16 @@ export function parameters(text: string) {
     if (!ordered && (at(item, ['minimum']) || at(item, ['maximum'])))
       errors.push('Границы доступны только для чисел и дат.');
 
-    const field: ReportParameterViewer = { name, type, required: false, has_options: false };
+    const field: ReportParameterViewer = {
+      name,
+      type,
+      required: false,
+      has_options: !!at(item, ['options_from']),
+    };
     function check(node: Node, label: string) {
       const input = display(node);
-      const expected =
-        type === 'integer' || type === 'number'
-          ? 'number'
-          : type === 'boolean'
-            ? 'boolean'
-            : 'string';
       const error = validateParameter(field, input);
-      if (error || expected !== node.type)
+      if (error || scalarType(type) !== node.type)
         errors.push(label + '. ' + (error ?? 'Неверный тип значения.'));
       else return input;
     }
@@ -201,6 +275,7 @@ export function parameters(text: string) {
     scalar,
     move,
     changeSource,
+    changeType,
     display,
     columns,
     declaration,

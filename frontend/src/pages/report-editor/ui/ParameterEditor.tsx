@@ -1,23 +1,28 @@
 import { orderActions, removeAction } from './listActions';
 import { findNodeAtLocation as at, type JSONPath, type Node } from 'jsonc-parser';
-import { kinds, parameters, value } from '../model/parameters';
+import { displayedPeriod, offsetsInZone } from '../../../features/report-parameters';
+import type { PreviewArtifact } from '../../../shared/api';
+import { kinds, parameters, value, type Kind } from '../model/parameters';
 import type { GraphNode } from '../model/graph';
 import styles from './Editor.module.css';
 
 type Props = {
   text: string;
+  past?: string[];
+  zone?: string;
+  columns?: (id: string, table: string) => PreviewArtifact['tables'][number]['columns'] | undefined;
   nodes: GraphNode[];
   onCommit: (text: string, group?: string) => void;
 };
 
-export function ParameterEditor({ text, nodes, onCommit }: Props) {
+export function ParameterEditor({ text, ...props }: Props) {
   const model = parameters(text);
   return (
     <>
       {model.items.map((item, index) => (
-        <Declaration key={index} {...{ model, item, index, nodes, onCommit }} />
+        <Declaration key={index} {...{ model, item, index, ...props }} />
       ))}
-      <button id="add-parameters" type="button" onClick={() => onCommit(model.add())}>
+      <button id="add-parameters" type="button" onClick={() => props.onCommit(model.add())}>
         Добавить параметр
       </button>
     </>
@@ -30,7 +35,7 @@ type RowProps = Omit<Props, 'text'> & {
   index: number;
 };
 
-function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
+function Declaration({ model, item, index, nodes, onCommit, past, zone, columns }: RowProps) {
   const { name, type, errors, dependencies, fallback, ordered, enumerable, options } =
     model.declaration(item);
   const base = '/parameters/' + index + '/';
@@ -51,19 +56,31 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
   }
   function scalar(path: JSONPath, label: string, node?: Node) {
     const pointer = base + path.join('/');
+    const current = node ? model.display(node) : '';
+    function update(input: string) {
+      if (!input && ['minimum', 'maximum'].includes(String(path[0])))
+        set(String(path[0]), undefined, true);
+      else onCommit(model.scalar(index, path, type, input), pointer);
+    }
+    if (type === 'datetime' && path[0] !== 'enum')
+      return (
+        <DateTime
+          label={label}
+          pointer={pointer}
+          zone={zone ?? 'UTC'}
+          current={current}
+          update={update}
+        />
+      );
     return (
       <label>
         {label}
         <input
           name={pointer}
           disabled={path[0] === 'enum' && !enumerable}
-          value={node ? model.display(node) : ''}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (!v && ['minimum', 'maximum'].includes(String(path[0])))
-              set(String(path[0]), undefined, true);
-            else onCommit(model.scalar(index, path, type, v), pointer);
-          }}
+          type={type === 'date' ? 'date' : 'text'}
+          value={current}
+          onChange={(e) => update(e.target.value)}
         />
       </label>
     );
@@ -88,7 +105,11 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
         {input('description', 'Описание', true)}
         <label>
           Тип параметра
-          <select name={base + 'type'} value={type} onChange={(e) => set('type', e.target.value)}>
+          <select
+            name={base + 'type'}
+            value={type}
+            onChange={(e) => onCommit(model.changeType(index, e.target.value as Kind))}
+          >
             {!Object.hasOwn(kinds, type) && <option value={type}>{type || 'Выберите тип'}</option>}
             {Object.entries(kinds).map(([v, label]) => (
               <option key={v} value={v}>
@@ -98,6 +119,9 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
           </select>
         </label>
       </div>
+      <small>
+        При смене типа несовместимые значения удаляются. Чтобы вернуть их, нажмите «Отменить».
+      </small>
       <div className={styles.row}>
         <label>
           <input
@@ -112,12 +136,36 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
           <input
             type="checkbox"
             checked={!!fallback}
-            onChange={(e) => set('default', e.target.checked ? initial : undefined)}
+            onChange={(e) => {
+              if (e.target.checked && enumerable && options?.length)
+                onCommit(model.scalar(index, ['default'], type, model.display(options[0]!)));
+              else set('default', e.target.checked ? initial : undefined);
+            }}
           />
           Задать умолчание
         </label>
         {fallback &&
-          (type === 'boolean' ? (
+          (enumerable && options ? (
+            <label>
+              Умолчание
+              <select
+                name={base + 'default'}
+                value={model.display(fallback)}
+                onChange={(e) => onCommit(model.scalar(index, ['default'], type, e.target.value))}
+              >
+                {!options.some((o) => model.display(o) === model.display(fallback)) && (
+                  <option disabled value={model.display(fallback)}>
+                    {model.display(fallback) || 'Пустая строка'} (нет в списке)
+                  </option>
+                )}
+                {options.map((o, i) => (
+                  <option key={i} value={model.display(o)}>
+                    {model.display(o) || 'Пустая строка'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : type === 'boolean' ? (
             <label>
               Умолчание
               <select
@@ -137,7 +185,7 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
           ))}
       </div>
       {type === 'date' && <small>ГГГГ-ММ-ДД</small>}
-      {type === 'datetime' && <small>Например, 2026-01-01T10:00:00+03:00</small>}
+      {type === 'datetime' && <small>Часовой пояс отчётов · {zone}</small>}
       <div className={styles.row}>
         {(['minimum', 'maximum'] as const).map((key) => {
           const bound = at(item, [key]);
@@ -160,7 +208,7 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
           <select
             name={base + (options && !source ? 'enum' : 'options_from')}
             value={options && source ? 'conflict' : options ? 'enum' : source ? 'node' : 'none'}
-            onChange={(e) => onCommit(model.changeSource(index, e.target.value, initial))}
+            onChange={(e) => onCommit(model.changeSource(index, e.target.value, initial, past))}
           >
             {options && source && (
               <option disabled value="conflict">
@@ -195,7 +243,7 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
           </button>
         </>
       )}
-      {source && <Source {...{ model, index, nodes, onCommit, source }} />}
+      {source && <Source {...{ model, index, nodes, onCommit, source, columns }} />}
       {errors.map((error) => (
         <p role="alert" key={error}>
           {error}
@@ -221,7 +269,71 @@ function Declaration({ model, item, index, nodes, onCommit }: RowProps) {
   );
 }
 
+function DateTime({
+  label,
+  pointer,
+  zone,
+  current,
+  update,
+}: {
+  label: string;
+  pointer: string;
+  zone: string;
+  current: string;
+  update: (input: string) => void;
+}) {
+  const offsets = offsetsInZone(zone);
+  const exact =
+    offsets && Number.isFinite(Date.parse(current)) && /(Z|[+-]\d\d:\d\d)$/.test(current)
+      ? displayedPeriod({ from: current, to: current }, zone)
+      : undefined;
+  const local = exact?.from ?? current;
+  const choices = offsets?.(local) ?? [];
+  function change(time: string) {
+    const available = offsets?.(time);
+    update(available?.length === 1 ? time + ':00' + available[0] : time);
+  }
+  return (
+    <div>
+      <label>
+        {label}
+        <input
+          type="datetime-local"
+          name={pointer}
+          value={local}
+          onChange={(e) => change(e.target.value)}
+        />
+      </label>
+      {!offsets ? (
+        <small role="alert">Неизвестный часовой пояс отчётов.</small>
+      ) : choices.length > 1 ? (
+        <label>
+          Смещение · {label}
+          <select
+            value={exact?.fromOffset ?? ''}
+            onChange={(e) => update(local + ':00' + e.target.value)}
+          >
+            <option value="" disabled>
+              Выберите смещение
+            </option>
+            {choices.map((offset) => (
+              <option key={offset} value={offset}>
+                UTC{offset}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : exact ? (
+        <small>UTC{exact.fromOffset}</small>
+      ) : (
+        local && !choices.length && <small role="alert">Проверьте время в зоне {zone}.</small>
+      )}
+    </div>
+  );
+}
+
 function Source({
+  columns: lookup,
   source,
   model,
   index,
@@ -240,7 +352,26 @@ function Source({
   const choices = nodes.filter((n) => n.tables.length);
   const tables = choices.find((n) => n.id === id)?.tables ?? [];
   const selected = table || (tables.length === 1 ? tables[0]! : '');
-  const columns = tables.includes(selected) ? model.columns(id, selected) : [];
+  const valid =
+    tables.includes(selected) &&
+    choices.filter((n) => n.id === id).length === 1 &&
+    tables.indexOf(selected) === tables.lastIndexOf(selected);
+  const schema = valid ? lookup?.(id, selected) : undefined;
+  const columns = schema?.map((c) => c.name) ?? (valid ? model.columns(id, selected) : []);
+  const field = value(source, ['field']);
+  const path = selected + '.' + field;
+  const actual = schema?.find((c) => c.name === field)?.type;
+  const type = value(model.items[index]!, ['type']) as keyof typeof kinds;
+  const compatible = actual === type || (type === 'number' && actual === 'integer');
+  const error = !!schema && !!field && !compatible;
+  function checkMessage() {
+    if (!schema || !field)
+      return 'Источник вариантов не проверен. Выполните предпросмотр узла на схеме.';
+    if (!actual) return path + ' — в таблице нет такого поля.';
+    if (compatible) return path + ' — тип поля совместим с параметром.';
+    const label = actual === 'duration' ? 'Длительность' : kinds[actual];
+    return path + ' — тип поля «' + label + '», нужен «' + kinds[type] + '».';
+  }
   const list = 'parameter-columns-' + index;
   return (
     <div className={styles.row}>
@@ -275,6 +406,8 @@ function Source({
         <input
           name={base + 'field'}
           list={list}
+          aria-describedby={list + '-check'}
+          aria-invalid={error || undefined}
           value={value(source, ['field'])}
           onChange={(e) => set('field', e.target.value)}
         />
@@ -288,7 +421,10 @@ function Source({
       {((tables.length > 1 && !table) || (table && !tables.includes(table))) && (
         <p role="alert">Выберите таблицу.</p>
       )}
-      {!value(source, ['field']) && <p role="alert">Укажите поле.</p>}
+      {!field && <p role="alert">Укажите поле.</p>}
+      <small id={list + '-check'} role={error ? 'alert' : 'status'}>
+        {checkMessage()}
+      </small>
     </div>
   );
 }

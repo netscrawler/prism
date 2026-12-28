@@ -9,6 +9,7 @@ import { graph } from '../model/graph';
 import { incompatible, type ReportValues } from '../model/components';
 import { Code } from '../../../shared/ui/code-editor/Code';
 import { DeliverySettings } from './DeliverySettings';
+import { useOptionColumns, type usePreview } from '../model/usePreview';
 import { ParameterEditor } from './ParameterEditor';
 import styles from './Editor.module.css';
 import { codePosition } from './reveal';
@@ -26,6 +27,8 @@ type SettingsValues = Omit<ReportValues, 'parameters'> & {
   crons?: string[];
 };
 type Props = {
+  preview: ReturnType<typeof usePreview>;
+  past: string[];
   contracts: UseQueryResult<Awaited<ReturnType<typeof reportSchema>>>;
   creating: boolean;
   issues?: FieldError[];
@@ -44,6 +47,8 @@ const periods: Record<string, string> = {
 };
 
 export default function Settings({
+  preview,
+  past,
   contracts: { data, error, refetch },
   creating,
   issues,
@@ -60,14 +65,15 @@ export default function Settings({
     if (!data) return;
     try {
       const report: SettingsValues = JSON.parse(text);
-      const { nodes } = graph(text, data.catalog);
+      const { nodes, optionNodes } = graph(text, data.catalog);
       const warning = incompatible(report, data.schema, data.catalog);
       if (warning) return warning;
-      return { nodes, report };
+      return { nodes, report, optionNodes };
     } catch (e) {
       return e instanceof Error ? e.message : 'Исправьте структуру документа в JSON.';
     }
   }, [data, text]);
+  const columns = useOptionColumns(preview, text, typeof model === 'object' ? model : undefined);
   const form = useRef<HTMLFieldSetElement>(null);
   const group = useRef('');
   const [cleared, setCleared] = useState('');
@@ -249,7 +255,14 @@ export default function Settings({
       </p>
       <section>
         <h3>Параметры</h3>
-        <ParameterEditor text={text} nodes={nodes} onCommit={commit} />
+        <ParameterEditor
+          columns={columns}
+          past={past}
+          zone={report_timezone}
+          text={text}
+          nodes={nodes}
+          onCommit={commit}
+        />
       </section>
       <section>
         <h3>Доставка</h3>

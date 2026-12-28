@@ -73,6 +73,45 @@ test('@F09 границы в зоне отчётов и варианты пос�
   await expect(page.getByRole('textbox', { name: /Город/ })).toHaveValue(source[1000]!);
 });
 
+test('@D10 № 114 ошибка источника «Регион» сохраняет ручной ввод и позволяет повторить запрос', async ({
+  page,
+}) => {
+  const region = {
+    name: 'region',
+    title: 'Регион',
+    type: 'string',
+    required: true,
+    has_options: true,
+  };
+  await page.route('**/api/v1/reports/1', (r) =>
+    r.fulfill({ json: { ...report, parameters: [region] } }),
+  );
+  let starts = 0;
+  await page.route('**/params/region/options', (r) =>
+    ++starts === 1
+      ? r.fulfill({
+          status: 422,
+          json: { error: 'invalid_options_column', message: 'data.unknown_column' },
+        })
+      : r.fulfill({ json: { values: [] } }),
+  );
+  await page.goto('/reports/1');
+  const input = page.getByRole('textbox', { name: 'Регион' });
+  await input.fill('Север');
+  expect(starts).toBe(0);
+  await page.getByRole('button', { name: 'Варианты · Регион' }).press('Enter');
+  await expect(page.getByRole('alert')).toContainText(/Регион.*вручную/);
+  await expect(page.getByRole('alert')).not.toContainText(
+    /unknown_column|Проверьте введённые данные/,
+  );
+  await expect(input).toHaveValue('Север');
+  await page.getByRole('button', { name: 'Обновить варианты · Регион' }).press('Enter');
+  await expect(page.getByText(/Вариантов нет/)).toBeFocused();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(input).toHaveValue('Север');
+  expect(starts).toBe(2);
+});
+
 test('@F09 ручной ввод, повтор после ошибки, пустые варианты и сброс без периода', async ({
   page,
 }) => {

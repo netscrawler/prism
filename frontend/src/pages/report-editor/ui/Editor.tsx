@@ -74,7 +74,7 @@ export function Editor({
   const [review, setReview] = useState<Draft>();
   const { comment, setComment, saving, checking, check, current, late } = useSave(draft, version);
 
-  const preview = usePreview(draft?.base, version, draft?.connectionDraft);
+  const preview = usePreview(draft?.base, version, draft?.connectionDraft, draft?.text);
   const settings = useQuery({
     queryKey: ['report-schema', version],
     enabled: view === 'properties',
@@ -501,6 +501,8 @@ export function Editor({
           <Suspense fallback={<p role="status">Загружаем свойства…</p>}>
             <Settings
               contracts={settings}
+              preview={preview}
+              past={draft.past}
               creating={!base.id}
               issues={failure?.fields}
               edit={edit}

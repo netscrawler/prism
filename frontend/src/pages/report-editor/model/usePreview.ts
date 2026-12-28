@@ -5,14 +5,17 @@ import { reportHeaders, type Base } from '../../../entities/report-draft';
 import type { ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import type { readError } from '../../../shared/api';
+import type { ReportValues } from './components';
+import { useGraphContracts } from './useGraphContracts';
 import { parameters } from './parameters';
 import { readPreview } from '../api/preview';
 import type { layout } from './layout/rows';
-import { previewSchemas, type branchSources } from './sourceSample';
+import { previewSchemas, branchSources } from './sourceSample';
 
 type Sample = ReturnType<typeof layout>['sample'];
 type Snapshot = {
   origins: ReturnType<typeof branchSources>;
+  formKey: string;
   text: string;
   node: string;
   edit: number;
@@ -42,7 +45,18 @@ type PreviewSession = {
   values?: Selection;
 };
 
-export function usePreview(base: Base | undefined, version: number, connectionDraft?: string) {
+export function usePreview(
+  base: Base | undefined,
+  version: number,
+  connectionDraft?: string,
+  text?: string,
+) {
+  const [input, setInput] = useState<string | null>(null);
+  const { data: contracts } = useGraphContracts(version, false);
+  const currentText = useRef(text);
+  useLayoutEffect(() => {
+    currentText.current = text;
+  }, [text]);
   const [attempt, set] = useState<Attempt>();
   const [values, remember] = useState<Selection>();
   const request = useRef<{
@@ -71,6 +85,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
     draft.current = undefined;
     set(undefined);
     remember(undefined);
+    setInput(null);
   }, []);
   useLayoutEffect(() => {
     reset();
@@ -128,6 +143,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
     const { node, edit, input, time, sample, sourceKey, auto, sampleRuns } = snapshot;
     const target = {
       origins: snapshot.origins,
+      formKey: snapshot.formKey,
       node,
       edit,
       input,
@@ -187,6 +203,7 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
         requested.current,
         result.expires,
         result.artifact.tables,
+        currentText.current === snapshot.text ? snapshot.formKey : undefined,
       );
       set({ ...target, id, status: 'Готово', result });
     } catch (error) {
@@ -210,7 +227,19 @@ export function usePreview(base: Base | undefined, version: number, connectionDr
       set({ ...target, id, status: 'Ошибка', error: failure });
     }
   }
-  return { attempt, run, values, remember, discard, requested, reset, schemas };
+  return {
+    contracts,
+    input,
+    setInput,
+    attempt,
+    run,
+    values,
+    remember,
+    discard,
+    requested,
+    reset,
+    schemas,
+  };
 }
 
 function refreshHint(id: string) {
@@ -257,7 +286,7 @@ export function useNodePreview(
     const inputs = parameters(text).previewInputs();
     if (inputs) return { ...inputs, key: JSON.stringify(inputs) };
   }, [text, disabled]);
-  const [input, setInput] = useState<string | null>(null);
+  const { input, setInput } = preview;
   const sourceKey = source && form && input ? JSON.stringify([source.key, input]) : undefined;
   const branch = branchSamples(keys, preview.requested.current, input);
   const schemas = preview.schemas.current.inputs(
@@ -267,12 +296,7 @@ export function useNodePreview(
     Date.now(),
   );
   const expires = Math.min(branch.expires ?? Infinity, schemas.expires);
-  const [, refresh] = useState(0);
-  useLayoutEffect(() => {
-    if (!Number.isFinite(expires)) return;
-    const timer = setTimeout(() => refresh((n) => n + 1), Math.max(0, expires - Date.now()));
-    return () => clearTimeout(timer);
-  }, [expires]);
+  useExpiry(expires);
   const current =
     attempt?.node === node &&
     (attempt.auto ? attempt.sourceKey === sourceKey : attempt.edit === edit);
@@ -290,6 +314,7 @@ export function useNodePreview(
             {
               node,
               origins,
+              formKey: form.key,
               text,
               edit,
               input,
@@ -340,4 +365,39 @@ export function useNodePreview(
     start,
     hint,
   };
+}
+
+function useExpiry(expires: number) {
+  const [, refresh] = useState(0);
+  useLayoutEffect(() => {
+    if (!Number.isFinite(expires)) return;
+    const timer = setTimeout(() => refresh((n) => n + 1), Math.max(0, expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expires]);
+}
+
+// В свойствах читаем только схемы из уже выполненных проб.
+export function useOptionColumns(
+  preview: ReturnType<typeof usePreview>,
+  text: string,
+  model?: { report: ReportValues; optionNodes: string[] },
+) {
+  const data = preview.contracts;
+  const fields =
+    model?.optionNodes.length && data && preview.input !== null && parameters(text).previewInputs();
+  const schemas =
+    fields && data && model
+      ? preview.schemas.current.inputs(
+          {
+            ...branchSources(model.report.nodes, '', data.catalog, data.dictionaries.connections),
+            inputs: model.optionNodes,
+          },
+          preview.input,
+          preview.requested.current,
+          Date.now(),
+          JSON.stringify(fields),
+        )
+      : undefined;
+  useExpiry(schemas?.expires ?? Infinity);
+  return schemas?.columns;
 }
