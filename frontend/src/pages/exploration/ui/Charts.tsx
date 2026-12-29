@@ -30,6 +30,11 @@ function defaults(choice: Choice): Config {
   return { kind: choice.kind, names: choice.fields.map((field) => field.options[0]!) };
 }
 
+export function defaultChart(data: Table) {
+  const first = charts(data)[0];
+  return first && { items: [defaults(first)], active: 0 };
+}
+
 export type ChartSettings = {
   saved: unknown;
   save: (value: Saved) => void;

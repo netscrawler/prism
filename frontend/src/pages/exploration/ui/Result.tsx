@@ -1,6 +1,7 @@
 import { CircleAlert, LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { CheckExport } from './Export';
+import { Conversion, hasConversionDraft } from './Conversion';
 import { Rows } from './Rows';
 import css from './Result.module.css';
 
@@ -9,6 +10,7 @@ import type { ExecutionResult } from '../model/session';
 type View = 'drilldown' | 'table' | 'chart' | 'statistics' | 'json';
 
 type Props = {
+  canCreate: boolean;
   checkExport: CheckExport;
   results?: ExecutionResult[];
   sql: boolean;
@@ -24,6 +26,7 @@ function showResult(dialog: HTMLDialogElement | null) {
 }
 
 export function Result({
+  canCreate,
   checkExport,
   results,
   sql,
@@ -33,7 +36,7 @@ export function Result({
   height,
   onHeight,
 }: Props) {
-  const [selected, select] = useState<ExecutionResult>();
+  const [selected, select] = useState(() => results?.find((item) => hasConversionDraft(item.data)));
   if (selected && !results?.includes(selected)) select(undefined);
   const result = selected ?? results?.at(-1);
   const [full, setFull] = useState(false);
@@ -45,6 +48,9 @@ export function Result({
   function onView(resultView: View) {
     change({ resultView });
   }
+  const data = result?.data;
+  const index = result ? results?.indexOf(result) : undefined;
+  const chartKey = 'charts' + index;
   const views = (
     <>
       <button aria-pressed={view === 'table'} onClick={() => onView('table')}>
@@ -62,11 +68,18 @@ export function Result({
       <button aria-pressed={view === 'json'} onClick={() => onView('json')}>
         JSON
       </button>
+      {data && canCreate && (
+        <Conversion
+          key={index}
+          data={data}
+          steps={result.steps}
+          saved={state?.[chartKey]}
+          chart={view === 'chart'}
+          checkExport={checkExport}
+        />
+      )}
     </>
   );
-  const data = result?.data;
-  const index = result ? results?.indexOf(result) : undefined;
-  const chartKey = 'charts' + index;
   if (!data && page !== 1) setPage(1);
   function content() {
     if (result?.loading)

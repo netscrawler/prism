@@ -8,9 +8,10 @@ const sessions = '**/api/v1/exploration-sessions';
 const raw =
   '{"name":"result","columns":[{"name":"Заказ","type":"integer"},{"name":"Дата","type":"string"}],"rows":[[9007199254740993,null]]}';
 
-async function checkThemes(page: Page, prefix: string) {
+async function checkThemes(page: Page, prefix: string, dialog?: () => Promise<void>) {
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await accountAction(page, theme);
+    await dialog?.();
     for (const [width, height] of [
       [1280, 720],
       [1920, 1080],
@@ -27,6 +28,7 @@ async function checkThemes(page: Page, prefix: string) {
           fullPage: true,
         });
     }
+    if (dialog) await page.keyboard.press('Escape');
   }
 }
 
@@ -85,7 +87,7 @@ test('Вкладки исследования, возобновление и о�
   await checkThemes(page, '667');
   await page.setViewportSize({ width: 1280, height: 800 });
   await button('На весь экран').click();
-  await page.getByRole('dialog').getByText('JSON').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'JSON', exact: true }).click();
   await expect(page.locator('pre')).toHaveText(raw);
   await page.keyboard.press('Escape');
   await expect(button('На весь экран')).toBeFocused();
@@ -344,6 +346,7 @@ test('Колонки результата, сводка и возврат к о�
   await apply();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
   await action('Город', 'group');
   await dialog.getByLabel('Показатель').selectOption({ label: 'Цена' });
   await dialog.getByLabel('Агрегат').selectOption('sum');
@@ -435,6 +438,7 @@ test('Статистика по выборке и по всем полученн
   await expect(sample).toBeVisible();
   expect(reads).toBe(2);
   await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
   await page.reload();
   await expect(button('Статистика')).toHaveAttribute('aria-pressed', 'true');
   await expect(sample).toHaveCount(0);
@@ -2391,4 +2395,104 @@ test('Экспорт выборки и графика проверяет дос�
   release();
   await expect(button('Скачать')).toBeEnabled();
   expect(count).toBe(7);
+});
+
+test('Перенос пайплайна в набор и отчёт сохраняет шаги без временных данных', async ({ page }) => {
+  await session(page);
+  await page.route('**/api/v1/connections*', (r) => r.fulfill({ json: { items: [] } }));
+  await page.route(draft, (r) =>
+    r.fulfill({ body: r.request().postData() ?? 'null', headers: { ETag: '"1"' } }),
+  );
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume?export=true', (r) => r.fulfill({ json: { id } }));
+  let step = 0;
+  await page.route(sessions + '/' + id + '/sql', (r) =>
+    r.fulfill({
+      json: {
+        name: 'private_stage_' + ++step,
+        columns: [
+          { name: 'city', type: 'string' },
+          { name: 'total', type: 'integer' },
+        ],
+        rows: [
+          ['Омск', 98765],
+          ['Тула', 100],
+        ],
+      },
+    }),
+  );
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const created: string[] = [];
+  for (const resource of ['datasets', 'reports']) {
+    await page.route('**/api/v1/' + resource, async (r) => {
+      if (r.request().method() !== 'POST') return r.fulfill({ json: [] });
+      const body = r.request().postData()!;
+      expect(body).not.toMatch(/private_stage|98765|Омск/);
+      const { definition, dsl } = JSON.parse(body);
+      const graph = resource === 'datasets' ? definition : dsl;
+      expect(graph.nodes.map((node: { component: string }) => node.component)).toEqual(
+        resource === 'datasets'
+          ? ['src.postgres', 'xf.sql']
+          : ['src.postgres', 'xf.sql', 'snk.report'],
+      );
+      created.push(resource);
+      if (created.length === 1) {
+        await waiting;
+        return r.fulfill({ status: 403, json: { error: 'permission_denied' } });
+      }
+      await r.fulfill({ status: 201, json: { id } });
+    });
+  }
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const open = button('Создать из результата');
+  await page.goto('/exploration');
+  await button('Пайплайн').press('Enter');
+  await button('Добавить шаг').click();
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  const sql = page.getByRole('textbox', { name: 'SQL шага' });
+  await sql.fill('select city, total from orders');
+  await button('Добавить шаг').click();
+  await sql.fill('select city, total + 1 as total from input');
+  await expect(open).toHaveCount(0);
+  await button('Выполнить пайплайн').click();
+  await expect(page.getByRole('cell', { name: '98765' })).toBeVisible();
+  await button('График').click();
+  await page.getByLabel('Вид графика').selectOption('bar');
+  await button('Добавить график').click();
+  await page.getByLabel('Вид графика').selectOption('pie');
+  await checkThemes(page, '6627', async () => {
+    await open.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
+  await open.press('Enter');
+  const name = page.getByRole('textbox', { name: 'Название', exact: true });
+  await name.fill('sales');
+  const submit = button('Создать');
+  await submit.press('Enter');
+  await expect(button('Создаём…')).toBeDisabled();
+  release();
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+  await expect(name).toHaveValue('sales');
+  await expect(page.getByRole('link', { name: 'Открыть набор' })).toHaveCount(0);
+  await submit.click();
+  await expect(page.getByRole('link', { name: 'Открыть набор' })).toHaveAttribute(
+    'href',
+    '/datasets/' + id + '/edit',
+  );
+  const target = page.getByLabel('Создать объект');
+  await target.selectOption({ label: 'Отчёт' });
+  await name.fill('sales');
+  await submit.click();
+  await expect(page.getByRole('link', { name: 'Открыть отчёт' })).toHaveAttribute(
+    'href',
+    '/reports/' + id + '/edit',
+  );
+  expect(created).toEqual(['datasets', 'datasets', 'reports']);
+  await page.keyboard.press('Escape');
+  await expect(sql).toHaveValue('select city, total + 1 as total from input');
+  await sql.fill('select * from input');
+  await expect(open).toHaveCount(0);
 });

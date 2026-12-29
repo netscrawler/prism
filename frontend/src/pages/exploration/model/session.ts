@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { TransferRequest } from './transfer';
 import { isApplication } from './tabs';
 import { sensitive } from './library';
 import { readPrecise } from '../../../entities/report';
@@ -31,7 +32,30 @@ function sqlRequest({ previous, ...body }: SqlStep, name?: string) {
   return body;
 }
 
+function transferSteps(
+  step: TransferRequest,
+  columns: ExecuteExplorationResponse['columns'],
+  previous?: TransferRequest[],
+) {
+  if (step.kind === 'file' || step.kind === 'dashboard' || step.kind === 'run') return;
+  const params =
+    step.kind === 'dataset' ? step.dataset_params : 'params' in step ? step.params : undefined;
+  if (Object.keys(params ?? {}).some((key) => sensitive.test(key))) return;
+  // Коллектор PostgreSQL не добавляет суффиксы дублям, а замена $параметров меняет имена выражений DuckDB.
+  if (
+    'sql' in step &&
+    columns?.length &&
+    (step.kind === 'duckdb'
+      ? Object.keys(params ?? {}).length
+      : columns.some((c) => /_\d+$/.test(c.name)))
+  )
+    step = { ...step, aliases: columns.map((c) => c.name) };
+  if ('previous' in step && step.previous) return previous && [...previous, step];
+  return [step];
+}
+
 export type ExecutionResult = {
+  steps?: TransferRequest[];
   loading?: boolean;
   started?: number;
   error?: string;
@@ -299,7 +323,12 @@ export function createExecution(
         };
         if (signal.aborted) return;
         if (sourceId) loaded.add(sourceId);
-        done.push({ raw, data, duration: data.duration_ms });
+        done.push({
+          raw,
+          data,
+          duration: data.duration_ms,
+          steps: transferSteps(step, data.columns, done.at(-1)?.steps),
+        });
         if (data.name) tables = [...tables, { name: data.name, columns: data.columns }];
       }
       publish();

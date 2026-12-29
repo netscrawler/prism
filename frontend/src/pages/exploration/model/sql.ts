@@ -3,7 +3,7 @@ import type { Relation } from './catalog';
 export type Dialect = 'postgres' | 'duckdb';
 export type SQLTable = Pick<Relation, 'name' | 'columns' | 'description'> & { schema?: string };
 
-function* tokens(text: string) {
+export function* tokens(text: string) {
   const pattern =
     /--[^\r\n]*|\/\*|\$(?:[\p{L}_][\p{L}\p{N}_]*)?\$|[eE]'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|'(?:''|[^'])*(?:'|$)|"(?:""|[^"])*(?:"|$)|[@$][a-zA-Z_]\w*|[\p{L}\p{N}_][\p{L}\p{N}_$]*|\S/gu;
   let match;
@@ -81,7 +81,7 @@ const functions = {
   postgres: ['date_trunc', 'to_char', 'generate_series', 'string_agg', 'jsonb_agg', 'now'],
   duckdb: ['date_trunc', 'strftime', 'range', 'list', 'unnest', 'arg_max'],
 };
-const quote = (value: string) => '"' + value.replaceAll('"', '""') + '"';
+export const quote = (value: string) => '"' + value.replaceAll('"', '""') + '"';
 const unquote = (value: string) =>
   value.startsWith('"') ? value.slice(1).replace(/"$/, '').replaceAll('""', '"') : value;
 

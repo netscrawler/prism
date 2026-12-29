@@ -156,7 +156,11 @@ function Workspace({
   const builder = !pipeline && tab.state?.builder === true;
   const sql = !pipeline && !builder && tab.state?.sql === true;
   function mode(value: 'read' | 'sql' | 'builder' | 'pipeline') {
-    if (builder !== (value === 'builder') || pipeline !== (value === 'pipeline'))
+    if (
+      sql !== (value === 'sql') ||
+      builder !== (value === 'builder') ||
+      pipeline !== (value === 'pipeline')
+    )
       session.clear(tab.id);
     replace({
       ...tab,
@@ -455,6 +459,7 @@ function Workspace({
           <Result
             key={`result:${tab.id}`}
             results={results}
+            canCreate={can(me, 'edit_reports') && !session.busy}
             checkExport={execution.checkExport}
             sql={sql || builder || pipeline}
             view={

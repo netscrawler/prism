@@ -58,6 +58,7 @@ export function Sql({
     return typeof val === 'string' ? val : '';
   }
   function change(query: string, execution: Dialect) {
+    session.clear(tab.id);
     const source = tab.sources?.find((item) => item.kind === 'postgres');
     const step: (typeof steps)[number] = {
       id: current?.id ?? nextId(steps, 'sql'),
@@ -173,17 +174,19 @@ export function Sql({
                 type={sensitive.test(name) ? 'password' : 'text'}
                 autoComplete={sensitive.test(name) ? 'new-password' : 'off'}
                 value={value(name)}
-                onChange={(e) =>
-                  sensitive.test(name)
-                    ? setPrivateFields({
-                        target,
-                        values: { ...privateFields.values, [name]: e.target.value },
-                      })
-                    : replace({
-                        ...tab,
-                        state: { ...tab.state, sqlParams: { ...values, [name]: e.target.value } },
-                      })
-                }
+                onChange={(e) => {
+                  session.clear(tab.id);
+                  if (sensitive.test(name))
+                    setPrivateFields({
+                      target,
+                      values: { ...privateFields.values, [name]: e.target.value },
+                    });
+                  else
+                    replace({
+                      ...tab,
+                      state: { ...tab.state, sqlParams: { ...values, [name]: e.target.value } },
+                    });
+                }}
               />
               {sensitive.test(name) && (
                 <small>Введите перед запуском. Значение не сохраняется.</small>

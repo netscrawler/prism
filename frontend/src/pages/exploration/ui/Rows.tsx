@@ -191,6 +191,10 @@ const histories = new WeakMap<
   Table,
   typeof initialHistory & { analysis?: Analysis; drill?: DrillState }
 >();
+export function hasLocalSteps(data: Table) {
+  return !!histories.get(data)?.present.length;
+}
+
 export function Rows({
   data: source,
   checkExport,

@@ -105,6 +105,12 @@ it('привязывает input к таблице текущего запуск
   for (const name of ['one', 'two"quoted']) {
     fetch.mockResolvedValueOnce(Response.json({ name })).mockResolvedValueOnce(new Response(raw));
     await model.run('t1', [first, next]);
+    expect(
+      model
+        .getState()
+        .results.get('t1')
+        ?.map((result) => result.steps),
+    ).toEqual([[first], [first, next]]);
     const request = fetch.mock.calls.at(-1)![0] as Request;
     expect(await request.json()).toEqual({
       kind: 'duckdb',
@@ -369,4 +375,44 @@ it('для повторов и всей цепочки SQL использует 
   expect(fetch).toHaveBeenCalledTimes(4);
   for (const [req] of fetch.mock.calls.slice(1))
     expect(await (req as Request).json()).toMatchObject({ exploration_id: id });
+});
+
+it('не оставляет чувствительные значения в цепочке и отделяет независимый запрос', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockImplementation(async () => new Response(raw));
+  const model = createExecution('a', vi.fn());
+  await model.run('t1', [
+    { ...first, sql: 'select @token', params: { token: 'private' } },
+    next,
+    first,
+  ]);
+  expect(
+    model
+      .getState()
+      .results.get('t1')
+      ?.map((result) => result.steps),
+  ).toEqual([undefined, undefined, [first]]);
+});
+
+it('передаёт имена полей каждого шага при дубликатах и замене параметров', async () => {
+  const response = (...names: string[]) =>
+    Response.json({
+      name: 'tmp',
+      columns: names.map((name) => ({ name, type: 'integer' })),
+      rows: [],
+    });
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(response('n', 'n_2'))
+    .mockResolvedValueOnce(response('$region'));
+  const model = createExecution('a', vi.fn());
+  await model.run('t1', [
+    { ...first, sql: 'select 1 as n, 2 as n' },
+    { ...next, sql: 'select $region from input', params: { region: '2' } },
+  ]);
+  expect(model.getState().results.get('t1')?.[1]?.steps).toMatchObject([
+    { aliases: ['n', 'n_2'] },
+    { aliases: ['$region'] },
+  ]);
 });
