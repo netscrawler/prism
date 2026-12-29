@@ -5,6 +5,7 @@ import { historyReducer, initialHistory, related, selection, type Row } from '..
 import { removeStep, transform, type Step } from '../model/columns';
 import { ColumnAction, labels } from './ColumnAction';
 import { ChevronDown, Pin } from 'lucide-react';
+import { Drilldown, type DrillState } from './Drilldown';
 import { Charts, type ChartSettings } from './Charts';
 import { Statistics, type Analysis } from './Statistics';
 import css from './Result.module.css';
@@ -87,7 +88,8 @@ function Grid({ data, rows, page, setPage, range, pick, pinned, choose }: GridPr
                       {pick ? (
                         <button
                           className={css.cell}
-                          aria-pressed={!!active}
+                          aria-pressed={choose ? !!active : undefined}
+                          aria-haspopup={choose ? undefined : 'dialog'}
                           tabIndex={
                             index === focusRow && j === Math.min(cursor[1], data.columns.length - 1)
                               ? 0
@@ -184,14 +186,19 @@ function openDialog(node: HTMLDialogElement | null) {
 }
 
 // При смене режима таблица монтируется заново. История живёт ровно столько, сколько ответ.
-const histories = new WeakMap<Table, typeof initialHistory & { analysis?: Analysis }>();
+const histories = new WeakMap<
+  Table,
+  typeof initialHistory & { analysis?: Analysis; drill?: DrillState }
+>();
 export function Rows({
   data: source,
+  drill,
   statistics,
   chart,
   page,
   setPage,
 }: Pick<GridProps, 'data' | 'page' | 'setPage'> & {
+  drill: boolean;
   statistics: boolean;
   chart?: ChartSettings;
 }) {
@@ -217,13 +224,27 @@ export function Rows({
   const column = range?.left ?? 0;
   const value = row?.[column] ?? null;
 
+  if (drill)
+    return (
+      <Drilldown
+        data={data}
+        initial={histories.get(source)?.drill}
+        remember={(drill) =>
+          histories.set(source, { ...(histories.get(source) ?? history), drill })
+        }
+      >
+        {(records) => <Records data={records} />}
+      </Drilldown>
+    );
   if (chart) return <Charts data={data} {...chart} />;
   if (statistics) {
     return (
       <Statistics
         data={data}
         initial={histories.get(source)?.analysis}
-        remember={(analysis) => histories.set(source, { ...history, analysis })}
+        remember={(analysis) =>
+          histories.set(source, { ...(histories.get(source) ?? history), analysis })
+        }
       />
     );
   }
@@ -362,6 +383,24 @@ export function Rows({
             )}
           </div>
         )
+      )}
+    </>
+  );
+}
+
+function Records({ data }: { data: Table }) {
+  const [page, setPage] = useState(1);
+  const [point, select] = useState<Point>();
+  return (
+    <>
+      <Grid data={data} rows={data.rows} page={page} setPage={setPage} pick={select} />
+      {point && (
+        <RecordCard
+          data={data}
+          row={data.rows[point[0]]!}
+          initial={point[1]}
+          close={() => select(undefined)}
+        />
       )}
     </>
   );

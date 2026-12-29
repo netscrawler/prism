@@ -25,21 +25,31 @@ export function timestamp(text: string) {
   return Date.parse(local ? text.replace(' ', 'T') + 'Z' : text);
 }
 
-export function charts({ columns, rows }: Table): Chart[] {
+export function fields({ columns, rows }: Table) {
+  const metrics: number[] = [],
+    times: number[] = [],
+    categories: number[] = [];
+  columns.forEach(({ type }, i) => {
+    const values = rows.map((row) => row[i]).filter(present);
+    if (!values.length) return;
+    if (['integer', 'number', 'duration'].includes(type)) {
+      if (values.every(numeric)) metrics.push(i);
+    } else if (values.every((value) => Number.isFinite(timestamp(String(value))))) times.push(i);
+    else categories.push(i);
+  });
+  return { metrics, times, categories };
+}
+
+export function charts(data: Table): Chart[] {
+  const { columns, rows } = data;
   const index = new Map<string, number>();
   columns.forEach(({ name }, i) => index.set(name, index.has(name) ? -1 : i));
-  const numbers: string[] = [],
-    dates: string[] = [],
-    categories: string[] = [];
-  for (const [name, i] of index) {
-    if (i < 0) continue;
-    const values = rows.map((row) => row[i]).filter(present);
-    if (!values.length) continue;
-    if (['integer', 'number', 'duration'].includes(columns[i]!.type)) {
-      if (values.every(numeric)) numbers.push(name);
-    } else if (values.every((value) => Number.isFinite(timestamp(String(value))))) dates.push(name);
-    else categories.push(name);
-  }
+  const names = (indices: number[]) =>
+    indices.map((i) => columns[i]!.name).filter((name) => index.get(name)! >= 0);
+  const fieldsByType = fields(data);
+  const numbers = names(fieldsByType.metrics),
+    dates = names(fieldsByType.times),
+    categories = names(fieldsByType.categories);
   if (!numbers.length) return [];
   const choices: Chart[] = [];
   function add(

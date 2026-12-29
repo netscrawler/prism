@@ -1968,3 +1968,92 @@ test('Сравнение снимков истории, периодов и эк
   await expect(page.getByText('Нет выполнений.')).toBeVisible();
   expect(runs).toBe(0);
 });
+
+test('Детализация обращений без SQL до записи и смена направления', async ({ page }) => {
+  await session(page, 'viewer');
+  let saved = 'null',
+    reads = 0;
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  const path = sessions + '/' + id + '/execute';
+  const data = {
+    name: 'Обращения',
+    warning: 'Показаны первые четыре строки',
+    columns: ['Подразделение', 'Сотрудник', 'Статус', 'Приоритет', 'Дата', 'Минуты', 'Номер'].map(
+      (name) => ({ name, type: name === 'Минуты' ? 'integer' : 'string' }),
+    ),
+    rows: [
+      ['Техническая поддержка', 'Анна', 'Просрочено', 'Высокий', '2026-12-01', 15, 'INC-42'],
+      ['Техническая поддержка', 'Анна', 'Закрыто', 'Низкий', '2026-12-02', 5, 'INC-43'],
+      ['Техническая поддержка', 'Иван', 'Закрыто', 'Низкий', '2026-12-02', 10, 'INC-44'],
+      ['Продажи', 'Анна', 'Просрочено', 'Средний', '2026-12-02', 40, 'INC-45'],
+    ],
+  };
+  await page.route(path, (r) =>
+    ++reads === 1
+      ? r.fulfill({ json: data })
+      : r.fulfill({ status: 403, json: { error: 'forbidden' } }),
+  );
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const dimension = page.getByRole('combobox', { name: 'Измерение' });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('tickets');
+  await button('Выполнить').click();
+  await button('Детализация').press('Enter');
+  await expect(page.getByText(data.warning)).toBeVisible();
+  await expect(page.getByText('Итого 4', { exact: true })).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Показатель', exact: true })
+    .selectOption({ label: '≈ Сумма · Минуты' });
+  await expect(page.getByText('Итого 70')).toBeVisible();
+  await dimension.selectOption({ label: 'Подразделение' });
+  await button('Техническая поддержка').press('Enter');
+  await expect(page.getByText('Итого 30')).toBeVisible();
+  await expect(dimension).toBeFocused();
+  await checkThemes(page, 'drill');
+  await button('Статистика').click();
+  await button('Приоритет').click();
+  await button('Детализация').click();
+  await expect(page.getByText('Итого 30')).toBeVisible();
+  await button('На весь экран').click();
+  await expect(page.getByText('Итого 30')).toBeVisible();
+  await dimension.selectOption({ label: 'Сотрудник' });
+  await button('Анна').click();
+  await dimension.selectOption({ label: 'Статус' });
+  await button('Просрочено').click();
+  await button('INC-42').click();
+  const card = page.getByRole('dialog', { name: 'Карточка записи' });
+  await expect(card).toContainText('INC-42');
+  await expect(card).not.toContainText('INC-45');
+  await page.keyboard.press('Escape');
+  await button('Выйти из полноэкранного режима').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Итого 15')).toBeVisible();
+  await button('Статистика').click();
+  await expect(button('Приоритет')).toHaveAttribute('aria-pressed', 'true');
+  await button('Детализация').click();
+  await button('Подразделение · Техническая поддержка').press('Enter');
+  await dimension.selectOption({ label: 'Приоритет' });
+  await expect(button('Средний')).toHaveCount(0);
+  await button('Низкий').click();
+  await expect(button('INC-43')).toBeVisible();
+  await expect(button('INC-44')).toBeVisible();
+  await button('Все записи').press('Enter');
+  await expect(page.getByText('Итого 70')).toBeVisible();
+  await expect.poll(() => saved).toContain('drilldown');
+  expect(saved).not.toMatch(/Техническая поддержка|Анна|INC-42/);
+  expect(reads).toBe(1);
+  await button('Продажи').click();
+  const pending = holdRequest(page, path);
+  await button('Выполнить').click();
+  await expect(page.getByText('Читаем таблицу…')).toBeVisible();
+  await (await pending).fulfill({ json: { ...data, rows: [] } });
+  await expect(page.getByText('В таблице нет строк.')).toBeVisible();
+  await button('Выполнить').click();
+  await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
+  await expect(page.getByText(/Продажи|INC-45/)).toHaveCount(0);
+});

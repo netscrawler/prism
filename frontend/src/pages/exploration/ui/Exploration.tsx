@@ -412,7 +412,10 @@ export function Exploration() {
             results={results}
             sql={sql || builder || pipeline}
             view={
-              resultView === 'chart' || resultView === 'json' || resultView === 'statistics'
+              resultView === 'drilldown' ||
+              resultView === 'chart' ||
+              resultView === 'json' ||
+              resultView === 'statistics'
                 ? resultView
                 : 'table'
             }

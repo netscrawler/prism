@@ -5,7 +5,7 @@ import css from './Result.module.css';
 
 import type { ExecutionResult } from '../model/session';
 
-type View = 'table' | 'chart' | 'statistics' | 'json';
+type View = 'drilldown' | 'table' | 'chart' | 'statistics' | 'json';
 
 type Props = {
   results?: ExecutionResult[];
@@ -41,6 +41,9 @@ export function Result({ results, sql, view, state, change, height, onHeight }: 
       </button>
       <button aria-pressed={view === 'chart'} onClick={() => onView('chart')}>
         График
+      </button>
+      <button aria-pressed={view === 'drilldown'} onClick={() => onView('drilldown')}>
+        Детализация
       </button>
       <button aria-pressed={view === 'statistics'} onClick={() => onView('statistics')}>
         Статистика
@@ -89,6 +92,7 @@ export function Result({ results, sql, view, state, change, height, onHeight }: 
                 : undefined
             }
             data={data}
+            drill={view === 'drilldown'}
             statistics={view === 'statistics'}
             page={page}
             setPage={setPage}

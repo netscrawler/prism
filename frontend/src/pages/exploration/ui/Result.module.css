@@ -290,3 +290,21 @@ dialog.panel .charts {
 .comparisonGrid td {
   padding-block: 4px;
 }
+
+.charts[data-drilldown] {
+  --plot-height: 145px;
+}
+.charts[data-drilldown] :is(label, button) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.charts[data-drilldown] .cell {
+  color: var(--sky);
+  white-space: pre-wrap;
+}
+@media (max-width: 767px) {
+  .charts[data-drilldown] .cell {
+    min-height: 44px;
+  }
+}
