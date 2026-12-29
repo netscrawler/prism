@@ -20,6 +20,7 @@ import type { Panel } from '../model/grid';
 import { outputs } from '../model/serialize';
 import { Access } from './Access';
 import css from './Grid.module.css';
+import { visualizationNames } from './Settings';
 import { LibraryEdit, type LibraryInput } from './LibraryEdit';
 
 export type LibraryState = {
@@ -197,7 +198,7 @@ function Instance({ card, shared, insert }: Pick<Props, 'shared' | 'insert'> & {
     <>
       <p>
         {panel.title || 'Без заголовка'} ·{' '}
-        {panel.visualization?.kind === 'line' ? 'Линия' : 'Таблица'} ·{' '}
+        {visualizationNames[panel.visualization?.kind ?? 'table']} ·{' '}
         {panel.source ? 'Локальная таблица ' + panel.source.table : 'Без локальной таблицы'}
       </p>
       {insert && (

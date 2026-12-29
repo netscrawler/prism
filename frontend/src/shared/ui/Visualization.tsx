@@ -2,6 +2,7 @@ import { useComputedColorScheme } from '@mantine/core';
 import { useEffect, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardResult, DashboardVisualization } from '../api';
+import { Indicator } from './Indicator';
 import styles from './Visualization.module.css';
 
 type Props = {
@@ -13,6 +14,7 @@ export function Visualization({ view, data }: Props) {
   if (view.kind === 'line') {
     return view.points.length ? <Line view={view} /> : <p role="status">Нет данных</p>;
   }
+  if (view.kind !== 'table') return <Indicator view={view} />;
   if (!view.rows.length) return <p role="status">Нет данных</p>;
   const numeric = data?.columns.map(({ type }) => type === 'integer' || type === 'number');
   return (

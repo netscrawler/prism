@@ -424,18 +424,21 @@ func dashboardSelection(
 			continue
 		}
 
-		var view dsl.DashboardVisualization
+		var view html.VisualizationOptions
 
 		if panel.Visualization != nil {
-			view = *panel.Visualization
+			view = html.VisualizationOptions(*panel.Visualization)
+			if view.Kind == "gauge" || view.Kind == "bar_gauge" {
+				minimum, maximum := panel.Visualization.GaugeBounds()
+
+				view.Min, view.Max = &minimum, &maximum
+			}
 		}
 
 		result.Visualization, err = html.RenderVisualization(
 			ctx,
 			*result.Data,
-			view.Kind,
-			view.X,
-			view.Y,
+			view,
 			loc,
 		)
 		if err != nil {

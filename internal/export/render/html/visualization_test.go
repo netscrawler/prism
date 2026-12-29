@@ -3,6 +3,7 @@ package html
 import (
 	"bytes"
 	"encoding/json/v2"
+	"math"
 	"testing"
 	"time"
 
@@ -51,7 +52,12 @@ func TestVisualizationReportParity(t *testing.T) {
 	root, err := html.Parse(bytes.NewReader(result.HTML))
 	require.NoError(t, err)
 
-	grid, err := RenderVisualization(t.Context(), data, "", "", "", nil)
+	grid, err := RenderVisualization(
+		t.Context(),
+		data,
+		VisualizationOptions{},
+		nil,
+	)
 	require.NoError(t, err)
 	require.Equal(t, []string{"team", "count"}, grid.Columns)
 	require.Equal(
@@ -78,9 +84,7 @@ func TestVisualizationReportParity(t *testing.T) {
 	line, err := RenderVisualization(
 		t.Context(),
 		data,
-		"line",
-		"team",
-		"count",
+		VisualizationOptions{Kind: "line", X: "team", Y: "count"},
 		nil,
 	)
 	require.NoError(t, err)
@@ -132,7 +136,12 @@ func TestVisualizationEmptyAndInvalid(t *testing.T) {
 		"table": `{"kind":"table","columns":["x","y"],"rows":[]}`,
 		"line":  `{"kind":"line","label":"y","points":[]}`,
 	} {
-		view, err := RenderVisualization(t.Context(), data, kind, "x", "y", nil)
+		view, err := RenderVisualization(
+			t.Context(),
+			data,
+			VisualizationOptions{Kind: kind, X: "x", Y: "y"},
+			nil,
+		)
 		require.NoError(t, err)
 
 		payload, err := json.Marshal(view)
@@ -144,9 +153,7 @@ func TestVisualizationEmptyAndInvalid(t *testing.T) {
 		_, err := RenderVisualization(
 			t.Context(),
 			data,
-			args[0],
-			args[1],
-			args[2],
+			VisualizationOptions{Kind: args[0], X: args[1], Y: args[2]},
 			time.UTC,
 		)
 		require.Error(t, err)
@@ -163,7 +170,12 @@ func TestVisualizationTimeAxis(t *testing.T) {
 		Rows: [][]any{{nil, 1.0}, {stamp, 2.5}},
 	}
 	loc := time.FixedZone("MSK", 3*60*60)
-	view, err := RenderVisualization(t.Context(), data, "line", "day", "y", loc)
+	view, err := RenderVisualization(
+		t.Context(),
+		data,
+		VisualizationOptions{Kind: "line", X: "day", Y: "y"},
+		loc,
+	)
 	require.NoError(t, err)
 	require.Equal(t, "MSK", view.TimeZone)
 	require.True(t, view.DateOnly)
@@ -173,4 +185,126 @@ func TestVisualizationTimeAxis(t *testing.T) {
 		[]Point{{"02.01.2026", stamp.UnixMilli(), 2.5}},
 		view.Points,
 	)
+}
+
+func TestVisualizationIndicators(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{{Name: "y", Type: table.Integer}},
+		Rows:    [][]any{{5}, {nil}, {0}, {nil}},
+	}
+	for kind, fields := range map[string]string{
+		"stat":      "",
+		"kpi":       `,"delta":-5`,
+		"gauge":     `,"min":0,"max":100`,
+		"bar_gauge": `,"min":-5,"max":0`,
+		"sparkline": `,"values":[5,null,0,null]`,
+	} {
+		opts := VisualizationOptions{
+			Kind:     kind,
+			Y:        "y",
+			Warning:  new(0.0),
+			Critical: new(10.0),
+		}
+		switch kind {
+		case "gauge":
+			opts.Min, opts.Max = new(0.0), new(100.0)
+		case "bar_gauge":
+			opts.Min, opts.Max = new(-5.0), new(0.0)
+		}
+
+		view, err := RenderVisualization(t.Context(), data, opts, nil)
+		require.NoError(t, err)
+
+		payload, err := json.Marshal(view)
+		require.NoError(t, err)
+		require.JSONEq(
+			t,
+			`{"kind":"`+kind+`","label":"y","value":0,"warning":0,"critical":10`+fields+`}`,
+			string(payload),
+		)
+
+		for _, rows := range [][][]any{nil, {{nil}}} {
+			empty := table.Table{Columns: data.Columns, Rows: rows}
+
+			view, err = RenderVisualization(t.Context(), empty, opts, nil)
+			require.NoError(t, err)
+
+			payload, err = json.Marshal(view)
+			require.NoError(t, err)
+			require.Contains(t, string(payload), `"value":null`)
+			require.NotContains(t, string(payload), `"delta"`)
+
+			if kind == "sparkline" {
+				require.Contains(t, string(payload), `"values":`)
+				require.Equal(t, make([]any, len(rows)), view.Values)
+			}
+		}
+	}
+}
+
+func TestVisualizationKPI(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{{Name: "y", Type: table.Number}},
+		Rows:    [][]any{{0.2}, {nil}, {0.3}},
+	}
+	opts := VisualizationOptions{Kind: "kpi", Y: "y"}
+	view, err := RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.InDelta(t, 0.1, view.Delta, 0)
+
+	data.Rows = data.Rows[:2]
+	view, err = RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Nil(t, view.Delta)
+}
+
+func TestVisualizationExactIntegers(t *testing.T) {
+	t.Parallel()
+
+	const safe int64 = 1<<53 - 1
+
+	data := table.Table{
+		Columns: []table.Column{{Name: "y", Type: table.Integer}},
+		Rows: [][]any{
+			{-safe},
+			{safe},
+			{nil},
+			{-safe - 1},
+			{safe + 1},
+			{int64(math.MinInt64)},
+			{int64(math.MaxInt64)},
+		},
+	}
+
+	for kind, expected := range map[string]string{
+		"kpi":       `"delta":"18446744073709551615"`,
+		"sparkline": `"values":[-9007199254740991,9007199254740991,null,"-9007199254740992","9007199254740992","-9223372036854775808","9223372036854775807"]`,
+	} {
+		opts := VisualizationOptions{Kind: kind, Y: "y"}
+		view, err := RenderVisualization(t.Context(), data, opts, nil)
+		require.NoError(t, err)
+
+		payload, err := json.Marshal(view)
+		require.NoError(t, err)
+		require.JSONEq(
+			t,
+			`{"kind":"`+kind+`","label":"y","value":"9223372036854775807",`+expected+`}`,
+			string(payload),
+		)
+	}
+
+	data.Rows = [][]any{{safe + 2}, {safe + 1}}
+
+	view, err := RenderVisualization(
+		t.Context(),
+		data,
+		VisualizationOptions{Kind: "kpi", Y: "y"},
+		nil,
+	)
+	require.NoError(t, err)
+	require.Equal(t, int64(-1), view.Delta)
 }

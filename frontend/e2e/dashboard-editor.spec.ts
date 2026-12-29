@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { DashboardDraft } from '../src/shared/api';
+import type { DashboardDraft, DashboardVisualization } from '../src/shared/api';
 import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
 
@@ -73,7 +73,7 @@ test('прямая ссылка без edit не запрашивает черн
   expect(requests).toBe(0);
 });
 
-test('сетка и предпросмотр сохранённого черновика', async ({ page }) => {
+async function salesEditor(page: Page, visualization: DashboardVisualization) {
   await editor(page);
   let rev = 1;
   const tag = () => '"' + rev + '"';
@@ -105,27 +105,28 @@ test('сетка и предпросмотр сохранённого черно
       headers: { ETag: tag() },
       json: {
         ...doc.definition,
-        panels: {
-          sales: {
-            visualization: {
-              kind: 'table',
-              columns: ['Регион', 'Продажи'],
-              rows: [['Восток', '123']],
-            },
-          },
-        },
+        panels: { sales: { visualization } },
       },
     }),
   );
   await page.goto(path + '?edit=1');
+  return () => doc.definition;
+}
+
+test('сетка и предпросмотр сохранённого черновика', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'table',
+    columns: ['Регион', 'Продажи'],
+    rows: [['Восток', '123']],
+  });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const handle = button('Переместить sales');
   await handle.press('Enter');
   await page.getByLabel('Ширина', { exact: true }).fill('5');
   await expect(page.getByText(saved)).toBeVisible();
-  const desktop = () => doc.definition.panels[0]!.responsive?.desktop?.layout;
+  const desktop = () => definition().panels[0]!.responsive?.desktop?.layout;
   expect(desktop()?.w).toBe(5);
-  expect(doc.definition.panels[0]!.layout?.w).toBe(6);
+  expect(definition().panels[0]!.layout?.w).toBe(6);
   const box = (await handle.boundingBox())!;
   await page.mouse.move(box.x + 6, box.y + 6);
   await page.mouse.down();
@@ -138,7 +139,7 @@ test('сетка и предпросмотр сохранённого черно
   await handle.click();
   await page.getByRole('combobox', { name: 'Размещение' }).selectOption('tab_1/group_1');
   await expect(page.getByText(saved)).toBeVisible();
-  expect(doc.definition).toMatchObject({
+  expect(definition()).toMatchObject({
     items: [],
     tabs: [{ id: 'tab_1', items: [{ group: { panels: ['sales'] } }] }],
   });
@@ -396,4 +397,35 @@ test('после CSRF ввод остаётся для ручного повто
   await expect(page.getByText('Объект недоступен.')).toBeVisible();
   await expect(name).toHaveCount(0);
   await expect(page.getByText(/Новая сводка/)).toHaveCount(0);
+});
+
+test('Настройки показателя сохраняются и попадают в предпросмотр', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'gauge',
+    label: 'total',
+    min: -10,
+    max: 50,
+    value: 0,
+    warning: 0,
+    critical: 10,
+  });
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('gauge');
+  await kind.press('Tab');
+  await expect(page.getByLabel('Колонка', { exact: true })).toBeFocused();
+  await page.keyboard.type('total');
+  await page.getByLabel('Минимум').fill('-10');
+  await page.getByLabel('Максимум').fill('50');
+  await page.getByLabel('Предупреждение от').fill('0');
+  await page.getByLabel('Критический порог').fill('10');
+  const settings = () => definition().panels[0]!.visualization;
+  await expect
+    .poll(settings)
+    .toEqual({ kind: 'gauge', y: 'total', min: -10, max: 50, warning: 0, critical: 10 });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+  await expect(page.getByRole('meter').first()).toBeVisible();
+  await kind.selectOption('stat');
+  await expect(page.getByLabel('Минимум')).toHaveCount(0);
+  await expect.poll(settings).toEqual({ kind: 'stat', y: 'total', warning: 0, critical: 10 });
 });

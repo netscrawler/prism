@@ -1,0 +1,66 @@
+.indicator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+  gap: 5px;
+  padding: 6px 12px 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.indicator strong {
+  display: block;
+  font-size: clamp(24px, 13cqi, 42px);
+  font-weight: 550;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+.label,
+.bounds,
+.limits {
+  color: var(--second);
+  font-size: 12px;
+}
+.status,
+.limits,
+.bounds {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.limits {
+  column-gap: 12px;
+}
+.bounds {
+  justify-content: space-between;
+}
+.spark,
+.arc {
+  width: min(100%, 248px);
+}
+.arc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.arc svg,
+.arc strong {
+  grid-area: 1 / 1;
+  width: 100%;
+}
+.arc strong {
+  padding: 30% 15% 0;
+}
+.bar {
+  width: 100%;
+}
+.track {
+  margin-block: 6px;
+  background: var(--bg3);
+}
+.track > div {
+  height: 12px;
+  background: currentColor;
+}

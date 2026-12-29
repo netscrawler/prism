@@ -681,7 +681,9 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		`"visualization":{"kind":"line","x":"id","y":"id"},"source":`,
 		1,
 	)
-	f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204)
+
+	tag = f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204).
+		Header().Get(httplib.HeaderETag)
 	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
 
 	check := func(token, suffix, version, expected string) {
@@ -707,5 +709,45 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		"/preview",
 		"",
 		`{"kind":"line","label":"id","points":[{"x":"1","position":0,"y":1}]}`,
+	)
+
+	for _, kind := range []string{"stat", "kpi", "sparkline", "bar_gauge", "gauge"} {
+		settings := `"kind":"` + kind + `","y":"id","warning":0,"critical":1`
+
+		draft = strings.Replace(
+			body,
+			`"source":`,
+			`"visualization":{`+settings+`},"source":`,
+			1,
+		)
+		tag = f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204).
+			Header().Get(httplib.HeaderETag)
+
+		extra := ""
+
+		switch kind {
+		case "gauge", "bar_gauge":
+			extra = `,"min":0,"max":100`
+		case "sparkline":
+			extra = `,"values":[1]`
+		}
+
+		expected := `{"kind":"` + kind + `","label":"id","value":1,"warning":0,"critical":1` + extra + `}`
+		check(owner, "/preview", "", expected)
+	}
+
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	check(
+		viewer,
+		"/view",
+		`"version":1,`,
+		`{"kind":"table","columns":["id"],"rows":[["1"]]}`,
+	)
+	f.call(t, owner, http.MethodPost, url+"/publish", "", tag, 204)
+	check(
+		viewer,
+		"/view",
+		`"version":2,`,
+		`{"kind":"gauge","label":"id","value":1,"warning":0,"critical":1,"min":0,"max":100}`,
 	)
 }

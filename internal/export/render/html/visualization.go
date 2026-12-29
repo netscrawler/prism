@@ -11,8 +11,21 @@ import (
 	"prism/internal/export/table"
 )
 
+// VisualizationOptions задаёт вид панели, колонки и применимые пороги и границы.
+type VisualizationOptions struct {
+	Kind, X, Y        string
+	Warning, Critical *float64
+	Min, Max          *float64
+}
+
 // Visualization хранит готовые подписи и значения без разметки и цветов документа.
 type Visualization struct {
+	*document.Indicator
+
+	Warning    *float64   `json:"warning,omitzero"`
+	Critical   *float64   `json:"critical,omitzero"`
+	Min        *float64   `json:"min,omitzero"`
+	Max        *float64   `json:"max,omitzero"`
 	Kind       string     `json:"kind"`
 	Columns    []string   `json:"columns,omitzero"`
 	Rows       [][]string `json:"rows,omitzero"`
@@ -31,23 +44,40 @@ type Point struct {
 	Y        any    `json:"y"`
 }
 
-// RenderVisualization применяет к отдельной выборке правила блока отчёта.
+// RenderVisualization готовит представление по отдельной выборке.
 func RenderVisualization(
 	ctx context.Context,
 	data table.Table,
-	kind, x, y string,
+	opts VisualizationOptions,
 	loc *time.Location,
 ) (*Visualization, error) {
 	block := layout.Block{Table: "data", Width: 12}
-	switch kind {
+	switch opts.Kind {
+	case "stat", "kpi", "gauge", "bar_gauge", "sparkline":
+		indicator, err := document.ResolveIndicator(
+			ctx,
+			data,
+			opts.Kind,
+			opts.Y,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return &Visualization{
+			Kind: opts.Kind, Label: opts.Y, Indicator: indicator,
+			Warning: opts.Warning, Critical: opts.Critical,
+			Min: opts.Min, Max: opts.Max,
+		}, nil
+
 	case "", "table":
 		block.Type = layout.BlockTypeTable
 	case string(layout.ChartKindLine):
 		block.Type = layout.BlockTypeChart
 		block.ChartOptions = layout.ChartOptions{
 			Kind:   layout.ChartKindLine,
-			X:      x,
-			Series: []layout.Series{{Field: y}},
+			X:      opts.X,
+			Series: []layout.Series{{Field: opts.Y}},
 		}
 
 	default:

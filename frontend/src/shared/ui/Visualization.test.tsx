@@ -41,3 +41,87 @@ it('сообщает об отсутствии данных', () => {
     renderToStaticMarkup(<Visualization view={{ kind: 'line', label: 'Заявки', points: [] }} />),
   ).toContain('Нет данных');
 });
+
+it('сравнивает исходное число с порогами, сохраняя ноль и изменение KPI', () => {
+  const render = (value: number | null) =>
+    renderToStaticMarkup(
+      <Visualization
+        view={{ kind: 'kpi', label: 'Сумма', value, delta: -5, warning: 0, critical: 10 }}
+      />,
+    );
+  expect(render(-1)).toContain('В норме');
+  expect(render(0)).toContain('>0</strong>');
+  expect(render(0)).toContain('Предупреждение</span>');
+  expect(render(0)).toContain('Изменение −5');
+  expect(render(10)).toContain('Критично</span>');
+  expect(render(null)).toContain('Нет данных');
+  expect(render(null)).not.toContain('Критично');
+});
+
+it.each(['gauge', 'bar_gauge'] as const)('ограничивает только заполнение %s', (kind) => {
+  const html = renderToStaticMarkup(
+    <Visualization view={{ kind, label: 'Сумма', value: 20, min: -10, max: 10, critical: 15 }} />,
+  );
+  expect(html).toContain('aria-valuenow="10"');
+  expect(html).toContain('>20</strong>');
+  expect(html).toContain('Критично</span>');
+});
+
+it('не соединяет одиночные точки через пропуск', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{ kind: 'sparkline', label: 'Сумма', value: 0, values: [5, null, 0, null] }}
+    />,
+  );
+  expect(html).toMatch(/<path d="M[^"]+M[^"]+"/);
+  expect(html).not.toContain('NaN');
+});
+
+it('не округляет большие целые до порога и сохраняет разницу KPI', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'kpi',
+        label: 'Сумма',
+        value: '9007199254740995',
+        critical: 9007199254740996,
+        delta: '9223372036854775808',
+      }}
+    />,
+  );
+  expect(html).toContain('В норме');
+  expect(html).toContain('>9007199254740995</strong>');
+  expect(html).toContain('Изменение +9223372036854775808');
+});
+
+it('различает соседние большие целые на мини-графике', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'sparkline',
+        label: 'Сумма',
+        value: '9007199254740996',
+        values: ['9007199254740995', '9007199254740996'],
+      }}
+    />,
+  );
+  expect(html).toContain('M2 44h0L238 4');
+});
+
+it.each([
+  [9007199254740994, 9007199254740996],
+  [-1e308, 1e308],
+])('отмечает середину шкалы от %s до %s', (min, max) => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'bar_gauge',
+        label: 'Сумма',
+        value: '9007199254740995',
+        min,
+        max,
+      }}
+    />,
+  );
+  expect(html).toContain('width:50%');
+});

@@ -66,11 +66,29 @@ const (
 	repeatKey        = "repeat"
 )
 
-// DashboardVisualization выбирает таблицу или линию по колонкам источника.
+// DashboardVisualization выбирает таблицу, линию или показатель по колонкам источника.
 type DashboardVisualization struct {
-	Kind string `json:"kind"`
-	X    string `json:"x,omitempty"`
-	Y    string `json:"y,omitempty"`
+	Kind     string   `json:"kind"`
+	X        string   `json:"x,omitempty"`
+	Y        string   `json:"y,omitempty"`
+	Warning  *float64 `json:"warning,omitempty"`
+	Critical *float64 `json:"critical,omitempty"`
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+}
+
+// GaugeBounds возвращает границы шкалы с учётом значений по умолчанию.
+func (v *DashboardVisualization) GaugeBounds() (float64, float64) {
+	lower, upper := 0.0, 100.0
+	if v.Min != nil {
+		lower = *v.Min
+	}
+
+	if v.Max != nil {
+		upper = *v.Max
+	}
+
+	return lower, upper
 }
 
 // DashboardSource выбирает таблицу общего (shared) или собственного (local) графа.
@@ -142,21 +160,7 @@ var dashboardSchemas = sync.OnceValue(
 			nodeKey:  id,
 			tableKey: schema{typeKey: stringType, minLengthKey: 1},
 		}, scopeKey, nodeKey, tableKey)
-		column := schema{typeKey: stringType, minLengthKey: 1}
-		visualization := objectSchema(schema{
-			"kind": schema{
-				typeKey: stringType,
-				enumKey: []string{"table", "line"},
-			},
-			"x": column,
-			"y": column,
-		}, "kind")
-
-		visualization["if"] = schema{
-			propertiesKey: schema{"kind": schema{constKey: "line"}},
-		}
-		visualization["then"] = schema{requiredKey: []string{"x", "y"}}
-		visualization["else"] = schema{"maxProperties": 1}
+		visualization := dashboardVisualizationSchema()
 
 		layout := objectSchema(schema{
 			"x": schema{
@@ -222,6 +226,90 @@ var dashboardSchemas = sync.OnceValue(
 	},
 )
 
+func dashboardVisualizationSchema() schema {
+	const kind = "kind"
+
+	column := schema{typeKey: stringType, minLengthKey: 1}
+	number := schema{typeKey: numberType}
+	kinds := []string{
+		tableKey,
+		"line",
+		"stat",
+		"kpi",
+		"gauge",
+		"bar_gauge",
+		"sparkline",
+	}
+	view := objectSchema(schema{
+		kind:       schema{typeKey: stringType, enumKey: kinds},
+		"x":        column,
+		"y":        column,
+		"warning":  number,
+		"critical": number,
+		"min":      number,
+		"max":      number,
+	}, kind)
+
+	view["if"] = schema{propertiesKey: schema{kind: schema{constKey: tableKey}}}
+	view["then"] = schema{"maxProperties": 1}
+	view["else"] = schema{
+		requiredKey: []string{"y"},
+		"if": schema{
+			propertiesKey: schema{kind: schema{constKey: "line"}},
+		},
+		"then": schema{requiredKey: []string{"x"}, "maxProperties": 3},
+		"else": schema{
+			propertiesKey: schema{"x": schema{notKey: schema{}}},
+		},
+	}
+
+	return view
+}
+
+func (v *DashboardVisualization) checkIndicator(
+	issues []FieldError,
+) []FieldError {
+	if v == nil {
+		return issues
+	}
+
+	invalid := func(field, message string) {
+		path := jsontext.Pointer("/visualization").AppendToken(field)
+
+		issues = addIssue(issues, path, "invalid_schema", message)
+	}
+
+	if v.Warning != nil && v.Critical != nil && *v.Warning >= *v.Critical {
+		invalid(
+			"critical",
+			"Критический порог должен быть выше порога предупреждения.",
+		)
+	}
+
+	if v.Kind != "gauge" && v.Kind != "bar_gauge" {
+		if v.Min != nil {
+			invalid("min", "Минимум доступен только для шкалы.")
+		}
+
+		if v.Max != nil {
+			invalid("max", "Максимум доступен только для шкалы.")
+		}
+
+		return issues
+	}
+
+	if lower, upper := v.GaugeBounds(); lower >= upper {
+		field := "max"
+		if v.Max == nil {
+			field = "min"
+		}
+
+		invalid(field, "Минимум должен быть меньше максимума.")
+	}
+
+	return issues
+}
+
 // ValidateLibraryPanel проверяет собственный граф. Общий выход выбирается при вставке.
 func ValidateLibraryPanel(raw []byte) (DashboardPanel, ValidationResult) {
 	var p DashboardPanel
@@ -248,7 +336,7 @@ func ValidateLibraryPanel(raw []byte) (DashboardPanel, ValidationResult) {
 	if len(issues) == 0 {
 		local := dashboardGraph(p.Nodes, ValidationContext{})
 
-		issues = local.issues
+		issues = p.Visualization.checkIndicator(local.issues)
 
 		if p.Source != nil {
 			if p.Source.Scope != localScope {
@@ -310,6 +398,7 @@ func ValidateDashboard(
 
 		if len(localIssues) == 0 {
 			localIssues = panel.graphIssues(&shared, ctx)
+			localIssues = panel.Visualization.checkIndicator(localIssues)
 			localIssues = panel.Layout.checkWidth(localIssues, "/layout/w")
 
 			for device, settings := range panel.Responsive {

@@ -398,3 +398,47 @@ test('Автообновление заново загружает вернув�
   await page.clock.fastForward(61000);
   await expect(page.getByText('Омск 3')).toBeVisible();
 });
+
+test('Показатели различают пороги, ноль и отсутствие данных', async ({ page }) => {
+  const limits = { label: 'Продажи', warning: 0, critical: 10 };
+  const views = {
+    stat: { ...limits, kind: 'stat', value: -1 },
+    kpi: { ...limits, kind: 'kpi', value: 0, delta: -5 },
+    gauge: { ...limits, kind: 'gauge', value: 10, min: 0, max: 100 },
+    bar: { ...limits, kind: 'bar_gauge', value: 20, min: -10, max: 10 },
+    trend: { ...limits, kind: 'sparkline', value: 0, values: [5, null, 0, null] },
+    empty: { ...limits, kind: 'stat', value: null },
+  };
+  await page.route(api, (route) => {
+    const { panels }: { panels: string[] } = route.request().postDataJSON();
+    return route.fulfill({
+      json: {
+        ...result,
+        tabs: [],
+        items: Object.keys(views).map((panel) => ({ panel })),
+        panels: Object.fromEntries(
+          Object.entries(views)
+            .filter(([id]) => panels.includes(id))
+            .map(([id, visualization]) => [id, { visualization }]),
+        ),
+      },
+    });
+  });
+  await page.goto(path);
+  const panel = (key: keyof typeof views) => page.locator('[data-panel="' + key + '"]');
+  await expect(panel('stat').getByText('В норме')).toBeVisible();
+  await expect(panel('kpi').getByText('Предупреждение', { exact: true })).toBeVisible();
+  await expect(panel('kpi')).toContainText('Изменение −5');
+  await expect(panel('gauge').getByText('Критично', { exact: true })).toBeVisible();
+  await expect(panel('gauge')).toContainText('Критично ≥ 10');
+  await expect(panel('bar').getByRole('meter')).toHaveAttribute('aria-valuenow', '10');
+  await expect(panel('bar').getByText('20', { exact: true })).toBeVisible();
+  await panel('trend').scrollIntoViewIfNeeded();
+  await expect(panel('trend').getByRole('img')).toBeVisible();
+  await expect(panel('empty')).toContainText('Нет данных');
+  await expect(panel('empty')).not.toContainText('Предупреждение');
+  await accountAction(page, 'Светлая');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(panel('gauge').getByRole('meter')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});

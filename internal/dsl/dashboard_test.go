@@ -158,10 +158,22 @@ func TestDashboardVisualization(t *testing.T) {
 		end    = `}],"items":[{"panel":"a"}]}`
 	)
 
-	for _, v := range []string{`{"kind":"table"}`, `{"kind":"line","x":"city","y":"total"}`} {
+	for _, v := range []string{
+		`{"kind":"table"}`,
+		`{"kind":"line","x":"city","y":"total"}`,
+		`{"kind":"stat","y":"total","warning":0,"critical":1}`,
+		`{"kind":"kpi","y":"total","critical":0}`,
+		`{"kind":"sparkline","y":"total","warning":-1.5}`,
+		`{"kind":"gauge","y":"total","min":-5,"max":0}`,
+		`{"kind":"bar_gauge","y":"total"}`,
+	} {
 		raw := start + source + view + v + end
 		doc, res := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
 		require.True(t, res.Valid, "%+v", res.Fields)
+
+		panel, res := dsl.ValidateLibraryPanel([]byte(`{` + view + v + `}`))
+		require.True(t, res.Valid, "%+v", res.Fields)
+		require.Equal(t, doc.Panels[0].Visualization, panel.Visualization)
 
 		encoded, err := json.Marshal(doc)
 		require.NoError(t, err)
@@ -180,6 +192,31 @@ func TestDashboardVisualization(t *testing.T) {
 			dsl.ValidationContext{},
 		)
 		require.Contains(t, fieldKeys(res.Fields), "/panels/0"+tc.path)
+	}
+
+	for _, tc := range []struct{ settings, path string }{
+		{`{"kind":"stat"}`, "/y required_field"},
+		{`{"kind":"stat","y":"total","x":"city"}`, "/x invalid_schema"},
+		{`{"kind":"kpi","y":"total","min":0}`, "/min invalid_schema"},
+		{`{"kind":"sparkline","y":"total","max":10}`, "/max invalid_schema"},
+		{`{"kind":"gauge","y":"total","warning":0,"critical":0}`, "/critical invalid_schema"},
+		{`{"kind":"stat","y":"total","warning":1,"critical":0}`, "/critical invalid_schema"},
+		{`{"kind":"bar_gauge","y":"total","max":0}`, "/max invalid_schema"},
+		{`{"kind":"gauge","y":"total","min":100}`, "/min invalid_schema"},
+		{`{"kind":"gauge","y":"total","min":9,"max":8}`, "/max invalid_schema"},
+	} {
+		raw := start + source + view + tc.settings + end
+		_, res := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+		require.Contains(
+			t,
+			fieldKeys(res.Fields),
+			"/panels/0/visualization"+tc.path,
+		)
+
+		_, res = dsl.ValidateLibraryPanel(
+			[]byte(`{` + view + tc.settings + `}`),
+		)
+		require.Contains(t, fieldKeys(res.Fields), "/visualization"+tc.path)
 	}
 }
 

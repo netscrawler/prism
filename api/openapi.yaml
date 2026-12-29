@@ -9775,6 +9775,26 @@ components:
                           kind: {type: string, const: line}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, y]
+                        description: Числовая колонка в порядке строк. Если заданы оба порога, warning меньше critical.
+                        properties:
+                          kind: {type: string, enum: [stat, kpi, sparkline]}
+                          y: {type: string, minLength: 1}
+                          warning: {type: number}
+                          critical: {type: number}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, y]
+                        description: Нижняя граница меньше верхней. Если заданы оба порога, warning меньше critical.
+                        properties:
+                          kind: {type: string, enum: [gauge, bar_gauge]}
+                          y: {type: string, minLength: 1}
+                          warning: {type: number}
+                          critical: {type: number}
+                          min: {type: number, default: 0}
+                          max: {type: number, default: 100}
                   nodes:
                     $ref: "#/components/schemas/DashboardNodes"
                   source:
@@ -9858,6 +9878,7 @@ components:
           description: Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
           additionalProperties: true
     DashboardVisualization:
+      description: В value, delta и элементах values показателей целые вне диапазона ±9007199254740991 передаются десятичными строками.
       oneOf:
         - type: object
           additionalProperties: false
@@ -9892,6 +9913,51 @@ components:
                   x: {type: string}
                   position: {type: integer, description: Индекс категории или время Unix в миллисекундах}
                   y: {type: [number, "null"]}
+        - type: object
+          additionalProperties: false
+          required: [kind, label, value]
+          properties:
+            kind: {type: string, const: stat}
+            label: {type: string}
+            value: {type: [number, string, "null"], pattern: '^-?[0-9]+$'}
+            warning: {type: number}
+            critical: {type: number}
+        - type: object
+          additionalProperties: false
+          required: [kind, label, value]
+          properties:
+            kind: {type: string, const: kpi}
+            label: {type: string}
+            value: {type: [number, string, "null"], pattern: '^-?[0-9]+$'}
+            warning: {type: number}
+            critical: {type: number}
+            delta:
+              type: [number, string]
+              pattern: '^-?[0-9]+$'
+              description: Разность последних двух чисел при наличии пары
+        - type: object
+          additionalProperties: false
+          required: [kind, label, value, min, max]
+          properties:
+            kind: {type: string, enum: [gauge, bar_gauge]}
+            label: {type: string}
+            value: {type: [number, string, "null"], pattern: '^-?[0-9]+$'}
+            warning: {type: number}
+            critical: {type: number}
+            min: {type: number}
+            max: {type: number}
+        - type: object
+          additionalProperties: false
+          required: [kind, label, value, values]
+          properties:
+            kind: {type: string, const: sparkline}
+            label: {type: string}
+            value: {type: [number, string, "null"], pattern: '^-?[0-9]+$'}
+            warning: {type: number}
+            critical: {type: number}
+            values:
+              type: array
+              items: {type: [number, string, "null"], pattern: '^-?[0-9]+$'}
     DashboardFilterField:
       type: object
       additionalProperties: false

@@ -527,6 +527,18 @@ export type LibraryPanelContent = {
         kind: 'line';
         x: string;
         y: string;
+    } | {
+        kind: 'stat' | 'kpi' | 'sparkline';
+        y: string;
+        warning?: number;
+        critical?: number;
+    } | {
+        kind: 'gauge' | 'bar_gauge';
+        y: string;
+        warning?: number;
+        critical?: number;
+        min?: number;
+        max?: number;
     };
     nodes?: DashboardNodes;
     source?: {
@@ -586,6 +598,18 @@ export type DashboardDraft = {
                 kind: 'line';
                 x: string;
                 y: string;
+            } | {
+                kind: 'stat' | 'kpi' | 'sparkline';
+                y: string;
+                warning?: number;
+                critical?: number;
+            } | {
+                kind: 'gauge' | 'bar_gauge';
+                y: string;
+                warning?: number;
+                critical?: number;
+                min?: number;
+                max?: number;
             };
             nodes?: DashboardNodes;
             source?: {
@@ -650,6 +674,18 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                 kind: 'line';
                 x: string;
                 y: string;
+            } | {
+                kind: 'stat' | 'kpi' | 'sparkline';
+                y: string;
+                warning?: number;
+                critical?: number;
+            } | {
+                kind: 'gauge' | 'bar_gauge';
+                y: string;
+                warning?: number;
+                critical?: number;
+                min?: number;
+                max?: number;
             };
             nodes?: DashboardNodes;
             source?: {
@@ -673,6 +709,9 @@ export type DashboardFilters = {
     } | null;
 };
 
+/**
+ * В value, delta и элементах values показателей целые вне диапазона ±9007199254740991 передаются десятичными строками.
+ */
 export type DashboardVisualization = {
     kind: 'table';
     columns: Array<string>;
@@ -701,6 +740,37 @@ export type DashboardVisualization = {
         position: number;
         y: number | null;
     }>;
+} | {
+    kind: 'stat';
+    label: string;
+    value: number | string | null;
+    warning?: number;
+    critical?: number;
+} | {
+    kind: 'kpi';
+    label: string;
+    value: number | string | null;
+    warning?: number;
+    critical?: number;
+    /**
+     * Разность последних двух чисел при наличии пары
+     */
+    delta?: number | string;
+} | {
+    kind: 'gauge' | 'bar_gauge';
+    label: string;
+    value: number | string | null;
+    warning?: number;
+    critical?: number;
+    min: number;
+    max: number;
+} | {
+    kind: 'sparkline';
+    label: string;
+    value: number | string | null;
+    warning?: number;
+    critical?: number;
+    values: Array<number | string | null>;
 };
 
 export type DashboardFilterField = {
