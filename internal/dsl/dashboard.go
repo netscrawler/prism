@@ -271,6 +271,7 @@ func dashboardVisualizationSchema() schema {
 			"treemap", "sankey", "waterfall", "pivot",
 			"timeline", "gantt", "calendar", "state_history",
 			"map", "geo_points", "geo_regions",
+			"logs", "json", "events", "service_status",
 		},
 		thresholdKinds...)
 	view := objectSchema(schema{
@@ -338,8 +339,10 @@ func dashboardVisualizationSchema() schema {
 			"calendar",
 			"map",
 			"geo_points",
+			"logs",
 		),
-		when(exact("x", "value"), "geo_regions"),
+		when(exact("x", "value"), "geo_regions", "events", "service_status"),
+		when(exact("value"), "json"),
 		when(exact("x", "y", "value", "state"), "state_history"),
 		when(exact("y", "bins"), "histogram"),
 		when(withSeries(plain), "bar", "area"),

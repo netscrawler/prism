@@ -774,3 +774,37 @@ test('Копия и связанная статическая панель со�
   expect(definition().panels[1]).not.toHaveProperty('library');
   expect(definition().panels[2]?.library).toEqual({ id, version: 1 });
 });
+
+test('Специализированные панели сохраняют только привязки выбранного вида', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'logs',
+    columns: ['ts', 'level', 'msg'],
+    rows: [['12:30', 'INFO', 'Загрузка завершена']],
+  });
+  const settings = () => definition().panels[0]!.visualization;
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('logs');
+  await kind.focus();
+  for (const [label, field] of [
+    ['Время', 'ts'],
+    ['Уровень', 'level'],
+    ['Сообщение', 'msg'],
+  ] as const) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel(label, { exact: true })).toBeFocused();
+    await page.keyboard.type(field);
+  }
+  await expect.poll(settings).toEqual({ kind: 'logs', x: 'ts', y: 'level', value: 'msg' });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).press('Enter');
+  await expect(page.getByText('Загрузка завершена').first()).toBeVisible();
+  await editorScreenshots(page, '04024');
+  await kind.press('ArrowDown');
+  await expect.poll(settings).toEqual({ kind: 'json', value: 'msg' });
+  await kind.press('ArrowDown');
+  await page.getByLabel('Время', { exact: true }).fill('ts');
+  await expect.poll(settings).toEqual({ kind: 'events', x: 'ts', value: 'msg' });
+  await kind.press('ArrowDown');
+  await page.getByLabel('Сервис', { exact: true }).fill('name');
+  await expect.poll(settings).toEqual({ kind: 'service_status', x: 'name', value: 'msg' });
+});

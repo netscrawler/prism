@@ -237,6 +237,12 @@ func TestDashboardFilteredVisualization(t *testing.T) {
 		Panels: []dsl.DashboardPanel{
 			{ID: "all"},
 			{
+				ID: "badLogs",
+				Visualization: &dsl.DashboardVisualization{
+					Kind: "logs", X: "city", Y: "total", Value: "missing",
+				},
+			},
+			{
 				ID: "badMap",
 				Visualization: &dsl.DashboardVisualization{
 					Kind: "map", X: "city", Y: "total", Value: "city",
@@ -381,7 +387,7 @@ func TestDashboardFilteredVisualization(t *testing.T) {
 	require.Equal(t, new(0.0), gauge.Min)
 	require.Equal(t, new(100.0), gauge.Max)
 
-	for _, key := range []string{"missing", "invalid", "badStat", "missingKPI", "missingSeries", "badBubble", "badFlow", "badMap", "badTime", "badPivot", "badConditional"} {
+	for _, key := range []string{"missing", "invalid", "badStat", "missingKPI", "missingSeries", "badBubble", "badFlow", "badLogs", "badMap", "badTime", "badPivot", "badConditional"} {
 		require.Equal(
 			t,
 			DashboardPanelResult{Error: dashboardPanelError},

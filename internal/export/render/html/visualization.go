@@ -1,8 +1,10 @@
 package html
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"slices"
 	"time"
@@ -11,6 +13,11 @@ import (
 	"prism/internal/export/format"
 	"prism/internal/export/layout"
 	"prism/internal/export/table"
+)
+
+const (
+	jsonPanel = "json"
+	logsPanel = "logs"
 )
 
 // VisualizationOptions задаёт вид панели, колонки и применимые пороги и границы.
@@ -155,6 +162,26 @@ func RenderVisualization(
 
 	case "", "table", "conditional_table":
 		block.Type = layout.BlockTypeTable
+
+	case logsPanel, jsonPanel, "events", "service_status":
+		block.Type = layout.BlockTypeTable
+
+		fields := []string{opts.X, opts.Value}
+
+		switch opts.Kind {
+		case logsPanel:
+			fields = []string{opts.X, opts.Y, opts.Value}
+		case jsonPanel:
+			fields = []string{opts.Value}
+		}
+
+		for _, field := range fields {
+			block.Columns = append(
+				block.Columns,
+				layout.Column{Field: field, Kind: format.Text},
+			)
+		}
+
 	case string(layout.ChartKindLine):
 		block.Kind = layout.ChartKindLine
 		block.X = opts.X
@@ -196,7 +223,7 @@ func RenderVisualization(
 
 	view := doc.Tabs[0].Rows[0].Blocks[0]
 	if view.Table != nil {
-		result := tableVisualization(view.Table)
+		result := tableVisualization(view.Table, opts, data.Columns, loc)
 		if opts.Kind == "conditional_table" {
 			column, statuses, err := view.Table.ThresholdStatuses(
 				data.Columns,
@@ -208,7 +235,7 @@ func RenderVisualization(
 				return nil, err
 			}
 
-			result.Kind, result.Column, result.Statuses = opts.Kind, &column, statuses
+			result.Column, result.Statuses = &column, statuses
 			result.Warning, result.Critical = opts.Warning, opts.Critical
 		}
 
@@ -218,9 +245,22 @@ func RenderVisualization(
 	return chartVisualization(view.Chart), nil
 }
 
-func tableVisualization(view *document.TableView) *Visualization {
+func tableVisualization(
+	view *document.TableView,
+	opts VisualizationOptions,
+	columns []table.Column,
+	loc *time.Location,
+) *Visualization {
+	kind := opts.Kind
+	dateOnly := slices.Contains(
+		columns,
+		table.Column{Name: opts.X, Type: table.Date},
+	)
+
+	loc = format.ReportLocation(loc)
+
 	result := &Visualization{
-		Kind:      "table",
+		Kind:      cmp.Or(kind, "table"),
 		Columns:   make([]string, len(view.Columns)),
 		Rows:      make([][]string, len(view.Cells)),
 		LimitNote: view.LimitNote,
@@ -234,9 +274,57 @@ func tableVisualization(view *document.TableView) *Visualization {
 		for j, cell := range row {
 			result.Rows[i][j] = cell.Text
 		}
+
+		switch kind {
+		case logsPanel, "events":
+			stamp, ok := row[0].Raw.(time.Time)
+			if !ok {
+				continue
+			}
+
+			if dateOnly {
+				result.Rows[i][0] = stamp.Format(time.DateOnly)
+			} else {
+				result.Rows[i][0] = stamp.In(loc).Format(time.RFC3339Nano)
+			}
+
+		case jsonPanel:
+			result.Rows[i][0] = indentJSON(result.Rows[i][0])
+		}
 	}
 
 	return result
+}
+
+func indentJSON(text string) string {
+	raw := jsontext.Value(text)
+	dec := jsontext.NewDecoder(
+		bytes.NewReader(raw),
+		jsontext.AllowDuplicateNames(true),
+	)
+	// Проверяем объём отступов до форматирования, чтобы не выделять квадратичный буфер.
+	budget := 4096 + 4*len(text)
+	for {
+		if _, err := dec.ReadToken(); err != nil {
+			return text
+		}
+
+		depth := dec.StackDepth()
+		if depth == 0 {
+			break
+		}
+
+		budget -= 2 * depth
+		if depth > 32 || budget < 0 {
+			return text
+		}
+	}
+
+	if err := raw.Indent(jsontext.WithIndent("  ")); err != nil {
+		return text
+	}
+
+	return string(raw)
 }
 
 func (view *Visualization) setTimeZone(loc *time.Location) {

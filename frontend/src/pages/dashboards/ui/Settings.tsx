@@ -15,6 +15,10 @@ export const visualizationNames: Record<Kind, string> = {
   map: 'Карта',
   geo_points: 'Точки',
   geo_regions: 'Регионы',
+  logs: 'Логи',
+  json: 'JSON',
+  events: 'Список событий',
+  service_status: 'Статус сервисов',
   line: 'Линия',
   bar: 'Столбцы',
   area: 'Области',
@@ -46,6 +50,9 @@ const columnLabels: Partial<Record<Kind, [string, string?, string?]>> = {
   map: ['Долгота', 'Широта', 'Подпись места'],
   geo_points: ['Долгота', 'Широта', 'Значение точки'],
   geo_regions: ['Код страны (ISO alpha-2)', undefined, 'Значение для суммы'],
+  logs: ['Время', 'Уровень', 'Сообщение'],
+  events: ['Время', undefined, 'Событие'],
+  service_status: ['Сервис', undefined, 'Состояние'],
   pie: ['Подпись сектора', 'Значение сектора'],
   doughnut: ['Подпись сектора', 'Значение сектора'],
   boxplot: ['Колонка группировки', 'Ось Y'],
@@ -79,8 +86,11 @@ export function Settings({
     if (kind === 'bubble') return set({ kind, x, y, size: '' });
     const value = view && 'value' in view ? view.value : '';
     if (kind === 'state_history') return set({ kind, x, y, value, state: '' });
-    if (kind === 'geo_regions') return set({ kind, x, value });
+    if (kind === 'json') return set({ kind, value });
+    if (kind === 'geo_regions' || kind === 'events' || kind === 'service_status')
+      return set({ kind, x, value });
     if (
+      kind === 'logs' ||
       kind === 'map' ||
       kind === 'geo_points' ||
       kind === 'timeline' ||
@@ -179,7 +189,7 @@ export function Settings({
       )}
       {view && 'value' in view && (
         <label>
-          {valueLabel}
+          {view.kind === 'json' ? 'Колонка JSON' : valueLabel}
           <input
             required
             value={view.value}

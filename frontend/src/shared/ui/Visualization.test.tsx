@@ -442,3 +442,58 @@ it('различает близкие десятичные суммы регио
   expect(html).toMatch(/data-code="FR" fill="color-mix\(in srgb, var\(--sky\) 0%/);
   expect(html).toContain('1,0000000000000001');
 });
+
+it('сохраняет сообщение лога целиком и выводит разметку текстом', () => {
+  const message = 'x'.repeat(4096) + '\n<img>';
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'logs',
+        columns: ['ts', 'level', 'msg'],
+        rows: [['12:40', 'WARN', message]],
+        limit_note: 'Показана одна запись',
+      }}
+    />,
+  );
+  expect(html).toContain('12:40');
+  expect(html).toContain('WARN');
+  expect(html).toContain('x'.repeat(4096) + '\n&lt;img&gt;');
+  expect(html).toContain('Показана одна запись');
+});
+
+it('показывает исходный текст ошибки и отформатированный JSON без повторного разбора', () => {
+  const json = '{\n  "items": [0, false, null, 9007199254740993]\n}';
+  const html = renderToStaticMarkup(
+    <Visualization view={{ kind: 'json', columns: ['payload'], rows: [['{<b>'], [json]] }} />,
+  );
+  expect(html).toContain('{&lt;b&gt;');
+  expect(html).toContain(json.replaceAll('"', '&quot;'));
+});
+
+it.each([
+  [
+    'events',
+    [
+      ['14:00', 'Запуск'],
+      ['14:00', 'Остановка'],
+    ],
+  ],
+  [
+    'service_status',
+    [
+      ['Почта', 'Задержка'],
+      ['Каталог', 'Работает'],
+    ],
+  ],
+] as const)('сохраняет пары и порядок записей %s', (kind, pairs) => {
+  const rows = pairs.map((pair) => [...pair]);
+  const html = renderToStaticMarkup(
+    <Visualization view={{ kind, columns: ['x', 'value'], rows }} />,
+  );
+  const records = html.match(/<li\b.*?<\/li>/g);
+  expect(records).toHaveLength(2);
+  pairs.forEach(([label, value], i) => {
+    expect(records?.[i]).toContain(label);
+    expect(records?.[i]).toContain(value);
+  });
+});

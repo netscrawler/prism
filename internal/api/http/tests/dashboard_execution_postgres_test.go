@@ -974,6 +974,31 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	checkTime(viewer, "/view", "state_history", `,"state":"Проверка"`)
 	publish()
 	checkView(viewer, "/view", regions)
+
+	save(`"kind":"logs","x":"lat","y":"country","value":"lon"`)
+	checkView(
+		owner,
+		"/preview",
+		`{"kind":"logs","columns":["lat","country","lon"],"rows":[["55","ru","37"]]}`,
+	)
+	save(`"kind":"json","value":"country"`)
+	checkView(
+		owner,
+		"/preview",
+		`{"kind":"json","columns":["country"],"rows":[["ru"]]}`,
+	)
+	save(`"kind":"events","x":"lon","value":"country"`)
+	checkView(owner, "/preview",
+		`{"kind":"events","columns":["lon","country"],"rows":[["37","ru"]]}`)
+
+	const status = `{"kind":"service_status","columns":["country","lat"],"rows":[["ru","55"]]}`
+
+	save(`"kind":"service_status","x":"country","value":"lat"`)
+	checkView(owner, "/preview", status)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	checkView(viewer, "/view", regions)
+	publish()
+	checkView(viewer, "/view", status)
 }
 
 func TestPostgresDashboardStatic(t *testing.T) {

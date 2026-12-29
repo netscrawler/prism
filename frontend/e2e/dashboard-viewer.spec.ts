@@ -801,3 +801,45 @@ test('Статика сохраняет переносы и безопасную
   await checkThemes(page, link, '04023');
   expect(requests).toEqual([]);
 });
+
+test('Специализированные панели переносят длинные значения в обеих темах', async ({ page }) => {
+  const token = 'ab90'.repeat(90) + 'конец';
+  await showViews(page, {
+    journal: {
+      kind: 'logs',
+      columns: ['ts', 'level', 'msg'],
+      rows: [['12:30', 'WARN', 'Повтор запроса\n' + token]],
+    },
+    payload: {
+      kind: 'json',
+      columns: ['body'],
+      rows: [[JSON.stringify({ result: [{ id: token, ok: false }] }, null, 2)]],
+    },
+    history: {
+      kind: 'events',
+      columns: ['ts', 'event'],
+      rows: [
+        ['12:30', 'Перезапуск'],
+        ['12:30', 'Загрузка завершена'],
+      ],
+    },
+    services: {
+      kind: 'service_status',
+      columns: ['name', 'state'],
+      rows: [
+        ['Почта', 'Задержка'],
+        ['Каталог', 'Работает'],
+      ],
+    },
+    empty: { kind: 'json', columns: ['body'], rows: [] },
+  });
+  const panel = (key: string) => page.locator('[data-panel="' + key + '"]');
+  await expect(panel('history')).toContainText(/Перезапуск.*Загрузка завершена/s);
+  await expect(panel('services')).toContainText(/Почта.*Задержка.*Каталог.*Работает/s);
+  await expect(panel('empty')).toContainText('Нет данных');
+  await checkThemes(page, panel('journal'), '04024');
+  for (const id of ['journal', 'payload']) {
+    await expect(panel(id)).toContainText(token);
+    expect(await panel(id).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});

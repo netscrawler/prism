@@ -563,7 +563,7 @@ export type LibraryPanelContent = {
         y: string;
         bins: number;
     } | {
-        kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points';
+        kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points' | 'logs';
         x: string;
         y: string;
         value: string;
@@ -573,6 +573,13 @@ export type LibraryPanelContent = {
          * Колонка двухбуквенных кодов стран и территорий
          */
         x: string;
+        value: string;
+    } | {
+        kind: 'events' | 'service_status';
+        x: string;
+        value: string;
+    } | {
+        kind: 'json';
         value: string;
     } | {
         kind: 'state_history';
@@ -680,7 +687,7 @@ export type DashboardDraft = {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points' | 'logs';
                 x: string;
                 y: string;
                 value: string;
@@ -690,6 +697,13 @@ export type DashboardDraft = {
                  * Колонка двухбуквенных кодов стран и территорий
                  */
                 x: string;
+                value: string;
+            } | {
+                kind: 'events' | 'service_status';
+                x: string;
+                value: string;
+            } | {
+                kind: 'json';
                 value: string;
             } | {
                 kind: 'state_history';
@@ -802,7 +816,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points' | 'logs';
                 x: string;
                 y: string;
                 value: string;
@@ -812,6 +826,13 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                  * Колонка двухбуквенных кодов стран и территорий
                  */
                 x: string;
+                value: string;
+            } | {
+                kind: 'events' | 'service_status';
+                x: string;
+                value: string;
+            } | {
+                kind: 'json';
                 value: string;
             } | {
                 kind: 'state_history';
@@ -897,7 +918,7 @@ export type DashboardVisualization = {
      */
     samples: Array<Array<number | string>>;
 } | {
-    kind: 'table';
+    kind: 'table' | 'logs' | 'json' | 'events' | 'service_status';
     columns: Array<string>;
     rows: Array<Array<string>>;
     limit_note?: string;

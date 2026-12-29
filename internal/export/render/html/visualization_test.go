@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -830,4 +831,128 @@ func TestGeoRegions(t *testing.T) {
 
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, document.ChartTooLarge, failure.Code)
+}
+
+func TestVisualizationSpecialized(t *testing.T) {
+	t.Parallel()
+
+	msg := "<img>\n" + strings.Repeat("x", 4096)
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "message", Type: table.String},
+			{Name: "level", Type: table.String},
+			{Name: "time", Type: table.String},
+		},
+		Rows: [][]any{{msg, "WARN", "12:00"}, {"Готово", "INFO", "12:00"}},
+	}
+	opts := VisualizationOptions{
+		Kind:  "logs",
+		X:     "time",
+		Y:     "level",
+		Value: "message",
+	}
+	view, err := RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, "logs", view.Kind)
+	require.Equal(t, []string{"time", "level", "message"}, view.Columns)
+	require.Equal(
+		t,
+		[][]string{{"12:00", "WARN", msg}, {"12:00", "INFO", "Готово"}},
+		view.Rows,
+	)
+
+	for _, kind := range []string{"events", "service_status"} {
+		pair := VisualizationOptions{Kind: kind, X: "time", Value: "message"}
+
+		view, err = RenderVisualization(t.Context(), data, pair, nil)
+		require.NoError(t, err)
+		require.Equal(t, kind, view.Kind)
+		require.Equal(t, []string{"time", "message"}, view.Columns)
+		require.Equal(
+			t,
+			[][]string{{"12:00", msg}, {"12:00", "Готово"}},
+			view.Rows,
+		)
+	}
+
+	data.Rows = nil
+	view, err = RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, [][]string{}, view.Rows)
+
+	opts.Value = "missing"
+	_, err = RenderVisualization(t.Context(), data, opts, nil)
+	require.Error(t, err)
+}
+
+func TestVisualizationLogPrecision(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "time", Type: table.DateTime},
+			{Name: "id", Type: table.Integer},
+		},
+		Rows: [][]any{{time.Unix(42, 123).UTC(), int64(9007199254740993)}},
+	}
+	opts := VisualizationOptions{Kind: "logs", X: "time", Y: "id", Value: "id"}
+	view, err := RenderVisualization(
+		t.Context(),
+		data,
+		opts,
+		time.FixedZone("MSK", 3*3600),
+	)
+	require.NoError(t, err)
+	require.Equal(t, "1970-01-01T03:00:42.000000123+03:00", view.Rows[0][0])
+	require.Equal(t, "9007199254740993", view.Rows[0][1])
+	require.Equal(t, "9007199254740993", view.Rows[0][2])
+
+	data.Columns[0].Type = table.Date
+	data.Rows[0][0] = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	opts = VisualizationOptions{Kind: "events", X: "time", Value: "id"}
+	view, err = RenderVisualization(
+		t.Context(),
+		data,
+		opts,
+		time.FixedZone("EST", -5*3600),
+	)
+	require.NoError(t, err)
+	require.Equal(t, "2026-01-01", view.Rows[0][0])
+}
+
+func TestVisualizationJSON(t *testing.T) {
+	t.Parallel()
+
+	deep := strings.Repeat("[", 1000) + strings.Repeat("]", 1000)
+	values := strings.Repeat("0,", 1024) + "0"
+	wide := strings.Repeat("[", 12) + values + strings.Repeat("]", 12)
+
+	const (
+		invalid = `{"bad":<img>`
+		valid   = `{"ids":[9007199254740993,0,false,null]}`
+	)
+
+	data := table.Table{
+		Columns: []table.Column{{Name: "payload", Type: table.String}},
+		Rows:    [][]any{{invalid}, {valid}, {deep}, {wide}},
+	}
+	opts := VisualizationOptions{Kind: "json", Value: "payload"}
+	view, err := RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, "json", view.Kind)
+	require.Equal(t, []string{"payload"}, view.Columns)
+	require.Equal(t, [][]string{{invalid}, {`{
+  "ids": [
+    9007199254740993,
+    0,
+    false,
+    null
+  ]
+}`}, {deep}, {wide}}, view.Rows)
+
+	data.Columns[0].Type = table.Integer
+	data.Rows = [][]any{{int64(9007199254740993)}}
+	view, err = RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"9007199254740993"}}, view.Rows)
 }

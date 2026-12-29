@@ -273,3 +273,37 @@
   position: sticky;
   top: 0;
 }
+
+.records {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.records li {
+  padding: 8px 12px;
+}
+.records li + li {
+  border-top: 1px solid var(--rule);
+}
+.records code {
+  font: 12px/1.5 monospace;
+}
+.records :is(code span, svg),
+.records[data-kind='events'] span:first-of-type {
+  color: var(--second);
+}
+.records:is([data-kind='events'], [data-kind='service_status']) li {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+}
+.records svg {
+  margin-top: 2px;
+}
+.records[data-kind='service_status'] span:last-child {
+  text-align: right;
+  font-weight: 550;
+}

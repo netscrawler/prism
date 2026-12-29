@@ -1,4 +1,5 @@
 import { useComputedColorScheme, VisuallyHidden } from '@mantine/core';
+import { Clock, Server } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardResult, DashboardVisualization } from '../api';
@@ -39,6 +40,41 @@ export function Visualization({ view, data }: Props) {
   }
   if (!('rows' in view)) return <Indicator view={view} />;
   if (!view.rows.length) return <p role="status">Нет данных</p>;
+  if (
+    view.kind === 'logs' ||
+    view.kind === 'json' ||
+    view.kind === 'events' ||
+    view.kind === 'service_status'
+  ) {
+    const { kind, rows, limit_note } = view;
+    function record([first, second, message]: string[]) {
+      if (kind === 'json') return <code>{first}</code>;
+      if (kind === 'logs')
+        return (
+          <code>
+            <span>{first}</span> <strong>{second}</strong> {message}
+          </code>
+        );
+      const Icon = kind === 'events' ? Clock : Server;
+      return (
+        <>
+          <Icon size={15} aria-hidden />
+          <span>{first}</span>
+          <span>{second}</span>
+        </>
+      );
+    }
+    return (
+      <>
+        <ul className={styles.records} data-kind={kind}>
+          {rows.map((row, i) => (
+            <li key={i}>{record(row)}</li>
+          ))}
+        </ul>
+        {limit_note && <p>{limit_note}</p>}
+      </>
+    );
+  }
   const numeric =
     view.kind === 'pivot'
       ? view.columns.map((_, i) => i > 0)

@@ -9824,7 +9824,7 @@ components:
                         additionalProperties: false
                         required: [kind, x, y, value]
                         properties:
-                          kind: {type: string, enum: [heatmap, treemap, sankey, pivot, timeline, gantt, calendar, map, geo_points]}
+                          kind: {type: string, enum: [heatmap, treemap, sankey, pivot, timeline, gantt, calendar, map, geo_points, logs]}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
                           value: {type: string, minLength: 1}
@@ -9834,6 +9834,19 @@ components:
                         properties:
                           kind: {type: string, const: geo_regions}
                           x: {type: string, minLength: 1, description: Колонка двухбуквенных кодов стран и территорий}
+                          value: {type: string, minLength: 1}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, x, value]
+                        properties:
+                          kind: {type: string, enum: [events, service_status]}
+                          x: {type: string, minLength: 1}
+                          value: {type: string, minLength: 1}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, value]
+                        properties:
+                          kind: {type: string, const: json}
                           value: {type: string, minLength: 1}
                       - type: object
                         additionalProperties: false
@@ -10028,7 +10041,7 @@ components:
           additionalProperties: false
           required: [kind, columns, rows]
           properties:
-            kind: {type: string, const: table}
+            kind: {type: string, enum: [table, logs, json, events, service_status]}
             columns:
               type: array
               items: {type: string}
