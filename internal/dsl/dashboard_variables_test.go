@@ -63,3 +63,31 @@ func TestInvalidDashboardVariables(t *testing.T) {
 		require.Zero(t, d)
 	}
 }
+
+func TestDashboardRepeat(t *testing.T) {
+	t.Parallel()
+
+	raw := strings.NewReplacer(
+		`"id":"a"`, `"id":"a","repeat":"region"`,
+		`"id":"g"`, `"id":"g","repeat":"city"`,
+	).Replace(variablesDoc)
+	doc, result := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+	require.True(t, result.Valid, "%+v", result.Fields)
+	require.Equal(t, "region", doc.Panels[0].Repeat)
+	require.Equal(t, "city", doc.Tabs[0].Items[1].Group.Repeat)
+
+	for _, tc := range []struct{ before, after, want string }{
+		{`"repeat":"region"`, `"repeat":"missing"`, "/panels/0/repeat invalid_repeat"},
+		{`"repeat":"region"`, `"repeat":"city"`, "/panels/0/repeat invalid_repeat"},
+		{`"repeat":"city"`, `"repeat":"price"`, "/tabs/0/items/1/group/repeat invalid_repeat"},
+		{`"exclude":["c"]`, `"exclude":["c","d"]`, "/tabs/0/items/1/group/repeat invalid_repeat"},
+		{`"id":"d"`, `"id":"d","repeat":"city"`, "/panels/3/repeat invalid_repeat"},
+	} {
+		invalid := strings.Replace(raw, tc.before, tc.after, 1)
+		_, res := dsl.ValidateDashboard(
+			[]byte(invalid),
+			dsl.ValidationContext{},
+		)
+		require.Contains(t, fieldKeys(res.Fields), tc.want)
+	}
+}

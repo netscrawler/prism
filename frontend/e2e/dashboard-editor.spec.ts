@@ -158,6 +158,82 @@ test('сетка и предпросмотр сохранённого черно
   await expect(page.getByText('Восток')).toHaveCount(0);
 });
 
+test('повтор панели и группы сохраняется в шаблонах и отключается отдельно', async ({ page }) => {
+  await editor(page);
+  const original: DashboardDraft = {
+    name: card.name,
+    definition: {
+      schema_version: 2,
+      panels: [{ id: 'sales' }, { id: 'orders' }, { id: 'total' }],
+      items: [{ panel: 'sales' }],
+      tabs: [{ id: 'today', items: [{ group: { id: 'cities', panels: ['orders', 'total'] } }] }],
+      variables: [
+        {
+          id: 'region',
+          scope: 'panel',
+          target: 'sales',
+          type: 'multi',
+          column: 'r',
+          options: ['A', 'B'],
+        },
+        {
+          id: 'city',
+          scope: 'tab',
+          target: 'today',
+          type: 'single',
+          column: 'c',
+          options: ['C'],
+          exclude: ['total'],
+        },
+        { id: 'search', scope: 'dashboard', type: 'text', column: 'name' },
+      ],
+    },
+  };
+  let doc = original;
+  let rev = 1;
+  await page.route(api + '/draft', (r) => {
+    if (r.request().method() === 'PUT') {
+      doc = r.request().postDataJSON();
+      return r.fulfill({ status: 204, headers: { ETag: '"' + ++rev + '"' } });
+    }
+    return r.fulfill({ json: doc, headers: { ETag: '"' + rev + '"' } });
+  });
+  const panel = page.getByLabel('Повторять панель sales');
+  const group = page.getByLabel('Повторять группу cities');
+  const today = page.getByRole('button', { name: 'today' });
+  await page.goto(path + '?edit=1');
+  await expect(panel.locator('option')).toHaveText(['Без повторения', 'region']);
+  await panel.selectOption('region');
+  await today.click();
+  await expect(group.locator('option')).toHaveText(['Без повторения', 'city']);
+  await group.selectOption('city');
+  await expect(page.getByLabel('Повторять панель orders')).toHaveCount(0);
+  await expect(page.getByText(saved)).toBeVisible();
+  expect(doc.definition.panels).toEqual([
+    { id: 'sales', repeat: 'region' },
+    { id: 'orders' },
+    { id: 'total' },
+  ]);
+  expect(doc.definition.tabs).toEqual([
+    {
+      id: 'today',
+      items: [{ group: { id: 'cities', panels: ['orders', 'total'], repeat: 'city' } }],
+    },
+  ]);
+  await page.reload();
+  await expect(panel).toHaveValue('region');
+  await page.getByRole('button', { name: 'Переменные', exact: true }).click();
+  await expect(page.getByLabel('ID переменной')).not.toBeEditable();
+  await expect(page.getByRole('button', { name: 'Удалить переменную' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Макет', exact: true }).click();
+  await panel.selectOption('');
+  await today.click();
+  await expect(group).toHaveValue('city');
+  await group.selectOption('');
+  await expect(page.getByText(saved)).toBeVisible();
+  expect(doc).toEqual(original);
+});
+
 test('макеты устройств сохраняются независимо, скрытые панели можно вернуть с клавиатуры', async ({
   page,
 }) => {

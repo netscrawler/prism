@@ -52,13 +52,24 @@ type dashboardMatch func(any) bool
 
 func filterDashboard(
 	doc dsl.Dashboard,
-	values map[string]json.RawMessage,
+	query DashboardQuery,
 	panels, sources map[string]DashboardPanelResult,
 ) (map[string][]string, error) {
 	order, _ := doc.VariableOrder() // Документ проверен при сохранении.
 	options := map[string][]string{}
 	active := map[string]dashboardMatch{}
 	targets := map[string]map[string]string{}
+
+	apply := func(v dsl.DashboardVariable, match dashboardMatch) {
+		active[v.ID] = match
+		for _, panel := range doc.VariablePanels(v) {
+			if targets[panel] == nil {
+				targets[panel] = map[string]string{}
+			}
+
+			targets[panel][v.ID] = v.Column
+		}
+	}
 
 	for _, i := range order {
 		v := doc.Variables[i]
@@ -72,7 +83,7 @@ func filterDashboard(
 			options[v.ID] = list
 		}
 
-		raw, ok := values[v.ID]
+		raw, ok := query.Values[v.ID]
 		if !ok {
 			continue
 		}
@@ -87,19 +98,34 @@ func filterDashboard(
 			match = nil
 		}
 
-		active[v.ID] = match
-		for _, panel := range doc.VariablePanels(v) {
-			if targets[panel] == nil {
-				targets[panel] = map[string]string{}
-			}
+		apply(v, match)
+	}
 
-			targets[panel][v.ID] = v.Column
+	for id := range query.Values {
+		if _, ok := active[id]; !ok {
+			return nil, invalidDashboardValue(id)
 		}
 	}
 
-	for id := range values {
-		if _, ok := active[id]; !ok {
-			return nil, invalidDashboardValue(id)
+	// Значение экземпляра сужает строки, но не варианты зависимых фильтров.
+	if r := query.Repeat; r != nil {
+		if r.Value == nil || !slices.Contains(options[r.ID], *r.Value) {
+			return nil, invalidDashboardRepeat()
+		}
+
+		if selected := active[r.ID]; selected != nil && !selected(*r.Value) {
+			return nil, invalidDashboardRepeat()
+		}
+
+		for _, v := range doc.Variables {
+			if v.ID == r.ID {
+				apply(
+					v,
+					func(cell any) bool { return fmt.Sprint(cell) == *r.Value },
+				)
+
+				break
+			}
 		}
 	}
 
@@ -118,6 +144,14 @@ func filterDashboard(
 	}
 
 	return options, nil
+}
+
+func invalidDashboardRepeat() error {
+	return &auth.ValidationError{
+		Field:   "repeat",
+		Code:    "invalid_variable",
+		Message: "Проверьте значение для повторения панели или группы.",
+	}
 }
 
 func invalidDashboardValue(id string) error {

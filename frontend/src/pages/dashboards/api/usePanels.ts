@@ -6,6 +6,7 @@ import {
   viewDashboard,
   type DashboardResult,
 } from '../../../shared/api';
+import type { Instance } from '../model/repeat';
 import type { Values } from '../model/filters';
 
 type Panel = {
@@ -13,7 +14,7 @@ type Panel = {
   received?: Date;
   error?: string;
   checked?: number;
-  loading?: boolean;
+  loading?: symbol;
 };
 
 export function usePanels(
@@ -22,12 +23,13 @@ export function usePanels(
   intervals: Map<string, number>,
   restart: (error?: Error) => void,
   values: Values,
+  instances: Map<string, Instance>,
   saved?: Map<string, Panel>,
 ) {
   const [panels, setPanels] = useState(() => {
     const initial = new Map(saved);
     initial.forEach((panel, key) => {
-      if (panel.loading) initial.set(key, { ...panel, loading: false, checked: undefined });
+      if (panel.loading) initial.set(key, { ...panel, loading: undefined, checked: undefined });
     });
     return initial;
   });
@@ -36,6 +38,15 @@ export function usePanels(
     setSelection(values);
     setPanels(new Map());
   }
+  useLayoutEffect(() => {
+    setPanels((prev) => {
+      const removed = [...prev.keys()].filter((key) => key.startsWith('[') && !instances.has(key));
+      if (!removed.length) return prev;
+      const next = new Map(prev);
+      for (const key of removed) next.delete(key);
+      return next;
+    });
+  }, [instances]);
   const [visible, setVisible] = useState(new Set<string>());
   const visibility = useDocumentVisibility();
   const controller = useRef<AbortController>(null);
@@ -76,10 +87,13 @@ export function usePanels(
     [observer],
   );
 
-  function update(ids: string[], change: (item: Panel, key: string) => Panel) {
+  function update(ids: string[], change: (item: Panel, key: string) => Panel, pending?: symbol) {
     setPanels((previous) => {
       const next = new Map(previous);
-      for (const key of ids) next.set(key, change(previous.get(key) ?? {}, key));
+      for (const key of ids) {
+        const item = previous.get(key);
+        if (!pending || item?.loading === pending) next.set(key, change(item ?? {}, key));
+      }
       return next;
     });
   }
@@ -87,15 +101,21 @@ export function usePanels(
   async function load(ids: string[]) {
     const request = controller.current!;
     if (request.signal.aborted || document.hidden) return;
-    update(ids, (item) => ({ ...item, loading: true }));
+    const repeat = instances.get(ids[0]!)?.repeat;
+    const pending = Symbol();
+    update(ids, (item) => ({ ...item, loading: pending }));
     const response = await viewDashboard({
       path: { id },
-      body: { panels: ids, values },
+      body: { panels: ids.map((key) => instances.get(key)?.id ?? key), values, repeat },
       signal: request.signal,
     });
     if (request.signal.aborted) return;
     const failure = response.data ? undefined : readError(response);
-    if (failure && !isTemporaryReadError(failure)) {
+    const rejectedCopy =
+      repeat &&
+      failure?.status === 422 &&
+      failure.fields.some((field) => field.field === 'repeat' && field.code === 'invalid_variable');
+    if (failure && !rejectedCopy && !isTemporaryReadError(failure)) {
       request.abort();
       const reload =
         failure.status === 409 ||
@@ -113,39 +133,49 @@ export function usePanels(
 
     const received = new Date();
     const checked = received.getTime();
-    update(ids, (last, key) => {
-      const result = response.data?.panels[key];
-      const error = failure?.message ?? result?.error;
-      return error || !result
-        ? { ...last, checked, loading: false, error: error ?? 'Нет ответа для панели.' }
-        : { result, received, checked };
-    });
+    update(
+      ids,
+      (last, key) => {
+        const result = response.data?.panels[instances.get(key)?.id ?? key];
+        const error = failure?.message ?? result?.error;
+        return error || !result
+          ? { ...last, checked, loading: undefined, error: error ?? 'Нет ответа для панели.' }
+          : { result, received, checked };
+      },
+      pending,
+    );
   }
 
   useEffect(() => {
     if (visibility !== 'visible') return;
     function schedule() {
-      const due: string[] = [];
+      const due = new Map<string, string[]>();
       const now = Date.now();
       let next = Infinity;
       for (const key of visible) {
+        if (key.startsWith('[') && !instances.has(key)) continue;
         const panel = panels.get(key);
         if (panel?.loading) continue;
         const minutes = intervals.get(key) ?? intervals.get('') ?? 0;
-        if (panel?.checked === undefined) due.push(key);
+        if (panel?.checked === undefined) enqueue(key);
         else if (minutes) {
           const delay = panel.checked + minutes * 60000 - now;
-          if (delay <= 0) due.push(key);
+          if (delay <= 0) enqueue(key);
           else next = Math.min(next, delay);
         }
       }
-      if (due.length) void load(due);
+      function enqueue(key: string) {
+        const batch = JSON.stringify(instances.get(key)?.repeat ?? null);
+        if (!due.has(batch)) due.set(batch, []);
+        due.get(batch)!.push(key);
+      }
+      if (due.size) for (const keys of due.values()) void load(keys);
       else if (next !== Infinity) timer = setTimeout(schedule, next);
     }
     let timer: ReturnType<typeof setTimeout>;
     schedule();
     return () => clearTimeout(timer);
-  }, [visibility, visible, panels, intervals]);
+  }, [visibility, visible, panels, intervals, instances, values]);
 
   function refresh(key?: string) {
     update(key ? [key] : [...panels.keys()], (item) => ({ ...item, checked: undefined }));

@@ -24,6 +24,7 @@ type Dashboard struct {
 // DashboardPanel задаёт локальный граф и необязательный источник данных панели.
 type DashboardPanel struct {
 	ID            string                  `json:"id"`
+	Repeat        string                  `json:"repeat,omitempty"`
 	Layout        *DashboardLayout        `json:"layout,omitempty"`
 	Responsive    DashboardResponsive     `json:"responsive,omitempty"`
 	Nodes         []Node                  `json:"nodes,omitempty"`
@@ -51,6 +52,7 @@ type DashboardLayout struct {
 
 const (
 	dashboardColumns = 12
+	repeatKey        = "repeat"
 )
 
 // DashboardVisualization выбирает таблицу или линию по колонкам источника.
@@ -82,6 +84,7 @@ type DashboardItem struct {
 // DashboardGroup хранит порядок панелей и исходное состояние группы.
 type DashboardGroup struct {
 	ID        string   `json:"id"`
+	Repeat    string   `json:"repeat,omitempty"`
 	Collapsed bool     `json:"collapsed"`
 	Panels    []string `json:"panels"`
 }
@@ -90,6 +93,7 @@ var dashboardSchemas = sync.OnceValues(
 	func() (*jsonschema.Schema, *jsonschema.Schema) {
 		id := schema{typeKey: stringType, patternKey: NodeIDPattern}
 		group := objectSchema(schema{
+			repeatKey:   id,
 			idKey:       id,
 			"collapsed": schema{typeKey: booleanType},
 			"panels":    schema{typeKey: arrayType, itemsKey: id},
@@ -171,7 +175,8 @@ var dashboardSchemas = sync.OnceValues(
 			},
 		})
 		_, panel := compileSchema(objectSchema(schema{
-			"layout": layout,
+			repeatKey: id,
+			"layout":  layout,
 			"responsive": objectSchema(schema{
 				"desktop": device,
 				"tablet":  device,
@@ -369,6 +374,7 @@ func (d Dashboard) layoutIssues() []FieldError {
 	}
 
 	placed := map[string]bool{}
+	repeatedGroup := map[string]bool{}
 	place := func(id string, path jsontext.Pointer) {
 		switch {
 		case !panels[id]:
@@ -403,7 +409,17 @@ func (d Dashboard) layoutIssues() []FieldError {
 			path = path.AppendToken(groupKey)
 			register(groups, item.Group.ID, path)
 
+			if item.Group.Repeat != "" {
+				issues = d.checkRepeat(
+					issues,
+					path,
+					item.Group.Repeat,
+					item.Group.Panels,
+				)
+			}
+
 			for j, id := range item.Group.Panels {
+				repeatedGroup[id] = item.Group.Repeat != ""
 				place(
 					id,
 					path.AppendToken("panels").AppendToken(strconv.Itoa(j)),
@@ -420,9 +436,21 @@ func (d Dashboard) layoutIssues() []FieldError {
 	}
 
 	for i, p := range d.Panels {
-		if !placed[p.ID] {
-			path := jsontext.Pointer("/panels").AppendToken(strconv.Itoa(i))
+		path := jsontext.Pointer("/panels").AppendToken(strconv.Itoa(i))
+		if p.Repeat != "" {
+			if repeatedGroup[p.ID] {
+				issues = addIssue(
+					issues,
+					path.AppendToken(repeatKey),
+					"invalid_repeat",
+					"Нельзя повторять панель внутри повторяемой группы.",
+				)
+			} else {
+				issues = d.checkRepeat(issues, path, p.Repeat, []string{p.ID})
+			}
+		}
 
+		if !placed[p.ID] {
 			issues = addIssue(
 				issues,
 				path.AppendToken(idKey),

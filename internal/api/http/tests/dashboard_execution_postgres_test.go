@@ -220,9 +220,10 @@ func TestPostgresDashboardLayout(t *testing.T) {
 	t.Parallel()
 
 	const body = `{"name":"Sales","definition":{"schema_version":2,
- "panels":[{"id":"a","layout":{"x":0,"y":0,"w":12,"h":3}},
+ "panels":[{"id":"a","repeat":"region","layout":{"x":0,"y":0,"w":12,"h":3}},
  {"id":"b","responsive":{"phone":{"hidden":true,"order":0}}}],
- "items":[{"panel":"a"},{"panel":"b"}]}}`
+ "items":[{"panel":"a"},{"group":{"id":"g","repeat":"region","panels":["b"]}}],
+ "variables":[{"id":"region","type":"single","scope":"dashboard","column":"id","options":["1","2"]}]}}`
 
 	f := newScriptHTTPFixture(t)
 	_, owner := f.account(t, auth.RoleEditor)
@@ -237,6 +238,7 @@ func TestPostgresDashboardLayout(t *testing.T) {
 		url+"/draft",
 		strings.NewReplacer(
 			`"h":3`, `"h":6`,
+			`"repeat":"region",`, "",
 			`"order":0`, `"order":1`,
 		).Replace(body),
 		draft.Header().Get(httplib.HeaderETag),
@@ -258,6 +260,8 @@ func TestPostgresDashboardLayout(t *testing.T) {
 
 	require.NoError(t, json.Unmarshal(view.Body.Bytes(), &published))
 	require.Empty(t, published.Panels)
+	require.Equal(t, map[string]string{"a": "region"}, published.Repeat)
+	require.Equal(t, "region", published.Items[1].Group.Repeat)
 	require.Equal(
 		t,
 		dsl.DashboardDeviceLayout{Hidden: new(true), Order: new(0)},
@@ -269,6 +273,24 @@ func TestPostgresDashboardLayout(t *testing.T) {
 		published.Layout,
 	)
 
+	f.call(
+		t,
+		owner,
+		http.MethodPost,
+		url+"/view",
+		`{"panels":["a"],"repeat":{"id":"region","value":"1"}}`,
+		"",
+		200,
+	)
+
+	for _, body := range []string{
+		`{"panels":["a"],"repeat":{"id":"region","value":"3"}}`,
+		`{"panels":["a"],"repeat":{"id":"region","value":"1"},"values":{"region":"2"}}`,
+		`{"panels":[],"repeat":{"id":"region","value":"1"}}`,
+	} {
+		f.call(t, owner, http.MethodPost, url+"/view", body, "", 422)
+	}
+
 	rec := f.call(t, owner, http.MethodPost, url+"/preview", "{}", "", 200)
 	validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}/preview", rec)
 	require.NotEmpty(t, rec.Header().Get(httplib.HeaderETag))
@@ -278,6 +300,8 @@ func TestPostgresDashboardLayout(t *testing.T) {
 		rec.Header().Get(httplib.HeaderETag),
 	)
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &preview))
+	require.Empty(t, preview.Repeat)
+	require.Empty(t, preview.Items[1].Group.Repeat)
 	require.Equal(
 		t,
 		dsl.DashboardDeviceLayout{Hidden: new(true), Order: new(1)},
@@ -304,7 +328,7 @@ func TestPostgresDashboardRefresh(t *testing.T) {
 		`{"name":"Sales","definition":{"schema_version":2,
  "nodes":[`+datasetSource+`],
  "panels":[{"id":"a","source":{"scope":"shared","node":"orders","table":"orders"}},
- {"id":"b","source":{"scope":"shared","node":"orders","table":"orders"}},
+ {"id":"b","repeat":"store","source":{"scope":"shared","node":"orders","table":"orders"}},
  {"id":"c","nodes":[{"id":"other","component":"src.postgres","connection":"pg","properties":{"query":"select 3 as id"}}],
  "source":{"scope":"local","node":"other","table":"other"}}],
  "items":[{"panel":"a"},{"panel":"b"},{"panel":"c"}],
@@ -338,6 +362,7 @@ func TestPostgresDashboardRefresh(t *testing.T) {
 	require.Equal(t, "Sales", layout.Name)
 	require.Len(t, layout.Items, 3)
 	require.Empty(t, layout.Panels)
+	require.Equal(t, "store", layout.Repeat["b"])
 	require.Empty(t, layout.Options)
 	require.Equal(t, []service.DashboardFilterField{
 		{

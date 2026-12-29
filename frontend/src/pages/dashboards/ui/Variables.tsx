@@ -67,7 +67,11 @@ export function Variables({ definition, change }: Props) {
       </>
     );
   const duplicate = variables.some((item) => item !== v && item.id === v.id);
-  const used = !duplicate && variables.some((item) => Object.hasOwn(item.depends_on ?? {}, v.id));
+  const used =
+    !duplicate &&
+    (variables.some((item) => Object.hasOwn(item.depends_on ?? {}, v.id)) ||
+      panels.some((panel) => panel.repeat === v.id) ||
+      groups.some((group) => group.repeat === v.id));
   const affected = {
     dashboard: ids,
     tab: tabs

@@ -497,6 +497,7 @@ export type DashboardItems = Array<{
     panel?: DashboardIdentifier;
     group?: {
         id: DashboardIdentifier;
+        repeat?: DashboardIdentifier;
         collapsed?: boolean;
         panels: Array<DashboardIdentifier>;
     };
@@ -520,6 +521,7 @@ export type DashboardDraft = {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            repeat?: DashboardIdentifier;
             layout?: DashboardLayout;
             responsive?: DashboardResponsive;
             /**
@@ -578,6 +580,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            repeat?: DashboardIdentifier;
             layout?: DashboardLayout;
             responsive?: DashboardResponsive;
             /**
@@ -670,6 +673,12 @@ export type DashboardResult = {
      */
     responsive?: {
         [key: string]: DashboardResponsive;
+    };
+    /**
+     * Идентификаторы переменных повторения по идентификаторам панелей. Для группы переменная указана в самой группе.
+     */
+    repeat?: {
+        [key: string]: DashboardIdentifier;
     };
     /**
      * Описание фильтров при запросе макета публикации.
@@ -8374,6 +8383,13 @@ export type ViewDashboardData = {
          * Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив по умолчанию возвращает только макет с описанием фильтров без вычислений. Неизвестный идентификатор приводит к 422.
          */
         panels?: Array<string> | null;
+        /**
+         * Для расчёта панелей применить один вариант single или multi после проверки общих фильтров. Значение должно входить в актуальный список и в явно заданный выбор. С пустым массивом panels недоступно.
+         */
+        repeat?: {
+            id: DashboardIdentifier;
+            value: string;
+        };
         /**
          * При true вычислить только варианты фильтров с учётом values. Требуется пустой массив panels, иначе 422.
          */

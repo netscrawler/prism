@@ -80,7 +80,12 @@ func TestDashboardDependentOptions(t *testing.T) {
 		"a": {Data: stores},
 		"b": {Data: cities},
 	}
-	options, err := filterDashboard(doc, values, panels, sources)
+	options, err := filterDashboard(
+		doc,
+		DashboardQuery{Values: values},
+		panels,
+		sources,
+	)
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -97,8 +102,57 @@ func TestDashboardDependentOptions(t *testing.T) {
 		panels["a"].Data.Rows,
 	)
 
+	// Повтор страны не должен сузить варианты городов до проверки общего выбора.
+	panels["b"] = DashboardPanelResult{Data: cities}
+
+	delete(values, "country")
+
+	query := DashboardQuery{
+		Values: values,
+		Repeat: &DashboardRepeat{ID: "country", Value: new("KZ")},
+	}
+
+	options, err = filterDashboard(doc, query, panels, sources)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Omsk", "Perm", "Almaty"}, options["city"])
+	require.Equal(t, [][]any{cities.Rows[2]}, panels["b"].Data.Rows)
+	require.Equal(
+		t,
+		[][]any{stores.Rows[0], stores.Rows[2]},
+		panels["a"].Data.Rows,
+	)
+
+	query.Repeat = &DashboardRepeat{ID: "store", Value: new("3")}
+	_, err = filterDashboard(doc, query, panels, sources)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{stores.Rows[2]}, panels["a"].Data.Rows)
+
+	values["country"] = []byte(`"RU"`)
+
+	for _, repeat := range []DashboardRepeat{
+		{ID: "country", Value: new("KZ")},
+		{ID: "city", Value: new("Almaty")},
+		{ID: "store", Value: new("2")},
+		{ID: "missing", Value: new("x")},
+		{ID: "country"},
+	} {
+		query.Repeat = &repeat
+		_, err = filterDashboard(doc, query, panels, sources)
+
+		var invalid *auth.ValidationError
+
+		require.ErrorAs(t, err, &invalid)
+		require.Equal(t, "invalid_variable", invalid.Code)
+		require.Equal(t, "repeat", invalid.Field)
+	}
+
 	values["country"] = []byte(`"KZ"`)
-	_, err = filterDashboard(doc, values, panels, sources)
+	_, err = filterDashboard(
+		doc,
+		DashboardQuery{Values: values},
+		panels,
+		sources,
+	)
 
 	var issue *auth.ValidationError
 
@@ -106,7 +160,12 @@ func TestDashboardDependentOptions(t *testing.T) {
 	require.Equal(t, "values/city", issue.Field)
 
 	sources["city"] = DashboardPanelResult{Error: "secret"}
-	options, err = filterDashboard(doc, values, panels, sources)
+	options, err = filterDashboard(
+		doc,
+		DashboardQuery{Values: values},
+		panels,
+		sources,
+	)
 	require.NoError(t, err)
 	require.NotContains(t, options, "store")
 	require.NotContains(t, options, "city")
@@ -118,7 +177,12 @@ func TestDashboardDependentOptions(t *testing.T) {
 	require.Empty(t, panels["b"].Error)
 
 	values["city"] = []byte("1")
-	_, err = filterDashboard(doc, values, panels, sources)
+	_, err = filterDashboard(
+		doc,
+		DashboardQuery{Values: values},
+		panels,
+		sources,
+	)
 	require.ErrorAs(t, err, &issue)
 	require.Equal(t, "values/city", issue.Field)
 }
@@ -225,17 +289,22 @@ func TestDashboardFilterTypesAndScopes(t *testing.T) {
 		panels[p.ID] = DashboardPanelResult{Data: data}
 	}
 
-	_, err := filterDashboard(doc, map[string]json.RawMessage{
-		"name": []byte(
-			`"A"`,
-		),
-		"n":      []byte(`[0,2.5]`),
-		"period": []byte(`["2026-01-01","2026-01-02"]`),
-		"ok":     []byte("false"),
-		"day":    []byte(`"2026-01-01"`),
-		"zero":   []byte("0"),
-		"bad":    []byte("1"),
-	}, panels, nil)
+	_, err := filterDashboard(
+		doc,
+		DashboardQuery{Values: map[string]json.RawMessage{
+			"name": []byte(
+				`"A"`,
+			),
+			"n":      []byte(`[0,2.5]`),
+			"period": []byte(`["2026-01-01","2026-01-02"]`),
+			"ok":     []byte("false"),
+			"day":    []byte(`"2026-01-01"`),
+			"zero":   []byte("0"),
+			"bad":    []byte("1"),
+		}},
+		panels,
+		nil,
+	)
 	require.NoError(t, err)
 
 	rows := data.Rows
@@ -275,7 +344,9 @@ func TestDashboardInvalidValues(t *testing.T) {
 		for _, raw := range invalid {
 			_, err := filterDashboard(
 				doc,
-				map[string]json.RawMessage{key: []byte(raw)},
+				DashboardQuery{
+					Values: map[string]json.RawMessage{key: []byte(raw)},
+				},
 				nil,
 				nil,
 			)

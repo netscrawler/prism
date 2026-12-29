@@ -1,13 +1,8 @@
-import { useDebouncedValue } from '@mantine/hooks';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { useBeforeSessionCheck, useSession, useSessionState } from '../../../entities/session';
-import {
-  isTemporaryReadError,
-  readError,
-  viewDashboard,
-  type DashboardFilterField,
-} from '../../../shared/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useBeforeSessionCheck, useSession } from '../../../entities/session';
+import type { DashboardFilterField } from '../../../shared/api';
+import { useOptions } from '../api/useOptions';
 import { Failure } from '../../../shared/ui/Failure';
 import { changeFilter, validFilters, type Values } from '../model/filters';
 import { FilterFields } from './FilterFields';
@@ -37,7 +32,6 @@ export function Filters({
   restart: (error?: Error) => void;
 }) {
   const key = 'dashboard-filters:' + useSession().id + ':' + id;
-  const session = useSessionState();
   const client = useQueryClient();
   const snapshot = [...entry, 'filters'];
   const [saved] = useState(() =>
@@ -56,34 +50,8 @@ export function Filters({
     }
   });
   const [message, setMessage] = useState('');
-  const parents = new Set(fields.flatMap((field) => field.depends_on ?? []));
-  const dependencies = Object.fromEntries(Object.entries(draft).filter(([id]) => parents.has(id)));
-  const input = JSON.stringify(dependencies);
-  const [delayed] = useDebouncedValue(input, 250);
-  const choices = fields.filter((f) => f.type === 'single' || f.type === 'multi');
-  const ready = input === delayed && validFilters(fields, dependencies);
-  const { data, error, refetch, isFetching, isPlaceholderData } = useQuery({
-    queryKey: ['dashboard-options', session.version, id, version, input],
-    enabled: !!choices.length && ready,
-    placeholderData: keepPreviousData,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) => {
-      const response = await viewDashboard({
-        path: { id },
-        body: { panels: [], options_only: true, values: dependencies },
-        signal,
-      });
-      if (!response.data) throw readError(response);
-      return response.data;
-    },
-  });
-  useEffect(() => {
-    if (data && data.version !== version) restart();
-    if (error && !isTemporaryReadError(error) && 'status' in error && error.status !== 422)
-      restart(error.status === 409 ? undefined : error);
-  }, [data, error, restart, version]);
+  const { data, error, refetch, isFetching, isPlaceholderData, input, delayed, ready, choices } =
+    useOptions(id, version, fields, draft, restart);
   const loading = isFetching || input !== delayed;
   const options = data?.version === version ? { ...data.options } : {};
   if (isPlaceholderData || !ready) {

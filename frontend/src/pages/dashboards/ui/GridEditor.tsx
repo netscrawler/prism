@@ -11,6 +11,7 @@ import {
   position,
   type Definition,
   type Device,
+  type Group,
   type Panel,
 } from '../model/grid';
 import { GridRows } from './GridRows';
@@ -61,6 +62,60 @@ export function GridEditor({ definition, change, preview }: Props) {
       page.id
         ? { ...definition, tabs: tabs.map((t) => (t.id === page.id ? { ...t, items: next } : t)) }
         : { ...definition, items: next },
+    );
+  }
+  function updateGroup(group: Group, patch: Partial<Group>) {
+    setItems(
+      items.map((item) => (item.group === group ? { group: { ...group, ...patch } } : item)),
+    );
+  }
+  function updatePanel(target: Panel, patch: Partial<Panel>) {
+    change({ ...definition, panels: panels.map((p) => (p === target ? { ...p, ...patch } : p)) });
+  }
+  function repeatField(target: Panel | Group) {
+    const isGroup = 'panels' in target;
+    const ids = isGroup ? target.panels : [target.id];
+    const group = isGroup ? target : selected?.group;
+    const nested = isGroup ? panels.some((p) => p.repeat && ids.includes(p.id)) : group?.repeat;
+    const options = variables.filter(
+      (v) =>
+        !nested &&
+        v.id &&
+        (v.type === 'single' || v.type === 'multi') &&
+        ids.some(
+          (key) =>
+            !v.exclude?.includes(key) &&
+            (v.scope === 'dashboard' ||
+              (v.scope === 'tab' && v.target === page.id) ||
+              (v.scope === 'group' && v.target === group?.id) ||
+              (v.scope === 'panel' && v.target === key)),
+        ),
+    );
+    if (!target.repeat && !options.length) return null;
+    const label = isGroup ? 'Повторять группу' : 'Повторять панель';
+    return (
+      <label>
+        {label}
+        <select
+          aria-label={label + ' ' + target.id}
+          value={target.repeat ?? ''}
+          onChange={(e) => {
+            const repeat = e.target.value || undefined;
+            if (isGroup) updateGroup(target, { repeat });
+            else updatePanel(target, { repeat });
+          }}
+        >
+          <option value="">Без повторения</option>
+          {target.repeat && !options.some((v) => v.id === target.repeat) && (
+            <option disabled value={target.repeat}>
+              {target.repeat} (недоступно)
+            </option>
+          )}
+          {options.map((v) => (
+            <option key={v.id}>{v.id}</option>
+          ))}
+        </select>
+      </label>
     );
   }
   function add(kind: keyof typeof kinds) {
@@ -199,18 +254,11 @@ export function GridEditor({ definition, change, preview }: Props) {
                   <input
                     type="checkbox"
                     checked={!!group.collapsed}
-                    onChange={(e) =>
-                      setItems(
-                        items.map((item) =>
-                          item.group === group
-                            ? { group: { ...group, collapsed: e.target.checked } }
-                            : item,
-                        ),
-                      )
-                    }
+                    onChange={(e) => updateGroup(group, { collapsed: e.target.checked })}
                   />{' '}
                   Свернуть при открытии
                 </label>
+                {repeatField(group)}
                 {!group.panels.length &&
                   !variables.some((v) => v.scope === 'group' && v.target === group.id) && (
                     <button onClick={() => setItems(items.filter((item) => item.group !== group))}>
@@ -279,6 +327,7 @@ export function GridEditor({ definition, change, preview }: Props) {
             {locations.some((loc) => !allowsPlacement(variables, panel.id, loc.value)) && (
               <p>Перенос ограничен исключениями из фильтров.</p>
             )}
+            {repeatField(panel)}
             <Size
               key={device + ':' + id}
               cell={cell}
@@ -290,12 +339,7 @@ export function GridEditor({ definition, change, preview }: Props) {
             {panel.source && (
               <Settings
                 panel={panel}
-                set={(visualization) =>
-                  change({
-                    ...definition,
-                    panels: panels.map((p) => (p === panel ? { ...p, visualization } : p)),
-                  })
-                }
+                set={(visualization) => updatePanel(panel, { visualization })}
               />
             )}
             {variables.some(

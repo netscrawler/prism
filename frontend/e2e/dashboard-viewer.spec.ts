@@ -307,3 +307,94 @@ test('смена устройства сохраняет вкладку и не 
   await expect(page.getByRole('tab', { name: 'month', selected: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+test('Повтор панели и группы учитывает выбор, видимость и новые варианты', async ({ page }) => {
+  let regions = ['Запад', 'Восток'];
+  const loads: string[] = [];
+  await page.route(api, (r) => {
+    const { panels, values, repeat } = r.request().postDataJSON();
+    const data = panels.map((id: string) => {
+      expect(repeat.id).toBe('region');
+      const text = id + ' / ' + repeat.value + ' / ' + values.text;
+      loads.push(text);
+      return [id, { visualization: { kind: 'table', columns: ['Отбор'], rows: [[text]] } }];
+    });
+    return r.fulfill({
+      json: {
+        ...result,
+        repeat: { orders: 'region' },
+        tabs: [
+          {
+            id: 'tab',
+            items: [{ group: { id: 'g', repeat: 'region', collapsed: true, panels: ['a', 'b'] } }],
+          },
+        ],
+        items: [{ panel: 'orders' }],
+        filters: [
+          { id: 'region', type: 'multi', scope: 'dashboard' },
+          { id: 'text', type: 'text', scope: 'dashboard' },
+        ],
+        options: { region: regions },
+        panels: Object.fromEntries(data),
+      },
+    });
+  });
+  await page.goto(path + '?filters=' + encodeURIComponent(JSON.stringify({ text: 'чай' })));
+  await expect(page.getByText('orders / Запад / чай')).toBeVisible();
+  await expect(page.getByText('orders / Восток / чай')).toBeVisible();
+  expect(loads.every((s) => s.startsWith('orders'))).toBe(true);
+  await page.getByText('g · Запад').press('Enter');
+  for (const id of ['a', 'b']) await expect(page.getByText(id + ' / Запад / чай')).toBeVisible();
+  expect(loads).not.toContain('a / Восток / чай');
+  regions = ['Север', 'Запад'];
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await expect(page.getByText('orders / Север / чай')).toBeVisible();
+  await expect(page.getByText('orders / Восток / чай')).toHaveCount(0);
+  await expect(page.getByText('a / Запад / чай')).toBeVisible();
+  await page.getByLabel('region', { exact: true }).selectOption(['Север']);
+  await page.getByRole('button', { name: 'Применить' }).click();
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText(['orders · Север']);
+  await expect(page.getByText('orders / Север / чай')).toBeVisible();
+});
+
+test('Автообновление заново загружает вернувшийся вариант', async ({ page }) => {
+  await page.clock.install();
+  let city = 'Омск',
+    count = 0;
+  await page.route(api, (r) => {
+    const { repeat } = r.request().postDataJSON();
+    const panels = repeat
+      ? {
+          orders: {
+            visualization: {
+              kind: 'table',
+              columns: ['Город'],
+              rows: [[repeat.value + ' ' + ++count]],
+            },
+          },
+        }
+      : {};
+    return r.fulfill({
+      json: {
+        ...result,
+        items: [{ panel: 'orders' }],
+        tabs: [],
+        repeat: { orders: 'city' },
+        filters: [{ id: 'city', type: 'single', scope: 'dashboard' }],
+        options: { city: [city] },
+        panels,
+      },
+    });
+  });
+  await page.goto(path);
+  await expect(page.getByText('Омск 1')).toBeVisible();
+  await page.getByLabel('Автообновление orders · Омск').selectOption('0');
+  await page.getByLabel('Автообновление', { exact: true }).selectOption('1');
+  city = 'Пермь';
+  await page.clock.fastForward(61000);
+  await expect(page.getByText('Пермь 2')).toBeVisible();
+  await page.getByLabel('Автообновление orders · Пермь').selectOption('0');
+  city = 'Омск';
+  await page.clock.fastForward(61000);
+  await expect(page.getByText('Омск 3')).toBeVisible();
+});

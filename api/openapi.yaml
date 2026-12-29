@@ -4293,6 +4293,15 @@ paths:
                   type: [array, "null"]
                   description: Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив по умолчанию возвращает только макет с описанием фильтров без вычислений. Неизвестный идентификатор приводит к 422.
                   items: {type: string}
+                repeat:
+                  type: object
+                  description: Для расчёта панелей применить один вариант single или multi после проверки общих фильтров. Значение должно входить в актуальный список и в явно заданный выбор. С пустым массивом panels недоступно.
+                  additionalProperties: false
+                  required: [id, value]
+                  properties:
+                    id:
+                      $ref: "#/components/schemas/DashboardIdentifier"
+                    value: {type: string}
                 options_only:
                   type: boolean
                   description: При true вычислить только варианты фильтров с учётом values. Требуется пустой массив panels, иначе 422.
@@ -9340,6 +9349,8 @@ components:
             properties:
               id:
                 $ref: "#/components/schemas/DashboardIdentifier"
+              repeat:
+                $ref: "#/components/schemas/DashboardIdentifier"
               collapsed: {type: boolean}
               panels:
                 type: array
@@ -9385,6 +9396,8 @@ components:
                   visualization: [source]
                 properties:
                   id:
+                    $ref: "#/components/schemas/DashboardIdentifier"
+                  repeat:
                     $ref: "#/components/schemas/DashboardIdentifier"
                   layout:
                     $ref: "#/components/schemas/DashboardLayout"
@@ -9563,6 +9576,11 @@ components:
           description: Настройки отображения по устройствам для каждой панели выбранного документа.
           additionalProperties:
             $ref: "#/components/schemas/DashboardResponsive"
+        repeat:
+          type: object
+          description: Идентификаторы переменных повторения по идентификаторам панелей. Для группы переменная указана в самой группе.
+          additionalProperties:
+            $ref: "#/components/schemas/DashboardIdentifier"
         filters:
           type: array
           description: Описание фильтров при запросе макета публикации.

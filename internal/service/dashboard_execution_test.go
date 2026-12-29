@@ -181,14 +181,26 @@ func TestDashboardOptionExpiry(t *testing.T) {
 			},
 		},
 	}
-	got, err := dashboardSelection(t.Context(), time.UTC, doc, nil, raw)
+	got, err := dashboardSelection(
+		t.Context(),
+		time.UTC,
+		doc,
+		DashboardQuery{},
+		raw,
+	)
 	require.NoError(t, err)
 	require.Equal(t, pipeline.DatasetStaleWarning, got.OptionWarnings["city"])
 
 	values := map[string]json.RawMessage{"city": []byte(`"Perm"`)}
 
 	selectPanels := func() (*DashboardResult, error) {
-		return dashboardSelection(t.Context(), time.UTC, doc, values, raw)
+		return dashboardSelection(
+			t.Context(),
+			time.UTC,
+			doc,
+			DashboardQuery{Values: values},
+			raw,
+		)
 	}
 
 	got, err = selectPanels()
@@ -266,7 +278,13 @@ func TestDashboardFilteredVisualization(t *testing.T) {
 	}
 
 	values := map[string]json.RawMessage{"city": []byte(`"Perm"`)}
-	got, err := dashboardSelection(t.Context(), time.UTC, doc, values, raw)
+	got, err := dashboardSelection(
+		t.Context(),
+		time.UTC,
+		doc,
+		DashboardQuery{Values: values},
+		raw,
+	)
 	require.NoError(t, err)
 
 	all := got.Panels["all"]

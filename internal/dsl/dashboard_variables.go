@@ -139,6 +139,10 @@ func (d Dashboard) variableScope(v DashboardVariable) []string {
 	return nil
 }
 
+func (v DashboardVariable) hasChoices() bool {
+	return v.Type == "single" || v.Type == "multi"
+}
+
 func (d Dashboard) variableIssues(shared *graph) []FieldError {
 	_, issues := d.VariableOrder()
 	for i, v := range d.Variables {
@@ -165,8 +169,7 @@ func (d Dashboard) variableIssues(shared *graph) []FieldError {
 			}
 		}
 
-		choice := v.Type == "single" || v.Type == "multi"
-		if choice != (v.Source != nil || v.Options != nil) ||
+		if v.hasChoices() != (v.Source != nil || v.Options != nil) ||
 			v.Source != nil && v.Options != nil {
 			issues = addIssue(
 				issues,
@@ -274,4 +277,30 @@ func (d Dashboard) VariableOrder() ([]int, []FieldError) {
 	}
 
 	return order, issues
+}
+
+func (d Dashboard) checkRepeat(
+	issues []FieldError,
+	path jsontext.Pointer,
+	id string,
+	panels []string,
+) []FieldError {
+	for _, v := range d.Variables {
+		if v.ID != id || !v.hasChoices() {
+			continue
+		}
+
+		for _, target := range d.VariablePanels(v) {
+			if slices.Contains(panels, target) {
+				return issues
+			}
+		}
+	}
+
+	return addIssue(
+		issues,
+		path.AppendToken(repeatKey),
+		"invalid_repeat",
+		"Выберите переменную со списком вариантов, действующую хотя бы на одну панель.",
+	)
 }

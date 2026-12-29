@@ -17,6 +17,8 @@ import { usePageError } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Failure } from '../../../shared/ui/Failure';
 import { Visualization } from '../../../shared/ui/Visualization';
+import { useOptions } from '../api/useOptions';
+import { expand, hasRepeat } from '../model/repeat';
 import { usePanels } from '../api/usePanels';
 import { validFilters, type Values } from '../model/filters';
 import { gridRows, type Device } from '../model/grid';
@@ -135,28 +137,51 @@ function Board({
 }) {
   const { ref, toggle, fullscreen } = useFullscreen<HTMLElement>();
   const [unavailable, setUnavailable] = useState(false);
-  const { name, items, tabs } = result;
+  const { name } = result;
   const { version } = useSessionState();
   const { pathname, key, search } = useLocation();
   const client = useQueryClient();
   const entry = ['dashboard-selection', version, pathname, key, search, result.version];
   const [saved] = useState(() => client.getQueryData<Selection>(entry));
   const [tv, setTv] = useState(saved?.tv ?? false);
-  const [tab, setTab] = useState(tabs.find((t) => t.id === saved?.tab)?.id ?? tabs[0]?.id ?? null);
+  const [tab, setTab] = useState(
+    result.tabs.find((t) => t.id === saved?.tab)?.id ?? result.tabs[0]?.id ?? null,
+  );
   const [groups, setGroups] = useState(() => saved?.groups ?? new Map<string, boolean>());
   const [intervals, setIntervals] = useState(() => saved?.intervals ?? new Map<string, number>());
+  const repeated = hasRepeat(result);
+  const options = useOptions(
+    id,
+    result.version,
+    result.filters ?? [],
+    values,
+    restart,
+    repeated,
+    intervals.get(''),
+  );
+  const list =
+    options.ready && !options.isPlaceholderData && options.data?.version === result.version
+      ? options.data.options
+      : options.error
+        ? {}
+        : undefined;
+  const { items, tabs, instances, layout, responsive, labels, messages } = useMemo(
+    () => expand(result, list, values),
+    [result, list, values],
+  );
   const { panels, observe, refresh } = usePanels(
     id,
     result.version,
     intervals,
     restart,
     values,
+    instances,
     saved?.panels,
   );
   useBeforeSessionCheck(() => client.setQueryData(entry, { tv, tab, groups, intervals, panels }));
   function controls(key = '') {
     if (tv) return null;
-    const suffix = key ? ' ' + key : '';
+    const suffix = key ? ' ' + (instances.get(key)?.label ?? key) : '';
     return (
       <div className={css.controls}>
         <label>
@@ -184,8 +209,11 @@ function Board({
         <button
           aria-label={'Обновить' + suffix}
           title={'Обновить' + suffix}
-          disabled={panels.get(key)?.loading}
-          onClick={() => refresh(key)}
+          disabled={!!panels.get(key)?.loading}
+          onClick={() => {
+            if (!key && repeated) void options.refetch();
+            refresh(key);
+          }}
         >
           <RefreshCw size={15} aria-hidden />
           {!key && 'Обновить'}
@@ -212,10 +240,10 @@ function Board({
         ref={observe}
         data-panel={key}
         key={key}
-        aria-busy={current?.loading}
+        aria-busy={!!current?.loading}
       >
         <div className={css.heading}>
-          <h3>{key}</h3>
+          <h3>{instances.get(key)?.label ?? key}</h3>
           {current?.received && (
             <time
               dateTime={current.received.toISOString()}
@@ -245,8 +273,9 @@ function Board({
     panel,
     groups,
     toggleGroup,
-    layout: result.layout,
-    responsive: result.responsive,
+    layout,
+    responsive,
+    labels,
     device,
   };
   return (
@@ -286,7 +315,14 @@ function Board({
           restart={restart}
         />
       )}
-      {(!!items.length || !tabs.length) && <Grid items={items} {...grid} />}
+      {[...(messages.get('') ?? []), ...(tab ? (messages.get(tab) ?? []) : [])].map(
+        (message, i) => (
+          <p role="status" key={i}>
+            {message}
+          </p>
+        ),
+      )}
+      {(!!items.length || (!tabs.length && !messages.has(''))) && <Grid items={items} {...grid} />}
       {tabs[0] && (
         <Tabs unstyled value={tab} onChange={setTab} keepMounted={false}>
           <Tabs.List className={css.tabs} aria-label="Вкладки дашборда">
@@ -315,7 +351,9 @@ function Grid({
   panel,
   groups,
   toggleGroup,
+  labels,
 }: {
+  labels: Map<string, string>;
   items: DashboardItems;
   layout: ViewDashboardResponse['layout'];
   device: Device;
@@ -335,7 +373,7 @@ function Grid({
         open={groups.get(group.id) ?? !group.collapsed}
         onToggle={(event) => toggleGroup(group.id, event.currentTarget.open)}
       >
-        <summary>{group.id}</summary>
+        <summary>{labels.get(group.id) ?? group.id}</summary>
         {children}
       </details>
     );

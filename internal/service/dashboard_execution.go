@@ -57,6 +57,7 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
+	Repeat         map[string]string                  `json:"repeat,omitempty"`
 	DraftRevision  int64                              `json:"-"`
 	Layout         map[string]dsl.DashboardLayout     `json:"layout,omitempty"`
 	Responsive     map[string]dsl.DashboardResponsive `json:"responsive,omitempty"`
@@ -88,8 +89,15 @@ func (r *DashboardResult) JSON() ([]byte, error) {
 	return jsonv2.Marshal(r, durations)
 }
 
+// DashboardRepeat задаёт один вариант для экземпляра панели или группы.
+type DashboardRepeat struct {
+	ID    string  `json:"id"`
+	Value *string `json:"value"`
+}
+
 // DashboardQuery задаёт фильтры и панели просмотра. Только при пустом списке можно запросить варианты вместо макета.
 type DashboardQuery struct {
+	Repeat      *DashboardRepeat           `json:"repeat,omitempty"`
 	Values      map[string]json.RawMessage `json:"values"`
 	Panels      []string                   `json:"panels"`
 	OptionsOnly bool                       `json:"options_only"`
@@ -214,7 +222,7 @@ func (m *DashboardManager) executeDashboard(
 			ctx,
 			m.datasets.snapshots.Location,
 			doc,
-			query.Values,
+			query,
 			results,
 		)
 	}
@@ -296,10 +304,15 @@ func (m *DashboardManager) executeDashboard(
 }
 
 func (r *DashboardResult) setLayout(panels []dsl.DashboardPanel) {
+	r.Repeat = make(map[string]string)
 	r.Layout = make(map[string]dsl.DashboardLayout)
 	r.Responsive = make(map[string]dsl.DashboardResponsive)
 
 	for _, panel := range panels {
+		if panel.Repeat != "" {
+			r.Repeat[panel.ID] = panel.Repeat
+		}
+
 		if panel.Layout != nil {
 			r.Layout[panel.ID] = *panel.Layout
 		}
@@ -373,7 +386,7 @@ func dashboardSelection(
 	ctx context.Context,
 	loc *time.Location,
 	doc dsl.Dashboard,
-	values map[string]json.RawMessage,
+	query DashboardQuery,
 	results map[string]DashboardPanelResult,
 ) (*DashboardResult, error) {
 	panels := maps.Clone(results)
@@ -394,7 +407,7 @@ func dashboardSelection(
 		}
 	}
 
-	options, err := filterDashboard(doc, values, panels, sources)
+	options, err := filterDashboard(doc, query, panels, sources)
 	if err != nil {
 		return nil, err
 	}
@@ -448,6 +461,10 @@ func prepareDashboardGraphs(
 	query DashboardQuery,
 	results map[string]DashboardPanelResult,
 ) ([]dashboardGraph, error) {
+	if query.Repeat != nil && query.Panels != nil && len(query.Panels) == 0 {
+		return nil, invalidDashboardRepeat()
+	}
+
 	if query.layoutOnly() {
 		return nil, nil
 	}
