@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardResult, DashboardVisualization } from '../api';
 import { distribution, type DistributionView } from './distribution';
+import { GeoPanel, geoTitles } from './GeoPanel';
 import { alerts, format, Indicator } from './Indicator';
 import { TimePanel, timeLabels } from './TimePanel';
 import styles from './Visualization.module.css';
@@ -16,7 +17,21 @@ export function Visualization({ view, data }: Props) {
   if ('intervals' in view)
     return view.intervals.length ? <TimePanel view={view} /> : <p role="status">Нет данных</p>;
   if ('samples' in view) {
-    return view.samples.length ? <Distribution view={view} /> : <p role="status">Нет данных</p>;
+    if (!view.samples.length) return <p role="status">Нет данных</p>;
+    const { kind, columns, samples } = view;
+    if (kind === 'map' || kind === 'geo_points' || kind === 'geo_regions') {
+      return (
+        <>
+          <GeoPanel kind={kind} samples={samples} />
+          <Values
+            columns={kind === 'map' ? ['№', ...columns] : columns}
+            rows={kind === 'map' ? samples.map((row, i) => [i + 1, ...row]) : samples}
+            numeric={kind === 'geo_regions' ? [false, true] : [true, true, true]}
+          />
+        </>
+      );
+    }
+    return <Distribution view={view} />;
   }
   if ('points' in view || 'series' in view) {
     const points = 'points' in view ? view.points : view.series[0]?.points;
@@ -109,6 +124,7 @@ function Values({
 type ChartView = Extract<DashboardVisualization, { points: unknown } | { series: unknown }>;
 
 const titles = {
+  ...geoTitles,
   scatter: 'Точечная диаграмма',
   bubble: 'Пузырьковая диаграмма',
   heatmap: 'Тепловая карта',

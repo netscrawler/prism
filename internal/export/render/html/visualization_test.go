@@ -444,10 +444,14 @@ func TestDistributionErrors(t *testing.T) {
 			{Name: "s", Type: table.String},
 			{Name: "v", Type: table.Number},
 		},
-		Rows: [][]any{{"a", math.MaxFloat64}, {"a", math.MaxFloat64}},
+		Rows: [][]any{{"DE", math.MaxFloat64}, {"DE", math.MaxFloat64}},
 	}
 	for _, opts := range []VisualizationOptions{
 		{Kind: "scatter", X: "s", Y: "v"},
+		{Kind: "map", X: "v", Y: "s", Value: "s"},
+		{Kind: "geo_points", X: "v", Y: "v", Value: "s"},
+		{Kind: "geo_regions", X: "s", Value: "v"},
+		{Kind: "geo_regions", X: "v", Value: "v"},
 		{Kind: "bubble", X: "v", Y: "v", Size: "missing"},
 		{Kind: "histogram", Y: "v", Bins: 0},
 		{Kind: "heatmap", X: "s", Y: "s", Value: "v"},
@@ -726,4 +730,104 @@ func TestConditionalTableVisualization(t *testing.T) {
 	require.Len(t, view.Statuses, 1000)
 	require.Equal(t, "critical", view.Statuses[999])
 	require.NotEmpty(t, view.LimitNote)
+}
+
+func TestGeoVisualization(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "lon", Type: table.Number},
+			{Name: "lat", Type: table.Integer},
+			{Name: "place", Type: table.String},
+			{Name: "count", Type: table.Integer},
+		},
+		Rows: [][]any{
+			{0.0, 0, "A", 0},
+			{nil, 45, "B", 1},
+			{181.0, 50, "C", 2},
+			{0.0, 0, "D", 10},
+			{12.0, nil, "E", 3},
+			{37.0, 55, "F", 4},
+			{-180.0, -90, "G", 5},
+			{180.0, 90, "H", 6},
+			{-180.1, 0, "I", 7},
+			{1.0, 91, "J", 8},
+			{1.0, -91, "K", 9},
+			{2.0, 2, nil, nil},
+		},
+	}
+
+	for _, tc := range []struct{ kind, value, want string }{
+		{"map", "place", `[[0,0,"A"],[0,0,"D"],[37,55,"F"],[-180,-90,"G"],[180,90,"H"]]`},
+		{"geo_points", "count", `[[0,0,0],[0,0,10],[37,55,4],[-180,-90,5],[180,90,6]]`},
+	} {
+		opts := VisualizationOptions{
+			Kind:  tc.kind,
+			X:     "lon",
+			Y:     "lat",
+			Value: tc.value,
+		}
+		view, err := RenderVisualization(t.Context(), data, opts, nil)
+		require.NoError(t, err)
+		require.Equal(t, []string{"lon", "lat", tc.value}, view.Columns)
+
+		raw, err := json.Marshal(view.Samples)
+		require.NoError(t, err)
+		require.JSONEq(t, tc.want, string(raw))
+
+		invalid := data
+
+		invalid.Rows = data.Rows[8:]
+		view, err = RenderVisualization(t.Context(), invalid, opts, nil)
+		require.NoError(t, err)
+		require.Equal(t, [][]any{}, view.Samples)
+	}
+}
+
+func TestGeoRegions(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "code", Type: table.String},
+			{Name: "n", Type: table.Integer},
+		},
+		Rows: [][]any{
+			{" de ", 3},
+			{"DE", -3},
+			{"FR", 5},
+			{"ZZ", 100},
+			{"SOL", 1},
+			{nil, 2},
+			{"US", nil},
+			{"ru", int64(9007199254740992)},
+			{"RU", 1},
+		},
+	}
+	opts := VisualizationOptions{Kind: "geo_regions", X: "code", Value: "n"}
+	view, err := RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"code", "n"}, view.Columns)
+
+	raw, err := json.Marshal(view.Samples)
+	require.NoError(t, err)
+	require.JSONEq(
+		t,
+		`[["DE",0],["FR",5],["RU","9007199254740993"]]`,
+		string(raw),
+	)
+
+	data.Rows = data.Rows[3:7]
+	view, err = RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{}, view.Samples)
+
+	data.Rows = make([][]any, 5001)
+	_, err = RenderVisualization(t.Context(), data, opts, nil)
+
+	var failure document.BlockError
+
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, document.ChartTooLarge, failure.Code)
 }

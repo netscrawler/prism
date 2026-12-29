@@ -90,7 +90,7 @@ func RenderVisualization(
 		}, nil
 
 	case "scatter", "bubble", "heatmap", "histogram", "boxplot",
-		"treemap", "sankey", "waterfall":
+		"treemap", "sankey", "waterfall", "map", "geo_points", "geo_regions":
 		columns, samples, err := document.ResolveDistribution(
 			ctx,
 			data,

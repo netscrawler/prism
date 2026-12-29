@@ -673,3 +673,41 @@ test('Автор меняет временные панели с клавиат�
   await kind.selectOption('gantt');
   await expect.poll(settings).toEqual({ kind: 'gantt', ...bindings });
 });
+
+test('Автор меняет географические панели с клавиатуры', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'geo_regions',
+    columns: ['country', 'total'],
+    samples: [
+      ['BR', 0],
+      ['AU', 45],
+      ['CA', 90],
+    ],
+  });
+  const settings = () => definition().panels[0]!.visualization;
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('map');
+  await kind.focus();
+  for (const [label, field] of [
+    ['Долгота', 'lon'],
+    ['Широта', 'lat'],
+    ['Подпись места', 'city'],
+  ] as const) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel(label, { exact: true })).toBeFocused();
+    await page.keyboard.type(field);
+  }
+  const axes = { x: 'lon', y: 'lat' };
+  await expect.poll(settings).toEqual({ kind: 'map', ...axes, value: 'city' });
+  await kind.press('ArrowDown');
+  await page.getByLabel('Значение точки').fill('total');
+  await expect.poll(settings).toEqual({ kind: 'geo_points', ...axes, value: 'total' });
+  await kind.press('ArrowDown');
+  await expect(page.getByLabel('Широта')).toHaveCount(0);
+  await page.getByLabel('Код страны (ISO alpha-2)').fill('country');
+  await expect.poll(settings).toEqual({ kind: 'geo_regions', x: 'country', value: 'total' });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).press('Enter');
+  await expect(page.getByRole('img', { name: /Регионы/ }).first()).toBeVisible();
+  await editorScreenshots(page, '04022');
+});

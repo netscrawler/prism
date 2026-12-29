@@ -368,3 +368,77 @@ it('различает границы повторного часа при пе�
   );
   expect(html).toMatch(/02:45 GMT\+2.*02:15 GMT\+1.*30 мин/);
 });
+
+it('связывает номер метки на карте с подписью и координатами', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'map',
+        columns: ['lon', 'lat', 'place'],
+        samples: [
+          [37, 55, '<Москва>'],
+          [-180, -90, 'Край'],
+        ],
+      }}
+    />,
+  );
+  expect(html).toContain('cx="217" cy="35"');
+  expect(html).toContain('cx="0" cy="180"');
+  expect(html).toContain('&lt;Москва&gt;');
+  expect(html).toContain('>Край</td>');
+  expect(html).toContain('Natural Earth');
+});
+
+it('различает значения совпадающих точек и сохраняет точные подписи шкалы', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'geo_points',
+        columns: ['lon', 'lat', 'orders'],
+        samples: [
+          [0, 0, '9007199254740992'],
+          [0, 0, '9007199254740993'],
+        ],
+      }}
+    />,
+  );
+  expect(html.match(/cx="180" cy="90"/g)).toHaveLength(2);
+  expect(html).toContain('>9007199254740992</td>');
+  expect(html).toContain('>9007199254740993</td>');
+  expect(html).toContain('var(--sky) 100%');
+  expect(html).toContain('var(--sky) 0%');
+});
+
+it('отличает регион с нулевой суммой от фона при постоянном значении', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{ kind: 'geo_regions', columns: ['country', 'total'], samples: [['DE', 0]] }}
+    />,
+  );
+  expect(html).toMatch(/data-code="DE" fill="color-mix\(in srgb, var\(--sky\) 50%/);
+  expect(html).toContain('data-code="FR" fill="var(--bg3)"');
+  expect(html).not.toContain('NaN');
+  expect(
+    renderToStaticMarkup(
+      <Visualization view={{ kind: 'geo_regions', columns: [], samples: [] }} />,
+    ),
+  ).toContain('Нет данных');
+});
+
+it('различает близкие десятичные суммы регионов и показывает точные границы', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'geo_regions',
+        columns: ['country', 'total'],
+        samples: [
+          ['DE', 1],
+          ['FR', '1.0000000000000001'],
+        ],
+      }}
+    />,
+  );
+  expect(html).toMatch(/data-code="DE" fill="color-mix\(in srgb, var\(--sky\) 100%/);
+  expect(html).toMatch(/data-code="FR" fill="color-mix\(in srgb, var\(--sky\) 0%/);
+  expect(html).toContain('1,0000000000000001');
+});

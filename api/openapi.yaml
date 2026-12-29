@@ -9786,9 +9786,16 @@ components:
                         additionalProperties: false
                         required: [kind, x, y, value]
                         properties:
-                          kind: {type: string, enum: [heatmap, treemap, sankey, pivot, timeline, gantt, calendar]}
+                          kind: {type: string, enum: [heatmap, treemap, sankey, pivot, timeline, gantt, calendar, map, geo_points]}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
+                          value: {type: string, minLength: 1}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, x, value]
+                        properties:
+                          kind: {type: string, const: geo_regions}
+                          x: {type: string, minLength: 1, description: Колонка двухбуквенных кодов стран и территорий}
                           value: {type: string, minLength: 1}
                       - type: object
                         additionalProperties: false
@@ -9969,12 +9976,12 @@ components:
           additionalProperties: false
           required: [kind, columns, samples]
           properties:
-            kind: {type: string, enum: [scatter, bubble, heatmap, histogram, boxplot, treemap, sankey, waterfall]}
+            kind: {type: string, enum: [scatter, bubble, heatmap, histogram, boxplot, treemap, sankey, waterfall, map, geo_points, geo_regions]}
             columns:
               type: array
               items: {type: string}
             samples:
-              description: 'По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки, элементы дерева и потоки [x, y, сумма], каскад [этап, изменение, накопленная сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max].'
+              description: 'По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки, элементы дерева и потоки [x, y, сумма], каскад [этап, изменение, накопленная сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max], карта [долгота, широта, подпись], географические точки [долгота, широта, показатель], регионы [код, сумма].'
               type: array
               items:
                 type: array

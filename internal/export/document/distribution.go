@@ -41,6 +41,9 @@ func ResolveDistribution(
 	columns := []string{opts.X, opts.Y}
 
 	switch opts.Kind {
+	case "map", "geo_points", "geo_regions":
+		return input.geography(ctx, opts)
+
 	case "bubble":
 		extra = measureField(opts.Size, "/size")
 		columns = append(columns, opts.Size)

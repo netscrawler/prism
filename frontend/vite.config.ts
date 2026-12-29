@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   server: {
-    fs: { allow: ['.', '../assets/js/echarts.min.js'] },
+    fs: { allow: ['.', '../assets/js/echarts.min.js', '../assets/world.json'] },
     proxy: {
       '/api': process.env.PRISM_DEV_URL ?? 'http://127.0.0.1:8080',
     },

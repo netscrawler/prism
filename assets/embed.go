@@ -27,3 +27,8 @@ var Paginate string
 //
 //go:embed js/pdf-links.js
 var PDFLinks string
+
+// World содержит контуры территорий по кодам Natural Earth.
+//
+//go:embed world.json
+var World string

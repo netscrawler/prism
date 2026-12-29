@@ -12,6 +12,9 @@ export const visualizationNames: Record<Kind, string> = {
   gantt: 'Диаграмма Ганта',
   calendar: 'Календарь',
   state_history: 'История состояний',
+  map: 'Карта',
+  geo_points: 'Точки',
+  geo_regions: 'Регионы',
   line: 'Линия',
   bar: 'Столбцы',
   area: 'Области',
@@ -33,13 +36,16 @@ export const visualizationNames: Record<Kind, string> = {
   sparkline: 'Sparkline',
 };
 
-const columnLabels: Partial<Record<Kind, [string, string, string?]>> = {
+const columnLabels: Partial<Record<Kind, [string, string?, string?]>> = {
   pivot: ['Строки', 'Столбцы', 'Значение ячейки'],
   heatmap: ['Ось X', 'Ось Y', 'Значение ячейки'],
   timeline: ['Начало', 'Окончание', 'Событие'],
   gantt: ['Начало', 'Окончание', 'Задача'],
   calendar: ['Начало', 'Окончание', 'Событие'],
   state_history: ['Начало', 'Окончание', 'Объект'],
+  map: ['Долгота', 'Широта', 'Подпись места'],
+  geo_points: ['Долгота', 'Широта', 'Значение точки'],
+  geo_regions: ['Код страны (ISO alpha-2)', undefined, 'Значение для суммы'],
   pie: ['Подпись сектора', 'Значение сектора'],
   doughnut: ['Подпись сектора', 'Значение сектора'],
   boxplot: ['Колонка группировки', 'Ось Y'],
@@ -73,7 +79,10 @@ export function Settings({
     if (kind === 'bubble') return set({ kind, x, y, size: '' });
     const value = view && 'value' in view ? view.value : '';
     if (kind === 'state_history') return set({ kind, x, y, value, state: '' });
+    if (kind === 'geo_regions') return set({ kind, x, value });
     if (
+      kind === 'map' ||
+      kind === 'geo_points' ||
       kind === 'timeline' ||
       kind === 'gantt' ||
       kind === 'calendar' ||

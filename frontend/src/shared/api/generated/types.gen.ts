@@ -532,9 +532,16 @@ export type LibraryPanelContent = {
         y: string;
         bins: number;
     } | {
-        kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar';
+        kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points';
         x: string;
         y: string;
+        value: string;
+    } | {
+        kind: 'geo_regions';
+        /**
+         * Колонка двухбуквенных кодов стран и территорий
+         */
+        x: string;
         value: string;
     } | {
         kind: 'state_history';
@@ -641,9 +648,16 @@ export type DashboardDraft = {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points';
                 x: string;
                 y: string;
+                value: string;
+            } | {
+                kind: 'geo_regions';
+                /**
+                 * Колонка двухбуквенных кодов стран и территорий
+                 */
+                x: string;
                 value: string;
             } | {
                 kind: 'state_history';
@@ -755,9 +769,16 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar' | 'map' | 'geo_points';
                 x: string;
                 y: string;
+                value: string;
+            } | {
+                kind: 'geo_regions';
+                /**
+                 * Колонка двухбуквенных кодов стран и территорий
+                 */
+                x: string;
                 value: string;
             } | {
                 kind: 'state_history';
@@ -836,10 +857,10 @@ export type DashboardChartPoints = Array<{
  * В value, delta и элементах values показателей целые вне диапазона ±9007199254740991 передаются десятичными строками.
  */
 export type DashboardVisualization = {
-    kind: 'scatter' | 'bubble' | 'heatmap' | 'histogram' | 'boxplot' | 'treemap' | 'sankey' | 'waterfall';
+    kind: 'scatter' | 'bubble' | 'heatmap' | 'histogram' | 'boxplot' | 'treemap' | 'sankey' | 'waterfall' | 'map' | 'geo_points' | 'geo_regions';
     columns: Array<string>;
     /**
-     * По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки, элементы дерева и потоки [x, y, сумма], каскад [этап, изменение, накопленная сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max].
+     * По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки, элементы дерева и потоки [x, y, сумма], каскад [этап, изменение, накопленная сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max], карта [долгота, широта, подпись], географические точки [долгота, широта, показатель], регионы [код, сумма].
      */
     samples: Array<Array<number | string>>;
 } | {

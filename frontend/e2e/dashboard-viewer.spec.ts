@@ -686,3 +686,67 @@ test('Пересечения временных панелей видны в о�
   await calendar.press('ArrowRight');
   await expect.poll(() => calendar.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 });
+
+test('Карта, точки и регионы читаются без наведения в обеих темах', async ({ page }) => {
+  const coordinates = ['Долгота', 'Широта'];
+  await showViews(page, {
+    sites: {
+      kind: 'map',
+      columns: [...coordinates, 'Офис'],
+      samples: [
+        [37.62, 55.75, 'Москва'],
+        [-58.38, -34.6, 'Буэнос-Айрес'],
+      ],
+    },
+    points: {
+      kind: 'geo_points',
+      columns: [...coordinates, 'Заявки'],
+      samples: [
+        [37, 55, 0],
+        [37, 55, 10],
+        [-118, 34, 4],
+      ],
+    },
+    regions: {
+      kind: 'geo_regions',
+      columns: ['Страна', 'Продажи'],
+      samples: [
+        ['DE', 0],
+        ['FR', 5],
+        ['BR', 60],
+      ],
+    },
+    empty: { kind: 'geo_points', columns: [], samples: [] },
+  });
+  const sites = page.locator('[data-panel="sites"]');
+  await expect(sites.getByRole('row').last().locator('td')).toHaveText([
+    '2',
+    '-58.38',
+    '-34.6',
+    'Буэнос-Айрес',
+  ]);
+  await expect(page.locator('[data-panel="points"] tbody td:last-child')).toHaveText([
+    '0',
+    '10',
+    '4',
+  ]);
+  const regions = page.locator('[data-panel="regions"]');
+  await expect(regions.getByRole('img', { name: 'Регионы' })).toBeVisible();
+  await expect(regions.locator('tbody td:last-child')).toHaveText(['0', '5', '60']);
+  await expect(page.locator('[data-panel="empty"]')).toContainText('Нет данных');
+  await checkThemes(page, sites.getByRole('img'), '04022');
+});
+
+test('Длинная таблица точек прокручивается внутри панели с клавиатуры', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await showViews(page, {
+    points: {
+      kind: 'geo_points',
+      columns: ['Долгота', 'Широта', 'Заявки'],
+      samples: Array.from({ length: 100 }, (_, i) => [i, 0, i]),
+    },
+  });
+  const scroll = page.locator('[data-panel="points"] [tabindex="0"]:has(> table)');
+  await scroll.press('End');
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});

@@ -247,3 +247,29 @@
     padding-block: 4px;
   }
 }
+.world {
+  display: block;
+  width: 100%;
+  max-height: var(--plot-height, 234px);
+}
+.world text {
+  fill: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--bg1);
+  stroke-width: 2px;
+}
+.legend .ramp {
+  height: 8px;
+  width: 80px;
+  background: linear-gradient(to right, var(--sky), var(--orange));
+}
+.world ~ .scroll {
+  max-height: 216px;
+  overflow: auto;
+}
+.world ~ .scroll thead {
+  position: sticky;
+  top: 0;
+}

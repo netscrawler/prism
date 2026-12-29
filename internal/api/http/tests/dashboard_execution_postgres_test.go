@@ -39,6 +39,17 @@ func (s *dashboardSources) FetchSource(
 		return nil, errors.New("SECRET: Jira unavailable")
 	}
 
+	if strings.Contains(req.Query, "as country") {
+		return &table.Table{
+			Columns: []table.Column{
+				{Name: "lon", Type: table.Integer},
+				{Name: "lat", Type: table.Integer},
+				{Name: "country", Type: table.String},
+			},
+			Rows: [][]any{{int64(37), int64(55), "ru"}},
+		}, nil
+	}
+
 	if strings.Contains(req.Query, "as started") {
 		return &table.Table{
 			Columns: []table.Column{
@@ -886,14 +897,11 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	publish()
 	check(viewer, "/view", `"version":7,`, formatted)
 
-	body = strings.Replace(
-		body,
-		"1 as id, 2 as dest",
-		"now() as started, now() as finished, 'API' as task, 'Проверка' as status",
-		1,
-	)
+	const times = "now() as started, now() as finished, 'API' as task, 'Проверка' as status"
 
-	checkTime := func(token, suffix, kind, extra string) {
+	body = strings.Replace(body, "1 as id, 2 as dest", times, 1)
+
+	checkView := func(token, suffix, expected string) {
 		t.Helper()
 
 		rec := f.call(t, token, http.MethodPost, url+suffix, "{}", "", 200)
@@ -908,8 +916,17 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
 		require.JSONEq(
 			t,
-			`{"kind":"`+kind+`","time_zone":"UTC","intervals":[{"label":"API","start":0,"end":3600000`+extra+`}]}`,
+			expected,
 			string(result.Panels["sales"].Visualization),
+		)
+	}
+	checkTime := func(token, suffix, kind, extra string) {
+		t.Helper()
+
+		checkView(
+			token,
+			suffix,
+			`{"kind":"`+kind+`","time_zone":"UTC","intervals":[{"label":"API","start":0,"end":3600000`+extra+`}]}`,
 		)
 	}
 
@@ -932,4 +949,29 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	check(viewer, "/view", `"version":7,`, formatted)
 	publish()
 	checkTime(viewer, "/view", "state_history", `,"state":"Проверка"`)
+
+	body = strings.Replace(body, times,
+		"37 as lon, 55 as lat, 'ru' as country", 1)
+
+	save(`"kind":"map","x":"lon","y":"lat","value":"country"`)
+	checkView(
+		owner,
+		"/preview",
+		`{"kind":"map","columns":["lon","lat","country"],"samples":[[37,55,"ru"]]}`,
+	)
+	save(`"kind":"geo_points","x":"lon","y":"lat","value":"lat"`)
+	checkView(
+		owner,
+		"/preview",
+		`{"kind":"geo_points","columns":["lon","lat","lat"],"samples":[[37,55,55]]}`,
+	)
+
+	const regions = `{"kind":"geo_regions","columns":["country","lon"],"samples":[["RU",37]]}`
+
+	save(`"kind":"geo_regions","x":"country","value":"lon"`)
+	checkView(owner, "/preview", regions)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	checkTime(viewer, "/view", "state_history", `,"state":"Проверка"`)
+	publish()
+	checkView(viewer, "/view", regions)
 }
