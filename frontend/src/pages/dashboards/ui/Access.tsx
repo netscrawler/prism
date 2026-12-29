@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import {
   getDashboardAccess,
+  getLibraryAccess,
   readError,
   type DashboardAccessWrite,
   type DashboardLevel,
@@ -20,20 +21,29 @@ type Props = {
   reload: () => void;
   save: (access: DashboardAccessWrite) => void;
   conflict: boolean;
+  library?: boolean;
 };
 
-export function Access({ id, etag, reload, save, conflict }: Props) {
+export function Access({ id, etag, reload, save, conflict, library }: Props) {
   const { version } = useSessionState();
-  const query = useSourceQuery(['dashboard-access', version, id, etag], true, async (signal) => {
-    const result = await getDashboardAccess({ path: { id }, signal });
+  const resource = library ? 'library-access' : 'dashboard-access';
+  const query = useSourceQuery([resource, version, id, etag], true, async (signal) => {
+    const request = library ? getLibraryAccess : getDashboardAccess;
+    const result = await request({ path: { id }, signal });
     if (!result.data) throw readError(result);
     if (result.response?.headers.get('ETag') !== etag)
-      throw new Error('Ревизия прав отличается от черновика. Перечитайте дашборд.');
+      throw new Error(
+        library
+          ? 'Права изменились. Откройте панель заново.'
+          : 'Ревизия прав отличается от черновика. Перечитайте дашборд.',
+      );
     return { ...result.data, owner_id: result.data.owner_id ?? '' };
   });
   if (query.error) return <Failure error={query.error} retry={reload} onUnavailable={reload} />;
   if (!query.data) return <p role="status">Загружаем права…</p>;
-  return <Form id={id} etag={etag} base={query.data} save={save} conflict={conflict} />;
+  return (
+    <Form library={library} id={id} etag={etag} base={query.data} save={save} conflict={conflict} />
+  );
 }
 
 const options = Object.entries(levels).map(([level, label]) => (
@@ -44,6 +54,7 @@ const options = Object.entries(levels).map(([level, label]) => (
 const uuid = '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 
 function Form({
+  library,
   id,
   etag,
   base,
@@ -52,20 +63,21 @@ function Form({
 }: Omit<Props, 'reload'> & { base: DashboardAccessWrite }) {
   const { version } = useSessionState();
   const client = useQueryClient();
-  const entry = ['dashboard-access-input', version, id, etag];
+  const cache = library ? 'library-access-input' : 'dashboard-access-input';
+  const entry = [cache, version, id, etag];
   const [rights, setRights] = useState(
     () => client.getQueryData<DashboardAccessWrite>(entry) ?? base,
   );
   useLayoutEffect(() => {
-    client.removeQueries({ queryKey: ['dashboard-access-input', version, id] });
-  }, [client, version, id]);
+    client.removeQueries({ queryKey: [cache, version, id] });
+  }, [client, version, id, cache]);
   const [confirm, setConfirm] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const dirty = JSON.stringify(base) !== JSON.stringify(rights);
   useBeforeSessionCheck(() => {
     if (dirty) client.setQueryData(entry, rights);
   });
-  useUnsavedForm(form, 'прав дашборда', () => dirty);
+  useUnsavedForm(form, library ? 'прав панели' : 'прав дашборда', () => dirty);
   return (
     <form
       ref={form}
@@ -166,7 +178,7 @@ function Form({
       )}
       {confirm && (
         <Confirm
-          title="Сменить владельца дашборда?"
+          title={library ? 'Сменить владельца панели?' : 'Сменить владельца дашборда?'}
           action="Сменить владельца"
           onCancel={() => setConfirm(false)}
           onConfirm={() => {
@@ -174,8 +186,8 @@ function Form({
             save(rights);
           }}
         >
-          Новый владелец получит полное управление. Вы можете потерять доступ к дашборду.
-          <p>{rights.owner_id}</p>
+          Новый владелец получит полное управление. Вы можете потерять доступ к{' '}
+          {library ? 'панели' : 'дашборду'}.<p>{rights.owner_id}</p>
         </Confirm>
       )}
     </form>

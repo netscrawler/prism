@@ -75,7 +75,7 @@ func (h *DashboardsHandler) History(w http.ResponseWriter, r *http.Request) {
 	)
 
 	switch path.Base(r.Pattern) {
-	case "versions":
+	case dashboardVersionsPath:
 		page, failure := datasetPage(r)
 		if failure != nil {
 			failure.WriteCtx(w, r)

@@ -44,3 +44,11 @@ test('Пустой список, лимит и стабильные ключи �
   expect(view.messages.get('')?.[0]).toContain('10 из 11');
   expect(show(['1', 'новый']).items[0]).toEqual(view.items[1]);
 });
+
+test('Заголовок библиотеки сохраняет значение повтора и ID запроса', () => {
+  const view = expand({ ...board, titles: { orders: 'Продажи' } }, { city: ['Б'] }, {});
+  expect(view.instances.get(view.items[0]!.panel!)).toMatchObject({
+    id: 'orders',
+    label: 'Продажи · Б',
+  });
+});

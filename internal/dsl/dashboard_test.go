@@ -182,3 +182,37 @@ func TestDashboardVisualization(t *testing.T) {
 		require.Contains(t, fieldKeys(res.Fields), "/panels/0"+tc.path)
 	}
 }
+
+func TestLibraryPanel(t *testing.T) {
+	t.Parallel()
+
+	const template = `{"title":"Заказы","visualization":{"kind":"table"}}`
+
+	panel, result := dsl.ValidateLibraryPanel([]byte(template))
+	require.True(t, result.Valid, result.Fields)
+	require.Equal(t, "Заказы", panel.Title)
+
+	for _, raw := range []string{
+		`{"id":"local"}`, `{"layout":{}}`, `{"repeat":"city"}`, `{"title":null}`,
+		`{"source":{"scope":"shared","node":"a","table":"a"}}`,
+		`{"source":{"scope":"local","node":"a","table":"a"}}`,
+		`{"visualization":{"kind":"line"}}`, `{"library":{}}`,
+	} {
+		_, result = dsl.ValidateLibraryPanel([]byte(raw))
+		require.False(t, result.Valid, raw)
+	}
+
+	const document = `{"schema_version":2,"panels":[{"id":"a","title":"Заказы","library":{"id":"a1234567-0000-4000-8000-000000000001","version":1}}],"items":[{"panel":"a"}]}`
+
+	doc, result := dsl.ValidateDashboard(
+		[]byte(document),
+		dsl.ValidationContext{},
+	)
+	require.True(t, result.Valid, result.Fields)
+	require.Equal(t, int64(1), doc.Panels[0].Library.Version)
+
+	for _, bad := range []string{strings.Replace(document, "a1234567", "a", 1), strings.Replace(document, `"version":1`, `"version":0`, 1)} {
+		_, result = dsl.ValidateDashboard([]byte(bad), dsl.ValidationContext{})
+		require.False(t, result.Valid)
+	}
+}

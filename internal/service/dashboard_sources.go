@@ -22,6 +22,8 @@ import (
 )
 
 const (
+	invalidSourceCode     = "invalid_source"
+	sharedScope           = "shared"
 	dashboardSourceAction = "dashboard.source"
 	connectionSource      = "connection"
 )
@@ -41,8 +43,7 @@ func replaceDashboardSources(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
-	doc dsl.Dashboard,
-	keepPublished bool,
+	graphs, retained [][]dsl.Node,
 ) error {
 	ctx = connection.WithScope(ctx, connection.Scope{})
 
@@ -54,7 +55,7 @@ func replaceDashboardSources(
 
 	var sources []dataset.Source
 
-	for _, nodes := range dashboardGraphs(doc) {
+	for _, nodes := range graphs {
 		refs, result, err := store.ValidateReportReferences(
 			ctx,
 			q,
@@ -69,7 +70,7 @@ func replaceDashboardSources(
 		if errors.Is(err, connection.ErrNotFound) || !result.Valid {
 			return &auth.ValidationError{
 				Field:   catalogDefinitionField,
-				Code:    "invalid_source",
+				Code:    invalidSourceCode,
 				Message: "Проверьте источники дашборда и разрешения на их использование.",
 			}
 		}
@@ -85,37 +86,30 @@ func replaceDashboardSources(
 		sources = append(sources, refs.Datasets...)
 	}
 
-	if keepPublished {
-		published, err := publishedDashboardGraphs(ctx, q, id)
+	// Право автора на источники проверяем только для новой редакции.
+	for _, nodes := range retained {
+		refs, err := dataset.Sources(dsl.Dataset{Nodes: nodes})
 		if err != nil {
 			return err
 		}
 
-		// Право автора на источники проверяем только для новой редакции.
-		for _, nodes := range published {
-			refs, err := dataset.Sources(dsl.Dataset{Nodes: nodes})
+		sources = append(sources, refs...)
+
+		for i := range nodes {
+			ids, err := store.DatasetConnectionIDs(ctx, q, nodes[i:i+1])
+			if errors.Is(err, connection.ErrNotFound) {
+				continue
+			}
+
 			if err != nil {
 				return err
 			}
 
-			sources = append(sources, refs...)
-
-			for i := range nodes {
-				ids, err := store.DatasetConnectionIDs(ctx, q, nodes[i:i+1])
-				if errors.Is(err, connection.ErrNotFound) {
-					continue
-				}
-
-				if err != nil {
-					return err
-				}
-
-				for _, source := range ids {
-					keep.Connections = append(
-						keep.Connections,
-						accessUUID(source),
-					)
-				}
+			for _, source := range ids {
+				keep.Connections = append(
+					keep.Connections,
+					accessUUID(source),
+				)
 			}
 		}
 	}

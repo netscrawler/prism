@@ -38,6 +38,27 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/integrations/{channel}":        {auth.RoleAdmin: true},
 	"PUT /api/v1/integrations/{channel}":        {auth.RoleAdmin: true},
 	"POST /api/v1/integrations/{channel}/check": {auth.RoleAdmin: true},
+	"GET /api/v1/library-panels": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"POST /api/v1/library-panels": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"GET /api/v1/library-panels/{id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"PUT /api/v1/library-panels/{id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"GET /api/v1/library-panels/{id}/versions": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"GET /api/v1/library-panels/{id}/access": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"PUT /api/v1/library-panels/{id}/access": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"GET /api/v1/dashboards": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},

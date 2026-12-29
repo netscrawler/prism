@@ -4,6 +4,10 @@ import type { Values } from './filters';
 const limit = 10;
 export type Instance = { id: string; label: string; repeat: { id: string; value: string } };
 
+export function panelTitle(board: DashboardResult, id: string) {
+  return board.titles && Object.hasOwn(board.titles, id) ? board.titles[id] || id : id;
+}
+
 export function hasRepeat(board: DashboardResult) {
   const repeats = (item: DashboardItems[number]) => item.group?.repeat;
   return (
@@ -44,7 +48,7 @@ export function expand(
       const label = (name: string) => name + ' · ' + (value || '(пусто)');
       function panel(name: string) {
         const k = key(name);
-        instances.set(k, { id: name, label: label(name), repeat });
+        instances.set(k, { id: name, label: label(panelTitle(board, name)), repeat });
         if (Object.hasOwn(layout, name)) layout[k] = layout[name]!;
         if (Object.hasOwn(responsive, name)) responsive[k] = responsive[name]!;
         return k;

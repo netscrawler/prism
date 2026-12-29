@@ -480,6 +480,29 @@ type LdapTombstone struct {
 	DeletedBy  pgtype.UUID
 }
 
+type LibraryPanel struct {
+	ID       pgtype.UUID
+	OwnerID  pgtype.UUID
+	Revision int64
+	Version  int64
+}
+
+type LibraryPanelGrant struct {
+	PanelID   pgtype.UUID
+	AccountID pgtype.UUID
+	GroupID   pgtype.UUID
+	Level     DashboardLevel
+}
+
+type LibraryPanelVersion struct {
+	PanelID   pgtype.UUID
+	Version   int64
+	Name      string
+	Panel     []byte
+	CreatedBy pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
 type LiveResult struct {
 	ID           pgtype.UUID
 	LiveKey      []byte

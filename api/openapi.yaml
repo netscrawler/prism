@@ -3981,6 +3981,295 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/library-panels:
+    get:
+      operationId: listLibraryPanels
+      summary: Список панелей библиотеки
+      description: >-
+        Для editor и admin. Учитывает права до подсчёта total и пагинации.
+        Порядок по имени и ID. Нужен уровень не ниже view.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница каталога без графов и назначений
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/LibraryPanelSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      operationId: createLibraryPanel
+      summary: Сохранить панель в библиотеке
+      description: Для editor и admin. Автор становится владельцем, начальная ревизия равна 1. Недоступные источники дают 422.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LibraryPanelWrite"
+      responses:
+        "201":
+          description: Личная панель создана
+          headers:
+            Location:
+              description: Постоянный адрес карточки
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/library-panels/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getLibraryPanel
+      summary: Прочитать панель библиотеки
+      description: Для editor и admin начиная с view.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Прочитать панель библиотеки
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LibraryPanel"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: saveLibraryPanel
+      summary: Выпустить версию панели и обновить связанные экземпляры
+      description: >-
+        Для editor и admin с edit панели. Требуются edit затронутых черновиков и publish затронутых публикаций.
+        Новые публикации строятся из текущих без правок черновика. Изменения атомарны.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LibraryPanelWrite"
+      responses:
+        "204":
+          description: Выпустить версию панели и обновить связанные экземпляры
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/library-panels/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getLibraryAccess
+      summary: Прочитать права на панель
+      description: Для editor с уровнем manage и admin. ETag соответствует ревизии панели.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Владелец и назначения доступа
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: saveLibraryAccess
+      summary: Назначить доступ к панели
+      description: >-
+        Для editor с уровнем manage и admin. Полностью заменяет владельца и назначения,
+        повышает ревизию панели без выпуска новой версии. Владелец должен быть активным editor или admin.
+        Повтор адресата, неизвестный адресат или уровень дают 422.
+        Устаревший If-Match даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/library-panels/{id}/versions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listLibraryVersions
+      summary: История версий панели
+      description: Для editor и admin начиная с view. Версии с графом от новых к старым.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: История версий панели
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/LibraryVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/dashboards:
     get:
       operationId: listDashboards
@@ -4055,6 +4344,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
@@ -9371,6 +9664,62 @@ components:
       type: array
       description: Узлы общего или локального графа по схеме компонентов DSL v2.
       items: {type: object}
+    LibraryPanelContent:
+      type: object
+      additionalProperties: false
+      description: Оформление и собственные данные. Общую таблицу выбирают в дашборде.
+      properties:
+        title: {type: string}
+        visualization:
+          $ref: "#/components/schemas/DashboardDraft/properties/definition/properties/panels/items/properties/visualization"
+        nodes:
+          $ref: "#/components/schemas/DashboardNodes"
+        source:
+          type: object
+          additionalProperties: false
+          required: [scope, node, table]
+          properties:
+            scope: {type: string, const: local}
+            node:
+              $ref: "#/components/schemas/DashboardIdentifier"
+            table: {type: string, minLength: 1}
+    LibraryPanelWrite:
+      type: object
+      additionalProperties: false
+      required: [name, panel]
+      properties:
+        name: {type: string, minLength: 1}
+        panel:
+          $ref: "#/components/schemas/LibraryPanelContent"
+    LibraryPanelSummary:
+      type: object
+      required: [id, name, level, version, revision]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        level:
+          $ref: "#/components/schemas/DashboardLevel"
+        version: {type: integer, format: int64, minimum: 1}
+        revision: {type: integer, format: int64, minimum: 1}
+    LibraryPanel:
+      allOf:
+        - $ref: "#/components/schemas/LibraryPanelSummary"
+        - type: object
+          required: [panel]
+          properties:
+            panel:
+              $ref: "#/components/schemas/LibraryPanelContent"
+    LibraryVersion:
+      type: object
+      additionalProperties: false
+      required: [version, name, created_at, created_by, panel]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string, format: uuid}
+        panel:
+          $ref: "#/components/schemas/LibraryPanelContent"
     DashboardDraft:
       type: object
       additionalProperties: false
@@ -9397,6 +9746,14 @@ components:
                 properties:
                   id:
                     $ref: "#/components/schemas/DashboardIdentifier"
+                  title: {type: string}
+                  library:
+                    type: object
+                    additionalProperties: false
+                    required: [id, version]
+                    properties:
+                      id: {type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'}
+                      version: {type: integer, format: int64, minimum: 1}
                   repeat:
                     $ref: "#/components/schemas/DashboardIdentifier"
                   layout:
@@ -9566,6 +9923,10 @@ components:
           $ref: "#/components/schemas/DashboardItems"
         tabs:
           $ref: "#/components/schemas/DashboardTabs"
+        titles:
+          type: object
+          description: Заголовки панелей по идентификаторам.
+          additionalProperties: {type: string}
         layout:
           type: object
           description: Заданные позиции и размеры по идентификаторам панелей выбранного документа.
@@ -11600,7 +11961,7 @@ components:
             properties:
               kind:
                 type: string
-                enum: [report, report_alert, dataset, dashboard, ldap, alert_scope, script, connection, secret, recipient, chat, cron, alert_rule]
+                enum: [report, report_alert, dataset, dashboard, library_panel, ldap, alert_scope, script, connection, secret, recipient, chat, cron, alert_rule]
               name:
                 type: string
                 description: Отсутствует у закрытой зависимости.
@@ -12099,7 +12460,7 @@ components:
     Conflict:
       description: >-
         Конфликт: ресурс изменён другим запросом (version_conflict, в теле
-        текущие revision и etag) или конфликт предметной области
+        текущие revision и etag, если известны) или конфликт предметной области
       headers:
         X-Request-ID:
           $ref: "#/components/headers/XRequestID"

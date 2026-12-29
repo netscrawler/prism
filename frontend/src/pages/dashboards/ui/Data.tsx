@@ -64,6 +64,7 @@ export function Data({
             Источник панели
             <select
               aria-label="Источник панели"
+              disabled={!!panel.library && source?.scope === 'local'}
               value={source ? current : ''}
               onChange={(e) => {
                 const next = e.target.value ? choices[Number(e.target.value)] : undefined;
@@ -75,14 +76,16 @@ export function Data({
                 update({ ...doc, definition: { ...definition, panels } });
               }}
             >
-              <option value="">Без источника и визуализации</option>
+              <option disabled={!!panel.library && !!panel.visualization} value="">
+                Без источника и визуализации
+              </option>
               {source && current < 0 && (
                 <option value="-1" disabled>
                   Нет выхода · {source.node} / {source.table}
                 </option>
               )}
               {choices.map(({ node, table, scope }, i) => (
-                <option key={i} value={i}>
+                <option key={i} value={i} disabled={!!panel.library && scope === 'local'}>
                   {scope === 'shared' ? 'Общий' : 'Локальный'} · {node} / {table}
                 </option>
               ))}
@@ -92,13 +95,14 @@ export function Data({
       </div>
       {invalid && <p role="alert">{invalid.message}</p>}
       <Graph
+        linked={!!panel?.library}
         dashboard={base ? id : undefined}
         dashboardName={doc.name}
         key={selected}
         text={invalid?.text ?? (panel && !panel.nodes ? '[]' : graphText(raw, selected))}
         change={change}
       />
-      {base && panel && source?.scope === 'local' && (
+      {base && panel && !panel.library && source?.scope === 'local' && (
         <Extract
           key={'extract:' + panel.id + ':' + base.etag}
           id={id}

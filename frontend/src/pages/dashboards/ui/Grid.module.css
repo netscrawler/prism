@@ -142,3 +142,33 @@
     touch-action: auto;
   }
 }
+.library {
+  margin: auto;
+  width: min(680px, 100% - 24px);
+  max-height: 95%;
+  padding: 16px;
+  background: var(--bg1);
+  color: var(--fg);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+}
+.library:has(.editor) {
+  width: min(1280px, 100% - 24px);
+}
+.library::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.library > * + *,
+.library section > * + * {
+  margin-top: 12px;
+}
+.library h3 {
+  margin-right: auto;
+}
+.library p {
+  padding: 0;
+}
+.choice {
+  display: grid;
+  gap: 4px;
+}

@@ -14,7 +14,7 @@ import styles from '../../../shared/ui/Resource.module.css';
 import { loadDraft, saveDraft } from '../api/draft';
 import { Conflict } from './Conflict';
 import { Actions } from './Actions';
-import { editGraph } from '../model/serialize';
+import { editGraph, serializeLayout } from '../model/serialize';
 import { Data } from './Data';
 import { Variables } from './Variables';
 import css from './Grid.module.css';
@@ -351,8 +351,17 @@ function Form({
                 </label>
               </div>
               <GridEditor
+                dashboard={id}
+                etag={base.etag}
+                raw={raw}
+                reload={reload}
+                saved={!dirty && !error}
                 definition={doc.definition}
-                change={(definition) => update({ ...doc, definition })}
+                change={(definition, graph) => {
+                  const next = { ...doc, definition };
+                  if (graph) setRaw(serializeLayout(next, raw, graph));
+                  update(next);
+                }}
                 preview={dirty || preview.isFetching || error ? undefined : preview.data}
               />
             </>

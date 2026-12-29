@@ -513,6 +513,54 @@ export type DashboardTabs = Array<{
  */
 export type DashboardNodes = Array<unknown>;
 
+/**
+ * Оформление и собственные данные. Общую таблицу выбирают в дашборде.
+ */
+export type LibraryPanelContent = {
+    title?: string;
+    /**
+     * Без настройки для панели с источником используется таблица.
+     */
+    visualization?: {
+        kind: 'table';
+    } | {
+        kind: 'line';
+        x: string;
+        y: string;
+    };
+    nodes?: DashboardNodes;
+    source?: {
+        scope: 'local';
+        node: DashboardIdentifier;
+        table: string;
+    };
+};
+
+export type LibraryPanelWrite = {
+    name: string;
+    panel: LibraryPanelContent;
+};
+
+export type LibraryPanelSummary = {
+    id: string;
+    name: string;
+    level: DashboardLevel;
+    version: number;
+    revision: number;
+};
+
+export type LibraryPanel = LibraryPanelSummary & {
+    panel: LibraryPanelContent;
+};
+
+export type LibraryVersion = {
+    version: number;
+    name: string;
+    created_at: string;
+    created_by: string;
+    panel: LibraryPanelContent;
+};
+
 export type DashboardDraft = {
     name: string;
     description?: string;
@@ -521,6 +569,11 @@ export type DashboardDraft = {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            title?: string;
+            library?: {
+                id: string;
+                version: number;
+            };
             repeat?: DashboardIdentifier;
             layout?: DashboardLayout;
             responsive?: DashboardResponsive;
@@ -580,6 +633,11 @@ export type DashboardPublication = DashboardPublicationMetadata & {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            title?: string;
+            library?: {
+                id: string;
+                version: number;
+            };
             repeat?: DashboardIdentifier;
             layout?: DashboardLayout;
             responsive?: DashboardResponsive;
@@ -662,6 +720,12 @@ export type DashboardResult = {
     name: string;
     items: DashboardItems;
     tabs: DashboardTabs;
+    /**
+     * Заголовки панелей по идентификаторам.
+     */
+    titles?: {
+        [key: string]: string;
+    };
     /**
      * Заданные позиции и размеры по идентификаторам панелей выбранного документа.
      */
@@ -1981,7 +2045,7 @@ export type GroupRemovalImpact = {
      */
     blocked: boolean;
     assignments: Array<{
-        kind: 'report' | 'report_alert' | 'dataset' | 'dashboard' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
+        kind: 'report' | 'report_alert' | 'dataset' | 'dashboard' | 'library_panel' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
         /**
          * Отсутствует у закрытой зависимости.
          */
@@ -2598,7 +2662,7 @@ export type CreateTokenErrors = {
      */
     403: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -2692,7 +2756,7 @@ export type CreateTelegramLinkErrors = {
      */
     403: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -2846,7 +2910,7 @@ export type ResetUserPasswordErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3103,7 +3167,7 @@ export type DeleteLdapMappingErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3203,7 +3267,7 @@ export type SaveLdapMappingErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3387,7 +3451,7 @@ export type CreateUserErrors = {
      */
     403: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3445,7 +3509,7 @@ export type DeleteUserErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3545,7 +3609,7 @@ export type SaveUserErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3659,7 +3723,7 @@ export type DeleteUserTelegramLinkErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3877,7 +3941,7 @@ export type CreateGroupErrors = {
      */
     403: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -3945,7 +4009,7 @@ export type DeleteGroupErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -4047,7 +4111,7 @@ export type SaveGroupErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -4205,7 +4269,7 @@ export type UpdateIntegrationErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -4278,7 +4342,7 @@ export type CheckIntegrationErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -7977,6 +8041,411 @@ export type SetHomePinResponses = {
 
 export type SetHomePinResponse = SetHomePinResponses[keyof SetHomePinResponses];
 
+export type ListLibraryPanelsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/library-panels';
+};
+
+export type ListLibraryPanelsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListLibraryPanelsError = ListLibraryPanelsErrors[keyof ListLibraryPanelsErrors];
+
+export type ListLibraryPanelsResponses = {
+    /**
+     * Страница каталога без графов и назначений
+     */
+    200: PageEnvelope & {
+        items?: Array<LibraryPanelSummary>;
+    };
+};
+
+export type ListLibraryPanelsResponse = ListLibraryPanelsResponses[keyof ListLibraryPanelsResponses];
+
+export type CreateLibraryPanelData = {
+    body: LibraryPanelWrite;
+    path?: never;
+    query?: never;
+    url: '/api/v1/library-panels';
+};
+
+export type CreateLibraryPanelErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CreateLibraryPanelError = CreateLibraryPanelErrors[keyof CreateLibraryPanelErrors];
+
+export type CreateLibraryPanelResponses = {
+    /**
+     * Личная панель создана
+     */
+    201: {
+        id: string;
+    };
+};
+
+export type CreateLibraryPanelResponse = CreateLibraryPanelResponses[keyof CreateLibraryPanelResponses];
+
+export type GetLibraryPanelData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/library-panels/{id}';
+};
+
+export type GetLibraryPanelErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetLibraryPanelError = GetLibraryPanelErrors[keyof GetLibraryPanelErrors];
+
+export type GetLibraryPanelResponses = {
+    /**
+     * Прочитать панель библиотеки
+     */
+    200: LibraryPanel;
+};
+
+export type GetLibraryPanelResponse = GetLibraryPanelResponses[keyof GetLibraryPanelResponses];
+
+export type SaveLibraryPanelData = {
+    body: LibraryPanelWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/library-panels/{id}';
+};
+
+export type SaveLibraryPanelErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SaveLibraryPanelError = SaveLibraryPanelErrors[keyof SaveLibraryPanelErrors];
+
+export type SaveLibraryPanelResponses = {
+    /**
+     * Выпустить версию панели и обновить связанные экземпляры
+     */
+    204: void;
+};
+
+export type SaveLibraryPanelResponse = SaveLibraryPanelResponses[keyof SaveLibraryPanelResponses];
+
+export type GetLibraryAccessData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/library-panels/{id}/access';
+};
+
+export type GetLibraryAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetLibraryAccessError = GetLibraryAccessErrors[keyof GetLibraryAccessErrors];
+
+export type GetLibraryAccessResponses = {
+    /**
+     * Владелец и назначения доступа
+     */
+    200: DashboardAccess;
+};
+
+export type GetLibraryAccessResponse = GetLibraryAccessResponses[keyof GetLibraryAccessResponses];
+
+export type SaveLibraryAccessData = {
+    body: DashboardAccessWrite;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/library-panels/{id}/access';
+};
+
+export type SaveLibraryAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SaveLibraryAccessError = SaveLibraryAccessErrors[keyof SaveLibraryAccessErrors];
+
+export type SaveLibraryAccessResponses = {
+    /**
+     * Назначения сохранены
+     */
+    204: void;
+};
+
+export type SaveLibraryAccessResponse = SaveLibraryAccessResponses[keyof SaveLibraryAccessResponses];
+
+export type ListLibraryVersionsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/library-panels/{id}/versions';
+};
+
+export type ListLibraryVersionsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListLibraryVersionsError = ListLibraryVersionsErrors[keyof ListLibraryVersionsErrors];
+
+export type ListLibraryVersionsResponses = {
+    /**
+     * История версий панели
+     */
+    200: PageEnvelope & {
+        items?: Array<LibraryVersion>;
+    };
+};
+
+export type ListLibraryVersionsResponse = ListLibraryVersionsResponses[keyof ListLibraryVersionsResponses];
+
 export type ListDashboardsData = {
     body?: never;
     path?: never;
@@ -8049,6 +8518,14 @@ export type CreateDashboardErrors = {
      * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
      */
     403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
     /**
      * Тело запроса слишком большое (body_too_large)
      */
@@ -8211,7 +8688,7 @@ export type SaveDashboardDraftErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -8331,7 +8808,7 @@ export type SaveDashboardAccessErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -8420,7 +8897,7 @@ export type ViewDashboardErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -8488,7 +8965,7 @@ export type PreviewDashboardErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -8557,7 +9034,7 @@ export type PublishDashboardErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -8627,7 +9104,7 @@ export type RollbackDashboardErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -8696,7 +9173,7 @@ export type DuplicateDashboardErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -8926,7 +9403,7 @@ export type ArchiveDashboardErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -9087,7 +9564,7 @@ export type ApproveDashboardConnectionErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -9205,7 +9682,7 @@ export type ApproveDashboardDatasetErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -9377,7 +9854,7 @@ export type DeleteDatasetErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -9489,7 +9966,7 @@ export type ArchiveDatasetErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -9663,7 +10140,7 @@ export type SaveDatasetDraftErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -9736,7 +10213,7 @@ export type PublishDatasetErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -10198,7 +10675,7 @@ export type RollbackDatasetErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -10318,7 +10795,7 @@ export type SaveDatasetAccessErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -10441,7 +10918,7 @@ export type ApproveDatasetConnectionErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -10558,7 +11035,7 @@ export type CreateReportErrors = {
      */
     403: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -10688,7 +11165,7 @@ export type DeleteReportErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -10812,7 +11289,7 @@ export type SaveReportErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -11058,7 +11535,7 @@ export type ArchiveReportErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -11133,7 +11610,7 @@ export type RestoreReportErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -11211,7 +11688,7 @@ export type CopyReportDatasetErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -11289,7 +11766,7 @@ export type ExtractReportDatasetErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -11371,7 +11848,7 @@ export type CopyReportErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -11502,7 +11979,7 @@ export type GetReportAccessErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -11559,7 +12036,7 @@ export type SaveReportAccessErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**
@@ -12410,7 +12887,7 @@ export type RollbackReportErrors = {
      */
     404: Error;
     /**
-     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
      */
     409: Error;
     /**

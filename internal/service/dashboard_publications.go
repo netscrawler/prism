@@ -169,7 +169,7 @@ func (m *DashboardManager) publish(
 			}
 		}
 
-		if err := draft.save(ctx, q, id, false); err != nil {
+		if err := draft.save(ctx, q, id, draft.Definition, false); err != nil {
 			return err
 		}
 
@@ -204,7 +204,7 @@ func (m *DashboardManager) Duplicate(
 				return err
 			}
 
-			return draft.create(ctx, q, target)
+			return draft.create(ctx, q, target, draft.Definition)
 		},
 	)
 	if err != nil {

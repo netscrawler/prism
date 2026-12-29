@@ -70,6 +70,7 @@ func (d DashboardDraft) validateAndReplaceSources(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
+	previous []byte,
 	keepPublished bool,
 ) error {
 	if err := checkCatalogName(
@@ -91,7 +92,22 @@ func (d DashboardDraft) validateAndReplaceSources(
 		}
 	}
 
-	return replaceDashboardSources(ctx, q, id, doc, keepPublished)
+	if err := checkLibraryLinks(ctx, q, doc.Panels, previous); err != nil {
+		return err
+	}
+
+	var retained [][]dsl.Node
+
+	if keepPublished {
+		published, err := publishedDashboardGraphs(ctx, q, id)
+		if err != nil {
+			return err
+		}
+
+		retained = published
+	}
+
+	return replaceDashboardSources(ctx, q, id, dashboardGraphs(doc), retained)
 }
 
 // List возвращает страницу видимых дашбордов и их общее число.
@@ -248,7 +264,7 @@ func (m *DashboardManager) CreateDraft(
 	id := uuid.New()
 
 	err := m.write(ctx, id, "dashboard.create", func(q *sqlcgen.Queries) error {
-		return input.create(ctx, q, id)
+		return input.create(ctx, q, id, nil)
 	})
 	if err != nil {
 		return uuid.Nil, err
@@ -261,8 +277,15 @@ func (d DashboardDraft) create(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
+	previous []byte,
 ) error {
-	if err := d.validateAndReplaceSources(ctx, q, id, false); err != nil {
+	if err := d.validateAndReplaceSources(
+		ctx,
+		q,
+		id,
+		previous,
+		false,
+	); err != nil {
 		return err
 	}
 
@@ -327,7 +350,8 @@ func lockDashboard(
 	}
 
 	// После ожидания блокировки заново читаем назначения.
-	withDraft := action == dashboardPublishAction ||
+	withDraft := action == dashboardDraftAction ||
+		action == dashboardPublishAction ||
 		action == dashboardDuplicateAction
 
 	row, err := readDashboard(ctx, q, id, withDraft)
@@ -362,17 +386,18 @@ func (m *DashboardManager) SaveDraft(
 		id,
 		dashboardDraftAction,
 		func(q *sqlcgen.Queries) error {
-			if _, err := lockDashboard(
+			current, err := lockDashboard(
 				ctx,
 				q,
 				id,
 				revision,
 				dashboardDraftAction,
-			); err != nil {
+			)
+			if err != nil {
 				return err
 			}
 
-			return input.save(ctx, q, id, true)
+			return input.save(ctx, q, id, current.Definition, true)
 		},
 	)
 }
@@ -381,12 +406,14 @@ func (d DashboardDraft) save(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
+	previous []byte,
 	keepPublished bool,
 ) error {
 	if err := d.validateAndReplaceSources(
 		ctx,
 		q,
 		id,
+		previous,
 		keepPublished,
 	); err != nil {
 		return err
@@ -425,8 +452,8 @@ func (m *DashboardManager) Archive(
 				ctx,
 				q,
 				id,
-				dsl.Dashboard{},
-				false,
+				nil,
+				nil,
 			); err != nil {
 				return err
 			}

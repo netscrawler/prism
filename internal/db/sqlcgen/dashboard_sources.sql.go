@@ -28,18 +28,25 @@ func (q *Queries) ApproveDashboardSource(ctx context.Context, arg ApproveDashboa
 }
 
 const currentDashboardGraph = `-- name: CurrentDashboardGraph :one
-select version, definition from dashboard_publications where dashboard_id=$1 order by version desc limit 1
+select version, definition, name, description from dashboard_publications where dashboard_id=$1 order by version desc limit 1
 `
 
 type CurrentDashboardGraphRow struct {
-	Version    int64
-	Definition []byte
+	Version     int64
+	Definition  []byte
+	Name        string
+	Description string
 }
 
 func (q *Queries) CurrentDashboardGraph(ctx context.Context, dashboardID pgtype.UUID) (CurrentDashboardGraphRow, error) {
 	row := q.db.QueryRow(ctx, currentDashboardGraph, dashboardID)
 	var i CurrentDashboardGraphRow
-	err := row.Scan(&i.Version, &i.Definition)
+	err := row.Scan(
+		&i.Version,
+		&i.Definition,
+		&i.Name,
+		&i.Description,
+	)
 	return i, err
 }
 

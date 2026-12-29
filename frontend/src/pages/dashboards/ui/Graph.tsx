@@ -37,11 +37,13 @@ function field(node: Node, ...path: string[]): string {
 }
 
 export function Graph({
+  linked,
   text,
   change,
   dashboard,
   dashboardName,
 }: {
+  linked?: boolean;
   text: string;
   change: (text: string) => void;
   dashboard?: string;
@@ -105,6 +107,51 @@ export function Graph({
         : patch([index, 'properties', 'outputs'], [{ name: value }]),
     );
   }
+  const tabs = (
+    <div className={grid.pages}>
+      {nodes?.map((node, i) => (
+        <button key={i} aria-pressed={i === index} onClick={() => pick(i)}>
+          {ids[i] || 'Узел ' + (i + 1)} · {field(node, 'component')}
+        </button>
+      ))}
+    </div>
+  );
+  const consent = (
+    <>
+      {dashboard && selected && !connections.error && (
+        <SourceConsent
+          key={selected.id}
+          source={selected.id}
+          connection={connection}
+          dashboard={dashboard}
+          dashboardName={dashboardName}
+        />
+      )}
+      {connections.error && (
+        <Failure error={connections.error} retry={() => connections.refetch()} />
+      )}
+    </>
+  );
+  if (linked)
+    return (
+      <>
+        <p>
+          Граф связанной панели редактируется в библиотеке. Чтобы изменить его только здесь,
+          отвяжите панель в макете.
+        </p>
+        {tabs}
+        {connection && <p>Подключение · {connection}</p>}
+        {consent}
+        {dashboard && node && component === 'src.dataset' && (
+          <SourceConsent
+            key={field(node, 'properties', 'dataset_id')}
+            dashboard={dashboard}
+            dashboardName={dashboardName}
+            source={field(node, 'properties', 'dataset_id')}
+          />
+        )}
+      </>
+    );
   return (
     <section className={grid.editor}>
       <aside className={grid.tools}>
@@ -116,13 +163,7 @@ export function Graph({
         ))}
       </aside>
       <div className={css.graph}>
-        <div className={grid.pages}>
-          {nodes?.map((node, i) => (
-            <button key={i} aria-pressed={i === index} onClick={() => pick(i)}>
-              {ids[i] || 'Узел ' + (i + 1)} · {field(node, 'component')}
-            </button>
-          ))}
-        </div>
+        {tabs}
         {nodes?.length === 0 && <p>Добавьте источник или вставьте массив узлов в JSON.</p>}
         {node && !json && (
           <Suspense fallback={<p role="status">Загружаем схему…</p>}>
@@ -206,18 +247,7 @@ export function Graph({
                       ))}
                     </select>
                   </label>
-                  {dashboard && selected && !connections.error && (
-                    <SourceConsent
-                      key={selected.id}
-                      source={selected.id}
-                      connection={connection}
-                      dashboard={dashboard}
-                      dashboardName={dashboardName}
-                    />
-                  )}
-                  {connections.error && (
-                    <Failure error={connections.error} retry={() => connections.refetch()} />
-                  )}
+                  {consent}
                 </>
               )}
               {component === 'src.dataset' && (

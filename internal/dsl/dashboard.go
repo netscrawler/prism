@@ -21,8 +21,16 @@ type Dashboard struct {
 	Variables     []DashboardVariable `json:"variables,omitempty"`
 }
 
+// DashboardLibraryLink указывает на версию, из которой получен снимок панели.
+type DashboardLibraryLink struct {
+	ID      string `json:"id"`
+	Version int64  `json:"version"`
+}
+
 // DashboardPanel задаёт локальный граф и необязательный источник данных панели.
 type DashboardPanel struct {
+	Title         string                  `json:"title,omitempty"`
+	Library       *DashboardLibraryLink   `json:"library,omitempty"`
 	ID            string                  `json:"id"`
 	Repeat        string                  `json:"repeat,omitempty"`
 	Layout        *DashboardLayout        `json:"layout,omitempty"`
@@ -52,6 +60,9 @@ type DashboardLayout struct {
 
 const (
 	dashboardColumns = 12
+	localScope       = "local"
+	titleKey         = "title"
+	sourceKey        = "source"
 	repeatKey        = "repeat"
 )
 
@@ -89,8 +100,12 @@ type DashboardGroup struct {
 	Panels    []string `json:"panels"`
 }
 
-var dashboardSchemas = sync.OnceValues(
-	func() (*jsonschema.Schema, *jsonschema.Schema) {
+type dashboardSchemaSet struct {
+	root, panel, library *jsonschema.Schema
+}
+
+var dashboardSchemas = sync.OnceValue(
+	func() dashboardSchemaSet {
 		id := schema{typeKey: stringType, patternKey: NodeIDPattern}
 		group := objectSchema(schema{
 			repeatKey:   id,
@@ -122,7 +137,7 @@ var dashboardSchemas = sync.OnceValues(
 		source := objectSchema(schema{
 			scopeKey: schema{
 				typeKey: stringType,
-				enumKey: []string{"shared", "local"},
+				enumKey: []string{"shared", localScope},
 			},
 			nodeKey:  id,
 			tableKey: schema{typeKey: stringType, minLengthKey: 1},
@@ -174,7 +189,22 @@ var dashboardSchemas = sync.OnceValues(
 				maximumKey: 999,
 			},
 		})
+		title := schema{typeKey: stringType}
+		_, library := compileSchema(objectSchema(schema{
+			titleKey:        title,
+			"visualization": visualization,
+			nodesKey:        nodes,
+			sourceKey:       source,
+		}))
 		_, panel := compileSchema(objectSchema(schema{
+			titleKey: title,
+			"library": objectSchema(schema{
+				idKey: schema{
+					typeKey:    stringType,
+					patternKey: `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
+				},
+				"version": schema{typeKey: integerType, minimumKey: 1},
+			}, idKey, "version"),
 			repeatKey: id,
 			"layout":  layout,
 			"responsive": objectSchema(schema{
@@ -185,12 +215,57 @@ var dashboardSchemas = sync.OnceValues(
 			"visualization": visualization,
 			idKey:           id,
 			nodesKey:        nodes,
-			"source":        source,
+			sourceKey:       source,
 		}, idKey))
 
-		return root, panel
+		return dashboardSchemaSet{root, panel, library}
 	},
 )
+
+// ValidateLibraryPanel проверяет собственный граф. Общий выход выбирается при вставке.
+func ValidateLibraryPanel(raw []byte) (DashboardPanel, ValidationResult) {
+	var p DashboardPanel
+
+	if err := json.Unmarshal(
+		raw,
+		&p,
+		json.RejectUnknownMembers(true),
+		strictTypes,
+	); err != nil {
+		return DashboardPanel{}, NewValidationResult(
+			[]FieldError{decodeError(err)},
+		)
+	}
+
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return DashboardPanel{}, NewValidationResult(
+			[]FieldError{decodeError(err)},
+		)
+	}
+
+	issues := validateInstance(instance, dashboardSchemas().library)
+	if len(issues) == 0 {
+		local := dashboardGraph(p.Nodes, ValidationContext{})
+
+		issues = local.issues
+
+		if p.Source != nil {
+			if p.Source.Scope != localScope {
+				issues = addIssue(
+					issues,
+					"/source/scope",
+					"invalid_source",
+					"Общий источник задаётся в дашборде.",
+				)
+			} else {
+				issues = local.checkDashboardSource(issues, *p.Source)
+			}
+		}
+	}
+
+	return p, NewValidationResult(issues)
+}
 
 // ValidateDashboard проверяет размещение панелей и ссылки без выполнения запросов.
 func ValidateDashboard(
@@ -217,8 +292,8 @@ func ValidateDashboard(
 		return Dashboard{}, NewValidationResult([]FieldError{decodeError(err)})
 	}
 
-	root, panelSchema := dashboardSchemas()
-	if issues := validateInstance(instance, root); len(issues) > 0 {
+	schemas := dashboardSchemas()
+	if issues := validateInstance(instance, schemas.root); len(issues) > 0 {
 		return Dashboard{}, NewValidationResult(issues)
 	}
 
@@ -230,7 +305,7 @@ func ValidateDashboard(
 		path := jsontext.Pointer("/panels").AppendToken(index)
 		localIssues := validateInstance(
 			schemaValue(instance, "panels", index),
-			panelSchema,
+			schemas.panel,
 		)
 
 		if len(localIssues) == 0 {
@@ -296,7 +371,7 @@ func (p DashboardPanel) graphIssues(
 	}
 
 	source := shared
-	if p.Source.Scope == "local" {
+	if p.Source.Scope == localScope {
 		source = &local
 	}
 

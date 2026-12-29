@@ -18,7 +18,7 @@ import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Failure } from '../../../shared/ui/Failure';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { useOptions } from '../api/useOptions';
-import { expand, hasRepeat } from '../model/repeat';
+import { expand, hasRepeat, panelTitle } from '../model/repeat';
 import { usePanels } from '../api/usePanels';
 import { validFilters, type Values } from '../model/filters';
 import { gridRows, type Device } from '../model/grid';
@@ -179,9 +179,12 @@ function Board({
     saved?.panels,
   );
   useBeforeSessionCheck(() => client.setQueryData(entry, { tv, tab, groups, intervals, panels }));
+  function heading(key: string) {
+    return instances.get(key)?.label ?? panelTitle(result, key);
+  }
   function controls(key = '') {
     if (tv) return null;
-    const suffix = key ? ' ' + (instances.get(key)?.label ?? key) : '';
+    const suffix = key ? ' ' + heading(key) : '';
     return (
       <div className={css.controls}>
         <label>
@@ -243,7 +246,7 @@ function Board({
         aria-busy={!!current?.loading}
       >
         <div className={css.heading}>
-          <h3>{instances.get(key)?.label ?? key}</h3>
+          <h3>{heading(key)}</h3>
           {current?.received && (
             <time
               dateTime={current.received.toISOString()}

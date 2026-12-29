@@ -480,6 +480,8 @@ func registerDashboardRoutes(
 	session ...httplib.Middleware,
 ) {
 	const (
+		library = "/library-panels"
+		panel   = library + "/{id}"
 		list    = "/dashboards"
 		detail  = list + "/{id}"
 		conn    = detail + "/connections/{connection_id}"
@@ -494,6 +496,10 @@ func registerDashboardRoutes(
 		r.Get(detail, auth.PermReportsRead, h.Get)
 		r.Get(detail+"/sources/check", auth.PermReportsRead, h.CheckSources)
 		r.Use(h.AuditDenied)
+		r.Get(library, auth.PermReportsWrite, h.LibraryList)
+		r.Get(panel, auth.PermReportsWrite, h.LibraryGet)
+		r.Get(panel+"/versions", auth.PermReportsWrite, h.LibraryList)
+		r.Get(panel+"/access", auth.PermReportsWrite, h.LibraryGet)
 		r.Get(draft, auth.PermReportsWrite, h.Get)
 		r.Get(access, auth.PermReportsWrite, h.Get)
 		r.Get(detail+"/versions", auth.PermReportsWrite, h.History)
@@ -526,6 +532,14 @@ func registerDashboardRoutes(
 		r.Use(session...)
 		r.Use(h.AuditDenied)
 		r.Put(access, auth.PermReportsWrite, h.Update)
+		r.Put(panel+"/access", auth.PermReportsWrite, h.LibrarySave)
+	})
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(handlers.DecodeLibraryPanel(maxBody))
+		r.Use(session...)
+		r.Use(h.AuditDenied)
+		r.Post(library, auth.PermReportsWrite, h.LibraryCreate)
+		r.Put(panel, auth.PermReportsWrite, h.LibrarySave)
 	})
 }
 

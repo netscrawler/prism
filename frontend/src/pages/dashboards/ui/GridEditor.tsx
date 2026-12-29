@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useSessionState } from '../../../entities/session';
 import { GripVertical, Plus } from 'lucide-react';
-import { useState, type PointerEvent } from 'react';
+import { useLayoutEffect, useState, type PointerEvent } from 'react';
 import type { DashboardItems, DashboardLayout, DashboardResult } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Visualization } from '../../../shared/ui/Visualization';
@@ -14,22 +16,47 @@ import {
   type Group,
   type Panel,
 } from '../model/grid';
+import { Library, type LibraryState } from './Library';
+import { Settings } from './Settings';
 import { GridRows } from './GridRows';
 import css from './Grid.module.css';
 
 type Props = {
+  dashboard: string;
+  etag: string;
   definition: Definition;
-  change: (next: Definition) => void;
+  change: (next: Definition, graph?: { panel: string; text: string }) => void;
+  saved: boolean;
+  raw: string;
+  reload: () => void;
   preview?: DashboardResult;
 };
 
 const kinds = { panel: 'панель', group: 'группу', tab: 'вкладку' };
 const devices = { desktop: 'Компьютер', tablet: 'Планшет', phone: 'Телефон' };
 
-export function GridEditor({ definition, change, preview }: Props) {
+type Dialog = { insert?: string; target?: string; restore?: LibraryState; active?: string };
+
+export function GridEditor({
+  dashboard,
+  etag,
+  definition,
+  change,
+  preview,
+  raw,
+  saved,
+  reload,
+}: Props) {
+  const { version } = useSessionState();
+  const client = useQueryClient();
+  const entry = ['dashboard-library-input', version, dashboard, etag];
+  const [library, open] = useState(() => client.getQueryData<Dialog>(entry));
+  useLayoutEffect(() => {
+    client.removeQueries({ queryKey: ['dashboard-library-input', version, dashboard] });
+  }, [client, version, dashboard]);
   const { panels, tabs = [], variables = [] } = definition;
   const [device, setDevice] = useState<Device>('desktop');
-  const [active, setActive] = useState('');
+  const [active, setActive] = useState(library?.active ?? '');
   const [picked, pick] = useState('');
   const [newId, setId] = useState('');
   const [error, setError] = useState('');
@@ -118,7 +145,7 @@ export function GridEditor({ definition, change, preview }: Props) {
       </label>
     );
   }
-  function add(kind: keyof typeof kinds) {
+  function add(kind: keyof typeof kinds, library = false) {
     const used = new Set([
       ...panels.map((p) => p.id),
       ...locations.map((loc) => loc.value.split('/').pop()),
@@ -128,8 +155,9 @@ export function GridEditor({ definition, change, preview }: Props) {
     const key = newId || kind + '_' + index;
     if (!/^[a-z0-9_]{1,64}$/.test(key)) return setError('Используйте до 64 символов a–z, 0–9 и _.');
     if (used.has(key)) return setError('ID уже занят.');
-    setId('');
     setError('');
+    if (library) return open({ insert: key });
+    setId('');
     if (kind === 'tab') {
       change({ ...definition, tabs: [...tabs, { id: key, items: [] }] });
       setActive(key);
@@ -206,7 +234,39 @@ export function GridEditor({ definition, change, preview }: Props) {
             {kind === 'panel' ? 'Панель' : kind === 'group' ? 'Группа' : 'Вкладка'}
           </button>
         ))}
+        <button disabled={!saved} onClick={() => add('panel', true)}>
+          Из библиотеки
+        </button>
       </aside>
+      {library && (
+        <Library
+          target={panels.find((p) => p.id === library.target)}
+          restore={library.restore}
+          remember={(restore) =>
+            client.setQueryData(entry, { ...library, active: page.id, restore })
+          }
+          raw={raw}
+          shared={definition.nodes}
+          close={() => open(undefined)}
+          reload={reload}
+          insert={
+            library.insert
+              ? (content, nodes) => {
+                  const key = library.insert!;
+                  const next = placePanel(
+                    { ...definition, panels: [...panels, { ...content, id: key }] },
+                    key,
+                    page.id,
+                  );
+                  change(next, nodes ? { panel: key, text: nodes } : undefined);
+                  pick(key);
+                  setId('');
+                  open(undefined);
+                }
+              : undefined
+          }
+        />
+      )}
       <section>
         <div className={css.pages} role="group" aria-label="Макет устройства">
           {(Object.keys(devices) as Device[]).map((key) => (
@@ -281,7 +341,7 @@ export function GridEditor({ definition, change, preview }: Props) {
                   onPointerDown={(e) => drag(e, key, start)}
                 >
                   <GripVertical size={15} aria-hidden />
-                  {key}
+                  {panels.find((p) => p.id === key)?.title || key}
                 </button>
                 {result?.warning && <p role="status">{result.warning}</p>}
                 {result?.error ? (
@@ -306,6 +366,29 @@ export function GridEditor({ definition, change, preview }: Props) {
         {panel && cell ? (
           <>
             <h3>Панель · {panel.id}</h3>
+            {panel.library ? (
+              <>
+                <button disabled={!saved} onClick={() => open({ target: panel.id })}>
+                  Связанная панель · версия {panel.library.version}
+                </button>
+                <button onClick={() => updatePanel(panel, { library: undefined })}>
+                  Отвязать панель
+                </button>
+              </>
+            ) : (
+              <>
+                <label>
+                  Заголовок панели
+                  <input
+                    value={panel.title ?? ''}
+                    onChange={(e) => updatePanel(panel, { title: e.target.value || undefined })}
+                  />
+                </label>
+                <button disabled={!saved} onClick={() => open({ target: panel.id })}>
+                  Сохранить в библиотеку
+                </button>
+              </>
+            )}
             <label>
               Размещение
               <select
@@ -336,7 +419,7 @@ export function GridEditor({ definition, change, preview }: Props) {
               reorder={(order) => configure(panel.id, { order })}
             />
             <button onClick={() => configure(panel.id, { hidden: true })}>Скрыть {panel.id}</button>
-            {panel.source && (
+            {panel.source && !panel.library && (
               <Settings
                 panel={panel}
                 set={(visualization) => updatePanel(panel, { visualization })}
@@ -420,38 +503,5 @@ function Size({
       {field('h', 'Высота', 100)}
       {field('order', 'Порядок', 999)}
     </div>
-  );
-}
-
-function Settings({ panel, set }: { panel: Panel; set: (view: Panel['visualization']) => void }) {
-  const view = panel.visualization;
-  return (
-    <>
-      <label>
-        Визуализация
-        <select
-          aria-label="Визуализация"
-          value={view?.kind ?? 'table'}
-          onChange={(e) =>
-            set(e.target.value === 'line' ? { kind: 'line', x: '', y: '' } : { kind: 'table' })
-          }
-        >
-          <option value="table">Таблица</option>
-          <option value="line">Линия</option>
-        </select>
-      </label>
-      {view?.kind === 'line' && (
-        <>
-          <label>
-            Ось X
-            <input required value={view.x} onChange={(e) => set({ ...view, x: e.target.value })} />
-          </label>
-          <label>
-            Ось Y
-            <input required value={view.y} onChange={(e) => set({ ...view, y: e.target.value })} />
-          </label>
-        </>
-      )}
-    </>
   );
 }

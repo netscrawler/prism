@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strings"
 
 	"prism/internal/api/http/common"
 	httperrors "prism/internal/api/http/errors"
@@ -21,6 +22,8 @@ import (
 
 const (
 	dashboardResource      = "dashboard"
+	dashboardVersionsPath  = "versions"
+	libraryResource        = "library_panel"
 	dashboardDraftPath     = "draft"
 	dashboardAccessPath    = "access"
 	dashboardPreviewPath   = "preview"
@@ -124,13 +127,21 @@ func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 	}
 }
 
+func dashboardResourceType(r *http.Request) string {
+	if strings.Contains(r.Pattern, "/library-panels") {
+		return libraryResource
+	}
+
+	return dashboardResource
+}
+
 func dashboardAuditAction(r *http.Request) string {
 	action := path.Base(r.Pattern)
 	switch action {
 	case "dashboards":
 		action = "create"
 	case "{version}":
-		action = "versions"
+		action = dashboardVersionsPath
 	}
 
 	return "dashboard." + action
@@ -145,7 +156,20 @@ func (h *DashboardsHandler) AuditDenied(next http.Handler) http.Handler {
 		}
 
 		if !auth.HasPerm(p, auth.PermReportsWrite) {
-			err := h.manager.AuditDenied(r.Context(), dashboardAuditAction(r))
+			var err error
+
+			if dashboardResourceType(r) == libraryResource {
+				err = h.manager.AuditLibraryDenied(
+					r.Context(),
+					libraryAction(r),
+				)
+			} else {
+				err = h.manager.AuditDenied(
+					r.Context(),
+					dashboardAuditAction(r),
+				)
+			}
+
 			h.fail(w, r, uuid.Nil, err)
 
 			return
@@ -164,7 +188,15 @@ func (h *DashboardsHandler) fail(
 	if failure, ok := httperrors.FromDomain(err); ok {
 		failure.WriteCtx(w, r)
 	} else if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
-		httplib.VersionConflict(dashboardResource, id.String(), conflict.Current).
+		if conflict.Current == 0 {
+			// При занятой библиотечной панели ревизия дашборда неизвестна.
+			httplib.NewHTTPError(http.StatusConflict, "version_conflict", "linked library panel is being updated").
+				WriteCtx(w, r)
+
+			return
+		}
+
+		httplib.VersionConflict(dashboardResourceType(r), id.String(), conflict.Current).
 			WriteCtx(w, r)
 	} else {
 		h.log.ErrorContext(r.Context(), "dashboard operation failed")

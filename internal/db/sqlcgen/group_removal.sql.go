@@ -60,6 +60,11 @@ with members as (
     from dashboard_grants g join dashboards d on d.id=g.dashboard_id
     where g.group_id=$2::uuid
     union all
+    select 'library_panel',p.id,v.name,to_jsonb(g.level),null,null
+    from library_panel_grants g join library_panels p on p.id=g.panel_id
+    join library_panel_versions v on v.panel_id=p.id and v.version=p.version
+    where g.group_id=$2::uuid
+    union all
     select 'script',s.public_id,s.name,to_jsonb(p)-'revision',null,null
     from script_access_groups g join script_access p using(script_id) join lua_scripts s on s.id=g.script_id
     where g.group_id=$2::uuid
@@ -114,5 +119,15 @@ where g.group_id=$1::uuid order by d.id for update of d
 
 func (q *Queries) LockDatasetsForGroup(ctx context.Context, groupID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockDatasetsForGroup, groupID)
+	return err
+}
+
+const lockLibraryPanelsForGroup = `-- name: LockLibraryPanelsForGroup :exec
+select p.id from library_panels p join library_panel_grants g on g.panel_id=p.id
+where g.group_id=$1::uuid order by p.id for update of p
+`
+
+func (q *Queries) LockLibraryPanelsForGroup(ctx context.Context, groupID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockLibraryPanelsForGroup, groupID)
 	return err
 }

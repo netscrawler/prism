@@ -6,6 +6,7 @@ const labels = {
   report: 'Отчёт',
   report_alert: 'Оповещения отчёта',
   dashboard: 'Дашборд',
+  library_panel: 'Библиотечная панель',
   dataset: 'Набор данных',
   ldap: 'Сопоставление AD',
   alert_scope: 'Охват правила',

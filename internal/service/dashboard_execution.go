@@ -57,6 +57,7 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
+	Titles         map[string]string                  `json:"titles,omitempty"`
 	Repeat         map[string]string                  `json:"repeat,omitempty"`
 	DraftRevision  int64                              `json:"-"`
 	Layout         map[string]dsl.DashboardLayout     `json:"layout,omitempty"`
@@ -304,11 +305,16 @@ func (m *DashboardManager) executeDashboard(
 }
 
 func (r *DashboardResult) setLayout(panels []dsl.DashboardPanel) {
+	r.Titles = make(map[string]string)
 	r.Repeat = make(map[string]string)
 	r.Layout = make(map[string]dsl.DashboardLayout)
 	r.Responsive = make(map[string]dsl.DashboardResponsive)
 
 	for _, panel := range panels {
+		if panel.Title != "" {
+			r.Titles[panel.ID] = panel.Title
+		}
+
 		if panel.Repeat != "" {
 			r.Repeat[panel.ID] = panel.Repeat
 		}
@@ -515,7 +521,7 @@ func prepareDashboardGraphs(
 		switch {
 		case panel.Source == nil:
 			results[panel.ID] = DashboardPanelResult{}
-		case panel.Source.Scope == "shared":
+		case panel.Source.Scope == sharedScope:
 			shared = append(shared, panel)
 		default:
 			prepare(panel.Nodes, []dsl.DashboardPanel{panel})

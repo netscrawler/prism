@@ -2,7 +2,7 @@
 select draft from dashboards where id=sqlc.arg(id) and dashboard_permission(id,sqlc.arg(actor)::uuid) is not null for share;
 
 -- name: CurrentDashboardGraph :one
-select version, definition from dashboard_publications where dashboard_id=$1 order by version desc limit 1;
+select version, definition, name, description from dashboard_publications where dashboard_id=$1 order by version desc limit 1;
 
 -- name: ApproveDashboardSource :exec
 insert into dashboard_sources (dashboard_id, connection_id, dataset_id)
