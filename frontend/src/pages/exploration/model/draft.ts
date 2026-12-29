@@ -6,21 +6,12 @@ import {
   type ExplorationDsl,
 } from '../../../shared/api';
 import { UnsavedResourceContext } from '../../../shared/routes';
+import { preserveNumber } from './numbers';
 
 function revision(response: Response) {
   const etag = response.headers.get('ETag');
   if (!etag) throw new Error('Не удалось определить ревизию черновика.');
   return etag;
-}
-
-// Числа в параметрах и запросах могут быть точнее Number.
-function preserveNumber(_key: string, value: unknown, context?: { source?: string }) {
-  if (typeof value !== 'number') return value;
-  const raw = context?.source;
-  if (raw && raw === JSON.stringify(value)) return value;
-  if (raw && 'rawJSON' in JSON && typeof JSON.rawJSON === 'function') return JSON.rawJSON(raw);
-  if (!raw && Number.isSafeInteger(value)) return value;
-  throw new Error('Для точного чтения чисел обновите браузер.');
 }
 
 export async function loadDraft(signal: AbortSignal) {

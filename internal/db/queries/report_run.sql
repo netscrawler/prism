@@ -90,7 +90,7 @@ with visible as (
            case when jsonb_typeof(j.snapshot -> 'period') = 'object'
                then j.snapshot -> 'period'
            end as period,
-           files.artifacts, files.artifacts_expired,
+           files.artifacts, files.artifacts_expired, files.result_tables,
            case
                when sqlc.arg(privileged)::boolean and sqlc.narg(run_id)::uuid is not null
                then coalesce((
@@ -120,7 +120,13 @@ with visible as (
     left join reports r on r.id = j.report_id
     left join accounts a on a.id = j.author_id
     left join lateral (
-        select jsonb_agg(to_jsonb(f) order by f.id) filter (where f.expires_at > statement_timestamp()) as artifacts,
+        select jsonb_agg(to_jsonb(f) order by f.id) filter (
+                   where f.format <> 'prism_table' and f.expires_at > statement_timestamp()
+               ) as artifacts,
+               jsonb_agg(jsonb_build_object('id', f.id, 'name', f.name, 'export_node', f.export_node)
+                         order by f.export_node, f.name) filter (
+                   where f.format = 'prism_table' and f.expires_at > statement_timestamp()
+               ) as result_tables,
                bool_and(f.expires_at <= statement_timestamp()) as artifacts_expired
         from (
             select id, export_node, format, name, content_type, size_bytes, expires_at

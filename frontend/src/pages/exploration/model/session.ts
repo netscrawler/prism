@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useReducer } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { sensitive } from './library';
 import { readPrecise } from '../../../entities/report';
 import {
   createExplorationSession,
   endExplorationSession,
   executeExploration,
   executeExplorationSql,
+  getDatasetSource,
   type ExecuteExplorationSqlData,
   readError,
   resumeExplorationSession,
@@ -35,6 +37,8 @@ export function createExecution(
 ) {
   const key = 'prism.exploration.' + account;
   const requests = new Map<string, AbortController>();
+  const loaded = new Set<string>();
+  const dependencies = new Map<string, Set<string>>();
   let id: string | undefined;
   let operation: AbortController | undefined;
   let message: string | undefined;
@@ -44,15 +48,30 @@ export function createExecution(
   function clear(tab: string) {
     requests.get(tab)?.abort();
     requests.delete(tab);
+    dependencies.delete(tab);
     if (!results.has(tab)) return;
     results = new Map(results);
     results.delete(tab);
     notify();
   }
 
+  function revoke(denied: Set<string>, except?: string) {
+    tables = [];
+    for (const [other, sources] of dependencies) {
+      if (other !== except && Array.from(sources).some((source) => denied.has(source)))
+        clear(other);
+    }
+  }
+
+  function unavailable(kind: 'dataset' | 'run', id: string) {
+    revoke(new Set([kind + ':' + id.toLowerCase()]));
+  }
+
   function forget(reason: string) {
     for (const request of requests.values()) request.abort();
     requests.clear();
+    loaded.clear();
+    dependencies.clear();
     results = new Map();
     tables = [];
     message = reason;
@@ -145,6 +164,7 @@ export function createExecution(
   async function run(
     tab: string,
     input: ExecuteExplorationData['body'] | ExecuteExplorationSqlData['body'][],
+    repeat = false,
   ) {
     if (!account || operation) return;
     clear(tab);
@@ -160,8 +180,41 @@ export function createExecution(
     }
     try {
       for (const body of Array.isArray(input) ? input : [input]) {
+        const sourceId =
+          body.kind === 'dataset'
+            ? 'dataset:' + body.dataset_id.toLowerCase()
+            : body.kind === 'run'
+              ? 'run:' + body.run_id.toLowerCase()
+              : undefined;
+        // Запрос DuckDB наследует источники, уже загруженные в эту сессию.
+        if (sourceId) dependencies.set(tab, new Set([sourceId]));
+        if (body.kind === 'duckdb') dependencies.set(tab, new Set(loaded));
+
+        function checkAccess(status?: number) {
+          if (signal.aborted || !status || ![403, 404, 410].includes(status)) return;
+          reset?.('catalog');
+          done.length = 0;
+          revoke(dependencies.get(tab) ?? new Set(), tab);
+          dependencies.delete(tab);
+        }
+
         started = 'sql' in body ? performance.now() : undefined;
         publish({ loading: true, started });
+        if (repeat && body.kind === 'dataset') {
+          const source = await getDatasetSource({
+            path: { id: body.dataset_id },
+            query: { version: body.version },
+            signal,
+          });
+          if (signal.aborted) return;
+          if (!source.data) {
+            checkAccess(source.response?.status);
+            throw readError(source);
+          }
+          if (source.data.parameters.some((p) => sensitive.test(p.name))) {
+            return publish({ error: 'Введите чувствительные параметры повторно.' });
+          }
+        }
         if (!id) await session('create');
         if (signal.aborted) return;
         if (!id) return clear(tab);
@@ -172,10 +225,7 @@ export function createExecution(
             ? await executeExplorationSql({ ...options, body })
             : await executeExploration({ ...options, body });
         if (!result.response?.ok) {
-          if (!signal.aborted && [403, 404].includes(result.response?.status ?? 0)) {
-            tables = [];
-            reset?.('catalog');
-          }
+          checkAccess(result.response?.status);
           // Сервер возвращает 404 и при отзыве доступа к подключению.
           if (result.response?.status === 404 && !signal.aborted) {
             const check = await resumeExplorationSession({ path, signal });
@@ -188,6 +238,7 @@ export function createExecution(
           duration_ms?: number;
         };
         if (signal.aborted) return;
+        if (sourceId) loaded.add(sourceId);
         done.push({ raw, data, duration: data.duration_ms });
         if (data.name) tables = [...tables, { name: data.name, columns: data.columns }];
       }
@@ -210,6 +261,7 @@ export function createExecution(
 
   return {
     start,
+    unavailable,
     run,
     clear,
     cancel,
@@ -229,6 +281,6 @@ export function useExecution(account: string) {
     [account, client],
   );
   useEffect(() => (account ? model.start() : undefined), [model, account]);
-  const { run, clear, cancel, end } = model;
-  return { ...model.getState(), run, clear, cancel, end };
+  const { run, clear, cancel, end, unavailable } = model;
+  return { ...model.getState(), run, clear, cancel, end, unavailable };
 }

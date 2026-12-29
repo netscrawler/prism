@@ -320,9 +320,10 @@ func projectRun(
 		StartedAt: utcRunTime(
 			entry.StartedAt,
 		),
-		FinishedAt: utcRunTime(entry.FinishedAt),
-		Period:     entry.Period,
-		Artifacts:  make([]dto.RunArtifact, 0, len(entry.Artifacts)),
+		FinishedAt:   utcRunTime(entry.FinishedAt),
+		Period:       entry.Period,
+		ResultTables: entry.ResultTables,
+		Artifacts:    make([]dto.RunArtifact, 0, len(entry.Artifacts)),
 	}
 
 	for _, file := range entry.Artifacts {

@@ -65,28 +65,38 @@ func readSourceSample(raw []byte, name string) (*table.Table, error) {
 func (data previewTable) decode() (table.Table, error) {
 	rows := make([][]any, len(data.Rows))
 	for i, raw := range data.Rows {
-		if len(raw) != len(data.Columns) {
-			return table.Table{}, errPreviewTable
-		}
-
-		row := make([]any, len(raw))
-		for j, cell := range raw {
-			if string(cell) == "null" {
-				continue
-			}
-
-			value, err := previewCell(data.Columns[j].Type, cell)
-			if err != nil {
-				return table.Table{}, err
-			}
-
-			row[j] = value
+		row, err := DecodeRow(data.Columns, raw)
+		if err != nil {
+			return table.Table{}, err
 		}
 
 		rows[i] = row
 	}
 
 	return table.Table{Columns: data.Columns, Rows: rows}, nil
+}
+
+// DecodeRow восстанавливает ячейки сохранённой строки по схеме таблицы.
+func DecodeRow(columns []table.Column, raw []json.RawMessage) ([]any, error) {
+	if len(raw) != len(columns) {
+		return nil, errPreviewTable
+	}
+
+	row := make([]any, len(raw))
+	for j, cell := range raw {
+		if string(cell) == "null" {
+			continue
+		}
+
+		value, err := previewCell(columns[j].Type, cell)
+		if err != nil {
+			return nil, err
+		}
+
+		row[j] = value
+	}
+
+	return row, nil
 }
 
 func previewCell(kind table.Type, raw json.RawMessage) (any, error) {

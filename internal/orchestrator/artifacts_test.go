@@ -214,3 +214,163 @@ func TestPostgresEvaluationAndDedupDoNotPublishArtifacts(t *testing.T) {
 	)
 	require.Zero(t, count)
 }
+
+func TestStorageBatchOnlyFinalInputs(t *testing.T) {
+	inputs := map[string]*table.Table{
+		"a/b":     &sourceTable,
+		"_meta":   &sourceTable,
+		"_params": &sourceTable,
+	}
+	graph := &pipeline.Result{
+		Nodes: map[string]*pipeline.NodeResult{
+			"first": {
+				Inputs: inputs,
+			},
+			"second": {Inputs: inputs},
+			"middle": {Inputs: inputs},
+		},
+		Artifacts: []pipeline.Artifact{
+			{NodeID: "first", Format: layout.FormatCSV},
+			{NodeID: "first", Format: layout.FormatHTML},
+			{NodeID: "second", Format: layout.FormatCSV},
+		},
+	}
+	batch, err := storageBatch(t.Context(), graph, 0)
+	require.NoError(t, err)
+	require.Len(t, graph.Artifacts, 3)
+	require.Len(t, batch, 5)
+
+	_, err = storageBatch(t.Context(), graph, int64(len(batch[3].Bytes)))
+	require.ErrorIs(t, err, errResultTooLarge)
+
+	for i, name := range []string{"first", "second"} {
+		require.Equal(t, name, batch[i+3].NodeID)
+		require.Equal(t, "a/b", batch[i+3].Name)
+		require.EqualValues(t, artifact.TableFormat, batch[i+3].Format)
+	}
+}
+
+func TestPostgresRunTableQuota(t *testing.T) {
+	ctx := t.Context()
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	o, _ := newRunOrch(t, nil)
+	report := goodReport(smbRcpt("ok"))
+
+	report.RunID = uuid.New()
+
+	path := t.TempDir()
+	publicStore := artifact.NewStore(pool, path, 1024)
+	require.NoError(t, publicStore.Prepare())
+	o.SetArtifactStorage(publicStore, time.Hour, 1024)
+
+	file, _, err := o.generateFile(ctx, report, models.RunKindPublic, nil)
+	require.NoError(t, err)
+
+	size := int64(file.Data.Len())
+	data, err := artifact.NewTable(ctx, "export", "q1", &sourceTable, 1024)
+	require.NoError(t, err)
+
+	batch := size + int64(len(data.Bytes))
+	usage := func(wantCount int, wantBytes int64) {
+		var (
+			count int
+			used  int64
+		)
+
+		require.NoError(
+			t,
+			pool.QueryRow(ctx, "select (select count(*) from artifacts),used_bytes from storage_usage").
+				Scan(&count, &used),
+		)
+		require.Equal(t, wantCount, count)
+		require.Equal(t, wantBytes, used)
+	}
+
+	usage(0, 0)
+
+	for _, tc := range []struct {
+		maxResult, maxStorage int64
+		code                  string
+	}{{batch - 1, batch, "result_too_large"}, {batch, batch - 1, "storage_full"}, {batch, batch, ""}} {
+		storage := artifact.NewStore(pool, path, tc.maxStorage)
+		require.NoError(t, storage.Prepare())
+		o.SetArtifactStorage(storage, time.Hour, tc.maxResult)
+
+		report.RunID = uuid.New()
+
+		run := o.generateAndDeliver(ctx, report, models.RunKindManual, nil, nil)
+		require.Equal(t, tc.code, run.ErrorCode)
+
+		if tc.code != "" {
+			require.Equal(t, models.RunStatusFailed, run.Status)
+			usage(0, 0)
+
+			continue
+		}
+
+		require.Equal(t, models.RunStatusSuccess, run.Status)
+		usage(2, batch)
+
+		_, err = pool.Exec(ctx, "update artifacts set expires_at=now()")
+		require.NoError(t, err)
+
+		deleted, err := storage.Cleanup(ctx)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, deleted)
+		usage(0, 0)
+	}
+}
+
+func TestPostgresRunTableCancelledWhileEncoding(t *testing.T) {
+	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
+	storage := artifact.NewStore(pool, t.TempDir(), 1024)
+	require.NoError(t, storage.Prepare())
+
+	o := &Orchestrator{}
+	o.SetArtifactStorage(storage, time.Hour, 1024)
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	defer cancel()
+
+	data := table.Table{
+		Columns: sourceTable.Columns,
+		Rows:    [][]any{{cancelCell{cancel}}, {"second"}},
+	}
+	graph := &pipeline.Result{
+		Nodes: map[string]*pipeline.NodeResult{
+			"out": {Inputs: map[string]*table.Table{"q": &data}},
+		},
+		Artifacts: []pipeline.Artifact{
+			{
+				NodeID: "out",
+				Format: layout.FormatCSV,
+				Name:   "report.csv",
+				Bytes:  []byte("report"),
+			},
+		},
+	}
+	id := uuid.New()
+	require.NoError(
+		t,
+		o.publishArtifacts(ctx, id, generator.Result{Pipeline: graph}),
+	)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+
+	var formats []string
+
+	require.NoError(
+		t,
+		pool.QueryRow(t.Context(), "select array_agg(format) from artifacts where run_id=$1", id).
+			Scan(&formats),
+	)
+	require.ElementsMatch(t, []string{"csv", artifact.TableFormat}, formats)
+}
+
+type cancelCell struct{ cancel context.CancelFunc }
+
+func (c cancelCell) MarshalJSON() ([]byte, error) {
+	c.cancel()
+
+	return []byte(`"first"`), nil
+}

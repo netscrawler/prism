@@ -39,3 +39,19 @@ export function changeSource(tab: Tab, fields: Partial<ReturnType<typeof selecti
     ),
   };
 }
+
+export function changeTable(
+  tab: Tab,
+  kind: 'dataset' | 'run',
+  settings: Record<string, unknown>,
+): Tab {
+  const sources = tab.sources ?? [];
+  const current = sources.find((s) => s.kind === kind);
+  return {
+    ...tab,
+    state: { ...tab.state, source: kind },
+    sources: current
+      ? sources.map((s) => (s === current ? { ...s, settings } : s))
+      : [...sources, { id: nextId(sources, kind), kind, settings }],
+  };
+}

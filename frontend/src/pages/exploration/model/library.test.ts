@@ -67,3 +67,41 @@ it('оставляет ввод чувствительного параметр�
   expect(tab.state?.sqlParams).toEqual({ x: '3' });
   expect(explorationId(tab)).toBe('project');
 });
+
+it('повторяет выбранную публикацию с типами значений, не сохраняя секреты в источнике', () => {
+  const request = {
+    kind: 'dataset' as const,
+    dataset_id: 'sales',
+    table: 'items',
+    version: 3,
+    dataset_params: { flag: false, count: 10, area: '01' },
+    exploration_id: 'project',
+  };
+  const { tab, run } = restore('new', {
+    ...execution,
+    ...request,
+    dataset_params: { ...request.dataset_params, token: 'private' },
+  });
+  expect(run).toEqual(request);
+  expect(tab.sources?.[0]?.settings).toEqual({
+    dataset_id: 'sales',
+    version: 3,
+    table: 'items',
+    values: { flag: 'false', count: '10', area: '01' },
+  });
+  expect(tab.state?.source).toBe('dataset');
+});
+
+it('повторяет исходный запуск и таблицу без зависимости от снимка', () => {
+  const request = {
+    kind: 'run' as const,
+    run_id: 'first',
+    artifact_id: 'second',
+    table: 'orders',
+    exploration_id: 'project',
+  };
+  const { tab, run } = restore('new', { ...execution, ...request });
+  expect(run).toEqual(request);
+  expect(tab.sources?.[0]?.settings).toMatchObject({ run_id: 'first', artifact_id: 'second' });
+  expect(tab.state?.source).toBe('run');
+});

@@ -10,9 +10,14 @@ import (
 
 	"prism/internal/api/http/common"
 	httperrors "prism/internal/api/http/errors"
+	"prism/internal/artifact"
+	"prism/internal/auth"
 	"prism/internal/connection"
 	"prism/internal/exploration"
+	"prism/internal/models"
 	"prism/internal/pkg/httplib"
+	"prism/internal/service"
+	"prism/internal/store"
 
 	"github.com/google/uuid"
 )
@@ -23,9 +28,13 @@ func ExecuteExploration(
 	history exploration.History,
 	storage exploration.Storage,
 	sources connection.Provider,
+	datasets *service.DatasetManager,
+	artifacts *artifact.Store,
 	maxBody int64,
 	log *slog.Logger,
 ) http.HandlerFunc {
+	runs := store.NewRunStore(history.Pool, history.RunRetention)
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := principal(w, r)
 		if !ok {
@@ -62,17 +71,18 @@ func ExecuteExploration(
 				(input.Connection == nil || (input.Connection.Kind() == '"' && json.Unmarshal(input.Connection, &req.Connection) == nil && req.Connection != "")) &&
 				req.ValidSQL()
 		} else {
-			input, decoded := decodeExploration[struct {
-				exploration.TableRequest
-
-				ExplorationID jsontext.Value `json:"exploration_id"`
-			}](w, r, maxBody)
+			input, decoded := decodeExploration[jsontext.Value](w, r, maxBody)
 			if !decoded {
 				return
 			}
 
-			req.TableRequest = input.TableRequest
-			raw, valid = input.ExplorationID, req.Valid()
+			req, raw, valid = explorationTable(
+				input,
+				datasets,
+				runs,
+				artifacts,
+				actor,
+			)
 		}
 
 		if r.URL.RawQuery != "" || !valid {
@@ -111,11 +121,20 @@ func ExecuteExploration(
 			history,
 			sources,
 		)
+		_, invalidParams := errors.AsType[*auth.ValidationError](err)
+
 		switch {
 		case errors.Is(err, exploration.ErrNotFound),
-			errors.Is(err, connection.ErrNotFound):
+			errors.Is(err, connection.ErrNotFound),
+			errors.Is(err, models.ErrNotFound):
 			httplib.ErrNotFound.WriteCtx(w, r)
-		case errors.Is(err, exploration.ErrInvalidSQL):
+		case errors.Is(err, artifact.ErrExpired):
+			writeArtifactExpired(w, r)
+		case errors.Is(err, artifact.ErrUnavailable):
+			httplib.NewHTTPError(http.StatusGone, "result_unavailable", "Artifact file is unavailable").
+				WriteCtx(w, r)
+
+		case errors.Is(err, exploration.ErrInvalidSQL), invalidParams:
 			httplib.ErrBadRequest.WriteCtx(w, r)
 		case errors.Is(err, exploration.ErrLimit):
 			httperrors.RateLimited().WriteCtx(w, r)

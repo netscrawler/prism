@@ -11,6 +11,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/export/table"
+	"prism/internal/models"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -24,15 +25,16 @@ var sensitiveParam = regexp.MustCompile(
 type Result struct {
 	*table.Table
 
+	Warning    string `json:"warning,omitempty"`
 	Name       string `json:"name"`
 	DurationMS *int64 `json:"duration_ms,omitempty"`
 }
 
-func publicParams(values map[string]string) map[string]string {
+func publicParams[T any](values map[string]T) map[string]T {
 	params := maps.Clone(values)
 	maps.DeleteFunc(
 		params,
-		func(name, _ string) bool { return sensitiveParam.MatchString(name) },
+		func(name string, _ T) bool { return sensitiveParam.MatchString(name) },
 	)
 
 	return params
@@ -67,44 +69,67 @@ func (m *Sessions) Execute(
 		}
 	}
 
-	var ids []pgtype.UUID
+	if len(req.DatasetParams) > 0 {
+		e.DatasetParams, err = json.Marshal(publicParams(req.DatasetParams))
+		if err != nil {
+			return nil, err
+		}
+	}
 
-	read := func(ctx context.Context, s *session, rows int64) (*table.Table, pgtype.UUID, error) {
+	var (
+		ids     dependencies
+		warning string
+	)
+
+	read := func(ctx context.Context, s *session, rows int64) (*table.Table, dependencies, error) {
+		if req.ReadTable != nil {
+			data, readErr := req.ReadTable(ctx, rows)
+
+			ids.datasets = data.Datasets
+			warning = data.Warning
+
+			if req.ArtifactID != nil {
+				ids.artifacts = []pgtype.UUID{pgID(*req.ArtifactID)}
+			}
+
+			return data.Table, ids, readErr
+		}
+
 		q := sqlcgen.New(history.Pool)
 		if req.Kind == "duckdb" {
-			ids = append([]pgtype.UUID{}, s.sources...)
+			ids = s.sources
+
+			datasets, versions := ids.publications()
 
 			allowed, checkErr := q.CanReadExplorationSources(
 				ctx,
 				sqlcgen.CanReadExplorationSourcesParams{
-					SourceIds: ids,
-					OwnerID:   pgtype.UUID{Bytes: owner, Valid: true},
+					SourceIds:       ids.connections,
+					DatasetIds:      datasets,
+					DatasetVersions: versions,
+					ArtifactIds:     ids.artifacts,
+					OwnerID:         pgID(owner),
+					Cutoff:          history.cutoff(),
 				},
 			)
 			if checkErr != nil {
-				return nil, pgtype.UUID{}, checkErr
+				return nil, dependencies{}, checkErr
 			}
 
 			if !allowed {
-				return nil, pgtype.UUID{}, connection.ErrNotFound
+				return nil, dependencies{}, connection.ErrNotFound
 			}
 
 			data, localErr := req.local(ctx, s.db, rows)
 
-			return data, pgtype.UUID{}, localErr
+			return data, dependencies{}, localErr
 		}
 
-		data, source, readErr := req.read(
-			ctx,
-			owner,
-			q,
-			sources,
-			rows,
-		)
+		data, source, readErr := req.read(ctx, owner, q, sources, rows)
 
-		ids = []pgtype.UUID{source}
+		ids.connections = []pgtype.UUID{source}
 
-		return data, source, readErr
+		return data, ids, readErr
 	}
 	name, data, execErr := m.execute(ctx, owner, id, limits, read)
 
@@ -151,7 +176,7 @@ func (m *Sessions) Execute(
 		return nil, execErr
 	}
 
-	result := &Result{Table: data, Name: name}
+	result := &Result{Table: data, Name: name, Warning: warning}
 	if req.SQL != "" {
 		result.DurationMS = &e.DurationMS
 	}
@@ -169,7 +194,8 @@ func executionStatus(err error) (string, string) {
 		return "canceled", "canceled"
 	case errors.Is(err, context.DeadlineExceeded), statementTimeout(err):
 		return "timeout", "timeout"
-	case errors.Is(err, connection.ErrNotFound):
+	case errors.Is(err, connection.ErrNotFound),
+		errors.Is(err, models.ErrNotFound):
 		return failed, "not_found"
 	case errors.Is(err, ErrLimit):
 		return failed, "limit"

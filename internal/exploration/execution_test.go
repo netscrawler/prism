@@ -32,10 +32,10 @@ func TestExecuteTable(t *testing.T) {
 		Columns: []table.Column{{Name: "n", Type: table.Integer}},
 		Rows:    [][]any{{int64(1)}, {nil}},
 	}
-	read := func(_ context.Context, _ *session, rows int64) (*table.Table, pgtype.UUID, error) {
+	read := func(_ context.Context, _ *session, rows int64) (*table.Table, dependencies, error) {
 		require.Equal(t, int64(2), rows)
 
-		return source, pgtype.UUID{}, nil
+		return source, dependencies{}, nil
 	}
 
 	_, _, err = m.execute(ctx, uuid.New(), id, limits, nil)
@@ -61,11 +61,11 @@ func TestExecuteTable(t *testing.T) {
 		owner,
 		id,
 		limits,
-		func(context.Context, *session, int64) (*table.Table, pgtype.UUID, error) {
+		func(context.Context, *session, int64) (*table.Table, dependencies, error) {
 			return &table.Table{
 				Columns: source.Columns,
 				Rows:    [][]any{{int64(1)}, {}},
-			}, pgtype.UUID{Bytes: uuid.New(), Valid: true}, nil
+			}, dependencies{connections: []pgtype.UUID{pgID(uuid.New())}}, nil
 		},
 	)
 	require.Error(t, err)
@@ -82,10 +82,10 @@ func TestExecuteTable(t *testing.T) {
 		owner,
 		id,
 		limits,
-		func(_ context.Context, _ *session, rows int64) (*table.Table, pgtype.UUID, error) {
+		func(_ context.Context, _ *session, rows int64) (*table.Table, dependencies, error) {
 			require.Equal(t, int64(1), rows)
 
-			return source, pgtype.UUID{}, nil
+			return source, dependencies{}, nil
 		},
 	)
 	require.ErrorIs(t, err, ErrLimit)
@@ -130,10 +130,10 @@ func TestExecuteLimits(t *testing.T) {
 		foreign, err := m.Create(ctx, other)
 		require.NoError(t, err)
 
-		wait := func(ctx context.Context, _ *session, _ int64) (*table.Table, pgtype.UUID, error) {
+		wait := func(ctx context.Context, _ *session, _ int64) (*table.Table, dependencies, error) {
 			<-ctx.Done()
 
-			return nil, pgtype.UUID{}, ctx.Err()
+			return nil, dependencies{}, ctx.Err()
 		}
 		active, cancel := context.WithCancel(ctx)
 
@@ -156,8 +156,8 @@ func TestExecuteLimits(t *testing.T) {
 			other,
 			foreign,
 			limits,
-			func(context.Context, *session, int64) (*table.Table, pgtype.UUID, error) {
-				return nil, pgtype.UUID{}, context.Canceled
+			func(context.Context, *session, int64) (*table.Table, dependencies, error) {
+				return nil, dependencies{}, context.Canceled
 			},
 		)
 		require.ErrorIs(t, err, context.Canceled)

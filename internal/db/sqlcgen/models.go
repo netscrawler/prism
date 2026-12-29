@@ -547,6 +547,10 @@ type ExplorationHistory struct {
 	SqlText        string
 	Params         []byte
 	ExplorationID  pgtype.UUID
+	DatasetID      pgtype.UUID
+	DatasetVersion *int64
+	RunID          pgtype.UUID
+	ArtifactID     pgtype.UUID
 }
 
 type ExplorationLimit struct {
@@ -562,10 +566,13 @@ type ExplorationLimitOverride struct {
 }
 
 type ExplorationResult struct {
-	ExecutionID pgtype.UUID
-	SourceIds   []pgtype.UUID
-	ExpiresAt   pgtype.Timestamptz
-	Data        []byte
+	ExecutionID     pgtype.UUID
+	SourceIds       []pgtype.UUID
+	ExpiresAt       pgtype.Timestamptz
+	Data            []byte
+	DatasetIds      []pgtype.UUID
+	DatasetVersions []int64
+	ArtifactIds     []pgtype.UUID
 }
 
 type ExplorationSqlLibrary struct {

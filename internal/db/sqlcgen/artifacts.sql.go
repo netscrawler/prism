@@ -101,6 +101,7 @@ func (q *Queries) GetRunArtifact(ctx context.Context, arg GetRunArtifactParams) 
 
 const getRunArtifactForDownload = `-- name: GetRunArtifactForDownload :one
 select j.state, a.id, coalesce(a.name, '')::text as name,
+       coalesce(a.format, '')::text as format,
        coalesce(a.content_type, '')::text as content_type,
        coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at,
        coalesce(j.kind = 'preview' and j.state = 'succeeded' and j.id = $1::uuid
@@ -131,6 +132,7 @@ type GetRunArtifactForDownloadRow struct {
 	State          string
 	ID             pgtype.UUID
 	Name           string
+	Format         string
 	ContentType    string
 	SizeBytes      int64
 	ExpiresAt      pgtype.Timestamptz
@@ -150,6 +152,7 @@ func (q *Queries) GetRunArtifactForDownload(ctx context.Context, arg GetRunArtif
 		&i.State,
 		&i.ID,
 		&i.Name,
+		&i.Format,
 		&i.ContentType,
 		&i.SizeBytes,
 		&i.ExpiresAt,

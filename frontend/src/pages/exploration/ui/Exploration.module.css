@@ -181,3 +181,16 @@
 .entries small {
   color: var(--second);
 }
+.catalog h3 {
+  font-size: 12px;
+  color: var(--second);
+  margin: 10px 0 4px;
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+.body form.fields label {
+  flex-basis: 152px;
+}
+.body form.fields .run {
+  flex-basis: 340px;
+}

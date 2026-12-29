@@ -14,6 +14,12 @@ func downloadNames(files []pipeline.Artifact) []string {
 	used := make(map[string]int, len(files))
 	// Сначала резервируем все исходные имена, включая совпадающие с будущими префиксами.
 	for i, file := range files {
+		if file.Format == TableFormat {
+			names[i] = file.Name
+
+			continue
+		}
+
 		name := path.Base(strings.ReplaceAll(file.Name, `\`, "/"))
 		ext := path.Ext(name)
 		base := strings.TrimRight(strings.TrimSuffix(name, ext), ".")
@@ -31,7 +37,7 @@ func downloadNames(files []pipeline.Artifact) []string {
 	}
 
 	for i, name := range names {
-		if used[strings.ToLower(name)] == 1 {
+		if files[i].Format == TableFormat || used[strings.ToLower(name)] == 1 {
 			continue
 		}
 

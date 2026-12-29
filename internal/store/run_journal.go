@@ -44,8 +44,15 @@ type RunJournalEntry struct {
 	DeadlineAt          *time.Time                `json:"deadline_at"`
 	CleanupObligationID *uuid.UUID                `json:"cleanup_obligation_id"`
 	Nodes               []models.RunNodeTelemetry `json:"-"`
+	ResultTables        []RunResultTable          `json:"result_tables"`
 	Artifacts           []RunJournalArtifact      `json:"artifacts"`
 	Deliveries          []RunJournalDelivery      `json:"deliveries"`
+}
+
+type RunResultTable struct {
+	ID         uuid.UUID `json:"id"`
+	ExportNode string    `json:"export_node"`
+	Name       string    `json:"name"`
 }
 
 // RunJournalArtifact holds the public fields of a downloadable artifact.

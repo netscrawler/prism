@@ -7,17 +7,44 @@ import (
 	"time"
 
 	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
 	"prism/internal/export/table"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type dependencies struct {
+	connections, artifacts []pgtype.UUID
+	datasets               []sqlcgen.ResolveDatasetVersionParams
+}
+
+func (d dependencies) publications() ([]pgtype.UUID, []int64) {
+	ids := make([]pgtype.UUID, len(d.datasets))
+	versions := make([]int64, len(d.datasets))
+
+	for i, publication := range d.datasets {
+		ids[i], versions[i] = publication.DatasetID, publication.Version
+	}
+
+	return ids, versions
+}
+
+func mergeIDs[T comparable](ids, extra []T) []T {
+	for _, id := range extra {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+
+	return ids
+}
+
 func (m *Sessions) execute(
 	ctx context.Context,
 	owner, id uuid.UUID,
 	limits auth.EffectiveLimits,
-	read func(context.Context, *session, int64) (*table.Table, pgtype.UUID, error),
+	read func(context.Context, *session, int64) (*table.Table, dependencies, error),
 ) (string, *table.Table, error) {
 	ctx, cancel := context.WithTimeout(
 		ctx,
@@ -50,9 +77,15 @@ func (m *Sessions) execute(
 				return err
 			}
 
-			if source.Valid && !slices.Contains(s.sources, source) {
-				s.sources = append(s.sources, source)
-			}
+			s.sources.connections = mergeIDs(
+				s.sources.connections,
+				source.connections,
+			)
+			s.sources.datasets = mergeIDs(s.sources.datasets, source.datasets)
+			s.sources.artifacts = mergeIDs(
+				s.sources.artifacts,
+				source.artifacts,
+			)
 
 			return nil
 		},

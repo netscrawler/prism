@@ -9,11 +9,18 @@ import { explorationId, restore } from '../model/library';
 import { History } from './History';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
-import { changeSource, nextId, selection } from '../model/tabs';
+import { changeSource, changeTable, nextId, selection } from '../model/tabs';
 import { Navigator } from './Navigator';
 import { Sql } from './Sql';
+import { Dataset, Run } from './PrismTable';
 import { Result } from './Result';
 import css from './Exploration.module.css';
+
+const sources = [
+  ['postgres', 'PostgreSQL'],
+  ['dataset', 'Набор данных'],
+  ['run', 'Запуск отчёта'],
+] as const;
 
 const fields = [
   ['connection', 'Подключение'],
@@ -35,10 +42,17 @@ export function Exploration() {
   const { doc, update, error, saving, retry } = useDraft();
   const session = useExecution(account ?? '');
   const collapsed = doc?.display?.collapsed === true;
+  const selected = doc?.tabs.find((item) => item.id === doc.active_tab) ?? doc?.tabs[0];
+  const kind =
+    selected?.state?.sql !== true &&
+    (selected?.state?.source === 'dataset' || selected?.state?.source === 'run')
+      ? selected.state.source
+      : 'postgres';
+  const TableForm = kind === 'dataset' ? Dataset : Run;
   const canBrowse = !!me && can(me, 'read_resources');
   const catalog = useSourceQuery(
     ['exploration', account, 'connections'],
-    canBrowse && !collapsed,
+    canBrowse && !collapsed && kind === 'postgres',
     async (signal) =>
       (await availableConnections(me?.role === 'admin', signal))
         .filter((c) => c.kind === 'postgres')
@@ -50,9 +64,9 @@ export function Exploration() {
       {error} <button onClick={retry}>Повторить</button>
     </p>
   );
-  if (!doc) return warning || <p role="status">Загружаем исследование…</p>;
+  if (!doc || !selected) return warning || <p role="status">Загружаем исследование…</p>;
   const { tabs, display } = doc;
-  const tab = tabs.find((item) => item.id === doc.active_tab) ?? tabs[0]!;
+  const tab = selected;
   const input = selection(tab);
   const results = session.results.get(tab.id);
   const sql = tab.state?.sql === true;
@@ -70,7 +84,7 @@ export function Exploration() {
     const { tab: next, run } = restore(nextId(tabs, 'tab'), entry);
     update({ ...doc, active_tab: next.id, tabs: [...tabs, next] });
     setHistory(false);
-    if (run) void session.run(next.id, run);
+    if (run) void session.run(next.id, run, true);
   };
   function edit(fields: Partial<typeof input>) {
     session.clear(tab.id);
@@ -136,7 +150,7 @@ export function Exploration() {
         {!collapsed && (
           <aside className={css.catalog} style={{ width }}>
             <h2>
-              <Database size={15} aria-hidden /> PostgreSQL
+              <Database size={15} aria-hidden /> Источники
             </h2>
             <label>
               Ширина каталога
@@ -149,32 +163,51 @@ export function Exploration() {
                 onChange={(e) => layout({ width: e.target.valueAsNumber })}
               />
             </label>
-            {catalog.isFetching && <p role="status">Загружаем подключения…</p>}
-            {catalog.error && (
-              <p role="alert">
-                Не удалось загрузить подключения.{' '}
-                <button onClick={() => void catalog.refetch()}>Повторить</button>
-              </p>
-            )}
-            {!names.size && !catalog.isFetching && (
-              <p>Введите имя подключения в поле «Подключение».</p>
-            )}
-            {Array.from(names, (name) => (
+            {sources.map(([value, name]) => (
               <button
-                key={name}
-                aria-pressed={name === input.connection}
-                onClick={() => name !== input.connection && edit({ connection: name })}
+                key={value}
+                aria-pressed={kind === value}
+                disabled={loading}
+                onClick={() => {
+                  if (kind === value && !sql) return;
+                  session.clear(tab.id);
+                  replace({ ...tab, state: { ...tab.state, source: value, sql: false } });
+                }}
               >
                 {name}
               </button>
             ))}
-            {canBrowse && input.connection.trim() && (
-              <Navigator
-                key={JSON.stringify([me.id, tab.id, input.connection])}
-                account={me.id}
-                input={input}
-                choose={edit}
-              />
+            {kind === 'postgres' && (
+              <>
+                <h3>Подключения</h3>
+                {catalog.isFetching && <p role="status">Загружаем подключения…</p>}
+                {catalog.error && (
+                  <p role="alert">
+                    Не удалось загрузить подключения.{' '}
+                    <button onClick={() => void catalog.refetch()}>Повторить</button>
+                  </p>
+                )}
+                {!names.size && !catalog.isFetching && (
+                  <p>Введите имя подключения в поле «Подключение».</p>
+                )}
+                {Array.from(names, (name) => (
+                  <button
+                    key={name}
+                    aria-pressed={name === input.connection}
+                    onClick={() => name !== input.connection && edit({ connection: name })}
+                  >
+                    {name}
+                  </button>
+                ))}
+                {canBrowse && input.connection.trim() && (
+                  <Navigator
+                    key={JSON.stringify([me.id, tab.id, input.connection])}
+                    account={me.id}
+                    input={input}
+                    choose={edit}
+                  />
+                )}
+              </>
             )}
           </aside>
         )}
@@ -207,6 +240,20 @@ export function Exploration() {
               open={open}
               edit={edit}
               replace={replace}
+            />
+          ) : kind !== 'postgres' ? (
+            <TableForm
+              unavailable={session.unavailable}
+              key={JSON.stringify([me.id, tab.id, kind])}
+              settings={tab.sources?.find((s) => s.kind === kind)?.settings ?? {}}
+              busy={session.busy || !!loading}
+              change={(settings) => {
+                session.clear(tab.id);
+                if (settings) replace(changeTable(tab, kind, settings));
+              }}
+              submit={(body) =>
+                session.run(tab.id, { ...body, exploration_id: explorationId(tab) })
+              }
             />
           ) : (
             <form

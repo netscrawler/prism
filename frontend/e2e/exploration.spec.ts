@@ -566,3 +566,176 @@ test('Запоздалый ответ библиотеки не попадает
   await first.fulfill({ json: [{ type: 'snippet', name: 'Чужой запрос', sql: 'select 42' }] });
   await expect(page.getByText('Чужой запрос')).toHaveCount(0);
 });
+
+test('Набор с параметрами и итоговая таблица конкретного запуска', async ({ page }) => {
+  await session(page, 'viewer');
+  const older = '10000000-0000-4000-8000-000000000001';
+  const recent = '20000000-0000-4000-8000-000000000001';
+  let saved = 'null';
+  const sent: string[] = [];
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    sent.push(r.request().postData()!);
+    if (sent.length === 1)
+      return r.fulfill({
+        body: raw.replace('{', '{"warning":"Использован последний успешный результат.",'),
+        contentType: 'application/json',
+      });
+    if (sent.length === 3) return r.fulfill({ status: 410, json: { error: 'result_expired' } });
+    if (sent.length === 4) return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    return r.fulfill({ body: raw, contentType: 'application/json' });
+  });
+  const catalog = '**/api/v1/datasets?*';
+  await page.route(catalog, (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [{ id, name: 'Продажи', published: true, level: 'use' }],
+      },
+    }),
+  );
+  const pending = holdRequest(page, catalog);
+  const dataset = {
+    version: 3,
+    tables: ['summary', 'details'],
+    parameters: [
+      { name: 'amount', type: 'integer', required: true, has_default: false },
+      { name: 'active', type: 'boolean', required: true, has_default: false },
+      { name: 'area', type: 'string', required: true, has_default: true },
+      { name: 'token', type: 'string', required: true, has_default: false },
+    ],
+  };
+  await page.route('**/api/v1/datasets/' + id + '/source*', (r) => r.fulfill({ json: dataset }));
+  const run = { report_title: 'Сводка заказов', mode: 'file', state: 'succeeded', artifacts: [] };
+  const tables = [
+    { id: older, name: 'summary', export_node: 'out' },
+    { id, name: 'details', export_node: 'out' },
+  ];
+  await page.route('**/api/v1/runs?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 2,
+        items: [
+          { ...run, id: recent, created_at: '2026-12-29T11:00:00Z' },
+          { ...run, id: older, created_at: '2026-12-28T11:00:00Z', result_tables: tables },
+        ],
+      },
+    }),
+  );
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByRole('combobox', { name });
+  const result = page.getByRole('region', { name: 'Результат', exact: true });
+  const cell = result.getByRole('cell', { name: '9007199254740993' });
+  await page.goto('/exploration');
+  await button('Набор данных').click();
+  await expect(page.getByText('Загружаем наборы…')).toBeVisible();
+  await (await pending).fallback();
+  await field('Набор данных').selectOption(id);
+  await field('Таблица · версия 3').selectOption('details');
+  await page.getByLabel('amount ·').fill('9007199254740993');
+  await field('active ·').selectOption('false');
+  await page.getByLabel('token ·').fill('private-input');
+  await page.getByLabel('token ·').press('Tab');
+  await expect(button('Выполнить')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cell).toBeVisible();
+  await expect(result.getByText('Использован последний успешный результат.')).toBeVisible();
+  expect(sent[0]).toContain('"amount":9007199254740993');
+  expect(JSON.parse(sent[0]!)).toEqual({
+    kind: 'dataset',
+    dataset_id: id,
+    version: 3,
+    table: 'details',
+    dataset_params: {
+      amount: Number('9007199254740993'),
+      active: false,
+      token: 'private-input',
+    },
+  });
+  await expect.poll(() => saved).toContain('9007199254740993');
+  expect(saved).not.toContain('private-input');
+  await checkThemes(page, '6611dataset');
+  await button('Новая вкладка').click();
+  await button('Запуск отчёта').click();
+  await field('Запуск отчёта').selectOption(recent);
+  await expect(page.getByText('В этом запуске нет доступных итоговых таблиц.')).toBeVisible();
+  await field('Запуск отчёта').selectOption(older);
+  await field('Итоговая таблица').selectOption(id);
+  await field('Итоговая таблица').press('Tab');
+  await expect(button('Выполнить')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cell).toBeVisible();
+  expect(JSON.parse(sent[1]!)).toEqual({
+    kind: 'run',
+    run_id: older,
+    artifact_id: id,
+    table: 'details',
+  });
+  await checkThemes(page, '6611run');
+  await button('Выполнить').click();
+  await expect(result.getByRole('alert')).toContainText('истёк');
+  await expect(cell).toHaveCount(0);
+  await button('Выполнить').click();
+  await expect(result.getByRole('alert')).toContainText('недоступен');
+  await expect(cell).toHaveCount(0);
+  await button('Вкладка 1').click();
+  await expect(page.getByLabel('amount ·')).toHaveValue('9007199254740993');
+  await expect(page.getByLabel('token ·')).toHaveValue('');
+  await expect(cell).toBeVisible();
+  await page.route('**/api/v1/datasets/' + id + '/source*', (r) =>
+    r.fulfill({ status: 404, json: { error: 'not_found' } }),
+  );
+  await button('Вкладка 2').click();
+  await button('Вкладка 1').click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Объект недоступен.' })).toBeVisible();
+  await expect(cell).toHaveCount(0);
+});
+
+test('Смена пользователя отклоняет запоздалый каталог запусков', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  const path = '**/api/v1/runs?*';
+  await page.route(path, (r) => r.fulfill({ json: { total: 0, items: [] } }));
+  const pending = holdRequest(page, path);
+  const profile = page.waitForResponse('**/api/v1/auth/me').then((r) => r.json());
+  await page.goto('/exploration');
+  const open = page.getByRole('button', { name: 'Запуск отчёта' });
+  await open.click();
+  const first = await pending;
+  const me = await profile;
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        ...me,
+        id: '00000000-0000-4000-8000-000000000003',
+        login: 'other',
+        csrf_token: 'other',
+      },
+    }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(open).toHaveAttribute('aria-pressed', 'false');
+  await open.click();
+  await expect(page.getByText('Нет доступных запусков отчётов.')).toBeVisible();
+  await first.fulfill({
+    json: {
+      total: 1,
+      items: [
+        {
+          id,
+          report_title: 'Чужой отчёт',
+          created_at: '2026-12-28T11:00:00Z',
+          mode: 'file',
+          state: 'succeeded',
+          artifacts: [],
+        },
+      ],
+    },
+  });
+  await expect(page.getByText('Чужой отчёт', { exact: false })).toHaveCount(0);
+});

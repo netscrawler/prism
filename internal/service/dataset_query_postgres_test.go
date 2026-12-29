@@ -153,6 +153,39 @@ func newDatasetQueryFixture(t *testing.T) datasetQueryFixture {
 	}
 }
 
+func TestPostgresDatasetExploration(t *testing.T) {
+	t.Parallel()
+
+	f := newDatasetQueryFixture(t)
+	f.publishCached(f.child, lastSuccessCache)
+
+	f.collector.release <- nil
+
+	query := DatasetQuery{Table: "sales"}
+	result, publications, err := f.manager.QueryForExploration(
+		f.viewer, f.root, query, 1,
+	)
+	require.NoError(t, err)
+	require.ElementsMatch(
+		t,
+		[]sqlcgen.ResolveDatasetVersionParams{
+			{DatasetID: accessUUID(f.root), Version: 1},
+			{DatasetID: accessUUID(f.child), Version: 2},
+		},
+		publications,
+	)
+	require.Equal(t, [][]any{{int64(2)}}, result.Rows)
+
+	f.exec("update dataset_results set created_at=now()-interval '2 minutes'")
+
+	f.collector.release <- errors.New("source failed")
+
+	stale, _, err := f.manager.QueryForExploration(f.viewer, f.root, query, 1)
+	require.NoError(t, err)
+	require.Equal(t, result.Rows, stale.Rows)
+	require.Equal(t, pipeline.DatasetStaleWarning, stale.Warning)
+}
+
 func TestPostgresDatasetQuery(t *testing.T) {
 	t.Parallel()
 

@@ -459,6 +459,11 @@ func TestPostgresDraftExecution(t *testing.T) {
 	require.NotContains(t, body.String(), "SELECT")
 
 	var result struct {
+		Tables []struct {
+			ID   uuid.UUID `json:"id"`
+			Name string    `json:"name"`
+			Node string    `json:"export_node"`
+		} `json:"result_tables"`
 		Artifacts []struct {
 			Format string `json:"format"`
 			URL    string `json:"download_url"`
@@ -470,6 +475,21 @@ func TestPostgresDraftExecution(t *testing.T) {
 	require.Len(t, result.Artifacts, 2)
 
 	foreign := readArtifact(t, f, other, run, http.StatusOK, "").Body.String()
+	require.Len(t, result.Tables, 1)
+
+	tab := result.Tables[0]
+	require.Equal(t, "out", tab.Node)
+	require.Equal(t, "pg", tab.Name)
+	require.NotContains(t, foreign, "result_tables")
+	readArtifact(
+		t,
+		f,
+		owner,
+		run+"/artifacts/"+tab.ID.String(),
+		http.StatusNotFound,
+		"not_found",
+	)
+
 	formats := make([]string, 0, len(result.Artifacts))
 
 	for _, file := range result.Artifacts {
@@ -491,6 +511,18 @@ func TestPostgresDraftExecution(t *testing.T) {
 	}
 
 	require.ElementsMatch(t, []string{"csv", "html"}, formats)
+
+	execArtifactSQL(
+		t,
+		f,
+		"update artifacts set expires_at=now() where id=$1",
+		tab.ID,
+	)
+	require.NotContains(
+		t,
+		readArtifact(t, f, owner, run, http.StatusOK, "").Body.String(),
+		"result_tables",
+	)
 
 	var isolated bool
 

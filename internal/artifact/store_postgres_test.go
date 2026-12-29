@@ -32,6 +32,8 @@ func TestPostgresArtifactBatchRollbackAndOrphanCleanup(t *testing.T) {
 
 	files := []pipeline.Artifact{testFile("ok.txt"), testFile("reject.txt")}
 
+	files[1].Format = TableFormat
+
 	err = s.Publish(t.Context(), runID, files, time.Now().Add(time.Hour))
 	require.ErrorContains(t, err, "reject_test_file")
 

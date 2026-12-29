@@ -106,14 +106,23 @@ export function Result({ results, sql, json, onView, height, onHeight }: Props) 
         </p>
       );
     if (!data && sql) return <p>Здесь появятся результаты запросов.</p>;
-    if (!data) return <p>Укажите подключение, схему и таблицу, затем нажмите «Выполнить».</p>;
-    if (json)
-      return (
-        <pre className={css.scroll} tabIndex={0}>
-          {result?.raw}
-        </pre>
-      );
-    return <Rows data={data} page={page} setPage={setPage} />;
+    if (!data) return <p>Выберите таблицу и нажмите «Выполнить».</p>;
+    return (
+      <>
+        {data.warning && (
+          <p role="status">
+            <CircleAlert size={15} aria-hidden /> {data.warning}
+          </p>
+        )}
+        {json ? (
+          <pre className={css.scroll} tabIndex={0}>
+            {result?.raw}
+          </pre>
+        ) : (
+          <Rows data={data} page={page} setPage={setPage} />
+        )}
+      </>
+    );
   }
   return (
     <section className={css.panel} aria-label="Результат" style={{ height }}>

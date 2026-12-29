@@ -1,10 +1,14 @@
 package exploration
 
 import (
+	"context"
+	"encoding/json"
 	"regexp"
 	"strings"
 
 	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/export/table"
 	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
@@ -12,9 +16,18 @@ import (
 
 var ErrInvalidSQL = duck.ErrInvalidSQL
 
+// TableData содержит выборку и сведения для проверки доступа к исходным наборам.
+type TableData struct {
+	Table    *table.Table
+	Datasets []sqlcgen.ResolveDatasetVersionParams
+	Warning  string
+}
+
 type SQLRequest struct {
 	TableRequest
 
+	ReadTable     func(context.Context, int64) (TableData, error)
+	DatasetParams map[string]json.RawMessage
 	ExplorationID *uuid.UUID
 	SQL           string
 	Params        map[string]string

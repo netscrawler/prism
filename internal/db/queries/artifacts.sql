@@ -25,6 +25,7 @@ select * from artifacts where run_id = $1 and id = $2;
 
 -- name: GetRunArtifactForDownload :one
 select j.state, a.id, coalesce(a.name, '')::text as name,
+       coalesce(a.format, '')::text as format,
        coalesce(a.content_type, '')::text as content_type,
        coalesce(a.size_bytes, 0)::bigint as size_bytes, a.expires_at,
        coalesce(j.kind = 'preview' and j.state = 'succeeded' and j.id = sqlc.arg(artifact_id)::uuid

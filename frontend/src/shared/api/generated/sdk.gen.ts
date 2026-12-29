@@ -709,7 +709,7 @@ export const resumeExplorationSession = <ThrowOnError extends boolean = false>(o
 });
 
 /**
- * Прочитать таблицу PostgreSQL в личную сессию DuckDB
+ * Прочитать таблицу PostgreSQL, набора или запуска в личную сессию DuckDB
  */
 export const executeExploration = <ThrowOnError extends boolean = false>(options: Options<ExecuteExplorationData, ThrowOnError>): RequestResult<ExecuteExplorationResponses, ExecuteExplorationErrors, ThrowOnError> => (options.client ?? client).post<ExecuteExplorationResponses, ExecuteExplorationErrors, ThrowOnError>({
     security: [

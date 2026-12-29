@@ -153,3 +153,115 @@ it('обновляет историю после чтения и после ош
   await model.run('t2', [{ kind: 'duckdb', sql: 'select nope' }]);
   expect(reset.mock.calls).toEqual([['history'], ['history']]);
 });
+
+it('не запускает набор с чувствительным параметром до повторного ввода', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+    Response.json({
+      version: 2,
+      tables: ['t'],
+      parameters: [{ name: 'access_token', type: 'string' }],
+    }),
+  );
+  const model = createExecution('a', vi.fn());
+  await model.run('t1', { kind: 'dataset', dataset_id: id, version: 2, table: 't' }, true);
+  expect(model.getState().results.get('t1')?.[0]?.error).toContain('повторно');
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('различает истёкший результат запуска и недоступную таблицу без выдачи старых строк', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(Response.json({ error: 'result_expired' }, { status: 410 }))
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(Response.json({ id }));
+  const input = { kind: 'run' as const, run_id: id, artifact_id: id, table: 't' };
+  const model = createExecution('a', vi.fn());
+  await model.run('t1', input);
+  expect(model.getState().results.get('t1')?.[0]?.raw).toBe(raw);
+  await model.run('t1', input);
+  model.unavailable('run', id);
+  const expired = model.getState().results.get('t1')?.[0];
+  expect(expired?.error).toContain('истёк');
+  expect(expired?.raw).toBeUndefined();
+  await model.run('t1', input);
+  expect(model.getState().results.get('t1')?.[0]?.error).toContain('недоступен');
+  expect(model.getState().active).toBe(true);
+});
+
+it.each([403, 404, 410])(
+  'отказ %i при повторе очищает тот же запуск и производные результаты, сохраняя другие источники',
+  async (status) => {
+    const request = { kind: 'run' as const, run_id: id, artifact_id: id, table: 't' };
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ id }))
+      .mockResolvedValueOnce(new Response(raw))
+      .mockResolvedValueOnce(new Response(raw))
+      .mockResolvedValueOnce(new Response(raw))
+      .mockResolvedValueOnce(new Response(raw))
+      .mockResolvedValueOnce(Response.json({}, { status }))
+      .mockResolvedValueOnce(Response.json({ id }));
+    const model = createExecution('a', vi.fn());
+    await model.run('other', { ...request, run_id: 'other' });
+    await model.run('independent', [{ kind: 'duckdb', sql: 'select 1' }]);
+    await model.run('first', request);
+    await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
+    await model.run('repeat', request, true);
+    const { results } = model.getState();
+    expect(results.has('first')).toBe(false);
+    expect(results.has('derived')).toBe(false);
+    expect(results.get('repeat')?.[0]?.error).toBeTruthy();
+    expect(results.get('other')?.[0]?.raw).toBe(raw);
+    expect(results.get('independent')?.[0]?.raw).toBe(raw);
+  },
+);
+
+it('отказ при загрузке параметров повтора убирает результаты набора и отбрасывает запоздалый ответ', async () => {
+  const request = { kind: 'dataset' as const, dataset_id: id, version: 3, table: 't' };
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockReturnValueOnce(late)
+    .mockResolvedValueOnce(missing());
+  const reset = vi.fn();
+  const model = createExecution('a', vi.fn(), reset);
+  await model.run('first', request);
+  await model.run('other', { ...request, dataset_id: 'other' });
+  const pending = model.run('late', request);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+  await model.run('repeat', request, true);
+  finish(new Response(raw));
+  await pending;
+  expect(reset).toHaveBeenCalledWith('catalog');
+  const { results, tables } = model.getState();
+  expect(tables).toEqual([]);
+  expect(results.has('first')).toBe(false);
+  expect(results.has('late')).toBe(false);
+  expect(results.get('repeat')?.[0]?.error).toContain('недоступен');
+  expect(results.get('other')?.[0]?.raw).toBe(raw);
+});
+
+it('отказ локальному SQL очищает входы и предыдущие результаты серии', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(Response.json({ id }));
+  const model = createExecution('a', vi.fn());
+  await model.run('source', { kind: 'dataset', dataset_id: id, version: 1, table: 't' });
+  await model.run('sql', [
+    { kind: 'duckdb', sql: 'select * from result' },
+    { kind: 'duckdb', sql: 'select * from result' },
+  ]);
+  const { results } = model.getState();
+  expect(results.has('source')).toBe(false);
+  expect(results.get('sql')).toHaveLength(1);
+  expect(results.get('sql')?.[0]?.error).toContain('недоступен');
+});

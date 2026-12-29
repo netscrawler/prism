@@ -57,7 +57,14 @@ func TestPostgresExplorationHistory(t *testing.T) {
 		e.ID = id
 		e.Bytes = int64(len(body))
 
-		return h.Save(ctx, who, e, []pgtype.UUID{source}, body, limits)
+		return h.Save(
+			ctx,
+			who,
+			e,
+			dependencies{connections: []pgtype.UUID{source}},
+			body,
+			limits,
+		)
 	}
 	first, foreign := uuid.New(), uuid.New()
 	require.NoError(t, save(first, owner, data))
@@ -123,7 +130,14 @@ func TestPostgresExplorationHistory(t *testing.T) {
 	late.finishedAt = late.StartedAt
 	require.NoError(
 		t,
-		h.Save(ctx, owner, late, []pgtype.UUID{source}, data, limits),
+		h.Save(
+			ctx,
+			owner,
+			late,
+			dependencies{connections: []pgtype.UUID{source}},
+			data,
+			limits,
+		),
 	)
 
 	_, err = h.Result(ctx, owner, late.ID)
@@ -210,7 +224,7 @@ func TestSQLHistorySources(t *testing.T) {
 			ctx,
 			owner,
 			e,
-			sources,
+			dependencies{connections: sources},
 			[]byte("{}"),
 			auth.EffectiveLimits{RetentionSeconds: 60, TempBytes: 1024},
 		),

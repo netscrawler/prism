@@ -636,6 +636,7 @@ func TestPostgresScriptSessionCSRF(t *testing.T) {
 }
 
 type scriptHTTPFixture struct {
+	datasets      *service.DatasetManager
 	dashboards    *service.DashboardManager
 	csrfBySession map[string]string
 	pool          *pgxpool.Pool
@@ -719,6 +720,7 @@ func newScriptHTTPFixtureWithSources(
 	)
 
 	return scriptHTTPFixture{
+		datasets:   datasets,
 		dashboards: dashboards,
 		pool:       pool,
 		sessions:   deps.Sessions,

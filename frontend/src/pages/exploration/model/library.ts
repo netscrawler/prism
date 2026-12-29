@@ -3,7 +3,7 @@ import type {
   ExplorationExecution,
   ExplorationSqlEntry,
 } from '../../../shared/api';
-import { changeSource } from './tabs';
+import { changeSource, changeTable } from './tabs';
 import { splitSQL } from './sql';
 
 type Tab = ExplorationDsl['tabs'][number];
@@ -24,6 +24,39 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
     title: history ? undefined : entry.name,
     state: { explorationId: exploration_id },
   };
+  if (entry.kind === 'dataset') {
+    const { dataset_id, version, table } = entry;
+    if (!dataset_id || !version) throw new Error('В записи нет публикации набора.');
+    const params = Object.entries(entry.dataset_params ?? {}).filter(
+      ([name]) => !sensitive.test(name),
+    );
+    const values = Object.fromEntries(
+      params.map(([name, value]) => [
+        name,
+        typeof value === 'string' ? value : JSON.stringify(value),
+      ]),
+    );
+    return {
+      tab: changeTable(tab, entry.kind, { dataset_id, version, table, values }),
+      run: {
+        kind: entry.kind,
+        dataset_id,
+        version,
+        table,
+        dataset_params: Object.fromEntries(params),
+        exploration_id,
+      },
+    };
+  }
+  if (entry.kind === 'run') {
+    const { run_id, artifact_id, table } = entry;
+    if (!run_id || !artifact_id) throw new Error('В записи нет таблицы запуска.');
+    const source = { run_id, artifact_id, table };
+    return {
+      tab: changeTable(tab, entry.kind, source),
+      run: { kind: entry.kind, ...source, exploration_id },
+    };
+  }
   if (history && !entry.sql) {
     const { connection, schema, table } = entry;
     const source = { connection, schema, table };

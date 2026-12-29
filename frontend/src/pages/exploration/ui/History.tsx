@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useDebouncedValue } from '@mantine/hooks';
 import { listExplorationHistory, readError, type ExplorationExecution } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
+import { preserveNumber } from '../model/numbers';
 import css from './Exploration.module.css';
 
 const status = {
@@ -34,9 +35,13 @@ export function History({
     ['exploration', account, 'history', q],
     q === search,
     async (signal) => {
-      const result = await listExplorationHistory({ query: { q: q || undefined }, signal });
-      if (!result.data) throw readError(result);
-      return result.data;
+      const result = await listExplorationHistory({
+        query: { q: q || undefined },
+        signal,
+        parseAs: 'stream',
+      });
+      if (!result.response?.ok) throw readError(result);
+      return JSON.parse(await result.response.text(), preserveNumber) as ExplorationExecution[];
     },
   );
   return (
@@ -63,16 +68,24 @@ export function History({
           {history.data.map((item) => (
             <li key={item.id}>
               <div>
-                <strong>{item.connection || 'DuckDB'}</strong> ·{' '}
-                {new Date(item.started_at).toLocaleString('ru-RU')} · {status[item.status]}{' '}
+                <strong>
+                  {item.kind === 'dataset'
+                    ? 'Набор данных'
+                    : item.kind === 'run'
+                      ? 'Запуск отчёта'
+                      : item.connection || 'DuckDB'}
+                </strong>{' '}
+                · {new Date(item.started_at).toLocaleString('ru-RU')} · {status[item.status]}{' '}
                 {errors[item.error_code]}
-                <code>{item.sql || item.schema + '.' + item.table}</code>
-                {item.params &&
-                  Object.entries(item.params).map(([name, value]) => (
-                    <code key={name}>
-                      {name} = {value}
-                    </code>
-                  ))}
+                <code>
+                  {item.sql ||
+                    [item.dataset_id ?? item.run_id ?? item.schema, item.table].join(' · ')}
+                </code>
+                {Object.entries(item.dataset_params ?? item.params ?? {}).map(([name, value]) => (
+                  <code key={name}>
+                    {name} = {typeof value === 'string' ? value : JSON.stringify(value)}
+                  </code>
+                ))}
                 <small>
                   {item.duration_ms} мс · Строки {item.rows} · Объём {item.bytes} Б
                 </small>

@@ -630,6 +630,12 @@ func (o *Orchestrator) generateAndDeliver(
 		result,
 	)
 
+	if isRunLimit(publishErr) {
+		failArtifactPublication(&run, publishErr)
+
+		return run
+	}
+
 	effects.dashboardSaved, err = o.publishDashboards(ctx, run, result.Pipeline)
 	effects.outputErr = errors.Join(effects.outputErr, err)
 

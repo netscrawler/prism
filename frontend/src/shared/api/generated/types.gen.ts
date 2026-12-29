@@ -1699,6 +1699,14 @@ export type RunJournalCommon = {
         preset?: 'today' | 'yesterday' | 'week' | 'month';
     } | null;
     /**
+     * Итоговые таблицы до форматирования, доступные автору запуска для исследования.
+     */
+    result_tables?: Array<{
+        id: string;
+        name: string;
+        export_node: string;
+    }>;
+    /**
      * Неистёкшие результаты завершённого запуска, которые автор вправе скачать.
      */
     artifacts: Array<RunArtifact>;
@@ -2275,7 +2283,7 @@ export type LdapMappingPreview = {
 /**
  * Стабильный машинный код ошибки. Значения не меняются; клиент показывает текст по ним, а не по message.
  */
-export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'invalid_version' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'dataset_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'email_unavailable' | 'recipient_changed' | 'delivery_changed' | 'delivery_unavailable' | 'nothing_to_deliver' | 'secrets_key_unavailable' | 'password_required' | 'check_failed';
+export type ErrorCode = 'bad_request' | 'unauthorized' | 'forbidden' | 'permission_denied' | 'not_found' | 'conflict' | 'link_expired' | 'internal' | 'invalid_path_param' | 'invalid_json' | 'body_too_large' | 'unsupported_media_type' | 'unknown_field' | 'invalid_pagination' | 'invalid_query' | 'unknown_filter' | 'if_match_required' | 'invalid_if_match' | 'invalid_version' | 'version_conflict' | 'invalid_credentials' | 'no_role' | 'ldap_unavailable' | 'executor_unavailable' | 'queue_full' | 'run_timeout' | 'view_failed' | 'view_superseded' | 'view_revision_changed' | 'view_expired' | 'result_expired' | 'result_unavailable' | 'report_changed' | 'rate_limited' | 'csrf_failed' | 'unsupported_auth_method' | 'session_required' | 'credential_limit' | 'telegram_already_linked' | 'validation_failed' | 'self_modification_forbidden' | 'password_change_required' | 'last_local_admin' | 'login_taken' | 'name_taken' | 'ldap_immutable' | 'invalid_kind' | 'resource_in_use' | 'dataset_in_use' | 'entity_key_conflict' | 'connection_name_conflict' | 'secret_name_conflict' | 'script_name_conflict' | 'report_name_conflict' | 'report_archived' | 'confirmation_required' | 'idempotency_conflict' | 'not_forum' | 'bot_forbidden' | 'not_member' | 'telegram_unavailable' | 'topic_pending' | 'topic_rejected' | 'run_in_progress' | 'production_run_in_progress' | 'telegram_not_linked' | 'email_unavailable' | 'recipient_changed' | 'delivery_changed' | 'delivery_unavailable' | 'nothing_to_deliver' | 'secrets_key_unavailable' | 'password_required' | 'check_failed';
 
 export type Me = {
     id: string;
@@ -2542,7 +2550,14 @@ export type ExplorationSqlEntry = {
 export type ExplorationExecution = {
     id: string;
     exploration_id?: string;
-    kind: 'postgres' | 'duckdb';
+    kind: 'postgres' | 'duckdb' | 'dataset' | 'run';
+    dataset_id?: string;
+    version?: number;
+    dataset_params?: {
+        [key: string]: unknown;
+    };
+    run_id?: string;
+    artifact_id?: string;
     sql?: string;
     params?: {
         [key: string]: string;
@@ -4962,12 +4977,33 @@ export type ResumeExplorationSessionResponse = ResumeExplorationSessionResponses
 export type ExecuteExplorationData = {
     body: {
         /**
-         * При указании требуется право выполнения на это исследование и собственное право на подключение. Недоступные объекты дают 404.
+         * Требуется право выполнения исследования и собственное право на источник.
          */
         exploration_id?: string;
         kind: 'postgres';
         connection: string;
         schema: string;
+        table: string;
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'dataset';
+        dataset_id: string;
+        version: number;
+        table: string;
+        dataset_params?: {
+            [key: string]: unknown;
+        };
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'run';
+        run_id: string;
+        artifact_id: string;
         table: string;
     };
     path: {
@@ -4994,6 +5030,10 @@ export type ExecuteExplorationErrors = {
      * Не найдено
      */
     404: Error;
+    /**
+     * Истёк срок результата запуска (result_expired) или отсутствует файл (result_unavailable).
+     */
+    410: Error;
     /**
      * Тело запроса слишком большое (body_too_large)
      */
@@ -5024,6 +5064,10 @@ export type ExecuteExplorationResponses = {
      */
     200: {
         name: string;
+        /**
+         * Предупреждение об использовании предыдущего результата набора
+         */
+        warning?: string;
         columns: Array<{
             name: string;
             type: string;

@@ -13,6 +13,7 @@ import (
 	http2 "prism/internal/api/http"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/handlers"
+	"prism/internal/artifact"
 	"prism/internal/audit"
 	"prism/internal/auth"
 	"prism/internal/connection"
@@ -56,6 +57,18 @@ func newAuthCallWithIntegrations(
 ) func(authClient, string, string, string, int) *httptest.ResponseRecorder {
 	t.Helper()
 
+	return newAuthCallWithServices(t, pool, settings, nil, nil)
+}
+
+func newAuthCallWithServices(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	settings *integration.Service,
+	datasets *service.DatasetManager,
+	artifacts *artifact.Store,
+) func(authClient, string, string, string, int) *httptest.ResponseRecorder {
+	t.Helper()
+
 	const (
 		authTestOrigin = "https://cabinet.example"
 		maxBody        = 1024
@@ -94,6 +107,8 @@ func newAuthCallWithIntegrations(
 		history,
 		storage,
 		sources,
+		datasets,
+		artifacts,
 		maxBody,
 		log,
 	)

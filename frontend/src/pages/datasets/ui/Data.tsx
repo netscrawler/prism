@@ -2,7 +2,12 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, ArrowUpDown, TriangleAlert } from 'lucide-react';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
-import { instant, parameterTypes, resolveValues } from '../../../features/report-parameters';
+import {
+  instant,
+  datasetFields,
+  DatasetFields,
+  resolveValues,
+} from '../../../features/report-parameters';
 import type { DatasetColumn, DatasetSource } from '../../../shared/api';
 import { useDatasetSource } from '../../../features/dataset-source';
 import { useLocation } from 'react-router';
@@ -59,11 +64,7 @@ export function QueryForm({
   type Input = { table: string; values: Record<string, string | undefined> };
   const [saved] = useState(() => client.getQueryData<Input>(entry));
   const [table, setTable] = useState(saved?.table ?? source.tables[0]!);
-  const fields = source.parameters.map((f) => ({
-    ...f,
-    has_options: false,
-    required: f.required && !f.has_default,
-  }));
+  const fields = datasetFields(source);
   const [values, setValues] = useState<Input['values']>(
     () => saved?.values ?? Object.fromEntries(fields.map((f) => [f.name, undefined])),
   );
@@ -93,39 +94,15 @@ export function QueryForm({
           ))}
         </select>
       </label>
-      {fields.map((f) => {
-        const error = values[f.name] !== undefined && errors[f.name];
-        const input = {
-          value: values[f.name] ?? '',
-          required: f.required,
-          'aria-invalid': Boolean(error),
-          onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-            reset();
-            setValues({ ...values, [f.name]: event.target.value || undefined });
-          },
-        };
-        return (
-          <label key={f.name}>
-            {f.name} · {parameterTypes[f.type]}
-            {f.required && ' *'}
-            {f.has_default && ' (есть умолчание)'}
-            {f.type === 'boolean' ? (
-              <select {...input}>
-                <option value="">{f.has_default ? 'По умолчанию' : 'Не задано'}</option>
-                <option value="true">Да</option>
-                <option value="false">Нет</option>
-              </select>
-            ) : (
-              <input
-                {...input}
-                type={f.type === 'date' ? 'date' : 'text'}
-                placeholder={f.has_default ? 'По умолчанию' : undefined}
-              />
-            )}
-            {error && <small role="alert">{error}</small>}
-          </label>
-        );
-      })}
+      <DatasetFields
+        fields={fields}
+        values={values}
+        errors={errors}
+        change={(name, value) => {
+          reset();
+          setValues({ ...values, [name]: value });
+        }}
+      />
       <button className={styles.create} disabled={!params || pending}>
         {action}
       </button>

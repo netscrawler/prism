@@ -4,12 +4,15 @@ select id from accounts where id=$1 for no key update;
 -- name: RecordExploration :exec
 insert into exploration_history (
     id, owner_id, started_at, duration_ms, kind, connection_name, schema_name,
-    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params, exploration_id
-) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17);
+    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params, exploration_id,
+    dataset_id, dataset_version, run_id, artifact_id
+) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21);
 
 -- name: SaveExplorationResult :exec
-insert into exploration_results(execution_id, source_ids, expires_at, data)
-values ($1,$2,$3,$4);
+insert into exploration_results(execution_id, source_ids, expires_at, data, dataset_ids, artifact_ids, dataset_versions)
+values ($1, coalesce(sqlc.arg(source_ids)::uuid[], '{}'), $2, $3,
+        coalesce(sqlc.arg(dataset_ids)::uuid[], '{}'), coalesce(sqlc.arg(artifact_ids)::uuid[], '{}'),
+        coalesce(sqlc.arg(dataset_versions)::bigint[], '{}'));
 
 -- name: TrimExplorationResults :exec
 with ranked as (
@@ -24,7 +27,8 @@ where ranked.id=r.execution_id and ranked.used>sqlc.arg(budget)::bigint;
 delete from exploration_results where expires_at<=now();
 
 -- name: SearchExplorationHistory :many
-select h.*, (r.execution_id is not null and can_read_exploration_sources(r.source_ids,h.owner_id))::boolean as available
+select h.*, (r.execution_id is not null and can_read_exploration_tables(
+        r.source_ids,r.dataset_ids,r.artifact_ids,h.owner_id,sqlc.arg(cutoff)::timestamptz,r.dataset_versions))::boolean as available
 from exploration_history h
 left join exploration_results r on r.execution_id=h.id and r.expires_at>now()
 where h.owner_id=sqlc.arg(owner_id) and (
@@ -39,7 +43,10 @@ limit 100;
 select r.data
 from exploration_results r join exploration_history h on h.id=r.execution_id
 where h.owner_id=sqlc.arg(owner_id) and r.execution_id=sqlc.arg(execution_id)
-    and r.expires_at>now() and can_read_exploration_sources(r.source_ids,h.owner_id);
+    and r.expires_at>now() and can_read_exploration_tables(
+        r.source_ids,r.dataset_ids,r.artifact_ids,h.owner_id,sqlc.arg(cutoff)::timestamptz,r.dataset_versions);
 
 -- name: CanReadExplorationSources :one
-select can_read_exploration_sources(sqlc.arg(source_ids)::uuid[], sqlc.arg(owner_id)::uuid)::boolean;
+select can_read_exploration_tables(sqlc.arg(source_ids)::uuid[], sqlc.arg(dataset_ids)::uuid[],
+    sqlc.arg(artifact_ids)::uuid[], sqlc.arg(owner_id)::uuid, sqlc.arg(cutoff)::timestamptz,
+    sqlc.arg(dataset_versions)::bigint[])::boolean;

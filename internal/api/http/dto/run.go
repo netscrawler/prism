@@ -108,6 +108,7 @@ type RunViewer struct {
 	StartedAt      *time.Time             `json:"started_at"`
 	FinishedAt     *time.Time             `json:"finished_at"`
 	Period         *models.ResolvedPeriod `json:"period"`
+	ResultTables   []store.RunResultTable `json:"result_tables,omitempty"`
 	Artifacts      []RunArtifact          `json:"artifacts"`
 	Error          *RunJournalError       `json:"error"`
 	SkipReason     *string                `json:"skip_reason"`

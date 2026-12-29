@@ -89,7 +89,7 @@ func (h *RunsHandler) DownloadArtifact(w http.ResponseWriter, r *http.Request) {
 
 		return
 
-	case !row.ID.Valid:
+	case !row.ID.Valid || row.Format == artifact.TableFormat:
 		httplib.ErrNotFound.WriteCtx(w, r)
 
 		return

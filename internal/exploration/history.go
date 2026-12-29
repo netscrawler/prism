@@ -10,6 +10,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/runlog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -18,13 +19,24 @@ import (
 
 // History хранит личный журнал независимо от времени жизни сессий DuckDB.
 type History struct {
-	Pool *pgxpool.Pool
+	Pool         *pgxpool.Pool
+	RunRetention time.Duration
+}
+
+func (h History) cutoff() pgtype.Timestamptz {
+	retention := h.RunRetention
+	if retention <= 0 {
+		retention = runlog.DefaultRetention
+	}
+
+	return pgtype.Timestamptz{Time: time.Now().Add(-retention), Valid: true}
 }
 
 // Execution описывает завершённое чтение без строк и реквизитов подключения.
 type Execution struct {
 	TableRequest
 
+	DatasetParams json.RawMessage `json:"dataset_params,omitempty"`
 	finishedAt    time.Time
 	ExplorationID *uuid.UUID      `json:"exploration_id,omitempty"`
 	SQL           string          `json:"sql,omitempty"`
@@ -44,7 +56,7 @@ type Execution struct {
 // Save записывает итоги и освобождает место за счёт старейших снимков.
 func (h History) Save(
 	ctx context.Context, owner uuid.UUID, e Execution,
-	sources []pgtype.UUID, data []byte, limits auth.EffectiveLimits,
+	sources dependencies, data []byte, limits auth.EffectiveLimits,
 ) error {
 	params := sqlcgen.RecordExplorationParams{
 		ID:             pgtype.UUID{Bytes: e.ID, Valid: true},
@@ -68,6 +80,17 @@ func (h History) Save(
 		params.ExplorationID = pgID(*e.ExplorationID)
 	}
 
+	if e.DatasetID != nil {
+		params.DatasetID = pgID(*e.DatasetID)
+		params.DatasetVersion = new(int64(*e.Version))
+		params.Params = e.DatasetParams
+	}
+
+	if e.RunID != nil {
+		params.RunID = pgID(*e.RunID)
+		params.ArtifactID = pgID(*e.ArtifactID)
+	}
+
 	if e.Status != "success" {
 		return sqlcgen.New(h.Pool).RecordExploration(ctx, params)
 	}
@@ -86,11 +109,21 @@ func (h History) Save(
 			time.Duration(limits.RetentionSeconds) * time.Second,
 		)
 		if e.Bytes <= limits.TempBytes && time.Now().Before(expires) {
+			datasets, versions := sources.publications()
+
 			err := q.SaveExplorationResult(
 				ctx,
 				sqlcgen.SaveExplorationResultParams{
-					ExecutionID: params.ID, SourceIds: sources, Data: data,
-					ExpiresAt: pgtype.Timestamptz{Time: expires, Valid: true},
+					ExecutionID:     params.ID,
+					SourceIds:       sources.connections,
+					Data:            data,
+					DatasetIds:      datasets,
+					DatasetVersions: versions,
+					ArtifactIds:     sources.artifacts,
+					ExpiresAt: pgtype.Timestamptz{
+						Time:  expires,
+						Valid: true,
+					},
 				},
 			)
 			if err != nil {
@@ -115,7 +148,12 @@ func (h History) Search(
 ) ([]Execution, error) {
 	rows, err := sqlcgen.New(h.Pool).
 		SearchExplorationHistory(ctx, sqlcgen.SearchExplorationHistoryParams{
-			OwnerID: pgtype.UUID{Bytes: owner, Valid: true}, Q: q,
+			OwnerID: pgtype.UUID{
+				Bytes: owner,
+				Valid: true,
+			},
+			Q:      q,
+			Cutoff: h.cutoff(),
 		})
 	if err != nil {
 		return nil, err
@@ -138,6 +176,18 @@ func (h History) Search(
 			ErrorCode:  r.ErrorCode,
 			Available:  r.Available,
 		}
+		if r.DatasetID.Valid {
+			entries[i].DatasetID = new(uuid.UUID(r.DatasetID.Bytes))
+			entries[i].Version = new(int(*r.DatasetVersion))
+			entries[i].Params = nil
+			entries[i].DatasetParams = r.Params
+		}
+
+		if r.RunID.Valid {
+			entries[i].RunID = new(uuid.UUID(r.RunID.Bytes))
+			entries[i].ArtifactID = new(uuid.UUID(r.ArtifactID.Bytes))
+		}
+
 		if r.ExplorationID.Valid {
 			entries[i].ExplorationID = new(uuid.UUID(r.ExplorationID.Bytes))
 		}
@@ -153,8 +203,12 @@ func (h History) Result(
 ) ([]byte, error) {
 	return sqlcgen.New(h.Pool).
 		GetExplorationResult(ctx, sqlcgen.GetExplorationResultParams{
-			OwnerID:     pgtype.UUID{Bytes: owner, Valid: true},
-			ExecutionID: pgtype.UUID{Bytes: id, Valid: true},
+			OwnerID: pgtype.UUID{Bytes: owner, Valid: true},
+			ExecutionID: pgtype.UUID{
+				Bytes: id,
+				Valid: true,
+			},
+			Cutoff: h.cutoff(),
 		})
 }
 

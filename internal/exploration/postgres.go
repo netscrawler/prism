@@ -20,6 +20,10 @@ import (
 
 // TableRequest задаёт чтение таблицы без пользовательского SQL.
 type TableRequest struct {
+	DatasetID  *uuid.UUID      `json:"dataset_id,omitempty"`
+	Version    *int            `json:"version,omitempty"`
+	RunID      *uuid.UUID      `json:"run_id,omitempty"`
+	ArtifactID *uuid.UUID      `json:"artifact_id,omitempty"`
 	Kind       connection.Kind `json:"kind"`
 	Connection string          `json:"connection"`
 	Schema     string          `json:"schema"`

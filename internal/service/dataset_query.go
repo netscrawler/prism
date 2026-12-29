@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"prism/internal/auth"
@@ -68,6 +70,30 @@ func (m *DatasetManager) Query(
 	}
 
 	return m.waitDataset(ctx, run)
+}
+
+// QueryForExploration возвращает выборку и все наборы для повторной проверки прав.
+func (m *DatasetManager) QueryForExploration(
+	ctx context.Context,
+	id uuid.UUID,
+	query DatasetQuery,
+	rows int64,
+) (DatasetResult, []sqlcgen.ResolveDatasetVersionParams, error) {
+	run, err := m.beginDataset(ctx, id, query)
+	if err != nil {
+		return DatasetResult{}, nil, err
+	}
+
+	result, err := m.waitDataset(ctx, run)
+	if err != nil {
+		return DatasetResult{}, nil, err
+	}
+
+	if int64(len(result.Rows)) > rows {
+		result.Rows = result.Rows[:rows]
+	}
+
+	return result, slices.Collect(maps.Keys(run.publications)), nil
 }
 
 // Все уровни проверяются в одном снимке БД, отдельно до исполнения и перед выдачей.

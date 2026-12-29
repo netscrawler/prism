@@ -14,7 +14,6 @@ import (
 	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 var (
@@ -39,7 +38,7 @@ type session struct {
 	expires time.Time
 	timer   *time.Timer
 	busy    chan struct{}
-	sources []pgtype.UUID
+	sources dependencies
 }
 
 // NewSessions задаёт источник лимитов и срок бездействия.
