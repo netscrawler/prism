@@ -600,3 +600,11 @@ it.each(['xf.dt.parse', 'xf.dt.format'])(
     ]);
   },
 );
+
+it('@D11.16.3 № 037 · ошибка unit ведёт к выбору части даты', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'part', component: 'xf.dt.extract' }] });
+  const path = '/dsl/nodes/0/properties/unit';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел part · Часть даты' },
+  ]);
+});

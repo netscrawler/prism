@@ -335,6 +335,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.text.reverse",
 		"xf.dt.parse",
 		"xf.dt.format",
+		"xf.dt.extract",
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",

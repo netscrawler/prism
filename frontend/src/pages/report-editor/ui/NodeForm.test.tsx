@@ -1036,3 +1036,16 @@ it('@D11.16.2 № 037 · вывод момента в UTC', () => {
     'value="%Y-%m-%dT%H:%M:%S%z" selected="">2026-12-28T00:15:00+00:00',
   );
 });
+
+it('@D11.16.3 № 037 · часть даты и нумерация дней недели', () => {
+  const values = { table: 'orders', column: 'created' };
+  const form = renderColumn('xf.dt.extract', values);
+  expect(form).toContain('value="day" selected="">День месяца');
+  expect(form).toContain('value="dayofweek">День недели (вс = 0)');
+  expect(form).toContain('value="isodow">День недели ISO (вс = 7)');
+  expect(form).toContain('Секунды Unix');
+  expect(form).toContain('UTC');
+  expect(renderColumn('xf.dt.extract', { ...values, unit: 'decade' })).toContain(
+    'decade · недоступно',
+  );
+});

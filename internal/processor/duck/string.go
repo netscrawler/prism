@@ -115,7 +115,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case "xf.dt.format":
+	case "xf.dt.format", "xf.dt.extract":
 		typ, err := s.physicalType(
 			ctx,
 			"memory.main."+quoteIdentifier(source),
@@ -125,7 +125,7 @@ func (s *Session) TransformString(
 			return nil, err
 		}
 
-		expr = dateTimeFormatSQL(field, typ, rule.Format)
+		expr = rule.dateTimeExpression(field, typ)
 
 	case "xf.text.base64":
 		var err error
@@ -262,25 +262,37 @@ func dateTimeFormat(format string) string {
 	return format
 }
 
-func dateTimeFormatSQL(field, typ, format string) string {
-	format = dateTimeFormat(format)
-	if format == "" {
+func (rule StringRule) dateTimeExpression(field, typ string) string {
+	kind, _, err := outputType(typ, field)
+	if err != nil || (kind != table.Date && kind != table.DateTime) {
 		return ""
 	}
 
 	if typ == typeTimestampTZ {
 		// Преобразование через эпоху не зависит от часового пояса сессии.
 		field = "make_timestamp(epoch_us(" + field + "))"
-		format = strings.Replace(format, "%z", "+00:00", 1)
-	} else {
-		kind, _, err := outputType(typ, field)
-		if err != nil || (kind != table.Date && kind != table.DateTime) ||
-			strings.HasSuffix(format, "%z") {
-			return ""
-		}
 	}
 
-	return "strftime(" + field + ", " + quoteLiteral(format) + ")"
+	if rule.Operation == "xf.dt.extract" {
+		units := component.DateTimeUnits()
+		unit := cmp.Or(rule.Unit, units[0])
+
+		if !slices.Contains(units, unit) {
+			return ""
+		}
+
+		return "date_part(" + quoteLiteral(unit) + ", " + field + ")"
+	}
+
+	format := dateTimeFormat(rule.Format)
+	if format == "" ||
+		(typ != typeTimestampTZ && strings.HasSuffix(format, "%z")) {
+		return ""
+	}
+
+	return "strftime(" + field + ", " + quoteLiteral(
+		strings.Replace(format, "%z", "+00:00", 1),
+	) + ")"
 }
 
 // try_strptime принимает неполные числа, epoch и infinity, а также смещения вроде +99:99.

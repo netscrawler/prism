@@ -134,3 +134,63 @@ func TestDateTimeFormat(t *testing.T) {
 		require.Error(t, err, tc.field, tc.format)
 	}
 }
+
+// @D11.16.3 № 037.
+func TestDateTimeExtract(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "orders", `SELECT DATE '2024-02-29' AS "дата""",
+		TIMESTAMP '2023-01-01 14:15:16' AS created, 42 AS id`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.dt.extract", OutputColumn: "part"}
+	for _, tc := range []struct {
+		column, unit string
+		want         int64
+	}{
+		{`дата"`, "dayofyear", 60},
+		{`дата"`, "hour", 0},
+		{`дата"`, "minute", 0},
+		{`дата"`, "second", 0},
+		{"created", "year", 2023},
+		{"created", "quarter", 1},
+		{"created", "month", 1},
+		{"created", "week", 52},
+		{"created", "dayofweek", 0},
+		{"created", "isodow", 7},
+		{"created", "hour", 14},
+		{"created", "minute", 15},
+		{"created", "second", 16},
+	} {
+		rule.Column, rule.Unit = tc.column, tc.unit
+
+		out, extractErr := s.TransformString(
+			ctx,
+			tc.column+tc.unit,
+			"orders",
+			rule,
+		)
+		require.NoError(t, extractErr)
+		require.Equal(t, tc.want, out.Rows[0][3], tc.unit)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "orders", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	rule.Unit = "decade"
+	_, err = s.TransformString(ctx, "bad", "orders", rule)
+	require.Error(t, err)
+
+	rule.Column, rule.Unit = "id", "day"
+	_, err = s.TransformString(ctx, "bad", "orders", rule)
+	require.Error(t, err)
+}

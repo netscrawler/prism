@@ -179,6 +179,7 @@ const (
 	componentSplit     = "xf.split"
 	componentDTParse   = "xf.dt.parse"
 	componentDTFormat  = "xf.dt.format"
+	componentDTExtract = "xf.dt.extract"
 	componentToColumns = "xf.text.tocolumns"
 	componentConcat    = "xf.concat"
 	componentFormat    = "xf.format"
@@ -295,6 +296,7 @@ func New(
 		componentSplit:     executeColumns,
 		componentDTParse:   executeColumns,
 		componentDTFormat:  executeColumns,
+		componentDTExtract: executeColumns,
 		componentToColumns: executeColumns,
 		componentConcat:    executeColumns,
 		componentFormat:    executeColumns,

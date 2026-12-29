@@ -357,6 +357,7 @@ function StringOperation(props: ListProps & { component: string }) {
   const outputHint = useId();
   const split = component === 'xf.split';
   const extract = component === 'xf.regex.extract';
+  const datePart = component === 'xf.dt.extract';
   const formatDate = component === 'xf.dt.format';
   const dateTime = formatDate || component === 'xf.dt.parse';
   const offset = formatDate ? '+00:00' : '+03:00';
@@ -430,7 +431,9 @@ function StringOperation(props: ListProps & { component: string }) {
         <select
           name={'/properties/' + key}
           value={current}
-          aria-describedby={dateTime || hash || url || similarity || base64 ? hint : undefined}
+          aria-describedby={
+            datePart || dateTime || hash || url || similarity || base64 ? hint : undefined
+          }
           onChange={(e) => onChange(key, e.target.value)}
         >
           {!Object.hasOwn(options, current) && (
@@ -496,6 +499,27 @@ function StringOperation(props: ListProps & { component: string }) {
           'Разделитель',
           'Пробелы и переносы строк учитываются. Оставьте пустым, чтобы разбить по символам.',
         )}
+      {datePart && (
+        <>
+          {choice('unit', 'Часть даты', {
+            day: 'День месяца',
+            month: 'Месяц',
+            quarter: 'Квартал',
+            year: 'Год',
+            week: 'Неделя ISO',
+            dayofweek: 'День недели (вс = 0)',
+            isodow: 'День недели ISO (вс = 7)',
+            dayofyear: 'День года',
+            hour: 'Час',
+            minute: 'Минута',
+            second: 'Секунда',
+            epoch: 'Секунды Unix',
+          })}
+          <p className={styles.help} id={hint}>
+            Для моментов используется UTC. Дата без времени означает полночь.
+          </p>
+        </>
+      )}
       {dateTime && (
         <>
           {choice('format', 'Формат', {

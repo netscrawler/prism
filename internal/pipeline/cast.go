@@ -37,7 +37,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 		return err
 
 	case componentSplit, componentToColumns, componentDTParse,
-		componentDTFormat,
+		componentDTFormat, componentDTExtract,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
 		componentStripHTML, componentURLParse, componentHash, componentConcat,
@@ -342,7 +342,10 @@ func stringTransformError(component string) (string, string) {
 	}
 
 	message := "Не удалось преобразовать строку. Проверьте поле и настройки."
-	if component == componentDTFormat {
+	switch component {
+	case componentDTExtract:
+		message = "Проверьте тип поля. Нужна дата, дата со временем или момент времени."
+	case componentDTFormat:
 		message = "Проверьте тип поля. Формат со смещением подходит только для момента времени."
 	}
 

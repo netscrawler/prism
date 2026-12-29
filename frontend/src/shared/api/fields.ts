@@ -270,6 +270,8 @@ export function fieldLabel(
   if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
   if (path.endsWith('/properties/count') && nodes?.[i]?.component === 'xf.text.repeat')
     return object + ' · Число повторов';
+  if (path.endsWith('/properties/unit') && nodes?.[i]?.component === 'xf.dt.extract')
+    return object + ' · Часть даты';
   if (path.endsWith('/properties/kind') && nodes?.[i]?.component === 'xf.url.parse')
     return object + ' · Часть URL';
   if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.text.base64')

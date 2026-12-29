@@ -455,6 +455,14 @@ func DateTimeFormats() []string {
 	}
 }
 
+// DateTimeUnits перечисляет части даты для xf.dt.extract. Первая используется по умолчанию.
+func DateTimeUnits() []string {
+	return []string{
+		"day", "year", "quarter", "month", "week", "hour", "minute", "second",
+		"dayofweek", "isodow", "dayofyear", "epoch",
+	}
+}
+
 func stringTransformSchema(name string) map[string]any {
 	props := map[string]any{
 		tableKey:     nonEmptyString(),
@@ -462,6 +470,15 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
+	case "xf.dt.extract":
+		units := DateTimeUnits()
+
+		props["unit"] = map[string]any{
+			schemaType:    schemaString,
+			schemaEnum:    units,
+			schemaDefault: units[0],
+		}
+
 	case "xf.dt.parse", "xf.dt.format":
 		formats := DateTimeFormats()
 

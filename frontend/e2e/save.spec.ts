@@ -2993,3 +2993,54 @@ test('@D11.16.2 № 037 · вывод момента в UTC, проба и по�
   await expect(format).toHaveValue(expected.properties.format);
   await expect(result).toHaveValue('label');
 });
+
+test('@D11.16.3 № 037 · день недели ISO, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'part',
+    component: 'xf.dt.extract',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'created' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select TIMESTAMPTZ '2026-12-28 00:15:00+03' as created",
+  );
+  const unit = page.getByRole('combobox', { name: 'Часть даты', exact: true });
+  await expect(unit).toHaveValue('day');
+  await expect(unit).toHaveAccessibleDescription(/UTC/);
+  await unit.selectOption({ label: 'День недели ISO (вс = 7)' });
+  await unit.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.fill('weekday');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, unit: 'isodow', output_column: 'weekday' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'created', type: 'datetime' },
+          { name: 'weekday', type: 'integer' },
+        ],
+        rows: [['2026-12-27T21:15:00Z', 7]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: '7', exact: true })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(unit).toHaveValue('isodow');
+  await expect(result).toHaveValue('weekday');
+});

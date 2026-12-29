@@ -437,3 +437,11 @@
 - **WHEN** редактор запрашивает схему xf.dt.format
 - **THEN** обязательны table и column, необязательны format, output_column и output
 - **AND** format допускает %Y-%m-%d по умолчанию, %d.%m.%Y, %d/%m/%Y, %Y-%m-%d %H:%M:%S, %Y-%m-%dT%H:%M:%S%z и %Y-%m-%d %H:%M:%S%z
+
+### Requirement: Компонент извлечения части даты
+Каталог SHALL предоставлять xf.dt.extract в «Обработке» с одним прямым входом и одной выходной таблицей под output либо ID узла.
+
+#### Scenario: Свойства извлечения
+- **WHEN** редактор запрашивает схему xf.dt.extract
+- **THEN** обязательны table и column, необязательны unit, output_column и output
+- **AND** unit допускает year, quarter, month, week, day, hour, minute, second, dayofweek, isodow, dayofyear и epoch, по умолчанию day

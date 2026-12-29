@@ -10,6 +10,9 @@ test('Причина отказа и действие не зависят от �
     message: 'private-marker',
   } as const;
   const hash = { ...failed, component: 'xf.hash' };
+  expect(nodeOutcome({ ...failed, component: 'xf.dt.extract', code: 'string_failed' })).toBe(
+    'Проверьте тип поля. Нужна дата, дата со временем или момент времени.',
+  );
   expect(nodeOutcome({ ...failed, component: 'xf.dt.format', code: 'string_failed' })).toBe(
     'Выберите поле с датой или временем. Форматы со смещением доступны только для моментов.',
   );

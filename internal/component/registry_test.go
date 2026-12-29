@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 83)
+	require.Len(t, definitions, 84)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1413,4 +1413,26 @@ func TestTextPadding(t *testing.T) {
 
 	props["side"], props["fill"], props["output_column"] = "left", "", "padded"
 	require.NoError(t, schema.Validate(props))
+}
+
+// № 037 @D11.16.3.
+func TestDateTimeExtract(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.extract")
+	require.True(t, ok)
+	require.Equal(t, "Извлечение части даты", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	properties, ok := def.Schema()["properties"].(map[string]any)
+	require.True(t, ok)
+
+	unit, ok := properties["unit"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "day", unit["default"])
+	require.Equal(t, []string{
+		"day", "year", "quarter", "month", "week", "hour", "minute", "second",
+		"dayofweek", "isodow", "dayofyear", "epoch",
+	}, unit["enum"])
 }
