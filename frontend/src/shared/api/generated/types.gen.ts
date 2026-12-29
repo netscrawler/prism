@@ -9546,6 +9546,162 @@ export type RestoreReportResponses = {
 
 export type RestoreReportResponse = RestoreReportResponses[keyof RestoreReportResponses];
 
+export type CopyReportDatasetData = {
+    body: {
+        nodes: Array<string>;
+        name: string;
+        description?: string;
+        outputs: Array<DatasetOutput>;
+    };
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/reports/{id}/datasets';
+};
+
+export type CopyReportDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CopyReportDatasetError = CopyReportDatasetErrors[keyof CopyReportDatasetErrors];
+
+export type CopyReportDatasetResponses = {
+    /**
+     * Создан черновик набора
+     */
+    201: {
+        id: string;
+    };
+};
+
+export type CopyReportDatasetResponse = CopyReportDatasetResponses[keyof CopyReportDatasetResponses];
+
+export type ExtractReportDatasetData = {
+    body: {
+        nodes: Array<string>;
+        dataset_id: string;
+    };
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/reports/{id}/extract-dataset';
+};
+
+export type ExtractReportDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ExtractReportDatasetError = ExtractReportDatasetErrors[keyof ExtractReportDatasetErrors];
+
+export type ExtractReportDatasetResponses = {
+    /**
+     * Новая версия отчёта сохранена
+     */
+    200: ReportFull;
+};
+
+export type ExtractReportDatasetResponse = ExtractReportDatasetResponses[keyof ExtractReportDatasetResponses];
+
 export type CopyReportData = {
     body: {
         name: string;

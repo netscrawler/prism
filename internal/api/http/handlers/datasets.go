@@ -22,6 +22,7 @@ import (
 const (
 	datasetResource       = "dataset"
 	datasetAccessResource = "dataset_access"
+	datasetCreateAction   = "dataset.create"
 )
 
 // DatasetsHandler обслуживает каталог наборов данных и их назначения.

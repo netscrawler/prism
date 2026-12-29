@@ -5316,6 +5316,145 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/reports/{id}/datasets:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: copyReportDataset
+      summary: Скопировать узлы отчёта в личный набор данных
+      description: >-
+        Для editor и admin с просмотром и изменением отчёта. If-Match относится к сохранённому отчёту.
+        Выделение должно включать все входы выбранных узлов. Возвращает ID и ETag черновика без изменения отчёта.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nodes, name, outputs]
+              properties:
+                nodes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: {type: string, minLength: 1}
+                name: {type: string, minLength: 1}
+                description: {type: string}
+                outputs:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/DatasetOutput"
+      responses:
+        "201":
+          description: Создан черновик набора
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/reports/{id}/extract-dataset:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: extractReportDataset
+      summary: Заменить узлы отчёта источниками опубликованного набора
+      description: >-
+        Для editor и admin с просмотром и изменением отчёта. If-Match относится к сохранённому отчёту.
+        Нужны права редактирования набора. Последняя публикация должна соответствовать выделению и предоставлять все используемые выходы.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [nodes, dataset_id]
+              properties:
+                nodes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: {type: string, minLength: 1}
+                dataset_id: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Новая версия отчёта сохранена
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportFull"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/reports/{id}/copy:
     parameters:
       - name: id

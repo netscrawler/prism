@@ -921,3 +921,28 @@ func connectionIssue(
 
 	return rule.ValidateKind(kinds[0])
 }
+
+// OutputTables перечисляет таблицы проверенного узла в порядке передачи на вход.
+func (n Node) OutputTables() []DatasetOutput {
+	def, _ := component.Lookup(n.Component)
+	switch def.Outputs {
+	case 0:
+		return nil
+	case 1:
+		return []DatasetOutput{{Node: n.ID, Table: n.EffectiveOutput()}}
+	}
+
+	var (
+		g       graph
+		outputs []DatasetOutput
+	)
+
+	for _, out := range g.declaredOutputs(n, "") {
+		outputs = append(
+			outputs,
+			DatasetOutput{Node: n.ID, Table: out.name, Columns: out.columns},
+		)
+	}
+
+	return outputs
+}

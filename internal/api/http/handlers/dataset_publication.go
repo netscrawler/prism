@@ -25,7 +25,7 @@ func datasetAction(r *http.Request) string {
 
 	name := path.Base(r.Pattern)
 	if name == "datasets" {
-		return "dataset.create"
+		return datasetCreateAction
 	}
 
 	return "dataset." + name

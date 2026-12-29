@@ -15,6 +15,8 @@ import (
 type reportLifecycleKey struct{}
 
 type reportLifecycleInput struct {
+	datasetCopy  *service.DatasetCopy
+	extraction   *service.DatasetExtraction
 	replacements map[string]string
 	name         string
 	comment      *string
@@ -45,6 +47,24 @@ func decodeReportLifecycle(
 	var in reportLifecycleInput
 
 	switch reportWriteAction(r) {
+	case datasetCreateAction:
+		in.datasetCopy = decodeReportActionBody[service.DatasetCopy](
+			w,
+			r,
+			maxBody,
+		)
+
+		return in, in.datasetCopy != nil
+
+	case "report.update":
+		in.extraction = decodeReportActionBody[service.DatasetExtraction](
+			w,
+			r,
+			maxBody,
+		)
+
+		return in, in.extraction != nil
+
 	case "report.copy":
 		body := decodeReportActionBody[dto.ReportCopyRequest](w, r, maxBody)
 		if body == nil {
@@ -190,6 +210,69 @@ func (h *ReportsHandler) Copy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.writeCreatedReport(w, r, path.Dir(path.Dir(r.URL.Path)), row)
+}
+
+// CopyDataset создаёт личный черновик из узлов отчёта.
+func (h *ReportsHandler) CopyDataset(w http.ResponseWriter, r *http.Request) {
+	id, revision, ok := reportWriteTarget(w, r)
+	if !ok {
+		return
+	}
+
+	in, ok := r.Context().Value(reportLifecycleKey{}).(reportLifecycleInput)
+	if !ok || in.datasetCopy == nil {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	created, err := h.writer.CopyDataset(
+		r.Context(),
+		id,
+		revision,
+		*in.datasetCopy,
+	)
+	if err != nil {
+		h.writeReportError(w, r, id, err)
+
+		return
+	}
+
+	setDatasetETag(w, created, 1)
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusCreated,
+		httplib.JSON{"id": created},
+		"copy dataset",
+	)
+}
+
+// ExtractDataset заменяет узлы отчёта источниками опубликованного набора.
+func (h *ReportsHandler) ExtractDataset(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	id, revision, ok := reportWriteTarget(w, r)
+	if !ok {
+		return
+	}
+
+	in, ok := r.Context().Value(reportLifecycleKey{}).(reportLifecycleInput)
+	if !ok || in.extraction == nil {
+		httplib.ErrInternal.WriteCtx(w, r)
+
+		return
+	}
+
+	row, err := h.writer.ExtractDataset(
+		r.Context(),
+		id,
+		revision,
+		*in.extraction,
+	)
+	h.writeUpdatedReport(w, r, id, row, err)
 }
 
 // SetAccess заменяет назначение доступа к отчёту.

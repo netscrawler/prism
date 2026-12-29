@@ -111,7 +111,10 @@ func reportWriteAction(r *http.Request) string {
 		return reportDeleteAction
 	case strings.HasSuffix(r.Pattern, "/access"):
 		return "report.access"
-	case r.Method == http.MethodPut:
+	case strings.HasSuffix(r.Pattern, "/datasets"):
+		return datasetCreateAction
+	case r.Method == http.MethodPut,
+		strings.HasSuffix(r.Pattern, "/extract-dataset"):
 		return "report.update"
 	case strings.HasSuffix(r.Pattern, "/archive"):
 		return "report.archive"

@@ -271,6 +271,12 @@ var routeRoles = map[string]map[string]bool{
 	},
 	"POST /api/v1/reports/{id}/restore": {auth.RoleAdmin: true},
 	"DELETE /api/v1/reports/{id}":       {auth.RoleAdmin: true},
+	"POST /api/v1/reports/{id}/datasets": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"POST /api/v1/reports/{id}/extract-dataset": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"POST /api/v1/reports/{id}/copy": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,

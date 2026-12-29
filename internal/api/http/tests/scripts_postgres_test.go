@@ -662,6 +662,12 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 	)
 	require.NoError(t, err)
 
+	deps.Reports = handlers.NewReportsHandler(
+		service.NewReportReader(pool),
+		service.NewReportWriter(pool, log),
+		nil,
+		log,
+	)
 	deps.Datasets = handlers.NewDatasetsHandler(
 		service.NewDatasetManager(
 			pool,

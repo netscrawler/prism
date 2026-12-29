@@ -50,6 +50,12 @@ func registerReportWriteRoutes(
 		r.Post("/restore", auth.PermReportsManage, reports.Restore)
 		r.Delete("", auth.PermReportsManage, reports.Delete)
 		r.Post("/copy", auth.PermReportsWrite, reports.Copy)
+		r.Post("/datasets", auth.PermReportsWrite, reports.CopyDataset)
+		r.Post(
+			"/extract-dataset",
+			auth.PermReportsWrite,
+			reports.ExtractDataset,
+		)
 		r.Put("/access", auth.PermReportsWrite, reports.SetAccess)
 	})
 	r.Group("", func(r *common.PermRouter) {

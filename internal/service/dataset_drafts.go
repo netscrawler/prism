@@ -78,23 +78,7 @@ func (m *DatasetManager) CreateDraft(
 		id,
 		"dataset.create",
 		func(q *sqlcgen.Queries) error {
-			graph, err := input.validate()
-			if err != nil {
-				return err
-			}
-
-			_, err = q.CreateDatasetDraft(ctx, sqlcgen.CreateDatasetDraftParams{
-				ID:          accessUUID(id),
-				OwnerID:     accessActor(ctx),
-				Name:        input.Name,
-				Description: input.Description,
-				Draft:       input.Definition,
-			})
-			if err != nil {
-				return err
-			}
-
-			return checkDatasetSources(ctx, q, id, graph)
+			return input.create(ctx, q, id)
 		},
 	)
 	if err != nil {
@@ -102,6 +86,30 @@ func (m *DatasetManager) CreateDraft(
 	}
 
 	return id, nil
+}
+
+func (d DatasetDraft) create(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+) error {
+	graph, err := d.validate()
+	if err != nil {
+		return err
+	}
+
+	_, err = q.CreateDatasetDraft(ctx, sqlcgen.CreateDatasetDraftParams{
+		ID:          accessUUID(id),
+		OwnerID:     accessActor(ctx),
+		Name:        d.Name,
+		Description: d.Description,
+		Draft:       d.Definition,
+	})
+	if err != nil {
+		return err
+	}
+
+	return checkDatasetSources(ctx, q, id, graph)
 }
 
 // Draft возвращает редактору исходный документ и ревизию для If-Match.

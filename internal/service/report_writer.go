@@ -170,7 +170,7 @@ func (w *ReportWriter) Update(
 	revision int64,
 	input ReportInput,
 ) (sqlcgen.GetReportRow, error) {
-	return w.saveRevision(ctx, id, revision, input, nil)
+	return w.saveRevision(ctx, id, revision, input, nil, nil)
 }
 
 // Rollback сохраняет исторический снимок как новую версию при совпадении ревизии.
@@ -187,6 +187,7 @@ func (w *ReportWriter) Rollback(
 		revision,
 		ReportInput{Comment: comment},
 		&version,
+		nil,
 	)
 }
 
@@ -196,8 +197,13 @@ func (w *ReportWriter) saveRevision(
 	revision int64,
 	input ReportInput,
 	rollbackVersion *int32,
+	extraction *DatasetExtraction,
 ) (sqlcgen.GetReportRow, error) {
-	ctx = reportSourceContext(ctx, id, rollbackVersion == nil)
+	ctx = reportSourceContext(
+		ctx,
+		id,
+		rollbackVersion == nil && extraction == nil,
+	)
 	if err := touchReportDraft(ctx, w.pool); err != nil {
 		return sqlcgen.GetReportRow{}, err
 	}
@@ -239,6 +245,13 @@ func (w *ReportWriter) saveRevision(
 			}
 
 			input.DSL = snapshot.Dsl
+		}
+
+		if extraction != nil {
+			input.DSL, err = extraction.replace(ctx, q, current.Dsl)
+			if err != nil {
+				return err
+			}
 		}
 
 		report, refs, err := w.checkInput(ctx, q, input, &current.Name)
