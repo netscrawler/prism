@@ -6,8 +6,8 @@ with catalog as (
     from catalog c left join lateral (
         select name, description from dashboard_publications
         where dashboard_id=c.id order by version desc limit 1
-    ) p on c.level in ('view','export')
-    where c.level is not null
+    ) p on sqlc.arg(published)::boolean or c.level in ('view','export')
+    where c.level is not null and (not sqlc.arg(published)::boolean or p.name is not null)
 ), page as (
     select * from visible order by name, id
     limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint

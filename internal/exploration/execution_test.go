@@ -6,7 +6,9 @@ import (
 	"testing/synctest"
 
 	"prism/internal/export/table"
+	"prism/internal/models"
 	"prism/internal/processor/duck"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -175,4 +177,18 @@ func TestExecuteLimits(t *testing.T) {
 			return nil
 		}))
 	})
+}
+
+func TestMissingDashboardDependency(t *testing.T) {
+	t.Parallel()
+
+	req := SQLRequest{
+		Kind:        "dashboard",
+		DashboardID: new(uuid.New()),
+		Version:     new(1),
+	}
+	for _, p := range []*service.DashboardPublication{nil, {ID: *req.DashboardID, Version: 2}, {ID: uuid.New(), Version: 1}} {
+		_, err := req.dependencies(TableData{Dashboard: p})
+		require.ErrorIs(t, err, models.ErrNotFound)
+	}
 }

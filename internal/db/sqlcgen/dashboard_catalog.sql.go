@@ -159,11 +159,11 @@ with catalog as (
     from catalog c left join lateral (
         select name, description from dashboard_publications
         where dashboard_id=c.id order by version desc limit 1
-    ) p on c.level in ('view','export')
-    where c.level is not null
+    ) p on $2::boolean or c.level in ('view','export')
+    where c.level is not null and (not $2::boolean or p.name is not null)
 ), page as (
     select id, name, description, level from visible order by name, id
-    limit $3::bigint offset $2::bigint
+    limit $4::bigint offset $3::bigint
 )
 select (select count(*) from visible)::bigint as total,
        coalesce(jsonb_agg(page order by page.name, page.id), '[]'::jsonb)::jsonb as items
@@ -172,6 +172,7 @@ from page
 
 type ListDashboardsParams struct {
 	Actor      pgtype.UUID
+	Published  bool
 	PageOffset int64
 	PageSize   int64
 }
@@ -182,7 +183,12 @@ type ListDashboardsRow struct {
 }
 
 func (q *Queries) ListDashboards(ctx context.Context, arg ListDashboardsParams) (ListDashboardsRow, error) {
-	row := q.db.QueryRow(ctx, listDashboards, arg.Actor, arg.PageOffset, arg.PageSize)
+	row := q.db.QueryRow(ctx, listDashboards,
+		arg.Actor,
+		arg.Published,
+		arg.PageOffset,
+		arg.PageSize,
+	)
 	var i ListDashboardsRow
 	err := row.Scan(&i.Total, &i.Items)
 	return i, err

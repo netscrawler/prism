@@ -1,11 +1,15 @@
+import {
+  useOptions,
+  changeFilter,
+  validFilters,
+  type Values,
+  FilterFields,
+} from '../../../features/dashboard-filters';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import type { DashboardFilterField } from '../../../shared/api';
-import { useOptions } from '../api/useOptions';
 import { Failure } from '../../../shared/ui/Failure';
-import { changeFilter, validFilters, type Values } from '../model/filters';
-import { FilterFields } from './FilterFields';
 import css from './Viewer.module.css';
 
 function readSets(key: string) {

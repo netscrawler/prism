@@ -197,17 +197,14 @@ func dashboardSheets(
 		key := [2]string{id, ""}
 
 		query.Repeat = panel.Repeat
+		if !panel.Repeat.matches(repeats[id]) {
+			return nil, invalidDashboardRepeat()
+		}
 
 		if r := panel.Repeat; r != nil {
-			if r.Value == nil || r.ID == "" || r.ID != repeats[id] {
-				return nil, invalidDashboardRepeat()
-			}
-
 			key[1] = *r.Value
 
 			name += " · " + *r.Value
-		} else if repeats[id] != "" {
-			return nil, invalidDashboardRepeat()
 		}
 
 		if seen[key] || results[id].Data == nil {

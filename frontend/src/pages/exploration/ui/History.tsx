@@ -73,19 +73,29 @@ export function History({
                     ? 'Набор данных'
                     : item.kind === 'run'
                       ? 'Запуск отчёта'
-                      : item.connection || 'DuckDB'}
+                      : item.kind === 'dashboard'
+                        ? 'Панель дашборда'
+                        : item.connection || 'DuckDB'}
                 </strong>{' '}
                 · {new Date(item.started_at).toLocaleString('ru-RU')} · {status[item.status]}{' '}
                 {errors[item.error_code]}
                 <code>
                   {item.sql ||
-                    [item.dataset_id ?? item.run_id ?? item.schema, item.table].join(' · ')}
+                    [
+                      item.dataset_id ?? item.run_id ?? item.dashboard_id ?? item.schema,
+                      item.table,
+                      item.repeat?.value,
+                    ]
+                      .filter((v) => v !== undefined)
+                      .join(' · ')}
                 </code>
-                {Object.entries(item.dataset_params ?? item.params ?? {}).map(([name, value]) => (
-                  <code key={name}>
-                    {name} = {typeof value === 'string' ? value : JSON.stringify(value)}
-                  </code>
-                ))}
+                {Object.entries(item.dataset_params ?? item.filters ?? item.params ?? {}).map(
+                  ([name, value]) => (
+                    <code key={name}>
+                      {name} = {typeof value === 'string' ? value : JSON.stringify(value)}
+                    </code>
+                  ),
+                )}
                 <small>
                   {item.duration_ms} мс · Строки {item.rows} · Объём {item.bytes} Б
                 </small>

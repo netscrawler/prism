@@ -265,3 +265,53 @@ it('отказ локальному SQL очищает входы и преды�
   expect(results.get('sql')).toHaveLength(1);
   expect(results.get('sql')?.[0]?.error).toContain('недоступен');
 });
+
+it('после отзыва просмотра панели убирает её результаты и производную таблицу', async () => {
+  const input = {
+    kind: 'dashboard' as const,
+    dashboard_id: id,
+    version: 2,
+    panel_id: 'sales',
+    filters: {},
+  };
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(missing());
+  const model = createExecution('a', vi.fn());
+  await model.run('first', input);
+  await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
+  await model.run('repeat', input, true);
+  const { results } = model.getState();
+  expect([...results.keys()]).toEqual(['repeat']);
+  expect(results.get('repeat')?.[0]?.error).toContain('недоступен');
+});
+
+it('не повторяет панель без повторного ввода чувствительного фильтра', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ version: 1, filters: [{ id: 'secret' }] }));
+  const model = createExecution('a', vi.fn());
+  await model.run(
+    'repeat',
+    { kind: 'dashboard', dashboard_id: id, version: 1, panel_id: 'sales', filters: {} },
+    true,
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(model.getState().results.get('repeat')?.[0]?.error).toContain('фильтры');
+});
+
+it('после возобновления сессии отзыв панели убирает результаты SQL с неизвестными зависимостями', async () => {
+  localStorage.setItem('prism.exploration.a', id);
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw));
+  const model = createExecution('a', vi.fn());
+  model.start();
+  await vi.waitFor(() => expect(model.getState().busy).toBe(false));
+  await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
+  expect(model.getState().results.get('derived')?.[0]?.raw).toBe(raw);
+  model.unavailable('dashboard', id);
+  expect(model.getState().results.size).toBe(0);
+});

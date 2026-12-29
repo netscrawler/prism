@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"context"
+	legacy "encoding/json"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"prism/internal/auth"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
 	"prism/internal/exploration"
 	"prism/internal/export/table"
 	"prism/internal/models"
@@ -30,6 +33,7 @@ type tableInput struct {
 func explorationTable(
 	body jsontext.Value,
 	datasets *service.DatasetManager,
+	dashboards *service.DashboardManager,
 	runs *store.RunStore,
 	artifacts *artifact.Store,
 	actor auth.Principal,
@@ -39,8 +43,15 @@ func explorationTable(
 		req    exploration.SQLRequest
 	)
 
-	if json.Unmarshal(body, &header) != nil ||
-		strings.TrimSpace(header.Table) == "" ||
+	if json.Unmarshal(body, &header) != nil {
+		return req, nil, false
+	}
+
+	if header.Kind == "dashboard" {
+		return explorationPanel(body, dashboards)
+	}
+
+	if strings.TrimSpace(header.Table) == "" ||
 		strings.ContainsRune(header.Table, 0) {
 		return req, nil, false
 	}
@@ -178,4 +189,75 @@ func readRunTable(
 	defer file.Close()
 
 	return artifact.ReadTable(ctx, file, rows)
+}
+
+var panelIdentifier = regexp.MustCompile(dsl.NodeIDPattern)
+
+func explorationPanel(
+	body jsontext.Value,
+	dashboards *service.DashboardManager,
+) (exploration.SQLRequest, jsontext.Value, bool) {
+	var (
+		req   exploration.SQLRequest
+		input struct {
+			Kind          connection.Kind              `json:"kind"`
+			ExplorationID jsontext.Value               `json:"exploration_id"`
+			ID            *uuid.UUID                   `json:"dashboard_id"`
+			Version       int                          `json:"version"`
+			Panel         string                       `json:"panel_id"`
+			Filters       map[string]legacy.RawMessage `json:"filters"`
+			Repeat        jsontext.Value               `json:"repeat"`
+		}
+	)
+
+	strict := json.RejectUnknownMembers(true)
+
+	if json.Unmarshal(body, &input, strict) != nil || input.ID == nil ||
+		input.Version < 1 ||
+		!panelIdentifier.MatchString(input.Panel) ||
+		input.Filters == nil {
+		return req, nil, false
+	}
+
+	if input.Repeat != nil {
+		var repeat service.DashboardRepeat
+
+		if json.Unmarshal(input.Repeat, &repeat, strict) != nil ||
+			!panelIdentifier.MatchString(repeat.ID) ||
+			repeat.Value == nil {
+			return req, nil, false
+		}
+
+		req.Repeat = &repeat
+	}
+
+	req.Kind, req.Table, req.PanelID = input.Kind, input.Panel, input.Panel
+	req.DashboardID, req.Version, req.Filters = input.ID, &input.Version, input.Filters
+
+	query := service.DashboardQuery{Values: input.Filters, Repeat: req.Repeat}
+
+	req.ReadTable = func(ctx context.Context, rows int64) (exploration.TableData, error) {
+		panel, publication, err := dashboards.ExplorePanel(
+			ctx,
+			*input.ID,
+			int64(input.Version),
+			input.Panel,
+			query,
+		)
+		if err != nil {
+			return exploration.TableData{}, err
+		}
+
+		data := *panel.Data
+
+		data.Rows = data.Rows[:min(int64(len(data.Rows)), rows)]
+
+		return exploration.TableData{
+			Table:     &data,
+			Dashboard: &publication,
+			Warning:   panel.Warning,
+		}, nil
+	}
+
+	return req, input.ExplorationID, true
 }

@@ -1,6 +1,10 @@
+import {
+  validFilters,
+  validNumber,
+  type Values,
+  type Instance,
+} from '../../../features/dashboard-filters';
 import type { DashboardFilterField } from '../../../shared/api';
-import { validFilters, validNumber, type Values } from './filters';
-import type { Instance } from './repeat';
 
 export function mappedValues(
   params: Partial<Record<string, string>>,

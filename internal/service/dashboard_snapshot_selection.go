@@ -35,6 +35,14 @@ func dashboardRepeats(doc dsl.Dashboard) map[string]string {
 	return repeats
 }
 
+func (r *DashboardRepeat) matches(id string) bool {
+	if id == "" {
+		return r == nil
+	}
+
+	return r != nil && r.ID == id && r.Value != nil
+}
+
 func selectSnapshot(doc dsl.Dashboard, q *DashboardQuery) error {
 	in := q.export
 	visible := make(map[string]bool)
@@ -52,12 +60,7 @@ func selectSnapshot(doc dsl.Dashboard, q *DashboardQuery) error {
 			return invalidExport()
 		}
 
-		repeat := dashboardRepeats(doc)[p.ID]
-		if (repeat == "") != (p.Repeat == nil) {
-			return invalidDashboardRepeat()
-		}
-
-		if p.Repeat != nil && (p.Repeat.ID != repeat || p.Repeat.Value == nil) {
+		if !p.Repeat.matches(dashboardRepeats(doc)[p.ID]) {
 			return invalidDashboardRepeat()
 		}
 
@@ -221,7 +224,7 @@ func (q DashboardQuery) snapshotResult(
 		return nil, invalidExport()
 	}
 
-	out.setLayout(layout)
+	out.setLayout(layout, false)
 
 	if len(q.export.Panels) > 0 {
 		// В одиночном PNG не оставляем место для остальных панелей сетки.

@@ -1562,7 +1562,7 @@ paths:
   /api/v1/exploration-sessions/{session_id}/execute:
     post:
       operationId: executeExploration
-      summary: Прочитать таблицу PostgreSQL, набора или запуска в личную сессию DuckDB
+      summary: Прочитать таблицу PostgreSQL, набора, запуска или панели дашборда в личную сессию DuckDB
       security:
         - cookieAuth: []
           csrfToken: []
@@ -1611,6 +1611,25 @@ paths:
                     run_id: {type: string, format: uuid}
                     artifact_id: {type: string, format: uuid}
                     table: {type: string, minLength: 1}
+                - type: object
+                  additionalProperties: false
+                  required: [kind, dashboard_id, version, panel_id, filters]
+                  properties:
+                    exploration_id: *executionContext
+                    kind: {type: string, enum: [dashboard]}
+                    dashboard_id: {type: string, format: uuid}
+                    version: {type: integer, format: int64, minimum: 1}
+                    panel_id:
+                      $ref: "#/components/schemas/DashboardIdentifier"
+                    filters: {type: object, additionalProperties: true}
+                    repeat: &explorationRepeat
+                      type: object
+                      additionalProperties: false
+                      required: [id, value]
+                      properties:
+                        id:
+                          $ref: "#/components/schemas/DashboardIdentifier"
+                        value: {type: string}
       responses:
         "200":
           description: Локальное имя и данные таблицы в пределах лимита строк
@@ -5132,12 +5151,16 @@ paths:
         Для всех вошедших. Учитывает права до подсчёта total и пагинации.
         Порядок по имени и ID. Каждый дашборд встречается один раз.
         С edit видны черновики, с view или export только опубликованные имя и описание.
+        При published=true все роли получают только текущие публикации.
       security:
         - cookieAuth: []
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - name: published
+          in: query
+          schema: {type: boolean, default: false}
       responses:
         "200":
           description: Страница каталога без графов и назначений
@@ -11580,6 +11603,10 @@ components:
       required: [name, items, tabs, panels, options, option_warnings]
       properties:
         allow_export: {type: boolean, description: Разрешение на экспорт в текущем просмотре}
+        data_panels:
+          type: array
+          description: Панели с данными в макете опубликованного дашборда в кабинете. При отсутствии таких панелей поле пропускается.
+          items: {type: string}
         export_panels:
           type: array
           description: Идентификаторы доступных для экспорта панелей с данными.
@@ -13770,7 +13797,12 @@ components:
       properties:
         id: {type: string, format: uuid}
         exploration_id: {type: string, format: uuid}
-        kind: {type: string, enum: [postgres, duckdb, dataset, run]}
+        kind: {type: string, enum: [postgres, duckdb, dataset, run, dashboard]}
+        dashboard_id: {type: string, format: uuid}
+        panel_id:
+          $ref: "#/components/schemas/DashboardIdentifier"
+        filters: {type: object, additionalProperties: true}
+        repeat: *explorationRepeat
         dataset_id: {type: string, format: uuid}
         version: {type: integer, minimum: 1}
         dataset_params: {type: object, additionalProperties: true}

@@ -1,4 +1,5 @@
 import type {
+  ExecuteExplorationData,
   ExplorationDsl,
   ExplorationExecution,
   ExplorationSqlEntry,
@@ -10,6 +11,24 @@ type Tab = ExplorationDsl['tabs'][number];
 
 export const sensitive =
   /password|passwd|secret|token|api_?key|authorization|credential|private_?key/i;
+
+export type PanelRequest = Extract<ExecuteExplorationData['body'], { kind: 'dashboard' }>;
+
+export function panelSettings({
+  dashboard_id,
+  version,
+  panel_id,
+  filters,
+  repeat,
+}: Omit<PanelRequest, 'kind'>) {
+  return {
+    dashboard_id,
+    version,
+    panel_id,
+    filters: Object.fromEntries(Object.entries(filters).filter(([id]) => !sensitive.test(id))),
+    repeat: repeat && !sensitive.test(repeat.id) ? repeat : undefined,
+  };
+}
 
 export function explorationId(tab: Tab) {
   const id = tab.state?.explorationId;
@@ -24,6 +43,21 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
     title: history ? undefined : entry.name,
     state: { explorationId: exploration_id },
   };
+  if (entry.kind === 'dashboard') {
+    const { dashboard_id, version, panel_id, filters, repeat } = entry;
+    if (!dashboard_id || !version || !panel_id) throw new Error('В записи нет панели дашборда.');
+    const source = panelSettings({
+      dashboard_id,
+      version,
+      panel_id,
+      filters: filters ?? {},
+      repeat,
+    });
+    return {
+      tab: changeTable(tab, entry.kind, source),
+      run: { kind: entry.kind, ...source, exploration_id },
+    };
+  }
   if (entry.kind === 'dataset') {
     const { dataset_id, version, table } = entry;
     if (!dataset_id || !version) throw new Error('В записи нет публикации набора.');

@@ -1,11 +1,10 @@
+import { PublicAccess, type Values } from '../../../features/dashboard-filters';
 import { useState } from 'react';
 import { readError, viewPublicDashboard } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { AuthInput } from '../../../shared/ui/AuthInput';
 import { Failure } from '../../../shared/ui/Failure';
 import auth from '../../../shared/ui/AuthForm.module.css';
-import { PublicAccess } from '../api/useDashboardRequest';
-import type { Values } from '../model/filters';
 import { Board } from './Viewer';
 import css from './Viewer.module.css';
 

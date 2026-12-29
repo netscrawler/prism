@@ -1,9 +1,11 @@
-import { useDashboardRequest } from './useDashboardRequest';
+import {
+  useDashboardRequest,
+  type Instance,
+  type Values,
+} from '../../../features/dashboard-filters';
 import { useDocumentVisibility } from '@mantine/hooks';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { isTemporaryReadError, readError, type DashboardResult } from '../../../shared/api';
-import type { Instance } from '../model/repeat';
-import type { Values } from '../model/filters';
 
 // В строках данных сохраняем целые идентификаторы до преобразования в Number.
 function panelResponse(text: unknown): DashboardResult | undefined {

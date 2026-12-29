@@ -1113,6 +1113,10 @@ export type DashboardResult = {
      */
     allow_export?: boolean;
     /**
+     * Панели с данными в макете опубликованного дашборда в кабинете. При отсутствии таких панелей поле пропускается.
+     */
+    data_panels?: Array<string>;
+    /**
      * Идентификаторы доступных для экспорта панелей с данными.
      */
     export_panels?: Array<string>;
@@ -2550,7 +2554,16 @@ export type ExplorationSqlEntry = {
 export type ExplorationExecution = {
     id: string;
     exploration_id?: string;
-    kind: 'postgres' | 'duckdb' | 'dataset' | 'run';
+    kind: 'postgres' | 'duckdb' | 'dataset' | 'run' | 'dashboard';
+    dashboard_id?: string;
+    panel_id?: DashboardIdentifier;
+    filters?: {
+        [key: string]: unknown;
+    };
+    repeat?: {
+        id: DashboardIdentifier;
+        value: string;
+    };
     dataset_id?: string;
     version?: number;
     dataset_params?: {
@@ -5005,6 +5018,22 @@ export type ExecuteExplorationData = {
         run_id: string;
         artifact_id: string;
         table: string;
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'dashboard';
+        dashboard_id: string;
+        version: number;
+        panel_id: DashboardIdentifier;
+        filters: {
+            [key: string]: unknown;
+        };
+        repeat?: {
+            id: DashboardIdentifier;
+            value: string;
+        };
     };
     path: {
         session_id: string;
@@ -10351,6 +10380,7 @@ export type ListDashboardsData = {
          * Смещение
          */
         offset?: number;
+        published?: boolean;
     };
     url: '/api/v1/dashboards';
 };

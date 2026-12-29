@@ -10,17 +10,19 @@ import (
 	"prism/internal/db/sqlcgen"
 	"prism/internal/export/table"
 	"prism/internal/processor/duck"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 )
 
 var ErrInvalidSQL = duck.ErrInvalidSQL
 
-// TableData содержит выборку и сведения для проверки доступа к исходным наборам.
+// TableData содержит выборку и сведения для проверки доступа к источникам.
 type TableData struct {
-	Table    *table.Table
-	Datasets []sqlcgen.ResolveDatasetVersionParams
-	Warning  string
+	Dashboard *service.DashboardPublication
+	Table     *table.Table
+	Datasets  []sqlcgen.ResolveDatasetVersionParams
+	Warning   string
 }
 
 type SQLRequest struct {

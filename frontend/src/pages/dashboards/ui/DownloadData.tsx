@@ -1,3 +1,9 @@
+import {
+  PublicAccess,
+  panelTitle,
+  type Instance,
+  type Values,
+} from '../../../features/dashboard-filters';
 import { useComputedColorScheme } from '@mantine/core';
 import { Download } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -10,10 +16,7 @@ import {
   type ViewDashboardResponse,
 } from '../../../shared/api';
 import { download } from '../../../shared/download';
-import { PublicAccess } from '../api/useDashboardRequest';
-import { panelTitle, type Instance } from '../model/repeat';
 import type { Device } from '../model/grid';
-import type { Values } from '../model/filters';
 import { Delivery, DeliveryButton } from './Delivery';
 import css from './Viewer.module.css';
 

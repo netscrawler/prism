@@ -12,21 +12,21 @@ import { sensitive } from '../model/library';
 import { preserveNumber } from '../model/numbers';
 import css from './Exploration.module.css';
 
-type Props = {
+export type Props = {
   settings: Record<string, unknown>;
   change: (settings?: Record<string, unknown>) => void;
   busy: boolean;
-  unavailable: (kind: 'dataset' | 'run', id: string) => void;
+  unavailable: (kind: 'dataset' | 'run' | 'dashboard', id: string) => void;
   submit: (request: ExecuteExplorationData['body']) => void;
 };
 
-function denied(error: unknown) {
+export function denied(error: unknown) {
   return (
     error instanceof Error && 'status' in error && [403, 404, 410].includes(Number(error.status))
   );
 }
 
-function execute(disabled: boolean) {
+export function execute(disabled: boolean) {
   return (
     <button type="submit" disabled={disabled}>
       <Play size={14} aria-hidden />

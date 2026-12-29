@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mappedValues, filterValues, externalLink, exploration } from './click';
+
+vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
 it('передаёт только назначенные поля без округления и не читает прототип', () => {
   const row = { id: '9007199254740993', amount: 0, hidden: 'нет', empty: null };

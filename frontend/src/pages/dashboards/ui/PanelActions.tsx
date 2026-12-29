@@ -154,7 +154,7 @@ export function PanelActions({ panel, definition, set }: Props) {
               </label>
             )}
             {kind === 'explore' && (
-              <small>Переход станет доступен после запуска исследований.</small>
+              <small>В кабинете откроется таблица панели с текущими фильтрами и повтором.</small>
             )}
             {remote && (
               <label>

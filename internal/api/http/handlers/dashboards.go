@@ -270,14 +270,26 @@ func setDashboardETag(w http.ResponseWriter, id uuid.UUID, revision int64) {
 
 // List возвращает страницу видимых дашбордов без черновиков.
 func (h *DashboardsHandler) List(w http.ResponseWriter, r *http.Request) {
-	page, failure := datasetPage(r)
+	page, failure := datasetPage(r, "published")
 	if failure != nil {
 		failure.WriteCtx(w, r)
 
 		return
 	}
 
-	items, total, err := h.manager.List(r.Context(), page.Limit, page.Offset)
+	published, failure := reportBoolFilter(r.URL.Query(), "published")
+	if failure != nil {
+		failure.WriteCtx(w, r)
+
+		return
+	}
+
+	items, total, err := h.manager.List(
+		r.Context(),
+		page.Limit,
+		page.Offset,
+		published != nil && *published,
+	)
 	if err != nil {
 		h.fail(w, r, uuid.Nil, err)
 

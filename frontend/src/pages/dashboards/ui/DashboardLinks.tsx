@@ -1,3 +1,11 @@
+import {
+  useOptions,
+  changeFilter,
+  validFilters,
+  type Values,
+  panelTitle,
+  FilterFields,
+} from '../../../features/dashboard-filters';
 import { useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import {
@@ -14,10 +22,6 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { Failure } from '../../../shared/ui/Failure';
 import { SecretField } from '../../../shared/ui/SecretField';
 import styles from '../../../shared/ui/Resource.module.css';
-import { useOptions } from '../api/useOptions';
-import { changeFilter, validFilters, type Values } from '../model/filters';
-import { panelTitle } from '../model/repeat';
-import { FilterFields } from './FilterFields';
 import css from './DashboardLinks.module.css';
 
 export function DashboardLinks({ id, blocked }: { id: string; blocked: boolean }) {

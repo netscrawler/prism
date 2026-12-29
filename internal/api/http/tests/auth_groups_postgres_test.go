@@ -108,6 +108,7 @@ func newAuthCallWithServices(
 		storage,
 		sources,
 		datasets,
+		service.NewDashboardManager(pool, log, datasets, nil),
 		artifacts,
 		maxBody,
 		log,

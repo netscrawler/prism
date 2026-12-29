@@ -55,8 +55,15 @@ func TestDashboardExportSelection(t *testing.T) {
 	}
 
 	view := DashboardResult{AllowExport: true}
-	view.setLayout(doc.Panels)
+	view.setLayout(doc.Panels, false)
 	require.Equal(t, []string{"sales", "all"}, view.ExportPanels)
+	require.Empty(t, view.DataPanels)
+
+	var layout DashboardResult
+
+	layout.setLayout(doc.Panels, true)
+	require.Equal(t, []string{"sales", "all"}, layout.DataPanels)
+	require.Empty(t, layout.ExportPanels)
 
 	instance := func(value string) DashboardExportPanel {
 		return DashboardExportPanel{

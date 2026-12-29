@@ -1013,9 +1013,6 @@ test('Действия ячейки передают только выбранн
   await click('Нет поля');
   await expect(page.getByRole('dialog')).toContainText('Действие недоступно');
   await click('Закрыть');
-  await click('Исследовать');
-  await expect(page.getByRole('dialog')).toContainText('orders');
-  await click('Закрыть');
   await click('Справка');
   await expect(page).toHaveTitle(
     JSON.stringify(['https://example.org/', '_blank', 'noopener,noreferrer']),

@@ -105,3 +105,24 @@ it('повторяет исходный запуск и таблицу без з
   expect(tab.sources?.[0]?.settings).toMatchObject({ run_id: 'first', artifact_id: 'second' });
   expect(tab.state?.source).toBe('run');
 });
+
+it('восстанавливает выбранную панель и повтор без секретов и потери типов', () => {
+  const request = {
+    kind: 'dashboard' as const,
+    dashboard_id: 'board',
+    version: 2,
+    panel_id: 'sales',
+    filters: { region: ['01', '02'], flag: false, count: 0 },
+    repeat: { id: 'region', value: '02' },
+    exploration_id: 'project',
+  };
+  const entry = { ...execution, ...request, filters: { ...request.filters, api_key: 'private' } };
+  const { tab, run } = restore('new', entry);
+  expect(run).toEqual(request);
+  expect(tab.sources?.[0]?.settings).toMatchObject({
+    filters: request.filters,
+    repeat: request.repeat,
+  });
+  const secret = restore('new', { ...entry, repeat: { id: 'api_key', value: 'private' } });
+  expect(JSON.stringify(secret)).not.toContain('private');
+});

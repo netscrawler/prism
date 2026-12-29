@@ -42,6 +42,8 @@ func TestPostgresDashboardCatalog(t *testing.T) {
 	}
 
 	get("", list, 401)
+	get(admin, list+"?published=bad", 400)
+	get(admin, list+"?published=true&published=false", 400)
 	f.call(t, viewer, http.MethodPost, list, initial, "", 403)
 	f.call(t, owner, http.MethodPost, list, invalid, "", 422)
 	require.JSONEq(
@@ -227,6 +229,12 @@ func TestPostgresDashboardCatalog(t *testing.T) {
 		t,
 		`{"items":[`+fmt.Sprintf(item, result.ID, "export")+`],"total":1}`,
 		get(member, list+"?limit=1", 200).Body.String(),
+	)
+
+	require.JSONEq(
+		t,
+		`{"items":[`+fmt.Sprintf(item, result.ID, "manage")+`],"total":1}`,
+		get(admin, list+"?published=true&limit=1", 200).Body.String(),
 	)
 
 	onlyGroup := strings.Replace(grants, `"view"`, "null", 1)

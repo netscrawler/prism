@@ -72,6 +72,7 @@ sql:
       - "migrations/init.sql/067_exploration_sql.sql"
       - "migrations/init.sql/068_exploration_sql_library.sql"
       - "migrations/init.sql/069_exploration_tables.sql"
+      - "migrations/init.sql/070_exploration_dashboards.sql"
     gen:
       go:
         package: "sqlcgen"

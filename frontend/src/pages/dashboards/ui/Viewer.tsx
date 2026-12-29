@@ -1,3 +1,13 @@
+import {
+  useOptions,
+  expand,
+  hasRepeat,
+  panelTitle,
+  changeFilter,
+  validFilters,
+  type Values,
+  panelActionKey,
+} from '../../../features/dashboard-filters';
 import { Tabs } from '@mantine/core';
 import { useFullscreen, useHotkeys, useMediaQuery } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
@@ -21,10 +31,7 @@ import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Failure } from '../../../shared/ui/Failure';
 import { StaticPanel } from '../../../shared/ui/StaticPanel';
 import { Visualization } from '../../../shared/ui/Visualization';
-import { useOptions } from '../api/useOptions';
-import { expand, hasRepeat, panelTitle } from '../model/repeat';
 import { usePanels } from '../api/usePanels';
-import { changeFilter, validFilters, type Values } from '../model/filters';
 import { gridRows, type Device } from '../model/grid';
 import { GridRows } from './GridRows';
 import { DownloadData } from './DownloadData';
@@ -295,16 +302,13 @@ export function Board({
           values,
           instance?.repeat,
         );
-        return setDetail({
-          title,
-          message: 'Исследование пока недоступно.',
-          fields: {
-            Панель: source.panel_id,
-            Версия: source.version,
-            Фильтры: JSON.stringify(source.filters),
-            ...(source.repeat && { Повтор: source.repeat.value }),
-          },
+        if (state.status !== 'authenticated' || !can(state.me, 'reports')) return failed();
+        const panelKey = crypto.randomUUID();
+        client.setQueryData(panelActionKey(version, state.me.id, panelKey), {
+          kind: 'dashboard',
+          ...source,
         });
+        return void navigate(linkTo('/exploration'), { state: { panelKey } });
       }
       case 'tab':
         if (!target || !tabs.some((tab) => tab.id === target)) return failed();

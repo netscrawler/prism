@@ -39,7 +39,10 @@ func NewDatasetsHandler(
 	return &DatasetsHandler{manager: manager, log: log}
 }
 
-func datasetPage(r *http.Request) (httplib.Page, *httplib.HTTPError) {
+func datasetPage(
+	r *http.Request,
+	filters ...string,
+) (httplib.Page, *httplib.HTTPError) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || query.Has("q") {
 		return httplib.Page{}, invalidReportFilter(
@@ -47,7 +50,7 @@ func datasetPage(r *http.Request) (httplib.Page, *httplib.HTTPError) {
 		)
 	}
 
-	return httplib.ParsePage(r)
+	return httplib.ParsePage(r, filters...)
 }
 
 // List возвращает страницу видимых наборов без графов.

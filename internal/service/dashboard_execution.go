@@ -63,6 +63,7 @@ type DashboardResult struct {
 	file           []byte
 	recheck        func(*sqlcgen.Queries) error
 	ExportPanels   []string                           `json:"export_panels,omitempty"`
+	DataPanels     []string                           `json:"data_panels,omitempty"`
 	AllowExport    bool                               `json:"allow_export,omitzero"`
 	Titles         map[string]string                  `json:"titles,omitempty"`
 	Repeat         map[string]string                  `json:"repeat,omitempty"`
@@ -106,6 +107,7 @@ type DashboardRepeat struct {
 // DashboardQuery задаёт фильтры и панели просмотра. Только при пустом списке можно запросить варианты вместо макета.
 type DashboardQuery struct {
 	alert       bool
+	explore     *DashboardPublication
 	export      *DashboardExportRequest
 	Repeat      *DashboardRepeat           `json:"repeat,omitempty"`
 	Values      map[string]json.RawMessage `json:"values"`
@@ -169,6 +171,18 @@ func (p *dashboardPolicy) apply(
 
 	if query.export != nil && revision != query.export.Version {
 		return ErrViewRevisionChanged
+	}
+
+	if query.explore != nil {
+		selected, err := selectedDashboardPanels(doc.Panels, query.Panels)
+		if revision != query.explore.Version || err != nil ||
+			len(selected) != 1 || selected[0].Source == nil {
+			return models.ErrNotFound
+		}
+
+		if !query.Repeat.matches(dashboardRepeats(*doc)[selected[0].ID]) {
+			return invalidDashboardRepeat()
+		}
 	}
 
 	if link != nil {
@@ -361,19 +375,18 @@ func (m *DashboardManager) executeDashboard(
 		result.recheck = recheck
 	}
 
-	result.AllowExport = allowExport && !preview
+	if preview {
+		result.DraftRevision = revision
+	} else {
+		result.Version = revision
+		result.AllowExport = allowExport
+	}
 
 	if link != nil {
 		policy.sanitize(result)
 	}
 
-	result.setLayout(doc.Panels)
-
-	if preview {
-		result.DraftRevision = revision
-	} else {
-		result.Version = revision
-	}
+	result.setLayout(doc.Panels, link == nil && !preview && query.layoutOnly())
 
 	return result, nil
 }
@@ -400,7 +413,10 @@ func checkDashboardInputs(
 	return nil
 }
 
-func (r *DashboardResult) setLayout(panels []dsl.DashboardPanel) {
+func (r *DashboardResult) setLayout(
+	panels []dsl.DashboardPanel,
+	includeDataPanels bool,
+) {
 	r.Titles = make(map[string]string)
 	r.Repeat = make(map[string]string)
 	r.Layout = make(map[string]dsl.DashboardLayout)
@@ -409,6 +425,10 @@ func (r *DashboardResult) setLayout(panels []dsl.DashboardPanel) {
 	for _, panel := range panels {
 		if r.AllowExport && panel.Source != nil {
 			r.ExportPanels = append(r.ExportPanels, panel.ID)
+		}
+
+		if includeDataPanels && panel.Source != nil {
+			r.DataPanels = append(r.DataPanels, panel.ID)
 		}
 
 		if panel.Title != "" {
@@ -679,6 +699,10 @@ func prepareDashboardGraphs(
 
 	if len(shared) > 0 {
 		prepare(doc.Nodes, shared)
+	}
+
+	if query.explore != nil {
+		query.explore.collectDatasets(graphs)
 	}
 
 	return graphs, nil

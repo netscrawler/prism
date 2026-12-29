@@ -739,3 +739,107 @@ test('Смена пользователя отклоняет запоздалы�
   });
   await expect(page.getByText('Чужой отчёт', { exact: false })).toHaveCount(0);
 });
+
+test('Панель из каталога и действие второго повтора сохраняют фильтры и вкладки', async ({
+  page,
+}) => {
+  await session(page, 'viewer');
+  const name = 'Заказы по регионам';
+  const board = {
+    version: 1,
+    name,
+    items: [{ group: { id: 'g', repeat: 'region', panels: ['orders'] } }, { panel: 'note' }],
+    tabs: [],
+    titles: { orders: 'Заказы' },
+    data_panels: ['orders'],
+    filters: [
+      { id: 'region', type: 'multi', scope: 'dashboard', depends_on: ['product'] },
+      { id: 'product', type: 'text', scope: 'dashboard' },
+    ],
+    options: { region: ['Запад', 'Восток'] },
+    option_warnings: {},
+  };
+  const sent: unknown[] = [];
+  let saved = JSON.stringify({ schema_version: 2, tabs: [{ id: 'tab1', title: 'Мой запрос' }] });
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    sent.push(r.request().postDataJSON());
+    if (sent.length === 2) return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    return r.fulfill({ body: raw, contentType: 'application/json' });
+  });
+  const catalog = '**/api/v1/dashboards*';
+  await page.route(catalog, (r) => {
+    expect(new URL(r.request().url()).searchParams.get('published')).toBe('true');
+    return r.fulfill({ json: { items: [{ id, name, level: 'view', description: '' }], total: 1 } });
+  });
+  let start!: (r: Route) => void;
+  const loading = new Promise<Route>((resolve) => {
+    start = resolve;
+  });
+  await page.route(catalog, start, { times: 1 });
+  const path = '/dashboards/' + id;
+  await page.route('**/api/v1' + path + '/view', (r) => {
+    const { repeat, panels } = r.request().postDataJSON();
+    const rows = [['Открыть ' + repeat?.value]];
+    const orders = {
+      visualization: { kind: 'table', columns: ['Регион'], rows },
+      data: { columns: [{ name: 'Регион', type: 'string' }], rows },
+      actions: [{ kind: 'explore', column: 'Регион' }],
+    };
+    return r.fulfill({ json: { ...board, panels: panels.includes('orders') ? { orders } : {} } });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const cell = page.getByRole('cell', { name: '9007199254740993' });
+  await page.goto('/exploration');
+  await button('Панель дашборда').click();
+  await expect(page.getByText('Загружаем дашборды…')).toBeVisible();
+  await (await loading).fulfill({ json: { items: [], total: 0 } });
+  await expect(page.getByText('Нет доступных дашбордов.')).toBeVisible();
+  await button('Набор данных').click();
+  await button('Панель дашборда').click();
+  await page.getByRole('combobox', { name: 'Дашборд' }).selectOption(id);
+  const panel = page.getByRole('combobox', { name: 'Панель · версия 1' });
+  await panel.selectOption({ label: 'Заказы · Восток' });
+  await expect(panel.getByRole('option', { name: 'note' })).toHaveCount(0);
+  const product = page.getByLabel('product', { exact: true });
+  const changing = new Promise<Route>((resolve) => {
+    start = resolve;
+  });
+  await page.route('**/api/v1' + path + '/view', start, { times: 1 });
+  await product.pressSequentially('ч');
+  const pending = await changing;
+  await expect(panel.getByRole('option', { name: 'Заказы · Восток' })).toHaveCount(0);
+  await product.pressSequentially('ай');
+  await pending.fallback();
+  await expect(button('Выполнить')).toBeEnabled();
+  await button('Выполнить').press('Enter');
+  await expect(cell).toBeVisible();
+  const selection = {
+    kind: 'dashboard',
+    dashboard_id: id,
+    version: 1,
+    panel_id: 'orders',
+    filters: { product: 'чай' },
+    repeat: { id: 'region', value: 'Восток' },
+  };
+  expect(sent).toEqual([selection]);
+  await checkThemes(page, '6612panel');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await button('Выполнить').click();
+  await expect(cell).toHaveCount(0);
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(
+    page.getByRole('region', { name: 'Результат', exact: true }).getByRole('alert'),
+  ).toBeVisible();
+  await page.goto(path + '?filters=' + encodeURIComponent(JSON.stringify(selection.filters)));
+  await button('Открыть Восток').press('Enter');
+  await expect(page).toHaveURL('/exploration');
+  await expect(cell).toBeVisible();
+  await expect(button('Мой запрос')).toBeVisible();
+  expect(sent).toEqual([selection, selection, selection]);
+});

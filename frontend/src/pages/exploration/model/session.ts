@@ -8,6 +8,7 @@ import {
   executeExploration,
   executeExplorationSql,
   getDatasetSource,
+  viewDashboard,
   type ExecuteExplorationSqlData,
   readError,
   resumeExplorationSession,
@@ -38,6 +39,8 @@ export function createExecution(
   const key = 'prism.exploration.' + account;
   const requests = new Map<string, AbortController>();
   const loaded = new Set<string>();
+  // После возобновления браузер не знает источники ранее загруженных таблиц.
+  const unknownSources = '*';
   const dependencies = new Map<string, Set<string>>();
   let id: string | undefined;
   let operation: AbortController | undefined;
@@ -58,12 +61,15 @@ export function createExecution(
   function revoke(denied: Set<string>, except?: string) {
     tables = [];
     for (const [other, sources] of dependencies) {
-      if (other !== except && Array.from(sources).some((source) => denied.has(source)))
+      if (
+        other !== except &&
+        (sources.has(unknownSources) || Array.from(sources).some((source) => denied.has(source)))
+      )
         clear(other);
     }
   }
 
-  function unavailable(kind: 'dataset' | 'run', id: string) {
+  function unavailable(kind: 'dataset' | 'run' | 'dashboard', id: string) {
     revoke(new Set([kind + ':' + id.toLowerCase()]));
   }
 
@@ -134,6 +140,7 @@ export function createExecution(
       const saved = localStorage.getItem(key);
       if (saved && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(saved)) {
         id = saved;
+        loaded.add(unknownSources);
         void session('resume');
       }
     } catch {
@@ -185,7 +192,9 @@ export function createExecution(
             ? 'dataset:' + body.dataset_id.toLowerCase()
             : body.kind === 'run'
               ? 'run:' + body.run_id.toLowerCase()
-              : undefined;
+              : body.kind === 'dashboard'
+                ? 'dashboard:' + body.dashboard_id.toLowerCase()
+                : undefined;
         // Запрос DuckDB наследует источники, уже загруженные в эту сессию.
         if (sourceId) dependencies.set(tab, new Set([sourceId]));
         if (body.kind === 'duckdb') dependencies.set(tab, new Set(loaded));
@@ -213,6 +222,21 @@ export function createExecution(
           }
           if (source.data.parameters.some((p) => sensitive.test(p.name))) {
             return publish({ error: 'Введите чувствительные параметры повторно.' });
+          }
+        }
+        if (repeat && body.kind === 'dashboard') {
+          const source = await viewDashboard({
+            path: { id: body.dashboard_id },
+            body: { panels: [] },
+            signal,
+          });
+          if (signal.aborted) return;
+          if (!source.data) {
+            checkAccess(source.response?.status);
+            throw readError(source);
+          }
+          if (source.data.filters?.some(({ id }) => sensitive.test(id))) {
+            return publish({ error: 'Введите чувствительные фильтры повторно.' });
           }
         }
         if (!id) await session('create');

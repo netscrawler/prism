@@ -29,6 +29,7 @@ func ExecuteExploration(
 	storage exploration.Storage,
 	sources connection.Provider,
 	datasets *service.DatasetManager,
+	dashboards *service.DashboardManager,
 	artifacts *artifact.Store,
 	maxBody int64,
 	log *slog.Logger,
@@ -79,6 +80,7 @@ func ExecuteExploration(
 			req, raw, valid = explorationTable(
 				input,
 				datasets,
+				dashboards,
 				runs,
 				artifacts,
 				actor,

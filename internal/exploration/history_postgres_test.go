@@ -2,6 +2,7 @@ package exploration
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"sync"
 	"testing"
@@ -9,6 +10,8 @@ import (
 
 	"prism/internal/auth"
 	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/service"
 	"prism/internal/testpostgres"
 
 	"github.com/google/uuid"
@@ -250,4 +253,106 @@ func TestSQLHistorySources(t *testing.T) {
 	entries, err = h.Search(ctx, owner, "")
 	require.NoError(t, err)
 	require.False(t, entries[0].Available)
+}
+
+func TestDashboardHistory(t *testing.T) {
+	t.Parallel()
+
+	owner, id := uuid.New(), uuid.New()
+	ctx := auth.WithPrincipal(t.Context(), auth.Principal{AccountID: owner})
+	h := History{Pool: testpostgres.NewPool(t, "../../migrations/init.sql")}
+	exec := func(query string, args ...any) {
+		t.Helper()
+
+		_, err := h.Pool.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		"insert into accounts(id,login,role,source) values ($1,'owner','editor','local')",
+		owner,
+	)
+	exec(
+		"insert into dashboards(id,owner_id,name,description,draft) values ($1,$2,'test','','{}')",
+		id,
+		owner,
+	)
+	exec(
+		`insert into dashboard_publications(dashboard_id,version,name,description,definition,dataset_ids,author_id)
+ values ($1,1,'test','','{"schema_version":2,"panels":[{"id":"sales"}]}','{}',$2)`,
+		id,
+		owner,
+	)
+
+	e := Execution{
+		ID:          uuid.New(),
+		Kind:        "dashboard",
+		DashboardID: &id,
+		Version:     new(1),
+		PanelID:     "sales",
+		Table:       "sales",
+		Filters: map[string]json.RawMessage{
+			"n":     []byte("9007199254740993"),
+			"token": []byte(`"private"`),
+		},
+		Repeat: &service.DashboardRepeat{
+			ID:    "token",
+			Value: new("private"),
+		},
+		Status:     "success",
+		StartedAt:  time.Now(),
+		finishedAt: time.Now(),
+	}
+	limits := auth.EffectiveLimits{RetentionSeconds: 60, TempBytes: 1024}
+	deps := dependencies{
+		dashboards: []service.DashboardPublication{{ID: id, Version: 1}},
+	}
+	require.NoError(t, h.Save(ctx, owner, e, deps, []byte("{}"), limits))
+
+	got, err := h.Search(ctx, owner, "")
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.True(t, got[0].Available)
+	require.Empty(t, got[0].Params)
+	require.Nil(t, got[0].Repeat)
+	require.Equal(
+		t,
+		map[string]json.RawMessage{"n": []byte("9007199254740993")},
+		got[0].Filters,
+	)
+	require.Equal(t, "private", *e.Repeat.Value)
+	require.Len(t, e.Filters, 2)
+
+	// Публикация одна, но один из двух снимков зависит от недоступной версии набора.
+	stale := e
+
+	stale.ID = uuid.New()
+	stale.finishedAt = time.Now()
+
+	withDataset := deps.dashboards[0]
+
+	withDataset.Datasets = []sqlcgen.ResolveDatasetVersionParams{
+		{DatasetID: pgID(uuid.New()), Version: 2},
+	}
+	deps.addDashboard(withDataset)
+	deps.addDashboard(withDataset)
+	require.Len(t, deps.dashboards, 2)
+	require.NoError(t, h.Save(ctx, owner, stale, deps, []byte("{}"), limits))
+
+	got, err = h.Search(ctx, owner, "")
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	require.False(t, got[0].Available)
+	require.True(t, got[1].Available)
+
+	_, err = h.Result(ctx, owner, stale.ID)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+
+	exec("update dashboards set archived=true")
+
+	got, err = h.Search(ctx, owner, "")
+	require.NoError(t, err)
+	require.False(t, got[1].Available)
+
+	_, err = h.Result(ctx, owner, e.ID)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
 }

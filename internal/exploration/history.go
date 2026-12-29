@@ -3,6 +3,8 @@ package exploration
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -10,9 +12,12 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
 	"prism/internal/runlog"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -86,6 +91,20 @@ func (h History) Save(
 		params.Params = e.DatasetParams
 	}
 
+	if e.DashboardID != nil {
+		e.Filters = publicParams(e.Filters)
+		if e.Repeat != nil && sensitiveParam.MatchString(e.Repeat.ID) {
+			e.Repeat = nil
+		}
+
+		selection, err := json.Marshal(e.TableRequest)
+		if err != nil {
+			return err
+		}
+
+		params.Params = selection
+	}
+
 	if e.RunID != nil {
 		params.RunID = pgID(*e.RunID)
 		params.ArtifactID = pgID(*e.ArtifactID)
@@ -111,10 +130,16 @@ func (h History) Save(
 		if e.Bytes <= limits.TempBytes && time.Now().Before(expires) {
 			datasets, versions := sources.publications()
 
-			err := q.SaveExplorationResult(
+			dashboards, err := jsonv2.Marshal(sources.dashboards)
+			if err != nil {
+				return err
+			}
+
+			err = q.SaveExplorationResult(
 				ctx,
 				sqlcgen.SaveExplorationResultParams{
 					ExecutionID:     params.ID,
+					Dashboards:      dashboards,
 					SourceIds:       sources.connections,
 					Data:            data,
 					DatasetIds:      datasets,
@@ -140,13 +165,62 @@ func (h History) Save(
 	})
 }
 
+// За один поиск повторяющиеся источники снимков проверяем один раз.
+type dashboardAccess map[string]error
+
+func (a dashboardAccess) snapshot(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	raw []byte,
+) (bool, error) {
+	var publications []service.DashboardPublication
+
+	if err := jsonv2.Unmarshal(raw, &publications); err != nil {
+		return false, err
+	}
+
+	err := a.check(ctx, q, publications)
+	if errors.Is(err, models.ErrNotFound) {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+func (a dashboardAccess) check(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	publications []service.DashboardPublication,
+) error {
+	for _, p := range publications {
+		key, err := jsonv2.Marshal(p)
+		if err != nil {
+			return err
+		}
+
+		err, ok := a[string(key)]
+		if !ok {
+			err = service.CheckExplorationDashboard(ctx, q, p)
+			a[string(key)] = err
+		}
+
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // Search возвращает последние 100 совпадений по SQL, подключению, схеме или таблице.
 func (h History) Search(
 	ctx context.Context,
 	owner uuid.UUID,
 	q string,
 ) ([]Execution, error) {
-	rows, err := sqlcgen.New(h.Pool).
+	queries := sqlcgen.New(h.Pool)
+
+	rows, err := queries.
 		SearchExplorationHistory(ctx, sqlcgen.SearchExplorationHistoryParams{
 			OwnerID: pgtype.UUID{
 				Bytes: owner,
@@ -159,7 +233,9 @@ func (h History) Search(
 		return nil, err
 	}
 
+	checked := make(dashboardAccess)
 	entries := make([]Execution, len(rows))
+
 	for i, r := range rows {
 		entries[i] = Execution{
 			Kind: connection.Kind(r.Kind), Connection: r.ConnectionName,
@@ -183,6 +259,26 @@ func (h History) Search(
 			entries[i].DatasetParams = r.Params
 		}
 
+		if r.Kind == "dashboard" {
+			err = json.Unmarshal(r.Params, &entries[i].TableRequest)
+			if err != nil {
+				return nil, err
+			}
+
+			entries[i].Params = nil
+		}
+
+		if r.Available {
+			entries[i].Available, err = checked.snapshot(
+				ctx,
+				queries,
+				r.Dashboards,
+			)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		if r.RunID.Valid {
 			entries[i].RunID = new(uuid.UUID(r.RunID.Bytes))
 			entries[i].ArtifactID = new(uuid.UUID(r.ArtifactID.Bytes))
@@ -201,7 +297,9 @@ func (h History) Result(
 	ctx context.Context,
 	owner, id uuid.UUID,
 ) ([]byte, error) {
-	return sqlcgen.New(h.Pool).
+	q := sqlcgen.New(h.Pool)
+
+	row, err := q.
 		GetExplorationResult(ctx, sqlcgen.GetExplorationResultParams{
 			OwnerID: pgtype.UUID{Bytes: owner, Valid: true},
 			ExecutionID: pgtype.UUID{
@@ -210,6 +308,20 @@ func (h History) Result(
 			},
 			Cutoff: h.cutoff(),
 		})
+	if err != nil {
+		return nil, err
+	}
+
+	allowed, err := dashboardAccess{}.snapshot(ctx, q, row.Dashboards)
+	if err != nil {
+		return nil, err
+	}
+
+	if !allowed {
+		return nil, pgx.ErrNoRows
+	}
+
+	return row.Data, nil
 }
 
 // Run удаляет просроченные снимки, даже если новых выполнений нет.

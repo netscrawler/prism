@@ -709,7 +709,7 @@ export const resumeExplorationSession = <ThrowOnError extends boolean = false>(o
 });
 
 /**
- * Прочитать таблицу PostgreSQL, набора или запуска в личную сессию DuckDB
+ * Прочитать таблицу PostgreSQL, набора, запуска или панели дашборда в личную сессию DuckDB
  */
 export const executeExploration = <ThrowOnError extends boolean = false>(options: Options<ExecuteExplorationData, ThrowOnError>): RequestResult<ExecuteExplorationResponses, ExecuteExplorationErrors, ThrowOnError> => (options.client ?? client).post<ExecuteExplorationResponses, ExecuteExplorationErrors, ThrowOnError>({
     security: [
@@ -2375,7 +2375,7 @@ export const listLibraryVersions = <ThrowOnError extends boolean = false>(option
 /**
  * Список доступных дашбордов
  *
- * Для всех вошедших. Учитывает права до подсчёта total и пагинации. Порядок по имени и ID. Каждый дашборд встречается один раз. С edit видны черновики, с view или export только опубликованные имя и описание.
+ * Для всех вошедших. Учитывает права до подсчёта total и пагинации. Порядок по имени и ID. Каждый дашборд встречается один раз. С edit видны черновики, с view или export только опубликованные имя и описание. При published=true все роли получают только текущие публикации.
  */
 export const listDashboards = <ThrowOnError extends boolean = false>(options?: Options<ListDashboardsData, ThrowOnError>): RequestResult<ListDashboardsResponses, ListDashboardsErrors, ThrowOnError> => (options?.client ?? client).get<ListDashboardsResponses, ListDashboardsErrors, ThrowOnError>({
     security: [{

@@ -50,7 +50,7 @@ func (q *Queries) ExpireExplorationResults(ctx context.Context) error {
 }
 
 const getExplorationResult = `-- name: GetExplorationResult :one
-select r.data
+select r.data, r.dashboards
 from exploration_results r join exploration_history h on h.id=r.execution_id
 where h.owner_id=$1 and r.execution_id=$2
     and r.expires_at>now() and can_read_exploration_tables(
@@ -63,11 +63,16 @@ type GetExplorationResultParams struct {
 	Cutoff      pgtype.Timestamptz
 }
 
-func (q *Queries) GetExplorationResult(ctx context.Context, arg GetExplorationResultParams) ([]byte, error) {
+type GetExplorationResultRow struct {
+	Data       []byte
+	Dashboards []byte
+}
+
+func (q *Queries) GetExplorationResult(ctx context.Context, arg GetExplorationResultParams) (GetExplorationResultRow, error) {
 	row := q.db.QueryRow(ctx, getExplorationResult, arg.OwnerID, arg.ExecutionID, arg.Cutoff)
-	var data []byte
-	err := row.Scan(&data)
-	return data, err
+	var i GetExplorationResultRow
+	err := row.Scan(&i.Data, &i.Dashboards)
+	return i, err
 }
 
 const lockExplorationOwner = `-- name: LockExplorationOwner :exec
@@ -139,10 +144,10 @@ func (q *Queries) RecordExploration(ctx context.Context, arg RecordExplorationPa
 }
 
 const saveExplorationResult = `-- name: SaveExplorationResult :exec
-insert into exploration_results(execution_id, source_ids, expires_at, data, dataset_ids, artifact_ids, dataset_versions)
+insert into exploration_results(execution_id, source_ids, expires_at, data, dataset_ids, artifact_ids, dataset_versions, dashboards)
 values ($1, coalesce($4::uuid[], '{}'), $2, $3,
         coalesce($5::uuid[], '{}'), coalesce($6::uuid[], '{}'),
-        coalesce($7::bigint[], '{}'))
+        coalesce($7::bigint[], '{}'), coalesce($8::jsonb, '[]'))
 `
 
 type SaveExplorationResultParams struct {
@@ -153,6 +158,7 @@ type SaveExplorationResultParams struct {
 	DatasetIds      []pgtype.UUID
 	ArtifactIds     []pgtype.UUID
 	DatasetVersions []int64
+	Dashboards      []byte
 }
 
 func (q *Queries) SaveExplorationResult(ctx context.Context, arg SaveExplorationResultParams) error {
@@ -164,12 +170,13 @@ func (q *Queries) SaveExplorationResult(ctx context.Context, arg SaveExploration
 		arg.DatasetIds,
 		arg.ArtifactIds,
 		arg.DatasetVersions,
+		arg.Dashboards,
 	)
 	return err
 }
 
 const searchExplorationHistory = `-- name: SearchExplorationHistory :many
-select h.id, h.owner_id, h.started_at, h.finished_at, h.duration_ms, h.kind, h.connection_name, h.schema_name, h.table_name, h.row_limit, h.status, h.error_code, h.row_count, h.bytes, h.sql_text, h.params, h.exploration_id, h.dataset_id, h.dataset_version, h.run_id, h.artifact_id, (r.execution_id is not null and can_read_exploration_tables(
+select h.id, h.owner_id, h.started_at, h.finished_at, h.duration_ms, h.kind, h.connection_name, h.schema_name, h.table_name, h.row_limit, h.status, h.error_code, h.row_count, h.bytes, h.sql_text, h.params, h.exploration_id, h.dataset_id, h.dataset_version, h.run_id, h.artifact_id, r.dashboards, (r.execution_id is not null and can_read_exploration_tables(
         r.source_ids,r.dataset_ids,r.artifact_ids,h.owner_id,$1::timestamptz,r.dataset_versions))::boolean as available
 from exploration_history h
 left join exploration_results r on r.execution_id=h.id and r.expires_at>now()
@@ -210,6 +217,7 @@ type SearchExplorationHistoryRow struct {
 	DatasetVersion *int64
 	RunID          pgtype.UUID
 	ArtifactID     pgtype.UUID
+	Dashboards     []byte
 	Available      bool
 }
 
@@ -244,6 +252,7 @@ func (q *Queries) SearchExplorationHistory(ctx context.Context, arg SearchExplor
 			&i.DatasetVersion,
 			&i.RunID,
 			&i.ArtifactID,
+			&i.Dashboards,
 			&i.Available,
 		); err != nil {
 			return nil, err

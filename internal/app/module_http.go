@@ -185,6 +185,7 @@ func newWebDeps(
 			storage,
 			sources,
 			datasets,
+			dashboards,
 			artifacts,
 			maxBody,
 			log,

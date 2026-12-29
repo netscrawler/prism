@@ -1,17 +1,21 @@
 import { Database, PanelLeft, Play, Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router';
+import { panelActionKey } from '../../../features/dashboard-filters';
 import { can, useSessionState } from '../../../entities/session';
 import { availableConnections } from '../../../features/connection-form';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { Confirm } from '../../../shared/ui/Confirm';
 import type { ExplorationExecution, ExplorationSqlEntry } from '../../../shared/api';
-import { explorationId, restore } from '../model/library';
+import { explorationId, restore, panelSettings, type PanelRequest } from '../model/library';
 import { History } from './History';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
 import { changeSource, changeTable, nextId, selection } from '../model/tabs';
 import { Navigator } from './Navigator';
 import { Sql } from './Sql';
+import { Dashboard } from './Dashboard';
 import { Dataset, Run } from './PrismTable';
 import { Result } from './Result';
 import css from './Exploration.module.css';
@@ -20,6 +24,7 @@ const sources = [
   ['postgres', 'PostgreSQL'],
   ['dataset', 'Набор данных'],
   ['run', 'Запуск отчёта'],
+  ['dashboard', 'Панель дашборда'],
 ] as const;
 
 const fields = [
@@ -33,7 +38,7 @@ function size(value: unknown, fallback: number, min: number, max: number) {
 }
 
 export function Exploration() {
-  const { state } = useSessionState();
+  const { state, version } = useSessionState();
   const me = state.status === 'authenticated' ? state.me : undefined;
   const [account, setAccount] = useState(me?.id);
   if (me && account !== me.id) setAccount(me.id);
@@ -41,14 +46,31 @@ export function Exploration() {
   const [confirm, setConfirm] = useState(false);
   const { doc, update, error, saving, retry } = useDraft();
   const session = useExecution(account ?? '');
+  const client = useQueryClient();
+  const panelKey = useLocation().state?.panelKey;
+  const [opening, setOpening] = useState<{ settings: object; source: PanelRequest }>();
+  useEffect(() => {
+    if (!doc || !me || session.busy || typeof panelKey !== 'string') return;
+    const queryKey = panelActionKey(version, me.id, panelKey);
+    const source = client.getQueryData<PanelRequest>(queryKey);
+    if (!source) return;
+    client.removeQueries({ queryKey, exact: true });
+    const settings = panelSettings(source);
+    const tab = changeTable({ id: nextId(doc.tabs, 'tab') }, 'dashboard', settings);
+    setOpening({ settings, source });
+    update({ ...doc, tabs: [...doc.tabs, tab], active_tab: tab.id });
+    void session.run(tab.id, source);
+  }, [doc, me, version, session.busy, session.run, panelKey, client, update]);
   const collapsed = doc?.display?.collapsed === true;
   const selected = doc?.tabs.find((item) => item.id === doc.active_tab) ?? doc?.tabs[0];
   const kind =
     selected?.state?.sql !== true &&
-    (selected?.state?.source === 'dataset' || selected?.state?.source === 'run')
+    (selected?.state?.source === 'dataset' ||
+      selected?.state?.source === 'run' ||
+      selected?.state?.source === 'dashboard')
       ? selected.state.source
       : 'postgres';
-  const TableForm = kind === 'dataset' ? Dataset : Run;
+  const TableForm = kind === 'dashboard' ? Dashboard : kind === 'dataset' ? Dataset : Run;
   const canBrowse = !!me && can(me, 'read_resources');
   const catalog = useSourceQuery(
     ['exploration', account, 'connections'],
@@ -68,6 +90,7 @@ export function Exploration() {
   const { tabs, display } = doc;
   const tab = selected;
   const input = selection(tab);
+  const settings = tab.sources?.find((s) => s.kind === kind)?.settings;
   const results = session.results.get(tab.id);
   const sql = tab.state?.sql === true;
   const loading = results?.at(-1)?.loading;
@@ -245,7 +268,8 @@ export function Exploration() {
             <TableForm
               unavailable={session.unavailable}
               key={JSON.stringify([me.id, tab.id, kind])}
-              settings={tab.sources?.find((s) => s.kind === kind)?.settings ?? {}}
+              settings={settings ?? {}}
+              initial={opening && opening.settings === settings ? opening.source : undefined}
               busy={session.busy || !!loading}
               change={(settings) => {
                 session.clear(tab.id);

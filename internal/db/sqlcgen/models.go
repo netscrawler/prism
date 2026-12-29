@@ -573,6 +573,7 @@ type ExplorationResult struct {
 	DatasetIds      []pgtype.UUID
 	DatasetVersions []int64
 	ArtifactIds     []pgtype.UUID
+	Dashboards      []byte
 }
 
 type ExplorationSqlLibrary struct {

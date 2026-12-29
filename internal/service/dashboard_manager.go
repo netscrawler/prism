@@ -118,11 +118,13 @@ func (d DashboardDraft) validateAndReplaceSources(
 func (m *DashboardManager) List(
 	ctx context.Context,
 	limit, offset int,
+	published bool,
 ) ([]DashboardItem, int, error) {
 	row, err := m.q.ListDashboards(
 		ctx,
 		sqlcgen.ListDashboardsParams{
 			Actor:      accessActor(ctx),
+			Published:  published,
 			PageSize:   int64(limit),
 			PageOffset: int64(offset),
 		},

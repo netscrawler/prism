@@ -2,6 +2,7 @@ package exploration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/export/table"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -20,14 +22,18 @@ import (
 
 // TableRequest задаёт чтение таблицы без пользовательского SQL.
 type TableRequest struct {
-	DatasetID  *uuid.UUID      `json:"dataset_id,omitempty"`
-	Version    *int            `json:"version,omitempty"`
-	RunID      *uuid.UUID      `json:"run_id,omitempty"`
-	ArtifactID *uuid.UUID      `json:"artifact_id,omitempty"`
-	Kind       connection.Kind `json:"kind"`
-	Connection string          `json:"connection"`
-	Schema     string          `json:"schema"`
-	Table      string          `json:"table"`
+	DashboardID *uuid.UUID                 `json:"dashboard_id,omitempty"`
+	PanelID     string                     `json:"panel_id,omitempty"`
+	Filters     map[string]json.RawMessage `json:"filters,omitempty"`
+	Repeat      *service.DashboardRepeat   `json:"repeat,omitempty"`
+	DatasetID   *uuid.UUID                 `json:"dataset_id,omitempty"`
+	Version     *int                       `json:"version,omitempty"`
+	RunID       *uuid.UUID                 `json:"run_id,omitempty"`
+	ArtifactID  *uuid.UUID                 `json:"artifact_id,omitempty"`
+	Kind        connection.Kind            `json:"kind"`
+	Connection  string                     `json:"connection"`
+	Schema      string                     `json:"schema"`
+	Table       string                     `json:"table"`
 }
 
 func (req TableRequest) Valid() bool {

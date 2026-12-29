@@ -84,13 +84,12 @@ func (m *Sessions) Execute(
 	read := func(ctx context.Context, s *session, rows int64) (*table.Table, dependencies, error) {
 		if req.ReadTable != nil {
 			data, readErr := req.ReadTable(ctx, rows)
-
-			ids.datasets = data.Datasets
-			warning = data.Warning
-
-			if req.ArtifactID != nil {
-				ids.artifacts = []pgtype.UUID{pgID(*req.ArtifactID)}
+			if readErr != nil {
+				return nil, dependencies{}, readErr
 			}
+
+			warning = data.Warning
+			ids, readErr = req.dependencies(data)
 
 			return data.Table, ids, readErr
 		}
@@ -120,7 +119,15 @@ func (m *Sessions) Execute(
 				return nil, dependencies{}, connection.ErrNotFound
 			}
 
+			dashboardErr := dashboardAccess{}.check(ctx, q, ids.dashboards)
+			if dashboardErr != nil {
+				return nil, dependencies{}, dashboardErr
+			}
+
 			data, localErr := req.local(ctx, s.db, rows)
+			if localErr == nil {
+				localErr = dashboardAccess{}.check(ctx, q, ids.dashboards)
+			}
 
 			return data, dependencies{}, localErr
 		}
