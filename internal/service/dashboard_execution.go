@@ -27,12 +27,13 @@ const (
 	dashboardPanelError = "Не удалось получить данные панели."
 )
 
-// DashboardPanelResult содержит выбранную таблицу, её представление и безопасные сообщения панели.
+// DashboardPanelResult содержит статику, таблицу, её представление и безопасные сообщения панели.
 type DashboardPanelResult struct {
-	Visualization *html.Visualization `json:"visualization,omitempty"`
-	Data          *table.Table        `json:"data,omitempty"`
-	Error         string              `json:"error,omitempty"`
-	Warning       string              `json:"warning,omitempty"`
+	Static        *dsl.DashboardStatic `json:"static,omitempty"`
+	Visualization *html.Visualization  `json:"visualization,omitempty"`
+	Data          *table.Table         `json:"data,omitempty"`
+	Error         string               `json:"error,omitempty"`
+	Warning       string               `json:"warning,omitempty"`
 }
 
 type dashboardGraph struct {
@@ -523,7 +524,7 @@ func prepareDashboardGraphs(
 	for _, panel := range doc.Panels {
 		switch {
 		case panel.Source == nil:
-			results[panel.ID] = DashboardPanelResult{}
+			results[panel.ID] = DashboardPanelResult{Static: panel.Static}
 		case panel.Source.Scope == sharedScope:
 			shared = append(shared, panel)
 		default:

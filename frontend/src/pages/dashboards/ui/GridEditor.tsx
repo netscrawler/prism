@@ -4,6 +4,7 @@ import { GripVertical, Plus } from 'lucide-react';
 import { useLayoutEffect, useState, type PointerEvent } from 'react';
 import type { DashboardItems, DashboardLayout, DashboardResult } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
+import { StaticPanel } from '../../../shared/ui/StaticPanel';
 import { Visualization } from '../../../shared/ui/Visualization';
 import {
   allowsPlacement,
@@ -17,6 +18,7 @@ import {
   type Panel,
 } from '../model/grid';
 import { Library, type LibraryState } from './Library';
+import { StaticSettings } from './StaticSettings';
 import { Settings } from './Settings';
 import { GridRows } from './GridRows';
 import css from './Grid.module.css';
@@ -331,6 +333,7 @@ export function GridEditor({
           )}
           panel={(key, start) => {
             const result = preview?.panels[key];
+            const item = panels.find((p) => p.id === key);
             return (
               <article className={css.card} data-selected={id === key || undefined}>
                 <button
@@ -341,18 +344,20 @@ export function GridEditor({
                   onPointerDown={(e) => drag(e, key, start)}
                 >
                   <GripVertical size={15} aria-hidden />
-                  {panels.find((p) => p.id === key)?.title || key}
+                  {item?.title || key}
                 </button>
                 {result?.warning && <p role="status">{result.warning}</p>}
                 {result?.error ? (
                   <p role="alert">{result.error}</p>
+                ) : result?.static ? (
+                  <StaticPanel view={result.static} />
                 ) : result?.visualization ? (
                   <Visualization view={result.visualization} data={result.data} />
                 ) : (
                   <p>
                     {preview
                       ? 'Нет данных'
-                      : panels.find((p) => p.id === key)?.source
+                      : item?.source || item?.static
                         ? 'Проверьте черновик для предпросмотра'
                         : 'Нет источника данных'}
                   </p>
@@ -419,6 +424,13 @@ export function GridEditor({
               reorder={(order) => configure(panel.id, { order })}
             />
             <button onClick={() => configure(panel.id, { hidden: true })}>Скрыть {panel.id}</button>
+            {!panel.source && !panel.library && (
+              <StaticSettings
+                key={panel.id}
+                view={panel.static}
+                set={(value) => updatePanel(panel, { static: value })}
+              />
+            )}
             {panel.source && !panel.library && (
               <Settings
                 panel={panel}

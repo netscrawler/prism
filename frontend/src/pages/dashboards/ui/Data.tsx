@@ -59,7 +59,8 @@ export function Data({
             ))}
           </select>
         </label>
-        {panel && (
+        {panel?.static && <p>Для статической панели источник не нужен.</p>}
+        {panel && !panel.static && (
           <label>
             Источник панели
             <select
@@ -94,14 +95,16 @@ export function Data({
         )}
       </div>
       {invalid && <p role="alert">{invalid.message}</p>}
-      <Graph
-        linked={!!panel?.library}
-        dashboard={base ? id : undefined}
-        dashboardName={doc.name}
-        key={selected}
-        text={invalid?.text ?? (panel && !panel.nodes ? '[]' : graphText(raw, selected))}
-        change={change}
-      />
+      {!panel?.static && (
+        <Graph
+          linked={!!panel?.library}
+          dashboard={base ? id : undefined}
+          dashboardName={doc.name}
+          key={selected}
+          text={invalid?.text ?? (panel && !panel.nodes ? '[]' : graphText(raw, selected))}
+          change={change}
+        />
+      )}
       {base && panel && !panel.library && source?.scope === 'local' && (
         <Extract
           key={'extract:' + panel.id + ':' + base.etag}

@@ -42,7 +42,7 @@ const (
 	routeID   = `([0-9]+|` + routeUUID + `)`
 	routeUUID = `(?i:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})`
 	shellCSP  = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; " +
-		"img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; " +
+		"img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; " +
 		"frame-ancestors 'none'; form-action 'self'"
 )
 

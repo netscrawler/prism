@@ -196,6 +196,10 @@ test('Библиотека при загрузке, ошибке, пустом �
   await dialog.getByLabel('Панель из библиотеки').selectOption(id);
   await dialog.getByText('Редактировать для всех').click();
   await dialog.getByLabel('Заголовок в библиотеке').fill('Личные изменения');
+  await dialog.getByLabel('Содержимое панели').selectOption('divider');
+  await expect(dialog.getByLabel('Визуализация')).toHaveCount(0);
+  await dialog.getByLabel('Содержимое панели').selectOption('');
+  await expect(dialog.getByLabel('Визуализация')).toBeVisible();
   card.level = 'view';
   const restored = page.waitForResponse(panelURL);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));

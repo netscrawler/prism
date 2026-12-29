@@ -21,7 +21,8 @@
   gap: 10px;
   overflow-wrap: anywhere;
 }
-.editor :is(input:not([type='checkbox']), select) {
+.editor :is(input:not([type='checkbox']), select, textarea),
+.library textarea {
   min-width: 0;
   width: 100%;
   font: inherit;

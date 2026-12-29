@@ -73,7 +73,7 @@ test('прямая ссылка без edit не запрашивает черн
   expect(requests).toBe(0);
 });
 
-async function salesEditor(page: Page, visualization: DashboardVisualization) {
+async function salesEditor(page: Page, visualization?: DashboardVisualization) {
   await editor(page);
   let rev = 1;
   const tag = () => '"' + rev + '"';
@@ -84,7 +84,7 @@ async function salesEditor(page: Page, visualization: DashboardVisualization) {
       panels: [
         {
           id: 'sales',
-          source: { scope: 'shared', node: 'orders', table: 'sales' },
+          source: visualization && { scope: 'shared', node: 'orders', table: 'sales' },
           layout: { x: 0, y: 0, w: 6, h: 4 },
         },
       ],
@@ -105,7 +105,7 @@ async function salesEditor(page: Page, visualization: DashboardVisualization) {
       headers: { ETag: tag() },
       json: {
         ...doc.definition,
-        panels: { sales: { visualization } },
+        panels: { sales: { visualization, static: doc.definition.panels[0]!.static } },
       },
     }),
   );
@@ -710,4 +710,67 @@ test('Автор меняет географические панели с кл�
   await page.getByRole('button', { name: 'Предпросмотр', exact: true }).press('Enter');
   await expect(page.getByRole('img', { name: /Регионы/ }).first()).toBeVisible();
   await editorScreenshots(page, '04022');
+});
+
+test('Статическая панель без таблицы сохраняет текст при смене разметки', async ({ page }) => {
+  const definition = await salesEditor(page);
+  const settings = () => definition().panels[0]!.static;
+  const kind = page.getByLabel('Содержимое панели');
+  await kind.focus();
+  await kind.press('ArrowDown');
+  await page.keyboard.press('Tab');
+  const field = page.getByLabel('Текст панели');
+  await expect(field).toBeFocused();
+  const content = '# Продажи\nДанные за **декабрь**';
+  await field.fill(content);
+  await expect.poll(settings).toEqual({ kind: 'text', content });
+  await kind.press('ArrowDown');
+  await expect.poll(settings).toEqual({ kind: 'markdown', content });
+  const preview = page.getByRole('button', { name: 'Предпросмотр', exact: true });
+  await preview.press('Enter');
+  await expect(page.locator('article strong').filter({ hasText: 'декабрь' }).first()).toBeVisible();
+  await editorScreenshots(page, '04023');
+  await kind.selectOption('image');
+  await page.getByLabel('Альтернативный текст').fill('Логотип');
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  await page
+    .getByLabel(/PNG до/)
+    .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect
+    .poll(settings)
+    .toEqual({ kind: 'image', content: 'data:image/png;base64,' + png, label: 'Логотип' });
+  await kind.selectOption('link');
+  await page.getByLabel('Адрес ссылки').fill('https://example.org/');
+  await page.getByLabel('Подпись ссылки').fill('Условия');
+  await expect
+    .poll(settings)
+    .toEqual({ kind: 'link', content: 'https://example.org/', label: 'Условия' });
+  await kind.selectOption('divider');
+  await expect.poll(settings).toEqual({ kind: 'divider' });
+  expect(definition().panels[0]).not.toHaveProperty('source');
+});
+
+test('Копия и связанная статическая панель сохраняют содержимое без таблицы', async ({ page }) => {
+  const definition = await salesEditor(page);
+  const library = '**/api/v1/library-panels';
+  const summary = { id, name: 'Условия', version: 1, revision: 1, level: 'manage' };
+  const panel = { static: { kind: 'text', content: 'Суммы без НДС' } };
+  await page.route(library + '?*', (r) => r.fulfill({ json: { items: [summary], total: 1 } }));
+  await page.route(library + '/' + id, (r) =>
+    r.fulfill({ headers: { ETag: '"1"' }, json: { ...summary, panel } }),
+  );
+  for (const action of ['Добавить копию', 'Добавить связанную панель']) {
+    await page.getByRole('button', { name: 'Из библиотеки' }).click();
+    await page.getByLabel('Панель из библиотеки').selectOption(id);
+    const add = page.getByRole('button', { name: action });
+    await expect(add).toBeEnabled();
+    await expect(page.getByLabel('Общая таблица')).toHaveCount(0);
+    await add.click();
+    await expect(page.getByText(saved)).toBeVisible();
+    expect(definition().panels.at(-1)).toMatchObject(panel);
+    expect(definition().panels.at(-1)).not.toHaveProperty('source');
+  }
+  expect(definition().panels[1]).not.toHaveProperty('library');
+  expect(definition().panels[2]?.library).toEqual({ id, version: 1 });
 });

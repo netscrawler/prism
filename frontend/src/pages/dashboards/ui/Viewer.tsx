@@ -16,6 +16,7 @@ import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { usePageError } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Failure } from '../../../shared/ui/Failure';
+import { StaticPanel } from '../../../shared/ui/StaticPanel';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { useOptions } from '../api/useOptions';
 import { expand, hasRepeat, panelTitle } from '../model/repeat';
@@ -259,7 +260,9 @@ function Board({
         </div>
         {current?.error && <p role="alert">{current.error}</p>}
         {result?.warning && <p role="status">{result.warning}</p>}
-        {result?.visualization ? (
+        {result?.static ? (
+          <StaticPanel view={result.static} />
+        ) : result?.visualization ? (
           <Visualization view={result.visualization} data={result.data} />
         ) : result ? (
           <p role="status">Нет данных</p>

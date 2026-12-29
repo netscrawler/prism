@@ -11,6 +11,7 @@ import { content, writePanel, type Snapshot } from '../api/library';
 import type { Panel } from '../model/grid';
 import { graphText, outputs } from '../model/serialize';
 import { Graph } from './Graph';
+import { StaticSettings } from './StaticSettings';
 import { Settings } from './Settings';
 
 export type LibraryInput = {
@@ -89,38 +90,51 @@ export function LibraryEdit({ target, raw, card, setBusy, done, restore, remembe
                 onChange={(e) => setPanel({ ...panel, title: e.target.value || undefined })}
               />
             </label>
-            <label>
-              Локальный источник
-              <select
-                aria-label="Локальный источник"
-                value={panel.source ? current : ''}
-                onChange={(e) => {
-                  const next = e.target.value && choices[Number(e.target.value)];
-                  setPanel({ ...panel, source: next ? { ...next, scope: 'local' } : undefined });
-                }}
-              >
-                <option value="">Общая таблица дашборда</option>
-                {panel.source && current < 0 && (
-                  <option value="-1" disabled>
-                    Нет выхода · {panel.source.table}
-                  </option>
-                )}
-                {choices.map(({ node, table }, i) => (
-                  <option key={i} value={i}>
-                    {node} / {table}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Settings
-              panel={panel}
-              set={(visualization) => setPanel({ ...panel, visualization })}
-            />
+            {!panel.source && !invalid && (
+              <StaticSettings
+                view={panel.static}
+                set={(value) => setPanel({ ...panel, static: value, visualization: undefined })}
+              />
+            )}
+            {!panel.static && (
+              <>
+                <label>
+                  Локальный источник
+                  <select
+                    aria-label="Локальный источник"
+                    value={panel.source ? current : ''}
+                    onChange={(e) => {
+                      const next = e.target.value && choices[Number(e.target.value)];
+                      setPanel({
+                        ...panel,
+                        source: next ? { ...next, scope: 'local' } : undefined,
+                      });
+                    }}
+                  >
+                    <option value="">Общая таблица дашборда</option>
+                    {panel.source && current < 0 && (
+                      <option value="-1" disabled>
+                        Нет выхода · {panel.source.table}
+                      </option>
+                    )}
+                    {choices.map(({ node, table }, i) => (
+                      <option key={i} value={i}>
+                        {node} / {table}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Settings
+                  panel={panel}
+                  set={(visualization) => setPanel({ ...panel, visualization })}
+                />
+              </>
+            )}
           </>
         )}
       </div>
       {card ? (
-        <Graph text={graph ?? '[]'} change={edit} />
+        !panel.static && <Graph text={graph ?? '[]'} change={edit} />
       ) : (
         <p>
           Панель в макете останется самостоятельной. Для синхронизации добавьте связанный экземпляр

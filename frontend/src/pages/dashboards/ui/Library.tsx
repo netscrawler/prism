@@ -20,6 +20,7 @@ import type { Panel } from '../model/grid';
 import { outputs } from '../model/serialize';
 import { Access } from './Access';
 import css from './Grid.module.css';
+import { staticNames } from './StaticSettings';
 import { visualizationNames } from './Settings';
 import { LibraryEdit, type LibraryInput } from './LibraryEdit';
 
@@ -198,12 +199,14 @@ function Instance({ card, shared, insert }: Pick<Props, 'shared' | 'insert'> & {
     <>
       <p>
         {panel.title || 'Без заголовка'} ·{' '}
-        {visualizationNames[panel.visualization?.kind ?? 'table']} ·{' '}
-        {panel.source ? 'Локальная таблица ' + panel.source.table : 'Без локальной таблицы'}
+        {panel.static
+          ? staticNames[panel.static.kind]
+          : visualizationNames[panel.visualization?.kind ?? 'table']}{' '}
+        · {panel.source ? 'Локальная таблица ' + panel.source.table : 'Без локальной таблицы'}
       </p>
       {insert && (
         <>
-          {!panel.source && (
+          {!panel.source && !panel.static && (
             <label className={css.choice}>
               Общая таблица
               <select

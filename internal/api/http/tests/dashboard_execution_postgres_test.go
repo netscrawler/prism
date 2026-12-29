@@ -975,3 +975,73 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	publish()
 	checkView(viewer, "/view", regions)
 }
+
+func TestPostgresDashboardStatic(t *testing.T) {
+	t.Parallel()
+
+	const body = `{"name":"Sales","definition":{"schema_version":2,
+ "panels":[{"id":"note","static":{"kind":"text","content":"План\nпродаж"}},
+ {"id":"line","static":{"kind":"divider"}}],"items":[{"panel":"note"},{"panel":"line"}]}}`
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	created := f.call(t, owner, http.MethodPost, dashboardList, body, "", 201)
+	url := created.Header().Get(httplib.Location)
+	tag := created.Header().Get(httplib.HeaderETag)
+	grants := fmt.Sprintf(
+		`{"owner_id":%q,"everyone":"view","users":[],"groups":[]}`,
+		ownerID,
+	)
+
+	tag = f.call(t, owner, http.MethodPut, url+"/access", grants, tag, 204).
+		Header().Get(httplib.HeaderETag)
+
+	publish := func() {
+		t.Helper()
+
+		tag = f.call(t, owner, http.MethodPost, url+"/publish", "", tag, 204).
+			Header().Get(httplib.HeaderETag)
+	}
+	publish()
+
+	draft := strings.Replace(
+		body,
+		`"text","content":"План\nпродаж"`,
+		`"markdown","content":"**Итоги**"`,
+		1,
+	)
+
+	tag = f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204).
+		Header().Get(httplib.HeaderETag)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+
+	check := func(token, suffix, request, want string) {
+		t.Helper()
+
+		rec := f.call(t, token, http.MethodPost, url+suffix, request, "", 200)
+		validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}"+suffix, rec)
+
+		var result struct {
+			Panels json.RawMessage `json:"panels"`
+		}
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		require.JSONEq(t, want, string(result.Panels))
+	}
+
+	const (
+		selection = `{"panels":["note"]}`
+		current   = `{"note":{"static":{"kind":"markdown","content":"**Итоги**"}},"line":{"static":{"kind":"divider"}}}`
+	)
+
+	check(owner, "/preview", "{}", current)
+	check(
+		viewer,
+		"/view",
+		selection,
+		`{"note":{"static":{"kind":"text","content":"План\nпродаж"}}}`,
+	)
+	publish()
+	check(viewer, "/view", "{}", current)
+}

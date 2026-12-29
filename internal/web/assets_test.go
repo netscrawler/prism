@@ -3,6 +3,7 @@ package web_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -120,11 +121,10 @@ func TestShellPageRoutes(t *testing.T) {
 			require.Equal(t, tt.body, resp.Body.String())
 
 			if tt.status == http.StatusOK {
-				require.Contains(
-					t,
-					resp.Header().Get(httplib.ContentSecurityPolicy),
-					"frame-src 'self';",
-				)
+				csp := resp.Header().Get(httplib.ContentSecurityPolicy)
+				require.Contains(t, csp, "frame-src 'self';")
+				require.Contains(t, csp, "img-src 'self' data:;")
+				require.Equal(t, 1, strings.Count(csp, "data:"))
 			}
 		})
 	}

@@ -10,9 +10,10 @@ import {
 } from '../../../shared/api';
 import type { Panel } from '../model/grid';
 
-export function content({ title, visualization, source, nodes }: Panel) {
+export function content({ title, visualization, source, nodes, static: value }: Panel) {
   return {
     title,
+    static: value,
     visualization,
     nodes,
     source: source?.scope === 'local' ? { ...source, scope: 'local' as const } : undefined,

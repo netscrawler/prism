@@ -1,0 +1,36 @@
+.text,
+.link {
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.text h4 {
+  margin: 0;
+  font:
+    600 14px/1.5 system-ui,
+    sans-serif;
+}
+.text > div:empty {
+  min-height: 1lh;
+}
+.link {
+  display: inline-block;
+  max-width: 100%;
+}
+@media (width < 768px) {
+  .link {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.image {
+  display: block;
+  margin-inline: auto;
+  max-width: 100%;
+  max-height: var(--plot-height, 234px);
+}
+.divider {
+  margin: 12px;
+  border: 0;
+  border-top: 1px solid var(--third);
+}

@@ -39,6 +39,7 @@ func panelContent(p dsl.DashboardPanel) ([]byte, error) {
 			Source:        source,
 			Nodes:         p.Nodes,
 			Visualization: p.Visualization,
+			Static:        p.Static,
 		},
 		jsontext.ReorderRawObjects(true),
 	)
@@ -332,6 +333,7 @@ func (c panelChange) replace(
 		p.Title = template.Title
 		p.Nodes = template.Nodes
 		p.Visualization = template.Visualization
+		p.Static = template.Static
 		p.Library = &link
 
 		expanded += c.size

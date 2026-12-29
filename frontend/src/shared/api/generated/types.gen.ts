@@ -514,10 +514,41 @@ export type DashboardTabs = Array<{
 export type DashboardNodes = Array<unknown>;
 
 /**
+ * Статическая панель без source и visualization.
+ */
+export type DashboardStatic = {
+    kind: 'text' | 'markdown';
+    content: string;
+} | {
+    kind: 'image';
+    /**
+     * PNG до 1 МиБ и 2048 пикселей по каждой стороне.
+     */
+    content: string;
+    /**
+     * Альтернативный текст.
+     */
+    label: string;
+} | {
+    kind: 'link';
+    /**
+     * Абсолютный HTTP(S) URL без учётных данных.
+     */
+    content: string;
+    /**
+     * Подпись ссылки.
+     */
+    label: string;
+} | {
+    kind: 'divider';
+};
+
+/**
  * Оформление и собственные данные. Общую таблицу выбирают в дашборде.
  */
 export type LibraryPanelContent = {
     title?: string;
+    static?: DashboardStatic;
     /**
      * Без настройки для панели с источником используется таблица.
      */
@@ -634,6 +665,7 @@ export type DashboardDraft = {
             repeat?: DashboardIdentifier;
             layout?: DashboardLayout;
             responsive?: DashboardResponsive;
+            static?: DashboardStatic;
             /**
              * Без настройки для панели с источником используется таблица.
              */
@@ -755,6 +787,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
             repeat?: DashboardIdentifier;
             layout?: DashboardLayout;
             responsive?: DashboardResponsive;
+            static?: DashboardStatic;
             /**
              * Без настройки для панели с источником используется таблица.
              */
@@ -1016,6 +1049,7 @@ export type DashboardResult = {
     filters?: Array<DashboardFilterField>;
     panels: {
         [key: string]: {
+            static?: DashboardStatic;
             visualization?: DashboardVisualization;
             data?: {
                 columns: Array<DatasetColumn>;

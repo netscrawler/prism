@@ -69,6 +69,7 @@ func TestPrepareDashboardGraphs(t *testing.T) {
 		Nodes: []dsl.Node{{ID: "sales", Component: "xf.sql"}},
 		Panels: []dsl.DashboardPanel{
 			{ID: "heading"},
+			{ID: "separator", Static: &dsl.DashboardStatic{Kind: "divider"}},
 			{
 				ID:     "first",
 				Source: &dsl.DashboardSource{Scope: "shared", Node: "sales"},
@@ -105,8 +106,9 @@ func TestPrepareDashboardGraphs(t *testing.T) {
 	require.Equal(
 		t,
 		map[string]DashboardPanelResult{
-			"heading": {},
-			"missing": {Error: dashboardPanelError},
+			"heading":   {},
+			"separator": {Static: doc.Panels[1].Static},
+			"missing":   {Error: dashboardPanelError},
 		},
 		results,
 	)

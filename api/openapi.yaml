@@ -9664,12 +9664,45 @@ components:
       type: array
       description: Узлы общего или локального графа по схеме компонентов DSL v2.
       items: {type: object}
+    DashboardStatic:
+      description: Статическая панель без source и visualization.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, content]
+          properties:
+            kind: {type: string, enum: [text, markdown]}
+            content: {type: string, minLength: 1}
+        - type: object
+          additionalProperties: false
+          required: [kind, content, label]
+          properties:
+            kind: {type: string, const: image}
+            content: {type: string, pattern: '^data:image/png;base64,', maxLength: 1398126, description: PNG до 1 МиБ и 2048 пикселей по каждой стороне.}
+            label: {type: string, minLength: 1, description: Альтернативный текст.}
+        - type: object
+          additionalProperties: false
+          required: [kind, content, label]
+          properties:
+            kind: {type: string, const: link}
+            content: {type: string, format: uri, description: Абсолютный HTTP(S) URL без учётных данных.}
+            label: {type: string, minLength: 1, description: Подпись ссылки.}
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: {type: string, const: divider}
     LibraryPanelContent:
       type: object
       additionalProperties: false
       description: Оформление и собственные данные. Общую таблицу выбирают в дашборде.
+      dependentSchemas:
+        static:
+          not: {anyOf: [{required: [source]}, {required: [visualization]}]}
       properties:
         title: {type: string}
+        static:
+          $ref: "#/components/schemas/DashboardStatic"
         visualization:
           $ref: "#/components/schemas/DashboardDraft/properties/definition/properties/panels/items/properties/visualization"
         nodes:
@@ -9743,6 +9776,9 @@ components:
                 additionalProperties: false
                 dependentRequired:
                   visualization: [source]
+                dependentSchemas:
+                  static:
+                    not: {anyOf: [{required: [source]}, {required: [visualization]}]}
                 properties:
                   id:
                     $ref: "#/components/schemas/DashboardIdentifier"
@@ -9760,6 +9796,8 @@ components:
                     $ref: "#/components/schemas/DashboardLayout"
                   responsive:
                     $ref: "#/components/schemas/DashboardResponsive"
+                  static:
+                    $ref: "#/components/schemas/DashboardStatic"
                   visualization:
                     description: Без настройки для панели с источником используется таблица.
                     oneOf:
@@ -10196,6 +10234,8 @@ components:
             type: object
             additionalProperties: false
             properties:
+              static:
+                $ref: "#/components/schemas/DashboardStatic"
               visualization:
                 $ref: "#/components/schemas/DashboardVisualization"
               data:

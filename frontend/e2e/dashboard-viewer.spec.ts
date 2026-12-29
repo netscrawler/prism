@@ -399,7 +399,14 @@ test('Автообновление заново загружает вернув�
   await expect(page.getByText('Омск 3')).toBeVisible();
 });
 
-async function showViews(page: Page, views: Record<string, unknown>) {
+function showViews(page: Page, views: Record<string, unknown>) {
+  return showPanels(
+    page,
+    Object.fromEntries(Object.entries(views).map(([id, visualization]) => [id, { visualization }])),
+  );
+}
+
+async function showPanels(page: Page, views: Record<string, unknown>) {
   await page.route(api, (route) => {
     const { panels }: { panels: string[] } = route.request().postDataJSON();
     return route.fulfill({
@@ -407,11 +414,7 @@ async function showViews(page: Page, views: Record<string, unknown>) {
         ...result,
         tabs: [],
         items: Object.keys(views).map((panel) => ({ panel })),
-        panels: Object.fromEntries(
-          Object.entries(views)
-            .filter(([id]) => panels.includes(id))
-            .map(([id, visualization]) => [id, { visualization }]),
-        ),
+        panels: Object.fromEntries(Object.entries(views).filter(([id]) => panels.includes(id))),
       },
     });
   });
@@ -749,4 +752,52 @@ test('Длинная таблица точек прокручивается вн
   const scroll = page.locator('[data-panel="points"] [tabindex="0"]:has(> table)');
   await scroll.press('End');
   await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
+
+test('Статика сохраняет переносы и безопасную разметку при ошибке соседней панели', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route('https://example.org/**', (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await showPanels(page, {
+    note: { static: { kind: 'text', content: 'План продаж\nза декабрь' } },
+    summary: {
+      static: {
+        kind: 'markdown',
+        content:
+          '# Итоги\n**Важно**\n<img src="https://example.org/pixel"> [x](javascript:alert(1))',
+      },
+    },
+    help: {
+      static: { kind: 'link', label: 'Методика расчёта', content: 'https://example.org/help' },
+    },
+    line: { static: { kind: 'divider' } },
+    logo: {
+      static: {
+        kind: 'image',
+        label: 'Метка',
+        content:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      },
+    },
+    orders: { error: 'Не удалось получить данные панели.' },
+  });
+  const panel = (key: string) => page.locator('[data-panel="' + key + '"]');
+  await expect(panel('note').getByText('План продаж')).toHaveCSS('white-space', 'pre-wrap');
+  await expect(panel('summary').locator('strong')).toHaveText('Важно');
+  await expect(panel('summary').locator('img, a')).toHaveCount(0);
+  await expect(panel('line').getByRole('separator')).toBeVisible();
+  const image = page.getByRole('img', { name: 'Метка' });
+  await panel('logo').scrollIntoViewIfNeeded();
+  await expect(image).toHaveJSProperty('naturalWidth', 1);
+  await panel('orders').scrollIntoViewIfNeeded();
+  await expect(panel('orders')).toContainText('Не удалось получить данные панели.');
+  const link = page.getByRole('link', { name: 'Методика расчёта' });
+  await link.focus();
+  await expect(link).toBeFocused();
+  await checkThemes(page, link, '04023');
+  expect(requests).toEqual([]);
 });

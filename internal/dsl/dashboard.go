@@ -39,6 +39,7 @@ type DashboardPanel struct {
 	Responsive    DashboardResponsive     `json:"responsive,omitempty"`
 	Nodes         []Node                  `json:"nodes,omitempty"`
 	Source        *DashboardSource        `json:"source,omitempty"`
+	Static        *DashboardStatic        `json:"static,omitempty"`
 	Visualization *DashboardVisualization `json:"visualization,omitempty"`
 }
 
@@ -168,6 +169,20 @@ var dashboardSchemas = sync.OnceValue(
 			tableKey: schema{typeKey: stringType, minLengthKey: 1},
 		}, scopeKey, nodeKey, tableKey)
 		visualization := dashboardVisualizationSchema()
+		static := objectSchema(schema{
+			"kind": schema{
+				typeKey: stringType,
+				enumKey: []string{
+					"text",
+					"markdown",
+					staticImage,
+					staticLink,
+					"divider",
+				},
+			},
+			"content": schema{typeKey: stringType, minLengthKey: 1},
+			"label":   schema{typeKey: stringType, minLengthKey: 1},
+		}, "kind")
 
 		layout := objectSchema(schema{
 			"x": schema{
@@ -204,6 +219,7 @@ var dashboardSchemas = sync.OnceValue(
 		_, library := compileSchema(objectSchema(schema{
 			titleKey:        title,
 			"visualization": visualization,
+			"static":        static,
 			nodesKey:        nodes,
 			sourceKey:       source,
 		}))
@@ -224,6 +240,7 @@ var dashboardSchemas = sync.OnceValue(
 				"phone":   device,
 			}),
 			"visualization": visualization,
+			"static":        static,
 			idKey:           id,
 			nodesKey:        nodes,
 			sourceKey:       source,
@@ -413,22 +430,28 @@ func ValidateLibraryPanel(raw []byte) (DashboardPanel, ValidationResult) {
 	}
 
 	issues := validateInstance(instance, dashboardSchemas().library)
-	if len(issues) == 0 {
-		local := dashboardGraph(p.Nodes, ValidationContext{})
+	if len(issues) > 0 {
+		return p, NewValidationResult(issues)
+	}
 
-		issues = p.Visualization.checkThresholds(local.issues)
+	local := dashboardGraph(p.Nodes, ValidationContext{})
 
-		if p.Source != nil {
-			if p.Source.Scope != localScope {
-				issues = addIssue(
-					issues,
-					"/source/scope",
-					"invalid_source",
-					"Общий источник задаётся в дашборде.",
-				)
-			} else {
-				issues = local.checkDashboardSource(issues, *p.Source)
-			}
+	if p.Static != nil {
+		return p, NewValidationResult(p.checkStatic(local.issues))
+	}
+
+	issues = p.Visualization.checkThresholds(local.issues)
+
+	if p.Source != nil {
+		if p.Source.Scope != localScope {
+			issues = addIssue(
+				issues,
+				"/source/scope",
+				"invalid_source",
+				"Общий источник задаётся в дашборде.",
+			)
+		} else {
+			issues = local.checkDashboardSource(issues, *p.Source)
 		}
 	}
 
@@ -526,6 +549,10 @@ func (p DashboardPanel) graphIssues(
 	ctx ValidationContext,
 ) []FieldError {
 	local := dashboardGraph(p.Nodes, ctx)
+	if p.Static != nil {
+		return p.checkStatic(local.issues)
+	}
+
 	if p.Source == nil {
 		if p.Visualization != nil {
 			return addIssue(

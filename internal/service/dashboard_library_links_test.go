@@ -55,3 +55,36 @@ func TestLinkedSharedSources(t *testing.T) {
 	)
 	require.Error(t, err)
 }
+
+func TestLinkedStaticPanel(t *testing.T) {
+	t.Parallel()
+
+	const raw = `{"schema_version":2,"panels":[{"id":"a","static":{"kind":"divider"},"library":{"id":"a1234567-0000-4000-8000-000000000001","version":1}}],"items":[{"panel":"a"}]}`
+
+	doc, result := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+	require.True(t, result.Valid, result.Fields)
+
+	before, err := panelContent(doc.Panels[0])
+	require.NoError(t, err)
+
+	link := *doc.Panels[0].Library
+	link.Version++
+
+	panel := dsl.DashboardPanel{
+		Static: &dsl.DashboardStatic{Kind: "text", Content: "Hello"},
+	}
+	updated, err := (panelChange{link: link, template: panel, size: 1}).replace(
+		doc,
+		"",
+		"",
+	)
+	require.NoError(t, err)
+
+	doc, result = dsl.ValidateDashboard(updated, dsl.ValidationContext{})
+	require.True(t, result.Valid, result.Fields)
+	require.Equal(t, panel.Static, doc.Panels[0].Static)
+
+	after, err := panelContent(doc.Panels[0])
+	require.NoError(t, err)
+	require.NotEqual(t, before, after)
+}
