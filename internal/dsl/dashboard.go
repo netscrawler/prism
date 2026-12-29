@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"sync"
 
+	"prism/internal/export/layout"
+
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -66,15 +68,16 @@ const (
 	repeatKey        = "repeat"
 )
 
-// DashboardVisualization выбирает таблицу, линию или показатель по колонкам источника.
+// DashboardVisualization выбирает таблицу, график или показатель по колонкам источника.
 type DashboardVisualization struct {
-	Kind     string   `json:"kind"`
-	X        string   `json:"x,omitempty"`
-	Y        string   `json:"y,omitempty"`
-	Warning  *float64 `json:"warning,omitempty"`
-	Critical *float64 `json:"critical,omitempty"`
-	Min      *float64 `json:"min,omitempty"`
-	Max      *float64 `json:"max,omitempty"`
+	Kind     string          `json:"kind"`
+	X        string          `json:"x,omitempty"`
+	Y        string          `json:"y,omitempty"`
+	Series   []layout.Series `json:"series,omitempty"`
+	Warning  *float64        `json:"warning,omitempty"`
+	Critical *float64        `json:"critical,omitempty"`
+	Min      *float64        `json:"min,omitempty"`
+	Max      *float64        `json:"max,omitempty"`
 }
 
 // GaugeBounds возвращает границы шкалы с учётом значений по умолчанию.
@@ -227,40 +230,65 @@ var dashboardSchemas = sync.OnceValue(
 )
 
 func dashboardVisualizationSchema() schema {
-	const kind = "kind"
+	const (
+		kind          = "kind"
+		series        = "series"
+		field         = "field"
+		minItems      = "minItems"
+		maxProperties = "maxProperties"
+	)
 
 	column := schema{typeKey: stringType, minLengthKey: 1}
 	number := schema{typeKey: numberType}
-	kinds := []string{
-		tableKey,
-		"line",
-		"stat",
-		"kpi",
-		"gauge",
-		"bar_gauge",
-		"sparkline",
-	}
+	indicators := []string{"stat", "kpi", "gauge", "bar_gauge", "sparkline"}
+	kinds := append(
+		[]string{tableKey, "line", "pie", "doughnut", "bar", "area", "combo"},
+		indicators...)
 	view := objectSchema(schema{
 		kind:       schema{typeKey: stringType, enumKey: kinds},
 		"x":        column,
 		"y":        column,
+		series:     schema{typeKey: arrayType, minItems: 1, "maxItems": 20},
 		"warning":  number,
 		"critical": number,
 		"min":      number,
 		"max":      number,
 	}, kind)
 
-	view["if"] = schema{propertiesKey: schema{kind: schema{constKey: tableKey}}}
-	view["then"] = schema{"maxProperties": 1}
-	view["else"] = schema{
-		requiredKey: []string{"y"},
-		"if": schema{
-			propertiesKey: schema{kind: schema{constKey: "line"}},
-		},
-		"then": schema{requiredKey: []string{"x"}, "maxProperties": 3},
-		"else": schema{
-			propertiesKey: schema{"x": schema{notKey: schema{}}},
-		},
+	when := func(rule schema, names ...string) schema {
+		return schema{
+			"if":   schema{propertiesKey: schema{kind: schema{enumKey: names}}},
+			"then": rule,
+		}
+	}
+	withSeries := func(item schema) schema {
+		return schema{
+			requiredKey:   []string{"x", series},
+			maxProperties: 3,
+			propertiesKey: schema{series: schema{itemsKey: item}},
+		}
+	}
+	plain := objectSchema(schema{field: column}, field)
+	combo := objectSchema(schema{
+		field: column,
+		"as":  schema{enumKey: []string{"line", "bar"}},
+	}, field, "as")
+	forbidden := schema{notKey: schema{}}
+
+	view["allOf"] = []schema{
+		when(schema{maxProperties: 1}, tableKey),
+		when(
+			schema{requiredKey: []string{"x", "y"}, maxProperties: 3},
+			"line",
+			"pie",
+			"doughnut",
+		),
+		when(withSeries(plain), "bar", "area"),
+		when(withSeries(combo), "combo"),
+		when(schema{
+			requiredKey:   []string{"y"},
+			propertiesKey: schema{"x": forbidden, series: forbidden},
+		}, indicators...),
 	}
 
 	return view

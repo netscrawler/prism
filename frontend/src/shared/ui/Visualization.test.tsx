@@ -125,3 +125,58 @@ it.each([
   );
   expect(html).toContain('width:50%');
 });
+
+const points = [
+  { x: '<Май>', position: 0, y: 0 },
+  { x: 'Июнь', position: 1, y: null },
+];
+
+it.each(['bar', 'area', 'combo'] as const)(
+  'показывает серии %s в порядке выбора и значения по X',
+  (kind) => {
+    const html = renderToStaticMarkup(
+      <MantineProvider>
+        <Visualization
+          view={{
+            kind,
+            series: [
+              { label: 'Факт', as: kind === 'combo' ? 'bar' : kind, points },
+              {
+                label: 'План',
+                as: kind === 'combo' ? 'line' : kind,
+                points: points.map((p) => ({ ...p, y: 5 })),
+              },
+            ],
+          }}
+        />
+      </MantineProvider>,
+    );
+    expect(html).toMatch(/Серии графика.*Факт.*План.*<summary>/);
+    expect(html).toMatch(/&lt;Май&gt;<\/td>.*>0<\/td>.*>5<\/td>.*Июнь<\/td>.*>—<\/td>.*>5<\/td>/);
+    if (kind === 'combo') expect(html).toMatch(/Столбцы.*Факт.*Линия.*План/);
+  },
+);
+
+it.each(['pie', 'doughnut'] as const)(
+  'отображает в легенде %s только реальные доли и сохраняет исходные числа',
+  (kind) => {
+    const render = (values: typeof points) =>
+      renderToStaticMarkup(
+        <MantineProvider>
+          <Visualization view={{ kind, label: 'Сумма', points: values }} />
+        </MantineProvider>,
+      );
+    const empty = render(points);
+    expect(empty).not.toContain('role="img"');
+    expect(empty).toContain('Нет положительных значений');
+    expect(empty).toContain('>0</td>');
+    expect(empty).toContain('>—</td>');
+    const html = render([
+      ...points,
+      { x: 'Июль', position: 2, y: 1 },
+      { x: 'Август', position: 3, y: 3 },
+    ]);
+    expect(html).toMatch(/Серии графика.*Июль.*Август.*<summary>/);
+    expect(html.split('<summary>')[0]).not.toContain('Май');
+  },
+);

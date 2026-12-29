@@ -399,16 +399,7 @@ test('Автообновление заново загружает вернув�
   await expect(page.getByText('Омск 3')).toBeVisible();
 });
 
-test('Показатели различают пороги, ноль и отсутствие данных', async ({ page }) => {
-  const limits = { label: 'Продажи', warning: 0, critical: 10 };
-  const views = {
-    stat: { ...limits, kind: 'stat', value: -1 },
-    kpi: { ...limits, kind: 'kpi', value: 0, delta: -5 },
-    gauge: { ...limits, kind: 'gauge', value: 10, min: 0, max: 100 },
-    bar: { ...limits, kind: 'bar_gauge', value: 20, min: -10, max: 10 },
-    trend: { ...limits, kind: 'sparkline', value: 0, values: [5, null, 0, null] },
-    empty: { ...limits, kind: 'stat', value: null },
-  };
+async function showViews(page: Page, views: Record<string, unknown>) {
   await page.route(api, (route) => {
     const { panels }: { panels: string[] } = route.request().postDataJSON();
     return route.fulfill({
@@ -425,6 +416,19 @@ test('Показатели различают пороги, ноль и отсу
     });
   });
   await page.goto(path);
+}
+
+test('Показатели различают пороги, ноль и отсутствие данных', async ({ page }) => {
+  const limits = { label: 'Продажи', warning: 0, critical: 10 };
+  const views = {
+    stat: { ...limits, kind: 'stat', value: -1 },
+    kpi: { ...limits, kind: 'kpi', value: 0, delta: -5 },
+    gauge: { ...limits, kind: 'gauge', value: 10, min: 0, max: 100 },
+    bar: { ...limits, kind: 'bar_gauge', value: 20, min: -10, max: 10 },
+    trend: { ...limits, kind: 'sparkline', value: 0, values: [5, null, 0, null] },
+    empty: { ...limits, kind: 'stat', value: null },
+  };
+  await showViews(page, views);
   const panel = (key: keyof typeof views) => page.locator('[data-panel="' + key + '"]');
   await expect(panel('stat').getByText('В норме')).toBeVisible();
   await expect(panel('kpi').getByText('Предупреждение', { exact: true })).toBeVisible();
@@ -441,4 +445,44 @@ test('Показатели различают пороги, ноль и отсу
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(panel('gauge').getByRole('meter')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test('Графики сохраняют легенду и доступ к значениям в обеих темах', async ({ page }) => {
+  const points = [
+    { x: 'Восток', position: 0, y: 1 },
+    { x: 'Запад', position: 1, y: 3 },
+  ];
+  const series = [
+    { as: 'bar', label: 'Факт', points },
+    { as: 'line', label: 'План', points: points.map((p) => ({ ...p, y: 2 })) },
+  ];
+  await showViews(page, {
+    combo: { kind: 'combo', series },
+    doughnut: { kind: 'doughnut', label: 'Продажи', points },
+    area: { kind: 'area', series: series.map((s) => ({ ...s, as: 'area' })) },
+    bar: { kind: 'bar', series: series.map((s) => ({ ...s, as: 'bar' })) },
+    pie: { kind: 'pie', label: 'Продажи', points },
+  });
+  const combo = page.locator('[data-panel="combo"]');
+  await expect(combo.getByRole('listitem')).toHaveText([/Факт/, /План/]);
+  await expect(page.locator('[data-panel="doughnut"]').getByRole('listitem')).toHaveText([
+    /Сектор.*Восток/,
+    /Сектор.*Запад/,
+  ]);
+  await expect(page.locator('[data-panel] canvas')).toHaveCount(5);
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    for (const width of process.env.PRISM_SCREENSHOTS ? [1920, 1280, 768, 360] : [1280, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(combo.getByRole('list')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (process.env.PRISM_SCREENSHOTS)
+        await page.screenshot({
+          path: '/tmp/04017viewer' + theme + width + '.png',
+          fullPage: true,
+        });
+    }
+  }
+  await combo.locator('summary').press('Enter');
+  await expect(combo.getByRole('cell')).toHaveText(['Восток', '1', '2', 'Запад', '3', '2']);
 });

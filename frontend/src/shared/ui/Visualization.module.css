@@ -36,7 +36,7 @@
   text-align: right;
 }
 .plot {
-  height: 234px;
+  height: var(--plot-height, 234px);
   overflow: hidden;
 }
 .values summary {
@@ -50,4 +50,41 @@
   .values summary {
     min-height: 44px;
   }
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  list-style: none;
+  color: var(--second);
+  font-size: 11.5px;
+  margin: 3px 0 0;
+  padding: 0 12px;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.legend b {
+  flex: none;
+  width: 15px;
+  height: 3px;
+  border-radius: 1px;
+}
+.legend .bar {
+  width: 9px;
+  height: 11px;
+}
+.legend .pie {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.legend .area {
+  height: 9px;
+  clip-path: polygon(0 60%, 35% 20%, 60% 50%, 100% 0, 100% 100%, 0 100%);
 }

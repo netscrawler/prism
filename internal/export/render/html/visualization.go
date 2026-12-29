@@ -1,8 +1,10 @@
 package html
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"prism/internal/export/document"
@@ -14,6 +16,7 @@ import (
 // VisualizationOptions задаёт вид панели, колонки и применимые пороги и границы.
 type VisualizationOptions struct {
 	Kind, X, Y        string
+	Series            []layout.Series
 	Warning, Critical *float64
 	Min, Max          *float64
 }
@@ -22,19 +25,27 @@ type VisualizationOptions struct {
 type Visualization struct {
 	*document.Indicator
 
-	Warning    *float64   `json:"warning,omitzero"`
-	Critical   *float64   `json:"critical,omitzero"`
-	Min        *float64   `json:"min,omitzero"`
-	Max        *float64   `json:"max,omitzero"`
-	Kind       string     `json:"kind"`
-	Columns    []string   `json:"columns,omitzero"`
-	Rows       [][]string `json:"rows,omitzero"`
-	LimitNote  string     `json:"limit_note,omitempty"`
-	Label      string     `json:"label,omitempty"`
-	TimeZone   string     `json:"time_zone,omitempty"`
-	TimeOffset int        `json:"time_offset_seconds,omitzero"`
-	DateOnly   bool       `json:"date_only,omitzero"`
-	Points     []Point    `json:"points,omitzero"`
+	Warning    *float64      `json:"warning,omitzero"`
+	Critical   *float64      `json:"critical,omitzero"`
+	Min        *float64      `json:"min,omitzero"`
+	Max        *float64      `json:"max,omitzero"`
+	Kind       string        `json:"kind"`
+	Columns    []string      `json:"columns,omitzero"`
+	Rows       [][]string    `json:"rows,omitzero"`
+	LimitNote  string        `json:"limit_note,omitempty"`
+	Label      string        `json:"label,omitempty"`
+	TimeZone   string        `json:"time_zone,omitempty"`
+	TimeOffset int           `json:"time_offset_seconds,omitzero"`
+	DateOnly   bool          `json:"date_only,omitzero"`
+	Points     []Point       `json:"points,omitzero"`
+	Series     []ChartSeries `json:"series,omitzero"`
+}
+
+// ChartSeries связывает легенду с видом и точками одного ряда.
+type ChartSeries struct {
+	Label  string  `json:"label"`
+	As     string  `json:"as"`
+	Points []Point `json:"points"`
 }
 
 // Point сохраняет исходное число либо пропуск в ряду.
@@ -51,7 +62,7 @@ func RenderVisualization(
 	opts VisualizationOptions,
 	loc *time.Location,
 ) (*Visualization, error) {
-	block := layout.Block{Table: "data", Width: 12}
+	block := layout.Block{Table: "data", Width: 12, Type: layout.BlockTypeChart}
 	switch opts.Kind {
 	case "stat", "kpi", "gauge", "bar_gauge", "sparkline":
 		indicator, err := document.ResolveIndicator(
@@ -73,11 +84,26 @@ func RenderVisualization(
 	case "", "table":
 		block.Type = layout.BlockTypeTable
 	case string(layout.ChartKindLine):
-		block.Type = layout.BlockTypeChart
-		block.ChartOptions = layout.ChartOptions{
-			Kind:   layout.ChartKindLine,
-			X:      opts.X,
-			Series: []layout.Series{{Field: opts.Y}},
+		block.Kind = layout.ChartKindLine
+		block.X = opts.X
+		block.Series = []layout.Series{{Field: opts.Y}}
+
+	case string(layout.ChartKindPie), string(layout.ChartKindDoughnut):
+		block.Kind = layout.ChartKind(opts.Kind)
+		block.Label, block.Value = opts.X, opts.Y
+
+	case string(layout.ChartKindBar),
+		string(layout.ChartKindArea),
+		string(layout.ChartKindCombo):
+		block.Kind = layout.ChartKind(opts.Kind)
+		block.X = opts.X
+		block.Series = opts.Series
+
+		if block.Kind == layout.ChartKindCombo {
+			block.Series = slices.Clone(opts.Series)
+			for i := range block.Series {
+				block.Series[i].Axis = leftField
+			}
 		}
 
 	default:
@@ -101,7 +127,7 @@ func RenderVisualization(
 		return tableVisualization(view.Table), nil
 	}
 
-	return lineVisualization(view.Chart), nil
+	return chartVisualization(view.Chart), nil
 }
 
 func tableVisualization(view *document.TableView) *Visualization {
@@ -125,13 +151,28 @@ func tableVisualization(view *document.TableView) *Visualization {
 	return result
 }
 
-func lineVisualization(view *document.ChartView) *Visualization {
-	row := view.Series[0]
-	categories := chartXCategories(view)
-	result := &Visualization{
-		Kind:   string(view.Kind),
-		Label:  row.Title,
-		Points: make([]Point, 0, len(row.Points)),
+func chartVisualization(view *document.ChartView) *Visualization {
+	result := &Visualization{Kind: string(view.Kind)}
+	if view.Kind == layout.ChartKindPie ||
+		view.Kind == layout.ChartKindDoughnut {
+		row := view.Series[0]
+
+		result.Label = row.Title
+		result.Points = make([]Point, len(row.Points))
+
+		for i, point := range row.Points {
+			result.Points[i] = Point{
+				X: format.FormatValue(
+					point.Label,
+					view.Formats.Label,
+					view.Location,
+				),
+				Position: int64(i),
+				Y:        point.Value,
+			}
+		}
+
+		return result
 	}
 
 	if view.XType == axisTime {
@@ -142,7 +183,30 @@ func lineVisualization(view *document.ChartView) *Visualization {
 		result.DateOnly = view.Formats.X.Kind == format.Date
 	}
 
-	for _, point := range row.Points {
+	categories := chartXCategories(view)
+	for _, row := range view.Series {
+		points := chartPoints(view, categories, row.Points)
+		if view.Kind == layout.ChartKindLine {
+			result.Label, result.Points = row.Title, points
+
+			return result
+		}
+
+		result.Series = append(result.Series, ChartSeries{
+			Label: row.Title, As: cmp.Or(row.As, result.Kind), Points: points,
+		})
+	}
+
+	return result
+}
+
+func chartPoints(
+	view *document.ChartView,
+	categories chartCategories,
+	points []document.ChartPoint,
+) []Point {
+	result := make([]Point, 0, len(points))
+	for _, point := range points {
 		p := Point{Y: point.Y}
 		switch coordinate := xCoordinate(view, categories, point.X).(type) {
 		case int:
@@ -157,7 +221,7 @@ func lineVisualization(view *document.ChartView) *Visualization {
 			continue
 		}
 
-		result.Points = append(result.Points, p)
+		result = append(result, p)
 	}
 
 	return result

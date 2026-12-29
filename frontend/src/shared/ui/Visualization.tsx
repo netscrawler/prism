@@ -1,4 +1,4 @@
-import { useComputedColorScheme } from '@mantine/core';
+import { useComputedColorScheme, VisuallyHidden } from '@mantine/core';
 import { useEffect, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardResult, DashboardVisualization } from '../api';
@@ -11,8 +11,9 @@ type Props = {
 };
 
 export function Visualization({ view, data }: Props) {
-  if (view.kind === 'line') {
-    return view.points.length ? <Line view={view} /> : <p role="status">Нет данных</p>;
+  if ('points' in view || 'series' in view) {
+    const points = 'points' in view ? view.points : view.series[0]?.points;
+    return points?.length ? <Chart view={view} /> : <p role="status">Нет данных</p>;
   }
   if (view.kind !== 'table') return <Indicator view={view} />;
   if (!view.rows.length) return <p role="status">Нет данных</p>;
@@ -62,7 +63,19 @@ function Values({
   );
 }
 
-type LineView = Extract<DashboardVisualization, { kind: 'line' }>;
+type ChartView = Extract<DashboardVisualization, { points: unknown } | { series: unknown }>;
+
+const titles = {
+  line: 'Линейный график',
+  bar: 'Столбчатый график',
+  area: 'График с областями',
+  combo: 'Комбинированный график',
+  pie: 'Круговая диаграмма',
+  doughnut: 'Кольцевая диаграмма',
+};
+
+const marks = { bar: 'Столбцы', area: 'Область', line: 'Линия', pie: 'Сектор' };
+const palette = ['--good', '--warn', '--sky', '--bad', '--aqua', '--orange'];
 
 function timeLabels(zone: string, offset = 0, dateOnly = false) {
   const options: Intl.DateTimeFormatOptions = {
@@ -79,22 +92,60 @@ function timeLabels(zone: string, offset = 0, dateOnly = false) {
   }
 }
 
-function Line({ view }: { view: LineView }) {
+function Chart({ view }: { view: ChartView }) {
   const ref = useRef<HTMLDivElement>(null);
   const colorScheme = useComputedColorScheme('dark');
-  const { points, label, time_zone, time_offset_seconds, date_only } = view;
+  const series = 'series' in view ? view.series : [{ ...view, as: 'line' as const }];
+  const points = series[0]!.points;
+  const slices =
+    view.kind === 'pie' || view.kind === 'doughnut'
+      ? points.filter(({ y }) => y !== null && y > 0)
+      : undefined;
+  const labels = series.map(({ label }) => label);
+  const title = labels.join(', ');
+  const legend = slices ? slices.map(({ x }) => ({ label: x, as: 'pie' as const })) : series;
+  const { time_zone, time_offset_seconds, date_only } = view;
+
+  function paint(index: number, resolve = (name: string) => `var(${name})`) {
+    const token = view.kind === 'line' ? '--sky' : palette[index];
+    return token
+      ? resolve(token)
+      : `hsl(${(index * 137.5) % 360}, 65%, ${colorScheme === 'dark' ? 65 : 37}%)`;
+  }
+
   useEffect(() => {
-    const element = ref.current!;
+    const element = ref.current;
+    if (!element) return;
     // Vite собирает UMD как CommonJS, dev-сервер загружает его напрямую.
     const chart = (window.echarts ?? echarts).init(element);
     // Mantine меняет атрибут темы после эффектов дочерних элементов.
-    const frame = requestAnimationFrame(draw);
-    function draw() {
+    const frame = requestAnimationFrame(() => {
       const style = getComputedStyle(element);
       const color = (name: string) => style.getPropertyValue(name).trim();
 
+      if (slices) {
+        chart.setOption({
+          animation: false,
+          series: [
+            {
+              type: 'pie',
+              radius: view.kind === 'pie' ? '90%' : ['54%', '90%'],
+              label: { show: false },
+              data: slices.map(({ x, y }, i) => ({
+                name: x,
+                value: y,
+                itemStyle: { color: paint(i, color) },
+              })),
+            },
+          ],
+        });
+        return;
+      }
+
       const axisLabel = { color: color('--third'), fontSize: 11, hideOverlap: true };
       const labelWidth = time_zone && !date_only ? 126 : 90;
+      const bars = series.some(({ as }) => as === 'bar');
+      const inset = bars && !time_zone ? 12 : labelWidth / 2;
       const categories: string[] = [];
       if (!time_zone) for (const point of points) categories[point.position] = point.x;
       const formatter = time_zone
@@ -107,27 +158,27 @@ function Line({ view }: { view: LineView }) {
         grid: {
           top: 16,
           bottom: 8,
-          left: labelWidth / 2,
-          right: labelWidth / 2,
+          left: inset,
+          right: inset,
           containLabel: true,
         },
         xAxis: {
           type: time_zone ? 'time' : 'category',
-          boundaryGap: false,
+          boundaryGap: bars,
           data: time_zone ? undefined : categories,
           axisLabel: { ...axisLabel, formatter, width: labelWidth, overflow: 'truncate' },
           axisLine: { lineStyle: { color: color('--rule') } },
         },
         yAxis: { type: 'value', axisLabel, splitLine: { lineStyle: { color: color('--rule') } } },
-        series: [
-          {
-            type: 'line',
-            data: points.map(({ position, y }) => [position, y]),
-            color: color('--sky'),
-          },
-        ],
+        series: series.map(({ label, as, points }, i) => ({
+          name: label,
+          type: as === 'bar' ? 'bar' : 'line',
+          areaStyle: as === 'area' ? { opacity: 0.22 } : undefined,
+          data: points.map(({ position, y }) => [position, y]),
+          color: paint(i, color),
+        })),
       });
-    }
+    });
     const observer = new ResizeObserver(() => chart.resize());
     observer.observe(element);
     return () => {
@@ -135,22 +186,42 @@ function Line({ view }: { view: LineView }) {
       observer.disconnect();
       chart.dispose();
     };
-  }, [points, colorScheme, time_zone, time_offset_seconds, date_only]);
+  }, [view, colorScheme]);
 
   return (
     <>
-      <div
-        className={styles.plot}
-        ref={ref}
-        role="img"
-        aria-label={'Линейный график «' + label + '»'}
-      />
+      {slices?.length === 0 ? (
+        <p role="status">Нет положительных значений</p>
+      ) : (
+        <>
+          <div
+            className={styles.plot}
+            ref={ref}
+            role="img"
+            aria-label={titles[view.kind] + ' «' + title + '»'}
+          />
+          {view.kind !== 'line' && (
+            <ul className={styles.legend} aria-label="Серии графика">
+              {legend.map(({ label, as }, i) => (
+                <li key={i}>
+                  <b className={styles[as]} style={{ backgroundColor: paint(i) }} />
+                  <VisuallyHidden>{marks[as]}</VisuallyHidden>
+                  <span>{label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
       <details className={styles.values}>
-        <summary>Значения графика «{label}»</summary>
+        <summary>Значения графика «{title}»</summary>
         <Values
-          columns={['Точка', label]}
-          rows={points.map(({ x, y }) => [x, y === null ? '—' : String(y)])}
-          numeric={[false, true]}
+          columns={['Точка', ...labels]}
+          rows={points.map(({ x }, i) => [
+            x,
+            ...series.map((row) => String(row.points[i]?.y ?? '—')),
+          ])}
+          numeric={[false, ...labels.map(() => true)]}
         />
       </details>
     </>

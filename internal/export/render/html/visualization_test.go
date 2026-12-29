@@ -135,6 +135,7 @@ func TestVisualizationEmptyAndInvalid(t *testing.T) {
 	for kind, want := range map[string]string{
 		"table": `{"kind":"table","columns":["x","y"],"rows":[]}`,
 		"line":  `{"kind":"line","label":"y","points":[]}`,
+		"pie":   `{"kind":"pie","label":"y","points":[]}`,
 	} {
 		view, err := RenderVisualization(
 			t.Context(),
@@ -157,6 +158,57 @@ func TestVisualizationEmptyAndInvalid(t *testing.T) {
 			time.UTC,
 		)
 		require.Error(t, err)
+	}
+}
+
+func TestVisualizationCharts(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "city", Type: table.String},
+			{Name: "sales", Type: table.Integer},
+			{Name: "plan", Type: table.Number},
+		},
+		Rows: [][]any{{"А", 0, 3.5}, {"Б", nil, 2.0}},
+	}
+
+	const (
+		sales = `[{"x":"А","position":0,"y":0},{"x":"Б","position":1,"y":null}]`
+		plan  = `[{"x":"А","position":0,"y":3.5},{"x":"Б","position":1,"y":2}]`
+	)
+
+	for _, kind := range []string{"pie", "doughnut", "bar", "area", "combo"} {
+		opts := VisualizationOptions{Kind: kind, X: "city"}
+		want := `{"kind":"` + kind + `","label":"sales","points":` + sales + `}`
+
+		if kind == "pie" || kind == "doughnut" {
+			opts.Y = "sales"
+		} else {
+			opts.Series = []layout.Series{{Field: "sales"}, {Field: "plan"}}
+
+			a, b := kind, kind
+
+			if kind == "combo" {
+				a, b = "bar", "line"
+				opts.Series[0].As, opts.Series[1].As = a, b
+			}
+
+			want = `{"kind":"` + kind + `","series":[
+				{"label":"sales","as":"` + a + `","points":` + sales + `},
+				{"label":"plan","as":"` + b + `","points":` + plan + `} ]}`
+		}
+
+		view, err := RenderVisualization(t.Context(), data, opts, time.UTC)
+		require.NoError(t, err)
+
+		payload, err := json.Marshal(view)
+		require.NoError(t, err)
+		require.JSONEq(t, want, string(payload))
+
+		for _, row := range opts.Series {
+			require.Empty(t, row.Axis)
+		}
 	}
 }
 

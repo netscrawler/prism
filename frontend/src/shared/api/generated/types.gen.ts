@@ -524,9 +524,22 @@ export type LibraryPanelContent = {
     visualization?: {
         kind: 'table';
     } | {
-        kind: 'line';
+        kind: 'line' | 'pie' | 'doughnut';
         x: string;
         y: string;
+    } | {
+        kind: 'bar' | 'area';
+        x: string;
+        series: Array<{
+            field: string;
+        }>;
+    } | {
+        kind: 'combo';
+        x: string;
+        series: Array<{
+            field: string;
+            as: 'bar' | 'line';
+        }>;
     } | {
         kind: 'stat' | 'kpi' | 'sparkline';
         y: string;
@@ -595,9 +608,22 @@ export type DashboardDraft = {
             visualization?: {
                 kind: 'table';
             } | {
-                kind: 'line';
+                kind: 'line' | 'pie' | 'doughnut';
                 x: string;
                 y: string;
+            } | {
+                kind: 'bar' | 'area';
+                x: string;
+                series: Array<{
+                    field: string;
+                }>;
+            } | {
+                kind: 'combo';
+                x: string;
+                series: Array<{
+                    field: string;
+                    as: 'bar' | 'line';
+                }>;
             } | {
                 kind: 'stat' | 'kpi' | 'sparkline';
                 y: string;
@@ -671,9 +697,22 @@ export type DashboardPublication = DashboardPublicationMetadata & {
             visualization?: {
                 kind: 'table';
             } | {
-                kind: 'line';
+                kind: 'line' | 'pie' | 'doughnut';
                 x: string;
                 y: string;
+            } | {
+                kind: 'bar' | 'area';
+                x: string;
+                series: Array<{
+                    field: string;
+                }>;
+            } | {
+                kind: 'combo';
+                x: string;
+                series: Array<{
+                    field: string;
+                    as: 'bar' | 'line';
+                }>;
             } | {
                 kind: 'stat' | 'kpi' | 'sparkline';
                 y: string;
@@ -709,6 +748,15 @@ export type DashboardFilters = {
     } | null;
 };
 
+export type DashboardChartPoints = Array<{
+    x: string;
+    /**
+     * Индекс категории или время Unix в миллисекундах
+     */
+    position: number;
+    y: number | null;
+}>;
+
 /**
  * В value, delta и элементах values показателей целые вне диапазона ±9007199254740991 передаются десятичными строками.
  */
@@ -718,7 +766,7 @@ export type DashboardVisualization = {
     rows: Array<Array<string>>;
     limit_note?: string;
 } | {
-    kind: 'line';
+    kind: 'line' | 'pie' | 'doughnut';
     label: string;
     /**
      * Часовой пояс временной оси
@@ -732,13 +780,16 @@ export type DashboardVisualization = {
      * Показывать дату без времени
      */
     date_only?: boolean;
-    points: Array<{
-        x: string;
-        /**
-         * Индекс категории или время Unix в миллисекундах
-         */
-        position: number;
-        y: number | null;
+    points: DashboardChartPoints;
+} | {
+    kind: 'bar' | 'area' | 'combo';
+    time_zone?: string;
+    time_offset_seconds?: number;
+    date_only?: boolean;
+    series: Array<{
+        label: string;
+        as: 'bar' | 'line' | 'area';
+        points: DashboardChartPoints;
     }>;
 } | {
     kind: 'stat';

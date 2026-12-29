@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react';
 import type { Panel } from '../model/grid';
 import css from './Grid.module.css';
 
@@ -6,6 +7,11 @@ type Kind = NonNullable<Panel['visualization']>['kind'];
 export const visualizationNames: Record<Kind, string> = {
   table: 'Таблица',
   line: 'Линия',
+  bar: 'Столбцы',
+  area: 'Области',
+  combo: 'Комбинированный',
+  pie: 'Круговая диаграмма',
+  doughnut: 'Кольцевая диаграмма',
   stat: 'Stat',
   kpi: 'KPI',
   gauge: 'Gauge',
@@ -21,14 +27,28 @@ export function Settings({
   set: (view: Panel['visualization']) => void;
 }) {
   const view = panel.visualization;
-  const indicator = view && view.kind !== 'table' && view.kind !== 'line' ? view : undefined;
+  const indicator = view && 'y' in view && !('x' in view) ? view : undefined;
+  const chart = view && 'series' in view ? view : undefined;
+  const circular = view?.kind === 'pie' || view?.kind === 'doughnut';
+  const measure = circular ? 'Значение сектора' : 'Ось Y';
   const scale =
     indicator?.kind === 'gauge' || indicator?.kind === 'bar_gauge' ? indicator : undefined;
 
   function select(kind: Kind) {
     if (kind === 'table') return set({ kind });
-    const y = view && 'y' in view ? view.y : '';
-    if (kind === 'line') return set({ kind, x: '', y });
+    const x = view && 'x' in view ? view.x : '';
+    const y = view && 'y' in view ? view.y : (chart?.series[0]?.field ?? '');
+    if (kind === 'line' || kind === 'pie' || kind === 'doughnut') return set({ kind, x, y });
+    if (kind === 'bar' || kind === 'area' || kind === 'combo') {
+      const series = chart?.series.map(({ field }) => ({ field })) ?? [{ field: y }];
+      if (kind !== 'combo') return set({ kind, x, series });
+      if (series.length === 1) series.push({ field: '' });
+      return set({
+        kind,
+        x,
+        series: series.map(({ field }, i) => ({ field, as: i === 0 ? 'bar' : 'line' })),
+      });
+    }
     if (scale && (kind === 'gauge' || kind === 'bar_gauge')) return set({ ...scale, kind });
     set({ kind, y, warning: indicator?.warning, critical: indicator?.critical });
   }
@@ -72,18 +92,19 @@ export function Settings({
           ))}
         </select>
       </label>
-      {view?.kind === 'line' && (
+      {view && 'x' in view && (
         <label>
-          Ось X
+          {circular ? 'Подпись сектора' : 'Ось X'}
           <input required value={view.x} onChange={(e) => set({ ...view, x: e.target.value })} />
         </label>
       )}
-      {view && view.kind !== 'table' && (
+      {view && 'y' in view && (
         <label>
-          {indicator ? 'Колонка' : 'Ось Y'}
+          {indicator ? 'Колонка' : measure}
           <input required value={view.y} onChange={(e) => set({ ...view, y: e.target.value })} />
         </label>
       )}
+      {chart && <Series chart={chart} set={set} />}
       {scale && (
         <div className={css.size}>
           {number('min', 'Минимум', '0')}
@@ -92,6 +113,65 @@ export function Settings({
       )}
       {number('warning', 'Предупреждение от')}
       {number('critical', 'Критический порог')}
+    </>
+  );
+}
+
+type Chart = Extract<NonNullable<Panel['visualization']>, { series: unknown }>;
+type Row = { field: string; as?: 'bar' | 'line' };
+
+function Series({ chart, set }: { chart: Chart; set: (view: Chart) => void }) {
+  const rows: Row[] = chart.series;
+  function update(series: Row[]) {
+    if (chart.kind !== 'combo') return set({ ...chart, series });
+    set({ ...chart, series: series.map(({ field, as = 'line' }) => ({ field, as })) });
+  }
+  function change(index: number, row: Row) {
+    update(rows.map((item, i) => (i === index ? row : item)));
+  }
+  return (
+    <>
+      {rows.map((row, i) => (
+        <div className={css.series} key={i}>
+          <label>
+            Колонка серии {i + 1}
+            <input
+              required
+              value={row.field}
+              onChange={(e) => change(i, { ...row, field: e.target.value })}
+            />
+          </label>
+          {chart.kind === 'combo' && (
+            <label>
+              Вид серии {i + 1}
+              <select
+                aria-label={'Вид серии ' + (i + 1)}
+                value={row.as}
+                onChange={(e) => change(i, { ...row, as: e.target.value as Row['as'] })}
+              >
+                <option value="bar">Столбцы</option>
+                <option value="line">Линия</option>
+              </select>
+            </label>
+          )}
+          {rows.length > 1 && (
+            <button
+              type="button"
+              aria-label={'Удалить серию ' + (i + 1)}
+              onClick={() => update(rows.filter((_, n) => n !== i))}
+            >
+              <Trash2 size={15} aria-hidden />
+            </button>
+          )}
+        </div>
+      ))}
+      <button
+        type="button"
+        disabled={rows.length >= 20}
+        onClick={() => update([...rows, { field: '' }])}
+      >
+        Добавить серию
+      </button>
     </>
   );
 }

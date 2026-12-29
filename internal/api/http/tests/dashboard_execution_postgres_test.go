@@ -675,15 +675,20 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		Header().
 		Get(httplib.HeaderETag)
 
-	draft := strings.Replace(
-		body,
-		`"source":`,
-		`"visualization":{"kind":"line","x":"id","y":"id"},"source":`,
-		1,
-	)
+	save := func(settings string) {
+		t.Helper()
 
-	tag = f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204).
-		Header().Get(httplib.HeaderETag)
+		draft := strings.Replace(
+			body,
+			`"source":`,
+			`"visualization":{`+settings+`},"source":`,
+			1,
+		)
+
+		tag = f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204).
+			Header().Get(httplib.HeaderETag)
+	}
+	save(`"kind":"line","x":"id","y":"id"`)
 	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
 
 	check := func(token, suffix, version, expected string) {
@@ -714,14 +719,7 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	for _, kind := range []string{"stat", "kpi", "sparkline", "bar_gauge", "gauge"} {
 		settings := `"kind":"` + kind + `","y":"id","warning":0,"critical":1`
 
-		draft = strings.Replace(
-			body,
-			`"source":`,
-			`"visualization":{`+settings+`},"source":`,
-			1,
-		)
-		tag = f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204).
-			Header().Get(httplib.HeaderETag)
+		save(settings)
 
 		extra := ""
 
@@ -743,11 +741,52 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		`"version":1,`,
 		`{"kind":"table","columns":["id"],"rows":[["1"]]}`,
 	)
-	f.call(t, owner, http.MethodPost, url+"/publish", "", tag, 204)
-	check(
-		viewer,
-		"/view",
-		`"version":2,`,
-		`{"kind":"gauge","label":"id","value":1,"warning":0,"critical":1,"min":0,"max":100}`,
+
+	publish := func() {
+		t.Helper()
+
+		tag = f.call(t, owner, http.MethodPost, url+"/publish", "", tag, 204).
+			Header().Get(httplib.HeaderETag)
+	}
+	publish()
+
+	const (
+		gauge  = `{"kind":"gauge","label":"id","value":1,"warning":0,"critical":1,"min":0,"max":100}`
+		points = `"points":[{"x":"1","position":0,"y":1}]`
 	)
+
+	check(viewer, "/view", `"version":2,`, gauge)
+
+	for _, kind := range []string{"pie", "doughnut"} {
+		save(`"kind":"` + kind + `","x":"id","y":"id"`)
+		check(
+			owner,
+			"/preview",
+			"",
+			`{"kind":"`+kind+`","label":"id",`+points+`}`,
+		)
+	}
+
+	for _, kind := range []string{"bar", "area"} {
+		save(`"kind":"` + kind + `","x":"id","series":[{"field":"id"}]`)
+		check(
+			owner,
+			"/preview",
+			"",
+			`{"kind":"`+kind+`","series":[{"label":"id","as":"`+kind+`",`+points+`}]}`,
+		)
+	}
+
+	save(
+		`"kind":"combo","x":"id","series":[{"field":"id","as":"bar"},{"field":"id","as":"line"}]`,
+	)
+
+	const combo = `{"kind":"combo","series":[{"label":"id","as":"bar",` + points +
+		`},{"label":"id","as":"line",` + points + `}]}`
+
+	check(owner, "/preview", "", combo)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	check(viewer, "/view", `"version":2,`, gauge)
+	publish()
+	check(viewer, "/view", `"version":3,`, combo)
 }

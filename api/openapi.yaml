@@ -9772,9 +9772,42 @@ components:
                         additionalProperties: false
                         required: [kind, x, y]
                         properties:
-                          kind: {type: string, const: line}
+                          kind: {type: string, enum: [line, pie, doughnut]}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, x, series]
+                        properties:
+                          kind: {type: string, enum: [bar, area]}
+                          x: {type: string, minLength: 1}
+                          series:
+                            type: array
+                            minItems: 1
+                            maxItems: 20
+                            items:
+                              type: object
+                              additionalProperties: false
+                              required: [field]
+                              properties:
+                                field: {type: string, minLength: 1}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, x, series]
+                        properties:
+                          kind: {type: string, const: combo}
+                          x: {type: string, minLength: 1}
+                          series:
+                            type: array
+                            minItems: 1
+                            maxItems: 20
+                            items:
+                              type: object
+                              additionalProperties: false
+                              required: [field, as]
+                              properties:
+                                field: {type: string, minLength: 1}
+                                as: {type: string, enum: [bar, line]}
                       - type: object
                         additionalProperties: false
                         required: [kind, y]
@@ -9877,6 +9910,16 @@ components:
           type: [object, "null"]
           description: Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
           additionalProperties: true
+    DashboardChartPoints:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        required: [x, position, y]
+        properties:
+          x: {type: string}
+          position: {type: integer, description: Индекс категории или время Unix в миллисекундах}
+          y: {type: [number, "null"]}
     DashboardVisualization:
       description: В value, delta и элементах values показателей целые вне диапазона ±9007199254740991 передаются десятичными строками.
       oneOf:
@@ -9898,21 +9941,34 @@ components:
           additionalProperties: false
           required: [kind, label, points]
           properties:
-            kind: {type: string, const: line}
+            kind: {type: string, enum: [line, pie, doughnut]}
             label: {type: string}
             time_zone: {type: string, description: Часовой пояс временной оси}
             time_offset_seconds: {type: integer, description: Резервное смещение от UTC в секундах}
             date_only: {type: boolean, description: Показывать дату без времени}
             points:
+              $ref: "#/components/schemas/DashboardChartPoints"
+        - type: object
+          additionalProperties: false
+          required: [kind, series]
+          properties:
+            kind: {type: string, enum: [bar, area, combo]}
+            time_zone: {type: string}
+            time_offset_seconds: {type: integer}
+            date_only: {type: boolean}
+            series:
               type: array
+              minItems: 1
+              maxItems: 20
               items:
                 type: object
                 additionalProperties: false
-                required: [x, position, y]
+                required: [label, as, points]
                 properties:
-                  x: {type: string}
-                  position: {type: integer, description: Индекс категории или время Unix в миллисекундах}
-                  y: {type: [number, "null"]}
+                  label: {type: string}
+                  as: {type: string, enum: [bar, line, area]}
+                  points:
+                    $ref: "#/components/schemas/DashboardChartPoints"
         - type: object
           additionalProperties: false
           required: [kind, label, value]

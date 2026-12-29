@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"prism/internal/dsl"
+	"prism/internal/export/layout"
 	"prism/internal/export/table"
 	"prism/internal/pipeline"
 	"prism/internal/store"
@@ -264,6 +265,17 @@ func TestDashboardFilteredVisualization(t *testing.T) {
 				},
 			},
 			{
+				ID: "missingSeries",
+				Visualization: &dsl.DashboardVisualization{
+					Kind: "area",
+					X:    "city",
+					Series: []layout.Series{
+						{Field: "total"},
+						{Field: "missing"},
+					},
+				},
+			},
+			{
 				ID: "missing",
 				Visualization: &dsl.DashboardVisualization{
 					Kind: "line",
@@ -331,7 +343,7 @@ func TestDashboardFilteredVisualization(t *testing.T) {
 	require.Equal(t, new(0.0), gauge.Min)
 	require.Equal(t, new(100.0), gauge.Max)
 
-	for _, key := range []string{"missing", "invalid", "badStat", "missingKPI"} {
+	for _, key := range []string{"missing", "invalid", "badStat", "missingKPI", "missingSeries"} {
 		require.Equal(
 			t,
 			DashboardPanelResult{Error: dashboardPanelError},

@@ -161,6 +161,11 @@ func TestDashboardVisualization(t *testing.T) {
 	for _, v := range []string{
 		`{"kind":"table"}`,
 		`{"kind":"line","x":"city","y":"total"}`,
+		`{"kind":"pie","x":"city","y":"total"}`,
+		`{"kind":"doughnut","x":"city","y":"total"}`,
+		`{"kind":"bar","x":"city","series":[{"field":"total"},{"field":"count"}]}`,
+		`{"kind":"area","x":"city","series":[{"field":"total"}]}`,
+		`{"kind":"combo","x":"city","series":[{"field":"total","as":"bar"},{"field":"count","as":"line"}]}`,
 		`{"kind":"stat","y":"total","warning":0,"critical":1}`,
 		`{"kind":"kpi","y":"total","critical":0}`,
 		`{"kind":"sparkline","y":"total","warning":-1.5}`,
@@ -182,7 +187,7 @@ func TestDashboardVisualization(t *testing.T) {
 
 	for _, tc := range []struct{ panel, path string }{
 		{view + `{"kind":"table"}`, "/source required_field"},
-		{source + view + `{"kind":"bar"}`, "/visualization/kind invalid_schema"},
+		{source + view + `{"kind":"unknown"}`, "/visualization/kind invalid_schema"},
 		{source + view + `{"kind":"line","x":"city"}`, "/visualization/y required_field"},
 		{source + view + `{"kind":"line","x":"","y":"total"}`, "/visualization/x invalid_schema"},
 		{source + view + `{"kind":"table","x":"city"}`, "/visualization invalid_schema"},
@@ -195,6 +200,17 @@ func TestDashboardVisualization(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ settings, path string }{
+		{`{"kind":"bar","x":"city"}`, "/series required_field"},
+		{`{"kind":"area","x":"city","series":[]}`, "/series invalid_schema"},
+		{
+			`{"kind":"bar","x":"city","series":[` + strings.Repeat(`{"field":"v"},`, 20) + `{"field":"v"}]}`,
+			"/series invalid_schema",
+		},
+		{`{"kind":"area","x":"city","series":[{"field":"x","as":"line"}]}`, "/series/0/as unknown_field"},
+		{`{"kind":"combo","x":"city","series":[{"field":"v"}]}`, "/series/0/as required_field"},
+		{`{"kind":"combo","x":"city","series":[{"field":"v","as":"area"}]}`, "/series/0/as invalid_schema"},
+		{`{"kind":"pie","x":"city"}`, "/y required_field"},
+		{`{"kind":"doughnut","x":"city","y":"amount","warning":0}`, " invalid_schema"},
 		{`{"kind":"stat"}`, "/y required_field"},
 		{`{"kind":"stat","y":"total","x":"city"}`, "/x invalid_schema"},
 		{`{"kind":"kpi","y":"total","min":0}`, "/min invalid_schema"},

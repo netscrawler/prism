@@ -399,6 +399,81 @@ test('после CSRF ввод остаётся для ручного повто
   await expect(page.getByText(/Новая сводка/)).toHaveCount(0);
 });
 
+test('Серии графика сохраняются при смене вида и видны в предпросмотре', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'combo',
+    series: [
+      {
+        label: 'План',
+        as: 'line',
+        points: [
+          { x: 'Май', position: 0, y: 80 },
+          { x: 'Июнь', position: 1, y: 90 },
+        ],
+      },
+      {
+        label: 'Факт',
+        as: 'bar',
+        points: [
+          { x: 'Май', position: 0, y: 75 },
+          { x: 'Июнь', position: 1, y: 95 },
+        ],
+      },
+    ],
+  });
+  const settings = () => definition().panels[0]!.visualization;
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('bar');
+  await kind.press('Tab');
+  await expect(page.getByLabel('Ось X')).toBeFocused();
+  await page.keyboard.type('month');
+  await page.getByLabel('Колонка серии 1').fill('План');
+  await page.getByRole('button', { name: 'Добавить серию' }).press('Enter');
+  await page.getByLabel('Колонка серии 2').fill('Факт');
+  await kind.selectOption('combo');
+  await page.getByLabel('Вид серии 1').selectOption('line');
+  await page.getByLabel('Вид серии 2').selectOption('bar');
+  await expect.poll(settings).toEqual({
+    kind: 'combo',
+    x: 'month',
+    series: [
+      { field: 'План', as: 'line' },
+      { field: 'Факт', as: 'bar' },
+    ],
+  });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+  for (const name of ['План', 'Факт']) {
+    await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  }
+  await page.setViewportSize({ width: 360, height: 900 });
+  await page.getByRole('article').filter({ hasText: 'sales' }).scrollIntoViewIfNeeded();
+  const legend = page.getByRole('list', { name: 'Серии графика' });
+  await expect(legend).toBeInViewport({ ratio: 1 });
+  if (process.env.PRISM_SCREENSHOTS) {
+    for (const theme of ['Тёмная', 'Светлая'] as const) {
+      await accountAction(page, theme);
+      for (const width of [360, 768, 1280, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+        await page.screenshot({
+          path: '/tmp/04017editor' + theme + width + '.png',
+          fullPage: true,
+        });
+      }
+    }
+  }
+  await kind.selectOption('area');
+  await page.getByRole('button', { name: 'Удалить серию 1' }).click();
+  await expect.poll(settings).toEqual({ kind: 'area', x: 'month', series: [{ field: 'Факт' }] });
+  for (const type of ['pie', 'doughnut']) {
+    await kind.selectOption(type);
+    await expect.poll(settings).toEqual({ kind: type, x: 'month', y: 'Факт' });
+  }
+});
+
 test('Настройки показателя сохраняются и попадают в предпросмотр', async ({ page }) => {
   const definition = await salesEditor(page, {
     kind: 'gauge',
