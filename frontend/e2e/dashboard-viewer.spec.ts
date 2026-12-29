@@ -475,6 +475,57 @@ test('Графики сохраняют легенду и доступ к зна
   await expect(combo.getByRole('cell')).toHaveText(['Восток', '1', '2', 'Запад', '3', '2']);
 });
 
+test('Иерархия, потоки и каскад доступны в опубликованном дашборде', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await showViews(page, {
+    treemap: {
+      kind: 'treemap',
+      columns: ['Регион', 'Канал', 'Заказы'],
+      samples: [
+        ['Восток', 'Доставка', 5],
+        ['Восток', 'Самовывоз', 3],
+        ['Запад', 'Доставка', 4],
+      ],
+    },
+    sankey: {
+      kind: 'sankey',
+      columns: ['Откуда', 'Куда', 'Заказы'],
+      samples: [
+        ['Сайт', 'Склад', 8],
+        ['Магазин', 'Склад', 4],
+        ['Склад', 'Доставка', 9],
+        ['Склад', 'Самовывоз', 3],
+      ],
+    },
+    waterfall: {
+      kind: 'waterfall',
+      columns: ['Этап', 'Изменение', 'Накопленная сумма'],
+      samples: [
+        ['Продажи', 5, 5],
+        ['Расходы', -8, -3],
+        ['Возвраты', 1, -2],
+      ],
+    },
+  });
+  await expect(page.locator('[data-panel] canvas')).toHaveCount(3);
+  const waterfall = page.locator('[data-panel="waterfall"]');
+  await checkThemes(page, waterfall.getByRole('img'), '04019');
+  await waterfall.locator('summary').press('Enter');
+  await expect(waterfall.getByRole('cell')).toHaveText([
+    'Продажи',
+    '5',
+    '5',
+    'Расходы',
+    '-8',
+    '-3',
+    'Возвраты',
+    '1',
+    '-2',
+  ]);
+  expect(errors).toEqual([]);
+});
+
 test('Распределения показывают интервалы и значения без наведения', async ({ page }) => {
   const errors: Error[] = [];
   page.on('pageerror', (error) => errors.push(error));

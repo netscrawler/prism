@@ -17,11 +17,23 @@ export const visualizationNames: Record<Kind, string> = {
   heatmap: 'Тепловая карта',
   histogram: 'Гистограмма',
   boxplot: 'Ящик с усами',
+  treemap: 'Иерархическая карта',
+  sankey: 'Диаграмма Санкея',
+  waterfall: 'Каскадная диаграмма',
   stat: 'Stat',
   kpi: 'KPI',
   gauge: 'Gauge',
   bar_gauge: 'Bar Gauge',
   sparkline: 'Sparkline',
+};
+
+const columnLabels: Partial<Record<Kind, [string, string]>> = {
+  pie: ['Подпись сектора', 'Значение сектора'],
+  doughnut: ['Подпись сектора', 'Значение сектора'],
+  boxplot: ['Колонка группировки', 'Ось Y'],
+  treemap: ['Группа', 'Элемент'],
+  sankey: ['Источник потока', 'Приёмник потока'],
+  waterfall: ['Этап', 'Изменение'],
 };
 
 export function Settings({
@@ -35,9 +47,7 @@ export function Settings({
   const indicator =
     view && 'y' in view && !('x' in view) && view.kind !== 'histogram' ? view : undefined;
   const chart = view && 'series' in view ? view : undefined;
-  const circular = view?.kind === 'pie' || view?.kind === 'doughnut';
-  const category = circular ? 'Подпись сектора' : 'Ось X';
-  const measure = circular ? 'Значение сектора' : 'Ось Y';
+  const [category, measure] = columnLabels[view?.kind ?? 'table'] ?? ['Ось X', 'Ось Y'];
   const scale =
     indicator?.kind === 'gauge' || indicator?.kind === 'bar_gauge' ? indicator : undefined;
 
@@ -46,13 +56,15 @@ export function Settings({
     const x = view && 'x' in view ? view.x : '';
     const y = view && 'y' in view ? view.y : (chart?.series[0]?.field ?? '');
     if (kind === 'bubble') return set({ kind, x, y, size: '' });
-    if (kind === 'heatmap') return set({ kind, x, y, value: '' });
+    if (kind === 'heatmap' || kind === 'treemap' || kind === 'sankey')
+      return set({ kind, x, y, value: view && 'value' in view ? view.value : '' });
     if (kind === 'histogram') return set({ kind, y, bins: 10 });
     if (
       kind === 'line' ||
       kind === 'pie' ||
       kind === 'doughnut' ||
       kind === 'scatter' ||
+      kind === 'waterfall' ||
       kind === 'boxplot'
     )
       return set({ kind, x, y });
@@ -111,7 +123,7 @@ export function Settings({
       </label>
       {view && 'x' in view && (
         <label>
-          {view.kind === 'boxplot' ? 'Колонка группировки' : category}
+          {category}
           <input required value={view.x} onChange={(e) => set({ ...view, x: e.target.value })} />
         </label>
       )}
@@ -131,9 +143,9 @@ export function Settings({
           />
         </label>
       )}
-      {view?.kind === 'heatmap' && (
+      {view && 'value' in view && (
         <label>
-          Значение ячейки
+          {view.kind === 'heatmap' ? 'Значение ячейки' : 'Вес'}
           <input
             required
             value={view.value}

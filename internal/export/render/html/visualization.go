@@ -84,7 +84,8 @@ func RenderVisualization(
 			Min: opts.Min, Max: opts.Max,
 		}, nil
 
-	case "scatter", "bubble", "heatmap", "histogram", "boxplot":
+	case "scatter", "bubble", "heatmap", "histogram", "boxplot",
+		"treemap", "sankey", "waterfall":
 		columns, samples, err := document.ResolveDistribution(
 			ctx,
 			data,

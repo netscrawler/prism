@@ -486,3 +486,107 @@ func TestDistributionPrecision(t *testing.T) {
 		require.JSONEq(t, tc.want, string(raw))
 	}
 }
+
+func TestWeightedVisualization(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "from", Type: table.String},
+			{Name: "to", Type: table.String},
+			{Name: "weight", Type: table.Number},
+		},
+		Rows: [][]any{
+			{"A", "B", 0.1},
+			{"C", "B", 4.0},
+			{"B", "D", 4.3},
+			{"A", "B", 0.2},
+			{"D", "E", 0.0},
+			{nil, "B", 1.0},
+			{"A", nil, 1.0},
+			{"A", "B", nil},
+		},
+	}
+	for _, kind := range []string{"treemap", "sankey"} {
+		opts := VisualizationOptions{
+			Kind:  kind,
+			X:     "from",
+			Y:     "to",
+			Value: "weight",
+		}
+		view, err := RenderVisualization(t.Context(), data, opts, nil)
+		require.NoError(t, err)
+		require.Equal(t, []string{"from", "to", "weight"}, view.Columns)
+		require.Equal(t, [][]any{
+			{"A", "B", 0.3}, {"C", "B", 4.0}, {"B", "D", 4.3}, {"D", "E", 0.0},
+		}, view.Samples)
+
+		other := data
+
+		other.Rows = data.Rows[5:]
+		view, err = RenderVisualization(t.Context(), other, opts, nil)
+		require.NoError(t, err)
+		require.Equal(t, [][]any{}, view.Samples)
+
+		other.Rows = [][]any{{"A", "B", 5.0}, {"A", "B", -1.0}}
+		_, err = RenderVisualization(t.Context(), other, opts, nil)
+		require.Error(t, err)
+	}
+
+	for _, edge := range [][]any{{"B", "B", 1.0}, {"D", "A", 1.0}} {
+		cyclic := data
+
+		cyclic.Rows = append(cyclic.Rows, edge)
+
+		_, err := RenderVisualization(t.Context(), cyclic, VisualizationOptions{
+			Kind: "sankey", X: "from", Y: "to", Value: "weight",
+		}, nil)
+		require.ErrorContains(t, err, "цикл")
+	}
+}
+
+func TestWaterfallVisualization(t *testing.T) {
+	t.Parallel()
+
+	opts := VisualizationOptions{Kind: "waterfall", X: "stage", Y: "change"}
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "stage", Type: table.String},
+			{Name: "change", Type: table.Integer},
+		},
+		Rows: [][]any{
+			{"B", nil},
+			{nil, 2},
+			{"A", 3},
+			{"B", -8},
+			{"A", 2},
+			{"C", 1},
+			{"D", 0},
+			{"E", int64(9007199254740995)},
+		},
+	}
+	view, err := RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]string{"stage", "change", "Накопленная сумма"},
+		view.Columns,
+	)
+	require.Equal(t, [][]any{
+		{"A", 5.0, 5.0},
+		{"B", -8.0, -3.0},
+		{"C", 1.0, -2.0},
+		{"D", 0.0, -2.0},
+		{"E", "9007199254740995", "9007199254740993"},
+	}, view.Samples)
+
+	data.Rows = data.Rows[:2]
+	view, err = RenderVisualization(t.Context(), data, opts, nil)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{}, view.Samples)
+
+	data.Columns[1].Type = table.Number
+	data.Rows = [][]any{{"A", math.MaxFloat64}, {"B", math.MaxFloat64}}
+	_, err = RenderVisualization(t.Context(), data, opts, nil)
+	require.Error(t, err)
+}

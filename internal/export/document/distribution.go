@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 
+	"prism/internal/export/layout"
 	"prism/internal/export/table"
 
 	"github.com/shopspring/decimal"
@@ -44,10 +45,13 @@ func ResolveDistribution(
 		extra = measureField(opts.Size, "/size")
 		columns = append(columns, opts.Size)
 
-	case "heatmap":
-		x.numeric, y.numeric = false, false
-		extra = measureField(opts.Value, "/value")
-		columns = append(columns, opts.Value)
+	case "heatmap", "treemap", "sankey":
+		return input.weightedPairs(ctx, opts)
+
+	case "waterfall":
+		x.numeric = false
+
+		columns = append(columns, "Накопленная сумма")
 
 	case "boxplot":
 		x.numeric = false
@@ -80,9 +84,6 @@ func ResolveDistribution(
 	)
 
 	groups := map[string][]decimal.Decimal{}
-	cells := map[[2]string]int{}
-
-	var sums []decimal.Decimal
 
 	for _, row := range source.Rows {
 		if err := ctx.Err(); err != nil {
@@ -100,24 +101,11 @@ func ResolveDistribution(
 				samples,
 				[]any{indicatorValue(a), indicatorValue(b)},
 			)
+
 		case "bubble":
 			samples = append(
 				samples,
 				[]any{indicatorValue(a), indicatorValue(b), indicatorValue(c)},
-			)
-		case "heatmap":
-			key := [2]string{categoryLabel(a), categoryLabel(b)}
-			i, ok := cells[key]
-
-			if !ok {
-				i = len(samples)
-				cells[key] = i
-				samples = append(samples, []any{key[0], key[1], nil})
-				sums = append(sums, decimal.Zero)
-			}
-
-			sums[i] = sums[i].Add(
-				decimalTableValue(c, source.Columns[extra.index].Type),
 			)
 
 		case "histogram":
@@ -126,7 +114,7 @@ func ResolveDistribution(
 				decimalTableValue(b, source.Columns[y.index].Type),
 			)
 
-		case "boxplot":
+		default:
 			group := categoryLabel(a)
 			if groups[group] == nil {
 				order = append(order, group)
@@ -139,24 +127,107 @@ func ResolveDistribution(
 		}
 	}
 
-	for i, sum := range sums {
-		value := sum.InexactFloat64()
-		if !finite(value) {
-			return nil, nil, blockFailure("Сумма выходит за диапазон числа.")
-		}
-
-		samples[i][2] = distributionNumber(sum)
-	}
-
 	if len(values) > 0 {
 		samples = histogram(values, opts.Bins)
 	}
 
+	total := decimal.Zero
 	for _, name := range order {
-		samples = append(samples, boxplot(name, groups[name]))
+		group := groups[name]
+		if opts.Kind == "boxplot" {
+			samples = append(samples, boxplot(name, group))
+
+			continue
+		}
+
+		change := decimal.Sum(group[0], group[1:]...)
+
+		total = total.Add(change)
+
+		if !finite(change.InexactFloat64()) || !finite(total.InexactFloat64()) {
+			return nil, nil, blockFailure("Сумма выходит за диапазон числа.")
+		}
+
+		samples = append(samples, []any{
+			name, distributionNumber(change), distributionNumber(total),
+		})
 	}
 
 	return columns, samples, nil
+}
+
+func (input chartInput) weightedPairs(
+	ctx context.Context,
+	opts Distribution,
+) ([]string, [][]any, error) {
+	x := categoryField(opts.X, "/x")
+	y := categoryField(opts.Y, "/y")
+	value := measureField(opts.Value, "/value")
+
+	if err := input.bind(x, y, value); err != nil {
+		return nil, nil, err
+	}
+
+	var order [][2]string
+
+	sums := make(map[[2]string]decimal.Decimal)
+
+	for _, row := range input.source.Rows {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+
+		a, b, c := x.value(row), y.value(row), value.value(row)
+		if a == nil || b == nil || c == nil {
+			continue
+		}
+
+		weight := decimalTableValue(c, input.source.Columns[value.index].Type)
+		if opts.Kind != "heatmap" && weight.IsNegative() {
+			return nil, nil, blockFailure("Вес не может быть отрицательным.")
+		}
+
+		key := [2]string{categoryLabel(a), categoryLabel(b)}
+		if _, ok := sums[key]; !ok {
+			order = append(order, key)
+		}
+
+		sums[key] = sums[key].Add(weight)
+	}
+
+	samples := make([][]any, len(order))
+
+	var edges []ChartPoint
+
+	for i, pair := range order {
+		sum := sums[pair]
+		if !finite(sum.InexactFloat64()) {
+			return nil, nil, blockFailure("Сумма выходит за диапазон числа.")
+		}
+
+		samples[i] = []any{pair[0], pair[1], distributionNumber(sum)}
+		if opts.Kind == "sankey" {
+			edges = append(
+				edges,
+				ChartPoint{
+					Source: pair[0],
+					Target: pair[1],
+					Value:  samples[i][2],
+				},
+			)
+		}
+	}
+
+	if len(edges) > 0 {
+		if err := checkChartHierarchy(
+			edges,
+			layout.ChartKindSankey,
+		); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	return []string{opts.X, opts.Y, opts.Value}, samples, nil
 }
 
 func boxplot(name string, group []decimal.Decimal) []any {

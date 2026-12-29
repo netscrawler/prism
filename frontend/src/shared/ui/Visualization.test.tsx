@@ -224,3 +224,21 @@ it('предупреждает об округлении на графике и 
   expect(html).toContain('>9007199254740992</td>');
   expect(html).toContain('>9007199254740993</td>');
 });
+
+it.each(['treemap', 'sankey'] as const)(
+  'оставляет нулевые веса %s в доступной таблице без графика',
+  (kind) => {
+    const view = { kind, columns: ['Из', 'В', 'Вес'], samples: [['<А>', 'Б', 0]] };
+    const html = renderToStaticMarkup(
+      <MantineProvider>
+        <Visualization view={view} />
+      </MantineProvider>,
+    );
+    expect(html).toContain('Нет положительных значений');
+    expect(html).not.toContain('role="img"');
+    expect(html).toMatch(/<summary>Значения графика.*&lt;А&gt;<\/td>.*Б<\/td>.*>0<\/td>/);
+    expect(renderToStaticMarkup(<Visualization view={{ ...view, samples: [] }} />)).toContain(
+      'Нет данных',
+    );
+  },
+);

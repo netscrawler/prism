@@ -422,6 +422,41 @@ async function editorScreenshots(page: Page, cardNumber: string) {
   }
 }
 
+test('Привязки иерархии, потока и каскада сохраняются при смене вида', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'waterfall',
+    columns: ['stage', 'delta', 'Накопленная сумма'],
+    samples: [
+      ['Продажи', 5, 5],
+      ['Расходы', -8, -3],
+      ['Возвраты', 1, -2],
+    ],
+  });
+  const settings = () => definition().panels[0]!.visualization;
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('treemap');
+  await kind.press('Tab');
+  await expect(page.getByLabel('Группа', { exact: true })).toBeFocused();
+  await page.keyboard.type('region');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Элемент', { exact: true })).toBeFocused();
+  await page.keyboard.type('city');
+  await page.getByLabel('Вес', { exact: true }).fill('total');
+  await expect.poll(settings).toEqual({ kind: 'treemap', x: 'region', y: 'city', value: 'total' });
+  await kind.selectOption('sankey');
+  await page.getByLabel('Источник потока').fill('source');
+  await page.getByLabel('Приёмник потока').fill('target');
+  await expect.poll(settings).toEqual({ kind: 'sankey', x: 'source', y: 'target', value: 'total' });
+  await kind.selectOption('waterfall');
+  await page.getByLabel('Этап', { exact: true }).fill('stage');
+  await page.getByLabel('Изменение', { exact: true }).fill('delta');
+  await expect.poll(settings).toEqual({ kind: 'waterfall', x: 'stage', y: 'delta' });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+  await expect(page.getByRole('img', { name: /Каскадная диаграмма/ }).first()).toBeVisible();
+  await editorScreenshots(page, '04019');
+});
+
 test('Привязки распределений и интервалы гистограммы сохраняются при редактировании', async ({
   page,
 }) => {

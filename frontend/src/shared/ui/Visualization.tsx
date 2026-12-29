@@ -75,6 +75,9 @@ const titles = {
   heatmap: 'Тепловая карта',
   histogram: 'Гистограмма',
   boxplot: 'Ящик с усами',
+  treemap: 'Иерархическая карта',
+  sankey: 'Диаграмма Санкея',
+  waterfall: 'Каскадная диаграмма',
   line: 'Линейный график',
   bar: 'Столбчатый график',
   area: 'График с областями',
@@ -138,7 +141,11 @@ function usePlot(
 function Distribution({ view }: { view: DistributionView }) {
   const { ref } = usePlot(view, (color) => distribution(view, color));
   const title = view.columns.join(', ');
-  const categories = view.kind === 'heatmap' ? 2 : Number(view.kind === 'boxplot');
+  const weighted = view.kind === 'treemap' || view.kind === 'sankey';
+  const categories =
+    weighted || view.kind === 'heatmap'
+      ? 2
+      : Number(view.kind === 'boxplot' || view.kind === 'waterfall');
   const rounded =
     view.kind !== 'histogram' &&
     view.samples.some((row) =>
@@ -149,12 +156,16 @@ function Distribution({ view }: { view: DistributionView }) {
     );
   return (
     <>
-      <div
-        className={styles.plot}
-        ref={ref}
-        role="img"
-        aria-label={titles[view.kind] + ' «' + title + '»'}
-      />
+      {weighted && !view.samples.some((row) => Number(row[2]) > 0) ? (
+        <p role="status">Нет положительных значений</p>
+      ) : (
+        <div
+          className={styles.plot}
+          ref={ref}
+          role="img"
+          aria-label={titles[view.kind] + ' «' + title + '»'}
+        />
+      )}
       <details className={styles.values}>
         <summary>
           {rounded && 'На графике числа округлены. '}Значения графика «{title}»

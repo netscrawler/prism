@@ -248,6 +248,7 @@ func dashboardVisualizationSchema() schema {
 		[]string{
 			tableKey, "line", "pie", "doughnut", "bar", "area", "combo",
 			"scatter", "bubble", "heatmap", "histogram", "boxplot",
+			"treemap", "sankey", "waterfall",
 		},
 		indicators...)
 	view := objectSchema(schema{
@@ -293,9 +294,17 @@ func dashboardVisualizationSchema() schema {
 
 	view["allOf"] = []schema{
 		when(schema{maxProperties: 1}, tableKey),
-		when(exact("x", "y"), "line", "pie", "doughnut", "scatter", "boxplot"),
+		when(
+			exact("x", "y"),
+			"line",
+			"pie",
+			"doughnut",
+			"scatter",
+			"boxplot",
+			"waterfall",
+		),
 		when(exact("x", "y", "size"), "bubble"),
-		when(exact("x", "y", "value"), "heatmap"),
+		when(exact("x", "y", "value"), "heatmap", "treemap", "sankey"),
 		when(exact("y", "bins"), "histogram"),
 		when(withSeries(plain), "bar", "area"),
 		when(withSeries(combo), "combo"),

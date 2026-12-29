@@ -9772,7 +9772,7 @@ components:
                         additionalProperties: false
                         required: [kind, x, y]
                         properties:
-                          kind: {type: string, enum: [line, pie, doughnut, scatter, boxplot]}
+                          kind: {type: string, enum: [line, pie, doughnut, scatter, boxplot, waterfall]}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
                       - type: object
@@ -9786,7 +9786,7 @@ components:
                         additionalProperties: false
                         required: [kind, x, y, value]
                         properties:
-                          kind: {type: string, const: heatmap}
+                          kind: {type: string, enum: [heatmap, treemap, sankey]}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
                           value: {type: string, minLength: 1}
@@ -9950,12 +9950,12 @@ components:
           additionalProperties: false
           required: [kind, columns, samples]
           properties:
-            kind: {type: string, enum: [scatter, bubble, heatmap, histogram, boxplot]}
+            kind: {type: string, enum: [scatter, bubble, heatmap, histogram, boxplot, treemap, sankey, waterfall]}
             columns:
               type: array
               items: {type: string}
             samples:
-              description: 'По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки [x, y, сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max].'
+              description: 'По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки, элементы дерева и потоки [x, y, сумма], каскад [этап, изменение, накопленная сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max].'
               type: array
               items:
                 type: array

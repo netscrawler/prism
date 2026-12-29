@@ -39,6 +39,16 @@ func (s *dashboardSources) FetchSource(
 		return nil, errors.New("SECRET: Jira unavailable")
 	}
 
+	if strings.Contains(req.Query, "2 as dest") {
+		return &table.Table{
+			Columns: []table.Column{
+				{Name: "id", Type: table.Integer},
+				{Name: "dest", Type: table.Integer},
+			},
+			Rows: [][]any{{int64(1), int64(2)}},
+		}, nil
+	}
+
 	if strings.Contains(req.Query, "select 3") {
 		s.local.Add(1)
 
@@ -640,8 +650,8 @@ func TestPostgresDashboardNonFinitePanel(t *testing.T) {
 func TestPostgresDashboardVisualization(t *testing.T) {
 	t.Parallel()
 
-	const body = `{"name":"Sales","definition":{"schema_version":2,
- "nodes":[` + datasetSource + `],
+	body := `{"name":"Sales","definition":{"schema_version":2,
+ "nodes":[` + strings.Replace(datasetSource, "1 as id", "1 as id, 2 as dest", 1) + `],
  "panels":[{"id":"sales","source":{"scope":"shared","node":"orders","table":"orders"}}],
  "items":[{"panel":"sales"}]}}`
 
@@ -698,7 +708,7 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}"+suffix, rec)
 		require.JSONEq(
 			t,
-			`{`+version+`"name":"Sales","items":[{"panel":"sales"}],"tabs":[],"panels":{"sales":{"data":{"columns":[{"name":"id","type":"integer"}],"rows":[[1]]},
+			`{`+version+`"name":"Sales","items":[{"panel":"sales"}],"tabs":[],"panels":{"sales":{"data":{"columns":[{"name":"id","type":"integer"},{"name":"dest","type":"integer"}],"rows":[[1,2]]},
  "visualization":`+expected+`}},"options":{},"option_warnings":{}}`,
 			rec.Body.String(),
 		)
@@ -707,7 +717,7 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		viewer,
 		"/view",
 		`"version":1,`,
-		`{"kind":"table","columns":["id"],"rows":[["1"]]}`,
+		`{"kind":"table","columns":["id","dest"],"rows":[["1","2"]]}`,
 	)
 	check(
 		owner,
@@ -739,7 +749,7 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		viewer,
 		"/view",
 		`"version":1,`,
-		`{"kind":"table","columns":["id"],"rows":[["1"]]}`,
+		`{"kind":"table","columns":["id","dest"],"rows":[["1","2"]]}`,
 	)
 
 	publish := func() {
@@ -819,4 +829,23 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	check(viewer, "/view", `"version":3,`, combo)
 	publish()
 	check(viewer, "/view", `"version":4,`, histogram)
+
+	for _, kind := range []string{"treemap", "sankey"} {
+		save(`"kind":"` + kind + `","x":"id","y":"dest","value":"id"`)
+		check(
+			owner,
+			"/preview",
+			"",
+			`{"kind":"`+kind+`","columns":["id","dest","id"],"samples":[["1","2",1]]}`,
+		)
+	}
+
+	const waterfall = `{"kind":"waterfall","columns":["id","dest","Накопленная сумма"],"samples":[["1",2,2]]}`
+
+	save(`"kind":"waterfall","x":"id","y":"dest"`)
+	check(owner, "/preview", "", waterfall)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	check(viewer, "/view", `"version":4,`, histogram)
+	publish()
+	check(viewer, "/view", `"version":5,`, waterfall)
 }

@@ -524,7 +524,7 @@ export type LibraryPanelContent = {
     visualization?: {
         kind: 'table';
     } | {
-        kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot';
+        kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot' | 'waterfall';
         x: string;
         y: string;
     } | {
@@ -532,7 +532,7 @@ export type LibraryPanelContent = {
         y: string;
         bins: number;
     } | {
-        kind: 'heatmap';
+        kind: 'heatmap' | 'treemap' | 'sankey';
         x: string;
         y: string;
         value: string;
@@ -622,7 +622,7 @@ export type DashboardDraft = {
             visualization?: {
                 kind: 'table';
             } | {
-                kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot';
+                kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot' | 'waterfall';
                 x: string;
                 y: string;
             } | {
@@ -630,7 +630,7 @@ export type DashboardDraft = {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap';
+                kind: 'heatmap' | 'treemap' | 'sankey';
                 x: string;
                 y: string;
                 value: string;
@@ -725,7 +725,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
             visualization?: {
                 kind: 'table';
             } | {
-                kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot';
+                kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot' | 'waterfall';
                 x: string;
                 y: string;
             } | {
@@ -733,7 +733,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap';
+                kind: 'heatmap' | 'treemap' | 'sankey';
                 x: string;
                 y: string;
                 value: string;
@@ -803,10 +803,10 @@ export type DashboardChartPoints = Array<{
  * В value, delta и элементах values показателей целые вне диапазона ±9007199254740991 передаются десятичными строками.
  */
 export type DashboardVisualization = {
-    kind: 'scatter' | 'bubble' | 'heatmap' | 'histogram' | 'boxplot';
+    kind: 'scatter' | 'bubble' | 'heatmap' | 'histogram' | 'boxplot' | 'treemap' | 'sankey' | 'waterfall';
     columns: Array<string>;
     /**
-     * По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки [x, y, сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max].
+     * По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки, элементы дерева и потоки [x, y, сумма], каскад [этап, изменение, накопленная сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max].
      */
     samples: Array<Array<number | string>>;
 } | {
