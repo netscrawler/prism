@@ -37,7 +37,7 @@ async function compare(page: Page, screen: string) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     expect(await dialog.evaluate((el) => el.scrollWidth === el.clientWidth)).toBe(true);
     if (process.env.PRISM_SCREENSHOTS)
-      await page.screenshot({ path: '/tmp/04028' + screen + width + '.png' });
+      await page.screenshot({ path: '/tmp/04029' + screen + width + '.png' });
   }
 }
 
@@ -71,6 +71,8 @@ test('XLSX учитывает фильтры, порядок выбора и п�
     await accountAction(page, theme);
     await open.press('Enter');
     await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+    await expect(dialog.getByLabel('Что скачать')).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(dialog.getByRole('checkbox').first()).toBeFocused();
     await compare(page, 'cabinet' + theme);
     await page.keyboard.press('Tab');
@@ -134,4 +136,119 @@ test('CSV по ссылке передаёт пароль в теле, запр�
   await page.reload();
   await expect(page.getByText('Описание')).toBeVisible();
   await expect(open).toHaveCount(0);
+});
+
+test('Снимок учитывает устройство, тему, повторы и выбор вкладок', async ({ page }) => {
+  await session(page, 'viewer');
+  const api = '**/api/v1' + path;
+  const tabs = [...layout.tabs, { id: 'notes', items: [{ panel: 'note' }] }];
+  await page.route(api + '/view', (r) =>
+    r.fulfill({
+      json: {
+        ...layout,
+        tabs,
+        items: [{ panel: 'orders' }],
+        responsive: { orders: { phone: { hidden: true } } },
+      },
+    }),
+  );
+  const bodies: unknown[] = [];
+  await page.route(api + '/export', async (r) => {
+    bodies.push(r.request().postDataJSON());
+    if (bodies.length === 1) {
+      await expect(page.getByText('Готовим файл…')).toBeVisible();
+      await expect(page.getByText('Скачать PNG')).toBeDisabled();
+      return r.fulfill({
+        status: 422,
+        json: { fields: [{ field: 'format', code: 'snapshot_too_large' }] },
+      });
+    }
+    return r.fulfill({ body: 'snapshot' });
+  });
+  const values = { city: ['Самара', 'Казань'] };
+  await page.goto(path + '?' + new URLSearchParams({ filters: JSON.stringify(values) }));
+  await expect(page.getByText('cities · Самара')).toBeVisible();
+  const open = page.getByRole('button', { name: 'Скачать', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Скачать данные' });
+  const scope = dialog.getByLabel('Что скачать');
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    await open.press('Enter');
+    await scope.selectOption('panel');
+    await expect(dialog.getByRole('radio', { name: 'note' })).toBeVisible();
+    await dialog.getByLabel(/Самара/).press('Space');
+    await compare(page, 'snapshots' + theme);
+    await expect(dialog.getByLabel(/Заказы/)).toHaveCount(0);
+    if (theme === 'Тёмная') await page.keyboard.press('Escape');
+  }
+  async function save(format: string) {
+    const file = page.waitForEvent('download');
+    await dialog.getByText('Скачать ' + format).click();
+    expect((await file).suggestedFilename()).toBe('Поступления.' + format.toLowerCase());
+    await expect(dialog).toBeHidden();
+  }
+  await dialog.getByText('Скачать PNG').click();
+  await expect(dialog.getByRole('alert')).toContainText('Снимок не помещается');
+  await expect(dialog.getByLabel(/Самара/)).toBeChecked();
+  await save('PNG');
+  const base = { version: 3, values, theme: 'light', device: 'phone' };
+  const panel = {
+    ...base,
+    format: 'png',
+    panels: [{ id: 'region', repeat: { id: 'city', value: 'Самара' } }],
+  };
+  await open.click();
+  await scope.selectOption('tabs');
+  await expect(dialog.getByText('Скачать PDF')).toBeDisabled();
+  await dialog.getByLabel('week').check();
+  await save('PDF');
+  for (const format of ['PNG', 'PDF', 'HTML']) {
+    await open.click();
+    await scope.selectOption('all');
+    await save(format);
+  }
+  expect(bodies).toEqual([
+    panel,
+    panel,
+    { ...base, format: 'pdf', tabs: ['week'] },
+    ...['png', 'pdf', 'html'].map((format) => ({ ...base, format })),
+  ]);
+});
+
+test('По ссылке со статической панелью доступны только снимки', async ({ page }) => {
+  const token = 'y'.repeat(43);
+  const api = '**/api/v1/public/dashboards/' + token;
+  await page.route(api + '/view', (r) =>
+    r.fulfill({
+      json: {
+        ...layout,
+        items: [{ panel: 'note' }],
+        tabs: [],
+        export_panels: undefined,
+        responsive: { note: { phone: { hidden: true } } },
+        filters: [],
+      },
+    }),
+  );
+  await page.route(api + '/export', (r) => {
+    expect(r.request().postDataJSON()).toEqual({
+      format: 'html',
+      version: 3,
+      theme: 'dark',
+      device: 'desktop',
+      values: {},
+    });
+    return r.fulfill({ body: 'snapshot' });
+  });
+  await page.goto('/shared/dashboards/' + token);
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+  await expect(page.getByText('Скачать CSV')).toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByText('Нет доступных панелей.')).toBeVisible();
+  await expect(page.getByText('Скачать HTML')).toBeDisabled();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(page.getByText('Скачать HTML')).toBeEnabled();
+  const file = page.waitForEvent('download');
+  await page.getByText('Скачать HTML').click();
+  expect((await file).suggestedFilename()).toBe('Поступления.html');
 });

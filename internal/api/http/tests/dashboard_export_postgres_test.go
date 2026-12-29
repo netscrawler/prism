@@ -60,13 +60,14 @@ func TestPostgresDashboardExport(t *testing.T) {
 	require.NoError(t, err)
 
 	const (
-		csv  = `{"format":"csv","version":1,"panels":[{"id":"a"}]}`
-		xlsx = `{"format":"xlsx","version":1,"panels":[{"id":"b","repeat":{"id":"city","value":"2"}},{"id":"b","repeat":{"id":"city","value":"1"}}]}`
+		snapshot = `{"format":"html","version":1}`
+		csv      = `{"format":"csv","version":1,"panels":[{"id":"a"}]}`
+		xlsx     = `{"format":"xlsx","version":1,"panels":[{"id":"b","repeat":{"id":"city","value":"2"}},{"id":"b","repeat":{"id":"city","value":"1"}}]}`
 	)
 
 	endpoint := url + "/export"
 
-	for _, body := range []string{csv, xlsx} {
+	for _, body := range []string{csv, xlsx, snapshot} {
 		f.call(t, viewer, http.MethodPost, endpoint, body, "", 403)
 	}
 
@@ -159,7 +160,7 @@ func TestPostgresDashboardExport(t *testing.T) {
 	}
 	denied := public(`{"version":1}`)
 
-	for _, body := range []string{csv, xlsx} {
+	for _, body := range []string{csv, xlsx, snapshot} {
 		f.call(t, owner, http.MethodPost, denied, body, "", 403)
 	}
 
@@ -212,52 +213,65 @@ func TestPostgresDashboardExport(t *testing.T) {
 		422,
 	)
 
-	sources.postgres.Store(0)
+	checkRevocation := func(body string) {
+		t.Helper()
 
-	sources.started = make(chan struct{})
-	sources.release = make(chan struct{})
-
-	ctx, cancel := context.WithTimeout(
-		auth.WithPrincipal(
+		_, err := f.pool.Exec(
 			t.Context(),
-			auth.Principal{AccountID: viewerID, Role: auth.RoleViewer},
-		),
-		10*time.Second,
-	)
-
-	defer cancel()
-
-	var input service.DashboardExportRequest
-
-	require.NoError(t, json.Unmarshal([]byte(csv), &input))
-
-	done := make(chan error, 1)
-
-	go func() {
-		_, exportErr := f.dashboards.Export(
-			ctx,
-			uuid.MustParse(path.Base(url)),
-			input,
+			`update dashboard_grants set level='export' where dashboard_id=$1 and account_id=$2`,
+			path.Base(url),
+			viewerID,
 		)
-		done <- exportErr
-	}()
+		require.NoError(t, err)
+		sources.postgres.Store(0)
 
-	select {
-	case <-sources.started:
-	case err = <-done:
-		t.Fatalf("Экспорт завершился до вызова источника: %v", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+		sources.started = make(chan struct{})
+		sources.release = make(chan struct{})
+
+		ctx, cancel := context.WithTimeout(
+			auth.WithPrincipal(
+				t.Context(),
+				auth.Principal{AccountID: viewerID, Role: auth.RoleViewer},
+			),
+			10*time.Second,
+		)
+
+		defer cancel()
+
+		var input service.DashboardExportRequest
+
+		require.NoError(t, json.Unmarshal([]byte(body), &input))
+
+		done := make(chan error, 1)
+
+		go func() {
+			_, exportErr := f.dashboards.Export(
+				ctx,
+				uuid.MustParse(path.Base(url)),
+				input,
+			)
+			done <- exportErr
+		}()
+
+		select {
+		case <-sources.started:
+		case err = <-done:
+			t.Fatalf("Экспорт завершился до вызова источника: %v", err)
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+
+		_, err = f.pool.Exec(
+			ctx,
+			`update dashboard_grants set level='view' where dashboard_id=$1 and account_id=$2`,
+			path.Base(url),
+			viewerID,
+		)
+
+		close(sources.release)
+		require.NoError(t, err)
+		require.ErrorIs(t, <-done, auth.ErrPermissionDenied)
 	}
-
-	_, err = f.pool.Exec(
-		ctx,
-		`update dashboard_grants set level='view' where dashboard_id=$1 and account_id=$2`,
-		path.Base(url),
-		viewerID,
-	)
-
-	close(sources.release)
-	require.NoError(t, err)
-	require.ErrorIs(t, <-done, auth.ErrPermissionDenied)
+	checkRevocation(csv)
+	checkRevocation(snapshot)
 }

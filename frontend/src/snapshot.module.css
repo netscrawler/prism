@@ -1,0 +1,40 @@
+@import './app/Shell.module.css';
+
+.page {
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+section {
+  margin-top: 10px;
+}
+h2,
+section > h3 {
+  padding-block: 6px;
+  border-bottom: 1px solid var(--rule);
+  break-after: avoid;
+}
+article {
+  break-inside: avoid;
+}
+/* В снимке строки авторской сетки растут вместе с таблицами. */
+.page div:has(> div > article) {
+  grid-auto-rows: minmax(66px, auto);
+}
+.page div > div > article {
+  height: auto;
+  min-height: 100%;
+  --plot-height: 234px;
+}
+.page article div:has(> table) {
+  max-height: none;
+}
+.page article table {
+  min-width: 0;
+}
+.page article :is(td, th) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.page article table:has(th:nth-child(8)) :is(td, th) {
+  padding-inline: 3px;
+}

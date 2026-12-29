@@ -173,12 +173,14 @@ func (m *DashboardManager) CreateLink(
 				return err
 			}
 
-			doc, version, err := publishedDashboard(ctx, q, id)
+			doc, publication, err := publishedDashboard(ctx, q, id)
 			if err != nil {
 				return err
 			}
 
-			if validationErr := in.validate(version); validationErr != nil {
+			if validationErr := in.validate(
+				publication.Version,
+			); validationErr != nil {
 				return validationErr
 			}
 
@@ -193,7 +195,7 @@ func (m *DashboardManager) CreateLink(
 			row := sqlcgen.CreateDashboardLinkParams{
 				ID:          accessUUID(uuid.New()),
 				DashboardID: accessUUID(id),
-				Version:     version,
+				Version:     publication.Version,
 				TokenHash:   auth.HashToken(token),
 			}
 			if in.Password != nil {

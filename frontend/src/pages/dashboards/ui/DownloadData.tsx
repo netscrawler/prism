@@ -1,32 +1,53 @@
+import { useComputedColorScheme } from '@mantine/core';
 import { Download } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   exportDashboard,
   exportPublicDashboard,
   readError,
+  type DashboardExport,
   type DashboardItems,
   type ViewDashboardResponse,
 } from '../../../shared/api';
 import { download } from '../../../shared/download';
 import { PublicAccess } from '../api/useDashboardRequest';
 import { panelTitle, type Instance } from '../model/repeat';
+import type { Device } from '../model/grid';
 import type { Values } from '../model/filters';
 import css from './Viewer.module.css';
+
+const formats = {
+  data: ['csv', 'xlsx'],
+  all: ['png', 'pdf', 'html'],
+  panel: ['png'],
+  tabs: ['pdf'],
+} as const;
+type Scope = keyof typeof formats;
+
+function keysOf(items: DashboardItems = []) {
+  return items.flatMap(({ panel, group }) => (panel ? [panel] : (group?.panels ?? [])));
+}
 
 export function DownloadData({
   id,
   result,
   values,
   items,
+  tabs,
+  device,
   instances,
 }: {
   id: string;
   result: ViewDashboardResponse;
   values: Values;
   items: DashboardItems;
+  tabs: ViewDashboardResponse['tabs'];
+  device: Device;
   instances: Map<string, Instance>;
 }) {
   const access = useContext(PublicAccess);
+  const theme = useComputedColorScheme('dark');
+  const [scope, setScope] = useState<Scope>('data');
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<string[]>();
   const open = !!selected;
@@ -37,18 +58,41 @@ export function DownloadData({
   const [pending, setPending] = useState<AbortController>();
   useEffect(() => () => pending?.abort(), [pending]);
   const allowed = new Set(result.export_panels);
-  const keys = items
-    .flatMap(({ panel, group }) => (panel ? [panel] : (group?.panels ?? [])))
-    .filter((key) => allowed.has(instances.get(key)?.id ?? key));
-  if (!keys.length && !selected) return null;
-  const chosen = selected?.filter((key) => keys.includes(key)) ?? [];
+  function visible(key: string) {
+    return !result.responsive?.[instances.get(key)?.id ?? key]?.[device]?.hidden;
+  }
+  const keys = [...keysOf(items), ...tabs.flatMap((tab) => keysOf(tab.items))];
+  const data = keys.filter((key) => allowed.has(instances.get(key)?.id ?? key));
+  const panels = keys.filter(visible);
+  const availableTabs = tabs.filter((tab) => keysOf(tab.items).some(visible)).map((tab) => tab.id);
+  if (!data.length && !panels.length && !open) return null;
+  const choices: Record<Scope, string[]> = { data, panel: panels, tabs: availableTabs, all: [] };
+  const options = choices[scope];
+  const chosen = selected?.filter((key) => options.includes(key)) ?? [];
 
-  async function save(format: 'csv' | 'xlsx') {
-    const panels = chosen.map((key) => {
-      const instance = instances.get(key);
-      return instance ? { id: instance.id, repeat: instance.repeat } : { id: key };
-    });
-    const body = { version: result.version, format, values, panels };
+  const available = scope === 'all' ? panels.length > 0 : options.length > 0;
+  const ready = scope === 'all' ? available : chosen.length > 0;
+
+  function choose(next: Scope) {
+    setFailure('');
+    setScope(next);
+    const list = choices[next];
+    setSelected(list.length === 1 ? list : []);
+  }
+
+  async function save(format: DashboardExport['format']) {
+    const body: DashboardExport = { version: result.version, format, values };
+    if (scope !== 'data') {
+      body.theme = theme;
+      body.device = device;
+    }
+    if (scope === 'tabs') body.tabs = chosen;
+    if (scope === 'data' || scope === 'panel') {
+      body.panels = chosen.map((key) => {
+        const instance = instances.get(key);
+        return instance ? { id: instance.id, repeat: instance.repeat } : { id: key };
+      });
+    }
     const request = new AbortController();
     setPending(request);
     setFailure('');
@@ -65,6 +109,8 @@ export function DownloadData({
     if (!response.data) {
       const error = readError(response);
       if (error.status === 409) setFailure('Публикация изменилась. Обновите дашборд.');
+      else if (error.fields.some((field) => field.code === 'snapshot_too_large'))
+        setFailure('Снимок не помещается целиком. Уточните фильтры или выберите меньшую область.');
       else if (error.status === 422)
         setFailure('Проверьте фильтры и доступность выбранных панелей.');
       else if (access && error.status === 401)
@@ -78,12 +124,7 @@ export function DownloadData({
 
   return (
     <>
-      <button
-        onClick={() => {
-          setFailure('');
-          setSelected(keys.length === 1 ? keys : []);
-        }}
-      >
+      <button onClick={() => choose(data.length ? 'data' : 'all')}>
         <Download size={15} aria-hidden />
         Скачать
       </button>
@@ -91,31 +132,58 @@ export function DownloadData({
         <dialog
           ref={dialog}
           className={css.detail}
-          aria-label="Скачать данные"
+          aria-label="Скачать данные и снимок"
           onClose={() => {
             setSelected(undefined);
             pending?.abort();
             setPending(undefined);
           }}
         >
-          <h3>Скачать данные</h3>
-          <p>Для CSV выберите одну панель. В XLSX каждая панель займёт отдельный лист.</p>
-          {!keys.length && <p role="status">Нет доступных панелей.</p>}
+          <label className={css.controls}>
+            Что скачать
+            <select
+              value={scope}
+              disabled={!!pending}
+              onChange={(e) => choose(e.target.value as Scope)}
+            >
+              {(!!data.length || scope === 'data') && <option value="data">Данные панелей</option>}
+              <option value="all">Снимок всего дашборда</option>
+              <option value="panel">Снимок панели</option>
+              {(!!availableTabs.length || scope === 'tabs') && (
+                <option value="tabs">Снимок вкладок</option>
+              )}
+            </select>
+          </label>
+          {scope === 'data' && (
+            <p>Для CSV выберите одну панель. В XLSX каждая панель займёт отдельный лист.</p>
+          )}
+          {scope === 'all' && (
+            <p>
+              В файл войдут все видимые вкладки и панели, включая свёрнутые группы. HTML можно
+              открыть без интернета.
+            </p>
+          )}
+          {scope === 'tabs' && <p>В PDF войдут только выбранные вкладки, без общей части.</p>}
+          {scope === 'panel' && <p>Выберите одну панель для PNG.</p>}
+          {!available && <p role="status">Нет доступных панелей.</p>}
           <div className={css.choices}>
-            {keys.map((key) => {
-              const instance = instances.get(key);
+            {options.map((key) => {
+              const instance = scope === 'tabs' ? undefined : instances.get(key);
               const panel = instance?.id ?? key;
-              const title = panelTitle(result, panel);
+              const title = scope === 'tabs' ? key : panelTitle(result, panel);
               const checked = chosen.includes(key);
               return (
                 <label key={key}>
                   <input
-                    type="checkbox"
+                    type={scope === 'panel' ? 'radio' : 'checkbox'}
+                    name="selection"
                     checked={checked}
-                    disabled={!!pending || (!checked && chosen.length >= 100)}
-                    onChange={() =>
-                      setSelected(checked ? chosen.filter((k) => k !== key) : [...chosen, key])
-                    }
+                    disabled={!!pending || (scope === 'data' && !checked && chosen.length >= 100)}
+                    onChange={() => {
+                      if (scope === 'panel') setSelected([key]);
+                      else
+                        setSelected(checked ? chosen.filter((k) => k !== key) : [...chosen, key]);
+                    }}
                   />
                   <span>{instance?.label ?? title}</span>
                   {title !== panel && <small>{panel}</small>}
@@ -123,19 +191,22 @@ export function DownloadData({
               );
             })}
           </div>
-          {chosen.length === 100 && (
+          {scope === 'data' && chosen.length === 100 && (
             <p role="status">Выбрано 100 панелей. Это максимум для одного файла.</p>
           )}
           {failure && <p role="alert">{failure}</p>}
           {pending && <p role="status">Готовим файл…</p>}
           <div className={css.controls}>
             <button onClick={() => dialog.current?.close()}>Отмена</button>
-            <button disabled={!!pending || chosen.length !== 1} onClick={() => void save('csv')}>
-              Скачать CSV
-            </button>
-            <button disabled={!!pending || !chosen.length} onClick={() => void save('xlsx')}>
-              Скачать XLSX
-            </button>
+            {formats[scope].map((format) => (
+              <button
+                key={format}
+                disabled={!!pending || !ready || (format === 'csv' && chosen.length !== 1)}
+                onClick={() => void save(format)}
+              >
+                Скачать {format.toUpperCase()}
+              </button>
+            ))}
           </div>
         </dialog>
       )}

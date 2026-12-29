@@ -17,6 +17,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/deps"
+	"prism/internal/export/browser"
 	"prism/internal/integration"
 	"prism/internal/metrics"
 	"prism/internal/pkg/secret"
@@ -67,6 +68,7 @@ func newWebDeps(
 	location *time.Location,
 	forum *tgbot.TopicBot,
 	datasets *reportsvc.DatasetManager,
+	chromium *browser.Pool,
 ) (apihttp.WebDeps, *auth.Sessions, *auth.LDAPSync, error) {
 	trusted, err := auth.ParseTrusted(cfg.Web.TrustedProxies)
 	if err != nil {
@@ -172,7 +174,7 @@ func newWebDeps(
 			reportsvc.NewScriptManager(pool, log), maxBody, log,
 		),
 		Dashboards: apihandlers.NewDashboardsHandler(
-			reportsvc.NewDashboardManager(pool, log, datasets),
+			reportsvc.NewDashboardManager(pool, log, datasets, chromium),
 			log,
 		),
 		Datasets: apihandlers.NewDatasetsHandler(datasets, log),

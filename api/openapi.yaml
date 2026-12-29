@@ -4770,7 +4770,7 @@ paths:
         schema: {type: string}
     post:
       operationId: exportPublicDashboard
-      summary: Скачать данные панелей по публичной ссылке
+      summary: Скачать данные панелей или снимок дашборда по публичной ссылке
       security: []
       requestBody:
         required: true
@@ -4784,8 +4784,14 @@ paths:
                 password: {type: string, writeOnly: true}
       responses:
         "200":
-          description: Данные панели в CSV или книга XLSX с выбранными панелями
+          description: Вложение с данными панелей или снимком дашборда
           content:
+            image/png:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            text/html:
+              schema: {type: string, format: binary}
             text/csv:
               schema: {type: string, format: binary}
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -4889,7 +4895,7 @@ paths:
         schema: {type: string, format: uuid}
     post:
       operationId: exportDashboard
-      summary: Скачать данные панелей с правом export
+      summary: Скачать данные панелей или снимок дашборда с правом export
       security:
         - cookieAuth: []
           csrfToken: []
@@ -4904,8 +4910,14 @@ paths:
               unevaluatedProperties: false
       responses:
         "200":
-          description: Данные панели в CSV или книга XLSX с выбранными панелями
+          description: Вложение с данными панелей или снимком дашборда
           content:
+            image/png:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+            text/html:
+              schema: {type: string, format: binary}
             text/csv:
               schema: {type: string, format: binary}
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
@@ -10533,10 +10545,20 @@ components:
             $ref: "#/components/schemas/DashboardIdentifier"
     DashboardExport:
       type: object
-      required: [version, format, panels]
+      required: [version, format]
+      description: Для полного снимка не передавайте panels и tabs. Тема и устройство применимы только к снимкам.
       properties:
         version: {type: integer, format: int64, minimum: 1}
-        format: {type: string, enum: [csv, xlsx]}
+        format: {type: string, enum: [csv, xlsx, png, pdf, html]}
+        theme: {type: string, enum: [dark, light]}
+        device: {type: string, enum: [desktop, tablet, phone]}
+        tabs:
+          type: array
+          description: Только для PDF по вкладкам, без общей части. Порядок задан публикацией.
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/DashboardIdentifier"
         values:
           $ref: "#/components/schemas/DashboardFilters/properties/values"
         panels:
@@ -10544,7 +10566,7 @@ components:
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          description: Для CSV выбрать одну панель, для XLSX указать панели в порядке листов.
+          description: Для CSV обязательна одна панель, для XLSX нужны панели в порядке листов. Для PNG можно выбрать одну панель.
           items:
             type: object
             additionalProperties: false

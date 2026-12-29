@@ -76,6 +76,7 @@ tasks:
 
   test:chromium:
     desc: Run export tests with Chromium
+    deps: [build:frontend]
     cmds:
       - go test -tags chromium ./internal/export/...
 

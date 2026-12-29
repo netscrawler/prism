@@ -402,12 +402,14 @@ export function Board({
       )}
       <ActionBar>
         {!tv && back}
-        {!tv && result.allow_export && !!result.export_panels?.length && (
+        {!tv && result.allow_export && (
           <DownloadData
             id={id}
             result={result}
             values={values}
-            items={[...items, ...tabs.flatMap((tab) => tab.items ?? [])]}
+            items={items}
+            tabs={tabs}
+            device={device}
             instances={instances}
           />
         )}

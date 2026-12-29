@@ -50,6 +50,7 @@ done
 if [[ ! -x frontend/node_modules/.bin/vite || frontend/package-lock.json -nt frontend/node_modules/.package-lock.json ]]; then
   npm --prefix frontend ci --no-audit --no-fund
 fi
+npm --prefix frontend run build:snapshot
 export CGO_ENABLED=1
 backend=("$state/prism")
 if [[ $1 == debug ]]; then

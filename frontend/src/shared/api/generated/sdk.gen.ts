@@ -2195,7 +2195,7 @@ export const viewPublicDashboard = <ThrowOnError extends boolean = false>(option
 });
 
 /**
- * Скачать данные панелей по публичной ссылке
+ * Скачать данные панелей или снимок дашборда по публичной ссылке
  */
 export const exportPublicDashboard = <ThrowOnError extends boolean = false>(options: Options<ExportPublicDashboardData, ThrowOnError>): RequestResult<ExportPublicDashboardResponses, ExportPublicDashboardErrors, ThrowOnError> => (options.client ?? client).post<ExportPublicDashboardResponses, ExportPublicDashboardErrors, ThrowOnError>({
     url: '/api/v1/public/dashboards/{token}/export',
@@ -2230,7 +2230,7 @@ export const viewDashboard = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Скачать данные панелей с правом export
+ * Скачать данные панелей или снимок дашборда с правом export
  */
 export const exportDashboard = <ThrowOnError extends boolean = false>(options: Options<ExportDashboardData, ThrowOnError>): RequestResult<ExportDashboardResponses, ExportDashboardErrors, ThrowOnError> => (options.client ?? client).post<ExportDashboardResponses, ExportDashboardErrors, ThrowOnError>({
     security: [

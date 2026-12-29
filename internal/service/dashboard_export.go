@@ -22,10 +22,13 @@ type DashboardExportPanel struct {
 	Repeat *DashboardRepeat `json:"repeat,omitempty"`
 }
 
-// DashboardExportRequest задаёт публикацию, фильтры и порядок листов.
+// DashboardExportRequest задаёт публикацию, фильтры и область выгрузки.
 type DashboardExportRequest struct {
 	Version int64                      `json:"version"`
 	Format  string                     `json:"format"`
+	Theme   string                     `json:"theme,omitempty"`
+	Device  string                     `json:"device,omitempty"`
+	Tabs    []string                   `json:"tabs,omitempty"`
 	Panels  []DashboardExportPanel     `json:"panels"`
 	Values  map[string]json.RawMessage `json:"values"`
 }
@@ -73,13 +76,8 @@ func (m *DashboardManager) exportDashboard(
 	input DashboardExportRequest,
 	link *dashboardLink,
 ) ([]byte, error) {
-	count := len(input.Panels)
-	format := layout.Format(input.Format)
-
-	if input.Version < 1 || count < 1 || count > 100 ||
-		(format != layout.FormatCSV && format != layout.FormatXLSX) ||
-		(format == layout.FormatCSV && count != 1) {
-		return nil, invalidExport()
+	if err := input.validate(); err != nil {
+		return nil, err
 	}
 
 	query := DashboardQuery{Values: input.Values, export: &input}
@@ -93,6 +91,65 @@ func (m *DashboardManager) exportDashboard(
 	}
 
 	return result.file, nil
+}
+
+func (in *DashboardExportRequest) snapshot() bool {
+	return in != nil &&
+		(in.Format == "png" || in.Format == "pdf" || in.Format == "html")
+}
+
+func (in *DashboardExportRequest) validate() error {
+	count := len(in.Panels)
+	if in.Version < 1 || count > 100 || in.Panels != nil && count == 0 {
+		return invalidExport()
+	}
+
+	switch layout.Format(in.Format) {
+	case layout.FormatCSV, layout.FormatXLSX:
+		if in.Device != "" || in.Theme != "" || in.Tabs != nil || count == 0 ||
+			(in.Format == "csv" && count != 1) {
+			return invalidExport()
+		}
+
+		return nil
+
+	case layout.FormatPNG:
+		if count > 1 || in.Tabs != nil {
+			return invalidExport()
+		}
+
+	case layout.FormatPDF:
+		if count > 0 || in.Tabs != nil && len(in.Tabs) == 0 {
+			return invalidExport()
+		}
+
+		seen := make(map[string]bool)
+		for _, id := range in.Tabs {
+			if id == "" || seen[id] {
+				return invalidExport()
+			}
+
+			seen[id] = true
+		}
+
+	case layout.FormatHTML:
+		if count > 0 || in.Tabs != nil {
+			return invalidExport()
+		}
+
+	default:
+		return invalidExport()
+	}
+
+	in.Device = cmp.Or(in.Device, "desktop")
+	in.Theme = cmp.Or(in.Theme, "dark")
+
+	if (in.Device != "desktop" && in.Device != "tablet" && in.Device != "phone") ||
+		(in.Theme != "dark" && in.Theme != "light") {
+		return invalidExport()
+	}
+
+	return nil
 }
 
 func invalidExport() error {
@@ -110,38 +167,15 @@ func dashboardSheets(
 	query DashboardQuery,
 	results map[string]DashboardPanelResult,
 ) ([]xlsx.DataSheet, error) {
-	repeats := make(map[string]string)
+	repeats := dashboardRepeats(doc)
 	titles := make(map[string]string)
 
 	for _, panel := range doc.Panels {
-		repeats[panel.ID] = panel.Repeat
 		titles[panel.ID] = panel.Title
 	}
 
-	groups := func(items []dsl.DashboardItem) {
-		for _, item := range items {
-			if g := item.Group; g != nil && g.Repeat != "" {
-				for _, id := range g.Panels {
-					repeats[id] = g.Repeat
-				}
-			}
-		}
-	}
-	groups(doc.Items)
-
-	for _, tab := range doc.Tabs {
-		groups(tab.Items)
-	}
-
 	// Все экземпляры используют один расчёт графов и одни варианты фильтров.
-	selected := make(map[string]DashboardPanelResult)
-	for _, v := range doc.Variables {
-		if v.Source != nil {
-			key := optionTarget(v.ID)
-
-			selected[key] = results[key]
-		}
-	}
+	selected := dashboardOptionResults(doc, results)
 
 	var sheets []xlsx.DataSheet
 
@@ -191,4 +225,20 @@ func dashboardSheets(
 	}
 
 	return sheets, nil
+}
+
+func dashboardOptionResults(
+	doc dsl.Dashboard,
+	results map[string]DashboardPanelResult,
+) map[string]DashboardPanelResult {
+	selected := make(map[string]DashboardPanelResult)
+	for _, v := range doc.Variables {
+		if v.Source != nil {
+			key := optionTarget(v.ID)
+
+			selected[key] = results[key]
+		}
+	}
+
+	return selected
 }

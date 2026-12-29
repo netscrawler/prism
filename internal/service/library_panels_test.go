@@ -33,7 +33,7 @@ func TestPostgresLibraryPanelCatalog(t *testing.T) {
 	t.Parallel()
 
 	pool := testpostgres.NewPool(t, "../../migrations/init.sql")
-	m := NewDashboardManager(pool, slog.New(slog.DiscardHandler), nil)
+	m := NewDashboardManager(pool, slog.New(slog.DiscardHandler), nil, nil)
 	owner := localAccountContext(t, pool, auth.RoleEditor)
 	editor := localAccountContext(t, pool, auth.RoleEditor)
 	viewer := localAccountContext(t, pool, auth.RoleViewer)

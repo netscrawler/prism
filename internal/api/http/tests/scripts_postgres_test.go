@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"prism/internal/collector"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/export/browser"
 	"prism/internal/pipeline"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
@@ -691,7 +693,14 @@ func newScriptHTTPFixtureWithSources(
 		time.Minute,
 		t.TempDir(),
 	)
-	dashboards := service.NewDashboardManager(pool, log, datasets)
+	chromium, browserErr := browser.NewPool(
+		os.Getenv("PRISM_EXPORT_CHROMIUM_PATH"),
+		1,
+	)
+	require.NoError(t, browserErr)
+	t.Cleanup(chromium.Close)
+
+	dashboards := service.NewDashboardManager(pool, log, datasets, chromium)
 
 	deps.Dashboards = handlers.NewDashboardsHandler(dashboards, log)
 	deps.Datasets = handlers.NewDatasetsHandler(datasets, log)

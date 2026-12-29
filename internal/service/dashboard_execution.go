@@ -169,13 +169,18 @@ func (p *dashboardPolicy) apply(
 		return ErrViewRevisionChanged
 	}
 
-	if link == nil {
-		return nil
+	if link != nil {
+		p.DashboardLinkInput = link.DashboardLinkInput
+		if err := p.restrict(doc, query); err != nil {
+			return err
+		}
 	}
 
-	p.DashboardLinkInput = link.DashboardLinkInput
+	if query.export.snapshot() {
+		return selectSnapshot(*doc, query)
+	}
 
-	return p.restrict(doc, query)
+	return nil
 }
 
 func (m *DashboardManager) executeDashboard(
@@ -186,12 +191,14 @@ func (m *DashboardManager) executeDashboard(
 	link *dashboardLink,
 ) (*DashboardResult, error) {
 	var (
+		name     string
 		policy   dashboardPolicy
 		doc      dsl.Dashboard
 		revision int64
 		graphs   []dashboardGraph
 	)
 
+	isSnapshot := query.export.snapshot()
 	results := make(map[string]DashboardPanelResult)
 
 	read := func(q *sqlcgen.Queries, draft bool) (sqlcgen.GetDashboardRow, error) {
@@ -217,7 +224,10 @@ func (m *DashboardManager) executeDashboard(
 			revision = row.Revision
 			err = json.Unmarshal(row.Draft, &doc)
 		} else {
-			doc, revision, err = publishedDashboard(ctx, q, id)
+			var publication sqlcgen.CurrentDashboardGraphRow
+
+			doc, publication, err = publishedDashboard(ctx, q, id)
+			revision, name = publication.Version, publication.Name
 		}
 
 		if err != nil {
@@ -267,6 +277,10 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	selectPanels := func() (*DashboardResult, error) {
+		if isSnapshot {
+			return m.renderSnapshot(ctx, name, doc, query, results)
+		}
+
 		return query.selectPanels(
 			ctx,
 			m.datasets.snapshots.Location,
@@ -276,10 +290,7 @@ func (m *DashboardManager) executeDashboard(
 	}
 	result, filterErr := selectPanels()
 
-	var (
-		name        string
-		allowExport bool
-	)
+	var allowExport bool
 
 	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := read(q, false)
@@ -303,7 +314,7 @@ func (m *DashboardManager) executeDashboard(
 				return readErr
 			}
 
-			current, name = published.Version, published.Name
+			current = published.Version
 		}
 
 		if current != revision {
@@ -322,6 +333,10 @@ func (m *DashboardManager) executeDashboard(
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if isSnapshot {
+		return checkedSnapshot(result, filterErr, expires)
 	}
 
 	result, err = finishDashboard(

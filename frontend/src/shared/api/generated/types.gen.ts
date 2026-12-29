@@ -1061,9 +1061,18 @@ export type DashboardFilterField = {
     depends_on?: Array<DashboardIdentifier>;
 };
 
+/**
+ * Для полного снимка не передавайте panels и tabs. Тема и устройство применимы только к снимкам.
+ */
 export type DashboardExport = {
     version: number;
-    format: 'csv' | 'xlsx';
+    format: 'csv' | 'xlsx' | 'png' | 'pdf' | 'html';
+    theme?: 'dark' | 'light';
+    device?: 'desktop' | 'tablet' | 'phone';
+    /**
+     * Только для PDF по вкладкам, без общей части. Порядок задан публикацией.
+     */
+    tabs?: Array<DashboardIdentifier>;
     /**
      * Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
      */
@@ -1071,9 +1080,9 @@ export type DashboardExport = {
         [key: string]: unknown;
     } | null;
     /**
-     * Для CSV выбрать одну панель, для XLSX указать панели в порядке листов.
+     * Для CSV обязательна одна панель, для XLSX нужны панели в порядке листов. Для PNG можно выбрать одну панель.
      */
-    panels: Array<{
+    panels?: Array<{
         id: DashboardIdentifier;
         repeat?: {
             id: DashboardIdentifier;
@@ -9551,7 +9560,7 @@ export type ExportPublicDashboardError = ExportPublicDashboardErrors[keyof Expor
 
 export type ExportPublicDashboardResponses = {
     /**
-     * Данные панели в CSV или книга XLSX с выбранными панелями
+     * Вложение с данными панелей или снимком дашборда
      */
     200: Blob | File;
 };
@@ -9704,7 +9713,7 @@ export type ExportDashboardError = ExportDashboardErrors[keyof ExportDashboardEr
 
 export type ExportDashboardResponses = {
     /**
-     * Данные панели в CSV или книга XLSX с выбранными панелями
+     * Вложение с данными панелей или снимком дашборда
      */
     200: Blob | File;
 };

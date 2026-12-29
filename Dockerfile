@@ -3,7 +3,9 @@ FROM node:24.14.0-bookworm-slim AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
-COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/verify-bundle.mjs ./
+COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts frontend/vite.snapshot.ts frontend/verify-bundle.mjs ./
+COPY assets/js/echarts.min.js /src/assets/js/
+COPY assets/world.json /src/assets/
 COPY frontend/src/ ./src/
 COPY frontend/public/ ./public/
 RUN npm run build
@@ -32,6 +34,7 @@ COPY cmd/ ./cmd/
 COPY api/ ./api/
 COPY internal/ ./internal/
 COPY --from=frontend /src/internal/web/dist/site ./internal/web/dist/site
+COPY --from=frontend /src/internal/export/snapshot/dist/build ./internal/export/snapshot/dist/build
 
 # Аргументы для внедрения метаданных сборки
 ARG VERSION=dev

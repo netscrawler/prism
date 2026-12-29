@@ -11,6 +11,7 @@ import (
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
+	"prism/internal/export/browser"
 	"prism/internal/models"
 
 	"github.com/google/uuid"
@@ -31,6 +32,7 @@ const (
 // DashboardManager управляет самостоятельными дашбордами кабинета.
 type DashboardManager struct {
 	datasets *DatasetManager
+	browser  *browser.Pool
 	pool     *pgxpool.Pool
 	q        *sqlcgen.Queries
 	log      *slog.Logger
@@ -41,12 +43,14 @@ func NewDashboardManager(
 	pool *pgxpool.Pool,
 	log *slog.Logger,
 	datasets *DatasetManager,
+	chromium *browser.Pool,
 ) *DashboardManager {
 	return &DashboardManager{
 		pool:     pool,
 		q:        sqlcgen.New(pool),
 		log:      log,
 		datasets: datasets,
+		browser:  chromium,
 	}
 }
 

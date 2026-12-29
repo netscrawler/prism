@@ -36,3 +36,5 @@ deploy/ansible/inventory.ini
 .superpowers/brainstorm/
 
 /.prism-dev/
+
+/internal/export/snapshot/dist/build/

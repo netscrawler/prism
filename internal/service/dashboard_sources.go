@@ -148,22 +148,22 @@ func publishedDashboard(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
-) (dsl.Dashboard, int64, error) {
+) (dsl.Dashboard, sqlcgen.CurrentDashboardGraphRow, error) {
 	var doc dsl.Dashboard
 
 	row, err := q.CurrentDashboardGraph(ctx, accessUUID(id))
 
 	if errors.Is(err, pgx.ErrNoRows) {
-		return doc, 0, models.ErrNotFound
+		return doc, row, models.ErrNotFound
 	}
 
 	if err != nil {
-		return doc, 0, err
+		return doc, row, err
 	}
 
 	err = json.Unmarshal(row.Definition, &doc)
 
-	return doc, row.Version, err
+	return doc, row, err
 }
 
 // Для проверки источников редактор открывает черновик, зритель — публикацию.

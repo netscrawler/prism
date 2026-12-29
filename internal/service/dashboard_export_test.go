@@ -100,3 +100,39 @@ func TestDashboardExportSelection(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, sheets)
 }
+
+func TestDashboardExportScope(t *testing.T) {
+	t.Parallel()
+
+	one := []DashboardExportPanel{{ID: "a"}}
+	for _, input := range []DashboardExportRequest{
+		{Format: "csv", Panels: one},
+		{Format: "xlsx", Panels: one},
+		{Format: "html"},
+		{Format: "png"},
+		{Format: "png", Panels: one, Device: "phone"},
+		{Format: "pdf"},
+		{Format: "pdf", Tabs: []string{"a", "b"}, Theme: "light"},
+	} {
+		input.Version = 1
+		require.NoError(t, input.validate())
+	}
+
+	for _, input := range []DashboardExportRequest{
+		{Format: "csv"},
+		{Format: "xlsx", Theme: "dark", Panels: one},
+		{Format: "exe"},
+		{Format: "html", Panels: one},
+		{Format: "html", Device: "bad"},
+		{Format: "html", Theme: "bad"},
+		{Format: "pdf", Panels: one},
+		{Format: "pdf", Tabs: []string{}},
+		{Format: "pdf", Tabs: []string{"a", "a"}},
+		{Format: "png", Tabs: []string{"a"}},
+		{Format: "png", Panels: []DashboardExportPanel{}},
+		{Format: "png", Panels: []DashboardExportPanel{{ID: "a"}, {ID: "b"}}},
+	} {
+		input.Version = 1
+		require.Error(t, input.validate(), "%+v", input)
+	}
+}

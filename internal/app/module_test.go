@@ -66,6 +66,7 @@ func TestWebDeps(t *testing.T) {
 				time.UTC,
 				nil,
 				nil,
+				nil,
 			)
 			require.NoError(t, err)
 			require.NotNil(t, sessions)

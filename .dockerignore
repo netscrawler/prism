@@ -14,12 +14,13 @@ api/**
 frontend/**
 !frontend/index.html
 !frontend/vite.config.ts
+!frontend/vite.snapshot.ts
 !frontend/verify-bundle.mjs
 !frontend/src/
 !frontend/src/**
 !frontend/public/
 frontend/public/**
-!frontend/public/golos-text-OFL.txt
+!frontend/public/*.txt
 !bin/
 bin/**
 !bin/prism
@@ -30,6 +31,8 @@ bin/**
 **/*.yml
 **/*.yaml
 internal/web/dist/site
+internal/export/snapshot/dist/build
+!assets/world.json
 !api/openapi.yaml
 !frontend/package.json
 !frontend/package-lock.json

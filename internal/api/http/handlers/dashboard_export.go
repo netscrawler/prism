@@ -79,10 +79,13 @@ func (h *DashboardsHandler) PublicExport(maxBody int64) http.HandlerFunc {
 }
 
 func writeDashboardFile(w http.ResponseWriter, format string, data []byte) {
-	mimeType := "text/csv; charset=utf-8"
-	if format == "xlsx" {
-		mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-	}
+	mimeType := map[string]string{
+		"csv":  "text/csv; charset=utf-8",
+		"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		"png":  "image/png",
+		"pdf":  "application/pdf",
+		"html": "text/html; charset=utf-8",
+	}[format]
 
 	w.Header().Set(httplib.XContentTypeOptions, "nosniff")
 	httplib.File(
