@@ -156,7 +156,7 @@ func TestDashboardOptionExpiry(t *testing.T) {
 	t.Parallel()
 
 	data := &table.Table{
-		Columns: []table.Column{{Name: "city"}},
+		Columns: []table.Column{{Name: "city", Type: table.String}},
 		Rows:    [][]any{{"Omsk"}},
 	}
 	key := optionTarget("city")
@@ -179,18 +179,21 @@ func TestDashboardOptionExpiry(t *testing.T) {
 			},
 		},
 	}
-	got, err := dashboardSelection(doc, nil, raw)
+	got, err := dashboardSelection(t.Context(), time.UTC, doc, nil, raw)
 	require.NoError(t, err)
 	require.Equal(t, pipeline.DatasetStaleWarning, got.OptionWarnings["city"])
 
 	values := map[string]json.RawMessage{"city": []byte(`"Perm"`)}
 
-	got, err = dashboardSelection(doc, values, raw)
+	selectPanels := func() (*DashboardResult, error) {
+		return dashboardSelection(t.Context(), time.UTC, doc, values, raw)
+	}
+
+	got, err = selectPanels()
 	require.Error(t, err)
 
 	got, err = finishDashboard(
-		doc,
-		values,
+		selectPanels,
 		raw,
 		map[string]time.Time{key: time.Now()},
 		got,
@@ -201,4 +204,89 @@ func TestDashboardOptionExpiry(t *testing.T) {
 	require.Empty(t, got.OptionWarnings)
 	require.Equal(t, dashboardPanelError, got.Panels["a"].Error)
 	require.Same(t, data, got.Panels["b"].Data)
+}
+
+func TestDashboardFilteredVisualization(t *testing.T) {
+	t.Parallel()
+
+	data := &table.Table{
+		Columns: []table.Column{
+			{Name: "city", Type: table.String},
+			{Name: "total", Type: table.Integer},
+		},
+		Rows: [][]any{{"Omsk", 1}, {"Perm", 2}},
+	}
+	doc := dsl.Dashboard{
+		Panels: []dsl.DashboardPanel{
+			{ID: "all"},
+			{
+				ID: "one",
+				Visualization: &dsl.DashboardVisualization{
+					Kind: "line",
+					X:    "city",
+					Y:    "total",
+				},
+			},
+			{
+				ID: "missing",
+				Visualization: &dsl.DashboardVisualization{
+					Kind: "line",
+					X:    "secret",
+					Y:    "total",
+				},
+			},
+			{
+				ID: "invalid",
+				Visualization: &dsl.DashboardVisualization{
+					Kind: "line",
+					X:    "city",
+					Y:    "city",
+				},
+			},
+		},
+		Variables: []dsl.DashboardVariable{
+			{
+				ID:     "city",
+				Scope:  "panel",
+				Target: "one",
+				Type:   "single",
+				Column: "city",
+			},
+		},
+	}
+	raw := map[string]DashboardPanelResult{}
+
+	for _, p := range doc.Panels {
+		raw[p.ID] = DashboardPanelResult{
+			Data:    data,
+			Warning: pipeline.DatasetStaleWarning,
+		}
+	}
+
+	values := map[string]json.RawMessage{"city": []byte(`"Perm"`)}
+	got, err := dashboardSelection(t.Context(), time.UTC, doc, values, raw)
+	require.NoError(t, err)
+
+	all := got.Panels["all"]
+	require.Same(t, data, all.Data)
+	require.Equal(
+		t,
+		[][]string{{"Omsk", "1"}, {"Perm", "2"}},
+		all.Visualization.Rows,
+	)
+
+	one := got.Panels["one"]
+	require.Equal(t, pipeline.DatasetStaleWarning, one.Warning)
+	require.Equal(t, [][]any{{"Perm", 2}}, one.Data.Rows)
+	require.Len(t, one.Visualization.Points, 1)
+	require.Equal(t, "Perm", one.Visualization.Points[0].X)
+	require.Len(t, data.Rows, 2)
+
+	for _, key := range []string{"missing", "invalid"} {
+		require.Equal(
+			t,
+			DashboardPanelResult{Error: dashboardPanelError},
+			got.Panels[key],
+		)
+	}
 }

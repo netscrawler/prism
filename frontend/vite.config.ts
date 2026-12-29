@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   build: {
+    commonjsOptions: { include: [/node_modules/, /echarts\.min\.js$/] },
     outDir: '../internal/web/dist/site',
     emptyOutDir: true,
     manifest: true,
@@ -12,6 +13,7 @@ export default defineConfig({
     },
   },
   server: {
+    fs: { allow: ['.', '../assets/js/echarts.min.js'] },
     proxy: {
       '/api': process.env.PRISM_DEV_URL ?? 'http://127.0.0.1:8080',
     },

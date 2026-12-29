@@ -23,9 +23,17 @@ type Dashboard struct {
 
 // DashboardPanel задаёт локальный граф и необязательный источник данных панели.
 type DashboardPanel struct {
-	ID     string           `json:"id"`
-	Nodes  []Node           `json:"nodes,omitempty"`
-	Source *DashboardSource `json:"source,omitempty"`
+	ID            string                  `json:"id"`
+	Nodes         []Node                  `json:"nodes,omitempty"`
+	Source        *DashboardSource        `json:"source,omitempty"`
+	Visualization *DashboardVisualization `json:"visualization,omitempty"`
+}
+
+// DashboardVisualization выбирает таблицу или линию по колонкам источника.
+type DashboardVisualization struct {
+	Kind string `json:"kind"`
+	X    string `json:"x,omitempty"`
+	Y    string `json:"y,omitempty"`
 }
 
 // DashboardSource выбирает таблицу общего (shared) или собственного (local) графа.
@@ -91,10 +99,27 @@ var dashboardSchemas = sync.OnceValues(
 			nodeKey:  id,
 			tableKey: schema{typeKey: stringType, minLengthKey: 1},
 		}, scopeKey, nodeKey, tableKey)
+		column := schema{typeKey: stringType, minLengthKey: 1}
+		visualization := objectSchema(schema{
+			"kind": schema{
+				typeKey: stringType,
+				enumKey: []string{"table", "line"},
+			},
+			"x": column,
+			"y": column,
+		}, "kind")
+
+		visualization["if"] = schema{
+			propertiesKey: schema{"kind": schema{constKey: "line"}},
+		}
+		visualization["then"] = schema{requiredKey: []string{"x", "y"}}
+		visualization["else"] = schema{"maxProperties": 1}
+
 		_, panel := compileSchema(objectSchema(schema{
-			idKey:    id,
-			nodesKey: nodes,
-			"source": source,
+			"visualization": visualization,
+			idKey:           id,
+			nodesKey:        nodes,
+			"source":        source,
 		}, idKey))
 
 		return root, panel
@@ -184,6 +209,15 @@ func (p DashboardPanel) graphIssues(
 ) []FieldError {
 	local := dashboardGraph(p.Nodes, ctx)
 	if p.Source == nil {
+		if p.Visualization != nil {
+			return addIssue(
+				local.issues,
+				"/source",
+				"required_field",
+				"Укажите источник визуализации.",
+			)
+		}
+
 		return local.issues
 	}
 

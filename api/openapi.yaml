@@ -9322,9 +9322,26 @@ components:
                 type: object
                 required: [id]
                 additionalProperties: false
+                dependentRequired:
+                  visualization: [source]
                 properties:
                   id:
                     $ref: "#/components/schemas/DashboardIdentifier"
+                  visualization:
+                    description: Без настройки для панели с источником используется таблица.
+                    oneOf:
+                      - type: object
+                        additionalProperties: false
+                        required: [kind]
+                        properties:
+                          kind: {type: string, const: table}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, x, y]
+                        properties:
+                          kind: {type: string, const: line}
+                          x: {type: string, minLength: 1}
+                          y: {type: string, minLength: 1}
                   nodes:
                     $ref: "#/components/schemas/DashboardNodes"
                   source:
@@ -9416,6 +9433,41 @@ components:
           type: [object, "null"]
           description: Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
           additionalProperties: true
+    DashboardVisualization:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, columns, rows]
+          properties:
+            kind: {type: string, const: table}
+            columns:
+              type: array
+              items: {type: string}
+            rows:
+              type: array
+              items:
+                type: array
+                items: {type: string}
+            limit_note: {type: string}
+        - type: object
+          additionalProperties: false
+          required: [kind, label, points]
+          properties:
+            kind: {type: string, const: line}
+            label: {type: string}
+            time_zone: {type: string, description: Часовой пояс временной оси}
+            time_offset_seconds: {type: integer, description: Резервное смещение от UTC в секундах}
+            date_only: {type: boolean, description: Показывать дату без времени}
+            points:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [x, position, y]
+                properties:
+                  x: {type: string}
+                  position: {type: integer, description: Индекс категории или время Unix в миллисекундах}
+                  y: {type: [number, "null"]}
     DashboardResult:
       type: object
       additionalProperties: false
@@ -9427,6 +9479,8 @@ components:
             type: object
             additionalProperties: false
             properties:
+              visualization:
+                $ref: "#/components/schemas/DashboardVisualization"
               data:
                 type: object
                 additionalProperties: false

@@ -1,3 +1,4 @@
+import { accountAction } from './account-menu';
 import { readerRights } from './report-rights';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -69,6 +70,31 @@ test.beforeEach(async ({ context }) => {
         body: url === previous ? '<p>Старый макет</p>' : '<p>Новый макет</p>',
       }),
     );
+  }
+});
+
+test('040.07 «Сейчас» сохраняет светлое оформление отчёта при смене темы', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('prism.theme', 'dark'));
+  await page.route(live, (r) => r.fulfill({ json: ready }));
+  await page.route('**' + current, (r) =>
+    r.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" },
+      body: `<style>body { background:#fff; color:#2e353b }</style>
+        <h1>Обращения по командам</h1>
+        <table><tr><th>Поддержка</th><td>12</td></tr></table>
+        <svg role="img" aria-label="Обращения"><path d="M0 50 L80 12" stroke="blue"/></svg>`,
+    }),
+  );
+  await page.goto(dashboard);
+  const frame = page.frameLocator('iframe[title="Сводка · Сейчас"]');
+  await expect(frame.getByRole('heading', { name: 'Обращения по командам' })).toBeVisible();
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') await accountAction(page, 'Светлая');
+    await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', theme);
+    await expect(frame.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(frame.getByRole('cell')).toHaveCSS('color', 'rgb(46, 53, 59)');
+    await expect(frame.getByRole('img')).toBeVisible();
   }
 });
 

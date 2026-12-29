@@ -14,6 +14,7 @@ import (
 	"prism/internal/dataset"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
+	"prism/internal/export/render/html"
 	"prism/internal/export/table"
 	"prism/internal/models"
 	"prism/internal/pipeline"
@@ -26,11 +27,12 @@ const (
 	dashboardPanelError = "Не удалось получить данные панели."
 )
 
-// DashboardPanelResult содержит только выбранную таблицу и безопасное сообщение панели.
+// DashboardPanelResult содержит выбранную таблицу, её представление и безопасные сообщения панели.
 type DashboardPanelResult struct {
-	Data    *table.Table `json:"data,omitempty"`
-	Error   string       `json:"error,omitempty"`
-	Warning string       `json:"warning,omitempty"`
+	Visualization *html.Visualization `json:"visualization,omitempty"`
+	Data          *table.Table        `json:"data,omitempty"`
+	Error         string              `json:"error,omitempty"`
+	Warning       string              `json:"warning,omitempty"`
 }
 
 type dashboardGraph struct {
@@ -176,7 +178,16 @@ func (m *DashboardManager) executeDashboard(
 		graphs[i].execute(ctx, m.datasets, results, expires)
 	}
 
-	result, filterErr := dashboardSelection(doc, values, results)
+	selectPanels := func() (*DashboardResult, error) {
+		return dashboardSelection(
+			ctx,
+			m.datasets.snapshots.Location,
+			doc,
+			values,
+			results,
+		)
+	}
+	result, filterErr := selectPanels()
 
 	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := readDashboard(ctx, q, id, false)
@@ -224,13 +235,12 @@ func (m *DashboardManager) executeDashboard(
 		return nil, err
 	}
 
-	return finishDashboard(doc, values, results, expires, result, filterErr)
+	return finishDashboard(selectPanels, results, expires, result, filterErr)
 }
 
 // Повторяем только отбор, если во время расчёта или проверки прав истёк last_success.
 func finishDashboard(
-	doc dsl.Dashboard,
-	values map[string]json.RawMessage,
+	selectPanels func() (*DashboardResult, error),
 	results map[string]DashboardPanelResult,
 	expires map[string]time.Time,
 	result *DashboardResult,
@@ -253,13 +263,15 @@ func finishDashboard(
 			break
 		}
 
-		result, filterErr = dashboardSelection(doc, values, results)
+		result, filterErr = selectPanels()
 	}
 
 	return result, filterErr
 }
 
 func dashboardSelection(
+	ctx context.Context,
+	loc *time.Location,
 	doc dsl.Dashboard,
 	values map[string]json.RawMessage,
 	results map[string]DashboardPanelResult,
@@ -285,6 +297,37 @@ func dashboardSelection(
 	options, err := filterDashboard(doc, values, panels, sources)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, panel := range doc.Panels {
+		result := panels[panel.ID]
+		if result.Data == nil {
+			continue
+		}
+
+		var view dsl.DashboardVisualization
+
+		if panel.Visualization != nil {
+			view = *panel.Visualization
+		}
+
+		result.Visualization, err = html.RenderVisualization(
+			ctx,
+			*result.Data,
+			view.Kind,
+			view.X,
+			view.Y,
+			loc,
+		)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+
+			result = DashboardPanelResult{Error: dashboardPanelError}
+		}
+
+		panels[panel.ID] = result
 	}
 
 	return &DashboardResult{

@@ -1,0 +1,53 @@
+.scroll,
+.plot,
+.values {
+  background: var(--bg1);
+}
+:global(html[data-mantine-color-scheme='light']) :is(.scroll, .plot, .values) {
+  background: var(--raised);
+}
+.scroll {
+  overflow-x: auto;
+}
+.scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  color: var(--fg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.scroll :is(th, td) {
+  height: 36px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--rule);
+  white-space: pre;
+}
+.scroll th {
+  color: var(--second);
+  font-weight: 550;
+  font-size: 11.5px;
+  background: var(--bg2);
+}
+.scroll tr:hover {
+  background: var(--bg2);
+}
+.numeric {
+  text-align: right;
+}
+.plot {
+  height: 234px;
+  overflow: hidden;
+}
+.values summary {
+  color: var(--second);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .values summary {
+    min-height: 44px;
+  }
+}

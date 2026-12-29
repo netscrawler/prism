@@ -98,3 +98,38 @@ func TestDashboardGraphs(t *testing.T) {
 		require.Zero(t, invalid)
 	}
 }
+
+func TestDashboardVisualization(t *testing.T) {
+	t.Parallel()
+
+	const (
+		start  = `{"schema_version":2,"nodes":[` + sourceNode + `],"panels":[{"id":"a",`
+		source = `"source":{"scope":"shared","node":"orders","table":"orders"},`
+		view   = `"visualization":`
+		end    = `}],"items":[{"panel":"a"}]}`
+	)
+
+	for _, v := range []string{`{"kind":"table"}`, `{"kind":"line","x":"city","y":"total"}`} {
+		raw := start + source + view + v + end
+		doc, res := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+		require.True(t, res.Valid, "%+v", res.Fields)
+
+		encoded, err := json.Marshal(doc)
+		require.NoError(t, err)
+		require.JSONEq(t, raw, string(encoded))
+	}
+
+	for _, tc := range []struct{ panel, path string }{
+		{view + `{"kind":"table"}`, "/source required_field"},
+		{source + view + `{"kind":"bar"}`, "/visualization/kind invalid_schema"},
+		{source + view + `{"kind":"line","x":"city"}`, "/visualization/y required_field"},
+		{source + view + `{"kind":"line","x":"","y":"total"}`, "/visualization/x invalid_schema"},
+		{source + view + `{"kind":"table","x":"city"}`, "/visualization invalid_schema"},
+	} {
+		_, res := dsl.ValidateDashboard(
+			[]byte(start+tc.panel+end),
+			dsl.ValidationContext{},
+		)
+		require.Contains(t, fieldKeys(res.Fields), "/panels/0"+tc.path)
+	}
+}

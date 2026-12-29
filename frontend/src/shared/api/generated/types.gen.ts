@@ -493,6 +493,16 @@ export type DashboardDraft = {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            /**
+             * Без настройки для панели с источником используется таблица.
+             */
+            visualization?: {
+                kind: 'table';
+            } | {
+                kind: 'line';
+                x: string;
+                y: string;
+            };
             nodes?: DashboardNodes;
             source?: {
                 scope: 'shared' | 'local';
@@ -542,6 +552,16 @@ export type DashboardPublication = DashboardPublicationMetadata & {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            /**
+             * Без настройки для панели с источником используется таблица.
+             */
+            visualization?: {
+                kind: 'table';
+            } | {
+                kind: 'line';
+                x: string;
+                y: string;
+            };
             nodes?: DashboardNodes;
             source?: {
                 scope: 'shared' | 'local';
@@ -567,9 +587,40 @@ export type DashboardFilters = {
     } | null;
 };
 
+export type DashboardVisualization = {
+    kind: 'table';
+    columns: Array<string>;
+    rows: Array<Array<string>>;
+    limit_note?: string;
+} | {
+    kind: 'line';
+    label: string;
+    /**
+     * Часовой пояс временной оси
+     */
+    time_zone?: string;
+    /**
+     * Резервное смещение от UTC в секундах
+     */
+    time_offset_seconds?: number;
+    /**
+     * Показывать дату без времени
+     */
+    date_only?: boolean;
+    points: Array<{
+        x: string;
+        /**
+         * Индекс категории или время Unix в миллисекундах
+         */
+        position: number;
+        y: number | null;
+    }>;
+};
+
 export type DashboardResult = {
     panels: {
         [key: string]: {
+            visualization?: DashboardVisualization;
             data?: {
                 columns: Array<DatasetColumn>;
                 rows: Array<Array<unknown>>;

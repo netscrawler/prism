@@ -420,3 +420,70 @@ func TestPostgresDashboardNonFinitePanel(t *testing.T) {
 	require.Contains(t, rec.Body.String(), `"bad":{"error":`)
 	require.NotContains(t, rec.Body.String(), "NaN")
 }
+
+func TestPostgresDashboardVisualization(t *testing.T) {
+	t.Parallel()
+
+	const body = `{"name":"Sales","definition":{"schema_version":2,
+ "nodes":[` + datasetSource + `],
+ "panels":[{"id":"sales","source":{"scope":"shared","node":"orders","table":"orders"}}],
+ "items":[{"panel":"sales"}]}}`
+
+	f := newScriptHTTPFixtureWithSources(t, 4096,
+		map[string]collector.SourceFetcher{"src.postgres": &dashboardSources{}})
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	conn := f.datasetConnection(t, ownerID)
+	created := f.call(t, owner, http.MethodPost, dashboardList, body, "", 201)
+	url := created.Header().Get(httplib.Location)
+	tag := created.Header().Get(httplib.HeaderETag)
+	grants := fmt.Sprintf(
+		`{"owner_id":%q,"everyone":"view","users":[],"groups":[]}`,
+		ownerID,
+	)
+
+	tag = f.call(t, owner, http.MethodPut, url+"/access", grants, tag, 204).
+		Header().
+		Get(httplib.HeaderETag)
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		url+"/connections/"+conn,
+		"",
+		httplib.ETag("connection", conn, 1),
+		204,
+	)
+
+	tag = f.call(t, owner, http.MethodPost, url+"/publish", "", tag, 204).
+		Header().
+		Get(httplib.HeaderETag)
+
+	draft := strings.Replace(
+		body,
+		`"source":`,
+		`"visualization":{"kind":"line","x":"id","y":"id"},"source":`,
+		1,
+	)
+	f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+
+	check := func(token, suffix, expected string) {
+		t.Helper()
+
+		rec := f.call(t, token, http.MethodPost, url+suffix, "{}", "", 200)
+		validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}"+suffix, rec)
+		require.JSONEq(
+			t,
+			`{"panels":{"sales":{"data":{"columns":[{"name":"id","type":"integer"}],"rows":[[1]]},
+ "visualization":`+expected+`}},"options":{},"option_warnings":{}}`,
+			rec.Body.String(),
+		)
+	}
+	check(viewer, "/view", `{"kind":"table","columns":["id"],"rows":[["1"]]}`)
+	check(
+		owner,
+		"/preview",
+		`{"kind":"line","label":"id","points":[{"x":"1","position":0,"y":1}]}`,
+	)
+}
