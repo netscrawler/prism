@@ -240,6 +240,13 @@ func (store *Store) update(
 		); err != nil {
 			return Entry{}, err
 		}
+
+		if err := store.q.InvalidateDashboardConnection(
+			ctx,
+			entry.ID,
+		); err != nil {
+			return Entry{}, err
+		}
 	}
 
 	entry.Config = cfg

@@ -249,7 +249,7 @@ func checkPublication(
 		return 0, false, invalidDatasetSource()
 	case errors.Is(err, dataset.ErrIncompatible):
 		return 0, false, &auth.ValidationError{
-			Field:   "definition",
+			Field:   catalogDefinitionField,
 			Code:    "incompatible_dataset",
 			Message: "Проверьте совместимость таблиц, колонок, параметров и зависимостей.",
 		}

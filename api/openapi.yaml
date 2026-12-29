@@ -4021,7 +4021,7 @@ paths:
     post:
       operationId: createDashboard
       summary: Создать личный дашборд
-      description: Для editor и admin. Автор становится владельцем, начальная ревизия равна 1.
+      description: Для editor и admin. Автор становится владельцем, начальная ревизия равна 1. Недоступные источники дают 422.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -4139,7 +4139,7 @@ paths:
     put:
       operationId: saveDashboardDraft
       summary: Заменить черновик дашборда
-      description: Для edit, publish и manage. Требуется If-Match текущего дашборда.
+      description: Для edit, publish и manage. Требуется If-Match текущего дашборда. Недоступные источники дают 422.
       security:
         - cookieAuth: []
           csrfToken: []
@@ -4299,6 +4299,175 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/sources/check:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: checkDashboardSources
+      summary: Проверить доступ к данным дашборда
+      description: >-
+        Требует view дашборда. Проверяет разрешения дашборда и цепочки наборов
+        без личных прав зрителя на источники. Запросы не выполняет, документ не возвращает.
+        Если разрешения недействительны, возвращает 403, если дашборд скрыт, 404.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Доступ разрешён
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/connections/{connection_id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: connection_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    put:
+      operationId: approveDashboardConnection
+      summary: Разрешить дашборду использовать подключение
+      description: >-
+        Для владельца подключения или admin. Требуются видимость дашборда,
+        привязка источника и If-Match с ETag из GET /api/v1/connections/{connection_id}.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Согласие выдано
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      operationId: revokeDashboardConnection
+      summary: Отозвать разрешение дашборда на подключение
+      description: >-
+        Для владельца подключения или admin. Доступ к дашборду и If-Match не требуются.
+        Возвращает 204 и при отсутствии разрешения или дашборда.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Действующего разрешения нет
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/datasets/{dataset_id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: dataset_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    put:
+      operationId: approveDashboardDataset
+      summary: Разрешить дашборду использовать набор данных
+      description: >-
+        Для управляющего набором или admin. Требуются видимость дашборда,
+        привязка источника и If-Match с ETag из GET /api/v1/datasets/{dataset_id}.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Согласие выдано
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    delete:
+      operationId: revokeDashboardDataset
+      summary: Отозвать разрешение дашборда на набор данных
+      description: >-
+        Для управляющего набором или admin. Доступ к дашборду и If-Match не требуются.
+        Возвращает 204 и при отсутствии разрешения или дашборда.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Действующего разрешения нет
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/Internal"
         "503":

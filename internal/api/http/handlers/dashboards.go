@@ -45,7 +45,8 @@ type dashboardDraftKey struct{}
 func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if path.Base(r.Pattern) == "archive" {
+			switch path.Base(r.Pattern) {
+			case "archive", "{connection_id}", "{dataset_id}":
 				if requireEmptyBody(w, r, maxBody) {
 					next.ServeHTTP(w, r)
 				}
@@ -284,5 +285,76 @@ func (h *DashboardsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setDashboardETag(w, id, revision+1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// SetSource подтверждает доступ дашборда по ETag источника или отзывает его.
+func (h *DashboardsHandler) SetSource(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	param, kind := common.PathConnectionID, connectionResource
+	if r.PathValue(common.PathDatasetID) != "" {
+		param, kind = common.PathDatasetID, datasetResource
+	}
+
+	sourceID, ok := common.PathUUID(w, r, param)
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+
+	var revision int64
+
+	if r.Method == http.MethodPut {
+		var failure *httplib.HTTPError
+
+		revision, failure = httplib.ParseIfMatch(r, kind, sourceID.String())
+		if failure != nil {
+			if err := h.manager.CheckSourceManager(
+				ctx,
+				id,
+				sourceID,
+				kind,
+			); err != nil {
+				h.fail(w, r, id, err)
+			} else {
+				failure.WriteCtx(w, r)
+			}
+
+			return
+		}
+	}
+
+	err := h.manager.SetSource(ctx, id, sourceID, kind, revision)
+	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
+		httplib.VersionConflict(kind, sourceID.String(), conflict.Current).
+			WriteCtx(w, r)
+	} else if err != nil {
+		h.fail(w, r, id, err)
+	} else {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// CheckSources проверяет допуск к данным без выдачи документа и выполнения запросов.
+func (h *DashboardsHandler) CheckSources(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	if err := h.manager.CheckSources(r.Context(), id); err != nil {
+		h.fail(w, r, id, err)
+
+		return
+	}
+
 	w.WriteHeader(http.StatusNoContent)
 }

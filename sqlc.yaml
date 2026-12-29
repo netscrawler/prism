@@ -60,6 +60,7 @@ sql:
       - "migrations/init.sql/055_dataset_alerts.sql"
       - "migrations/init.sql/056_dataset_journal.sql"
       - "migrations/init.sql/057_dashboard_catalog.sql"
+      - "migrations/init.sql/058_dashboard_sources.sql"
     gen:
       go:
         package: "sqlcgen"

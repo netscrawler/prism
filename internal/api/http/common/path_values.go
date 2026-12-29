@@ -12,6 +12,7 @@ import (
 const (
 	PathArtifactID   = "artifact_id"
 	PathConnectionID = "connection_id"
+	PathDatasetID    = "dataset_id"
 	PathGroupID      = "group_id"
 	PathID           = "id"
 	PathName         = "name"

@@ -101,11 +101,23 @@ func TestPostgresDatasetPermissionOnUpdate(t *testing.T) {
 	item, err := s.Create(ctx, input)
 	require.NoError(t, err)
 
+	dashboard := sqlcgen.ApproveDashboardSourceParams{
+		DashboardID: scopeID(uuid.New()), ConnectionID: scopeID(item.ID),
+	}
+
+	_, err = pool.Exec(
+		ctx,
+		"insert into dashboards(id,name,description,draft) values ($1,'orders','','{}')",
+		dashboard.DashboardID,
+	)
+	require.NoError(t, err)
+
 	pair := sqlcgen.ApproveDatasetConnectionParams{
 		DatasetID:    dataset,
 		ConnectionID: scopeID(item.ID),
 	}
 	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
+	require.NoError(t, q.ApproveDashboardSource(ctx, dashboard))
 	require.NoError(
 		t,
 		q.ApproveDatasetWrite(ctx, sqlcgen.ApproveDatasetWriteParams(pair)),
@@ -123,6 +135,13 @@ func TestPostgresDatasetPermissionOnUpdate(t *testing.T) {
 		)
 		require.NoError(t, readErr)
 		require.Equal(t, want, approved)
+
+		allowed, checkErr := q.DashboardSourceApproved(
+			ctx,
+			sqlcgen.DashboardSourceApprovedParams(dashboard),
+		)
+		require.NoError(t, checkErr)
+		require.Equal(t, want, allowed)
 
 		writable, writeErr := q.DatasetWriteApproved(
 			ctx,
@@ -151,6 +170,7 @@ func TestPostgresDatasetPermissionOnUpdate(t *testing.T) {
 
 	update(false)
 	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
+	require.NoError(t, q.ApproveDashboardSource(ctx, dashboard))
 	require.NoError(
 		t,
 		q.ApproveDatasetWrite(ctx, sqlcgen.ApproveDatasetWriteParams(pair)),

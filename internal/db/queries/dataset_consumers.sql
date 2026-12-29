@@ -41,6 +41,10 @@ with access as (
     from consumers c join reports r using(id)
     where c.kind='report' and ((report_permissions(r.id,sqlc.arg(actor)::uuid) & 5)=5 or
         (r.active and not r.archived and (report_permissions(r.id,sqlc.arg(actor)::uuid) & 3)<>0))
+    union all
+    select c.kind, b.id, b.name, '/dashboards/' || b.id
+    from consumers c join dashboards b using(id)
+    where c.kind='dashboard' and dashboard_permission(b.id,sqlc.arg(actor)::uuid) is not null
 ), page as (
     select * from visible order by name,kind,id
     limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint

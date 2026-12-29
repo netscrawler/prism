@@ -16,7 +16,8 @@ import (
 )
 
 const (
-	catalogNameField = "name"
+	catalogNameField       = "name"
+	catalogDefinitionField = "definition"
 )
 
 func catalogDenied(
@@ -44,6 +45,7 @@ func writeCatalog(
 	ctx context.Context,
 	pool *pgxpool.Pool,
 	log *slog.Logger,
+	permission auth.Perm,
 	event audit.Event,
 	write func(*sqlcgen.Queries) error,
 ) error {
@@ -51,7 +53,7 @@ func writeCatalog(
 		if err := auth.CheckMutationPermission(
 			ctx,
 			q,
-			auth.PermReportsWrite,
+			permission,
 		); err != nil {
 			return err
 		}

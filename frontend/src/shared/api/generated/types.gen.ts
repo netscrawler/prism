@@ -8241,6 +8241,285 @@ export type ArchiveDashboardResponses = {
 
 export type ArchiveDashboardResponse = ArchiveDashboardResponses[keyof ArchiveDashboardResponses];
 
+export type CheckDashboardSourcesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/sources/check';
+};
+
+export type CheckDashboardSourcesErrors = {
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CheckDashboardSourcesError = CheckDashboardSourcesErrors[keyof CheckDashboardSourcesErrors];
+
+export type CheckDashboardSourcesResponses = {
+    /**
+     * Доступ разрешён
+     */
+    204: void;
+};
+
+export type CheckDashboardSourcesResponse = CheckDashboardSourcesResponses[keyof CheckDashboardSourcesResponses];
+
+export type RevokeDashboardConnectionData = {
+    body?: never;
+    path: {
+        id: string;
+        connection_id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/connections/{connection_id}';
+};
+
+export type RevokeDashboardConnectionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RevokeDashboardConnectionError = RevokeDashboardConnectionErrors[keyof RevokeDashboardConnectionErrors];
+
+export type RevokeDashboardConnectionResponses = {
+    /**
+     * Действующего разрешения нет
+     */
+    204: void;
+};
+
+export type RevokeDashboardConnectionResponse = RevokeDashboardConnectionResponses[keyof RevokeDashboardConnectionResponses];
+
+export type ApproveDashboardConnectionData = {
+    body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+        connection_id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/connections/{connection_id}';
+};
+
+export type ApproveDashboardConnectionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ApproveDashboardConnectionError = ApproveDashboardConnectionErrors[keyof ApproveDashboardConnectionErrors];
+
+export type ApproveDashboardConnectionResponses = {
+    /**
+     * Согласие выдано
+     */
+    204: void;
+};
+
+export type ApproveDashboardConnectionResponse = ApproveDashboardConnectionResponses[keyof ApproveDashboardConnectionResponses];
+
+export type RevokeDashboardDatasetData = {
+    body?: never;
+    path: {
+        id: string;
+        dataset_id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/datasets/{dataset_id}';
+};
+
+export type RevokeDashboardDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RevokeDashboardDatasetError = RevokeDashboardDatasetErrors[keyof RevokeDashboardDatasetErrors];
+
+export type RevokeDashboardDatasetResponses = {
+    /**
+     * Действующего разрешения нет
+     */
+    204: void;
+};
+
+export type RevokeDashboardDatasetResponse = RevokeDashboardDatasetResponses[keyof RevokeDashboardDatasetResponses];
+
+export type ApproveDashboardDatasetData = {
+    body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+        dataset_id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/datasets/{dataset_id}';
+};
+
+export type ApproveDashboardDatasetErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ApproveDashboardDatasetError = ApproveDashboardDatasetErrors[keyof ApproveDashboardDatasetErrors];
+
+export type ApproveDashboardDatasetResponses = {
+    /**
+     * Согласие выдано
+     */
+    204: void;
+};
+
+export type ApproveDashboardDatasetResponse = ApproveDashboardDatasetResponses[keyof ApproveDashboardDatasetResponses];
+
 export type ListDatasetsData = {
     body?: never;
     path?: never;

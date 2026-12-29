@@ -62,6 +62,21 @@ var routeRoles = map[string]map[string]bool{
 	"PUT /api/v1/dashboards/{id}/access": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
+	"GET /api/v1/dashboards/{id}/sources/check": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"PUT /api/v1/dashboards/{id}/connections/{connection_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/dashboards/{id}/connections/{connection_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"PUT /api/v1/dashboards/{id}/datasets/{dataset_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/dashboards/{id}/datasets/{dataset_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"GET /api/v1/datasets": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
@@ -674,6 +689,10 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 	case "GET /api/v1/public/report/{token}":
 		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
 	case "POST /api/v1/auth/login", "POST /api/v1/dashboards/{id}/archive",
+		"PUT /api/v1/dashboards/{id}/connections/{connection_id}",
+		"DELETE /api/v1/dashboards/{id}/connections/{connection_id}",
+		"PUT /api/v1/dashboards/{id}/datasets/{dataset_id}",
+		"DELETE /api/v1/dashboards/{id}/datasets/{dataset_id}",
 		"POST /api/v1/datasets/{id}/publish",
 		"POST /api/v1/datasets/{id}/refresh",
 		"POST /api/v1/datasets/{id}/archive", "DELETE /api/v1/datasets/{id}":

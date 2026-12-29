@@ -41,7 +41,7 @@ func (d DatasetDraft) validate() (dsl.Dataset, error) {
 		issue := result.Fields[0]
 
 		return dsl.Dataset{}, &auth.ValidationError{
-			Field:   "definition" + issue.Path,
+			Field:   catalogDefinitionField + issue.Path,
 			Code:    issue.Code,
 			Message: issue.Message,
 		}
@@ -189,7 +189,7 @@ func (m *DatasetManager) writeDataset(
 		ObjectKey:  id.String(),
 	}
 
-	return writeCatalog(ctx, m.pool, m.log, event, write)
+	return writeCatalog(ctx, m.pool, m.log, auth.PermReportsWrite, event, write)
 }
 
 func lockedDraft(
@@ -230,7 +230,7 @@ func lockedDraft(
 
 func invalidDatasetSource() error {
 	return &auth.ValidationError{
-		Field:   "definition",
+		Field:   catalogDefinitionField,
 		Code:    "invalid_source",
 		Message: "Проверьте источники набора и разрешения на их использование.",
 	}

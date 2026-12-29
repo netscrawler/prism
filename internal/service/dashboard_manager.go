@@ -55,7 +55,11 @@ type DashboardDraft struct {
 	Definition  jsontext.Value `json:"definition"`
 }
 
-func (d DashboardDraft) validate() error {
+func (d DashboardDraft) validateAndReplaceSources(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+) error {
 	if err := checkCatalogName(
 		d.Name,
 		d.Description,
@@ -64,18 +68,18 @@ func (d DashboardDraft) validate() error {
 		return err
 	}
 
-	_, result := dsl.ValidateDashboard(d.Definition, dsl.ValidationContext{})
+	doc, result := dsl.ValidateDashboard(d.Definition, dsl.ValidationContext{})
 	if !result.Valid {
 		issue := result.Fields[0]
 
 		return &auth.ValidationError{
-			Field:   "definition" + issue.Path,
+			Field:   catalogDefinitionField + issue.Path,
 			Code:    issue.Code,
 			Message: issue.Message,
 		}
 	}
 
-	return nil
+	return replaceDashboardSources(ctx, q, id, doc)
 }
 
 // List возвращает страницу видимых дашбордов и их общее число.
@@ -221,7 +225,7 @@ func (m *DashboardManager) write(
 		Action:     action,
 	}
 
-	return writeCatalog(ctx, m.pool, m.log, event, write)
+	return writeCatalog(ctx, m.pool, m.log, auth.PermReportsWrite, event, write)
 }
 
 // CreateDraft сохраняет личный дашборд автора.
@@ -232,7 +236,7 @@ func (m *DashboardManager) CreateDraft(
 	id := uuid.New()
 
 	err := m.write(ctx, id, "dashboard.create", func(q *sqlcgen.Queries) error {
-		if err := input.validate(); err != nil {
+		if err := input.validateAndReplaceSources(ctx, q, id); err != nil {
 			return err
 		}
 
@@ -327,7 +331,7 @@ func (m *DashboardManager) SaveDraft(
 				return err
 			}
 
-			if err := input.validate(); err != nil {
+			if err := input.validateAndReplaceSources(ctx, q, id); err != nil {
 				return err
 			}
 
@@ -356,6 +360,15 @@ func (m *DashboardManager) Archive(
 		"dashboard.archive",
 		func(q *sqlcgen.Queries) error {
 			if err := lockDashboard(ctx, q, id, revision, true); err != nil {
+				return err
+			}
+
+			if err := replaceDashboardSources(
+				ctx,
+				q,
+				id,
+				dsl.Dashboard{},
+			); err != nil {
 				return err
 			}
 

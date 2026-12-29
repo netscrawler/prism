@@ -480,16 +480,19 @@ func registerDashboardRoutes(
 	session ...httplib.Middleware,
 ) {
 	const (
-		list   = "/dashboards"
-		detail = list + "/{id}"
-		draft  = detail + "/draft"
-		access = detail + "/access"
+		list    = "/dashboards"
+		detail  = list + "/{id}"
+		conn    = detail + "/connections/{connection_id}"
+		dataset = detail + "/datasets/{dataset_id}"
+		draft   = detail + "/draft"
+		access  = detail + "/access"
 	)
 
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(session...)
 		r.Get(list, auth.PermReportsRead, h.List)
 		r.Get(detail, auth.PermReportsRead, h.Get)
+		r.Get(detail+"/sources/check", auth.PermReportsRead, h.CheckSources)
 		r.Use(h.AuditDenied)
 		r.Get(draft, auth.PermReportsWrite, h.Get)
 		r.Get(access, auth.PermReportsWrite, h.Get)
@@ -497,6 +500,10 @@ func registerDashboardRoutes(
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(handlers.DecodeDashboardBody(maxBody))
 		r.Use(session...)
+		r.Put(conn, auth.PermConnectionsManage, h.SetSource)
+		r.Delete(conn, auth.PermConnectionsManage, h.SetSource)
+		r.Put(dataset, auth.PermReportsWrite, h.SetSource)
+		r.Delete(dataset, auth.PermReportsWrite, h.SetSource)
 		r.Use(h.AuditDenied)
 		r.Post(list, auth.PermReportsWrite, h.Create)
 		r.Put(draft, auth.PermReportsWrite, h.Update)

@@ -148,7 +148,7 @@ func AuthorizedDatasetResolver(
 	q *sqlcgen.Queries,
 	actor uuid.UUID,
 ) func(uuid.UUID, *int) (dataset.Publications, error) {
-	resolve := DatasetResolver(ctx, q)
+	resolve := ApprovedDatasetResolver(ctx, q)
 
 	return func(id uuid.UUID, version *int) (dataset.Publications, error) {
 		if err := CheckDatasetUse(
@@ -160,6 +160,19 @@ func AuthorizedDatasetResolver(
 			return dataset.Publications{}, err
 		}
 
+		return resolve(id, version)
+	}
+}
+
+// ApprovedDatasetResolver проверяет согласия подключений публикации.
+// Вызывающий отдельно проверяет права потребителя на набор.
+func ApprovedDatasetResolver(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+) func(uuid.UUID, *int) (dataset.Publications, error) {
+	resolve := DatasetResolver(ctx, q)
+
+	return func(id uuid.UUID, version *int) (dataset.Publications, error) {
 		pub, err := resolve(id, version)
 		if err != nil {
 			return dataset.Publications{}, err

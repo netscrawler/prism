@@ -262,6 +262,12 @@ type DashboardGrant struct {
 	Level       DashboardLevel
 }
 
+type DashboardSource struct {
+	DashboardID  pgtype.UUID
+	ConnectionID pgtype.UUID
+	DatasetID    pgtype.UUID
+}
+
 type DashboardVersion struct {
 	ReportID       pgtype.UUID
 	NodeID         string
