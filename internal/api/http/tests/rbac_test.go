@@ -32,6 +32,15 @@ var deliveryWriteRoles = map[string]bool{
 
 // routeRoles задаёт ожидания для защищённых маршрутов по §4.1 ТЗ ЛК.
 var routeRoles = map[string]map[string]bool{
+	"POST /api/v1/exploration-sessions": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"POST /api/v1/exploration-sessions/{session_id}/resume": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"DELETE /api/v1/exploration-sessions/{session_id}": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"GET /api/v1/audit/filter-options":          {auth.RoleAdmin: true},
 	"GET /api/v1/audit":                         {auth.RoleAdmin: true},
 	"GET /api/v1/system/status":                 {auth.RoleAdmin: true},

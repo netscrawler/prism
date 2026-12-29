@@ -467,6 +467,26 @@ func TestLoadDeliveryDelays(t *testing.T) {
 	assert.Empty(t, cfg.Delivery.Retry.Delays)
 }
 
+func TestExplorationIdleTimeout(t *testing.T) {
+	t.Setenv("PRISM_EXPLORATION_IDLE_TIMEOUT", "")
+	require.NoError(t, os.Unsetenv("PRISM_EXPLORATION_IDLE_TIMEOUT"))
+	require.Equal(
+		t,
+		config.Default().ExplorationIdleTimeout,
+		loadYAML(t, "{}").ExplorationIdleTimeout,
+	)
+	require.Equal(
+		t,
+		time.Hour,
+		loadYAML(t, "exploration_idle_timeout: 1h").ExplorationIdleTimeout,
+	)
+	require.ErrorContains(
+		t,
+		loadYAML(t, "exploration_idle_timeout: 0s").Validate(),
+		"exploration_idle_timeout: must be positive",
+	)
+}
+
 // TestLoadMetricsAddrDefault проверяет адрес сервера метрик по умолчанию.
 func TestLoadMetricsAddrDefault(t *testing.T) {
 	cfg := loadYAML(t, "{}\n")

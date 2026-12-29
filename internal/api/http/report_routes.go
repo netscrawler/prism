@@ -94,6 +94,20 @@ func registerReportDetailRoutes(
 func registerResourceRoutes(
 	r *common.PermRouter, deps WebDeps, maxBodyBytes int64, publicOrigin string,
 ) {
+	const sessions = "/exploration-sessions"
+
+	r.Post(sessions, auth.PermReportsRead, deps.ExplorationSessions)
+	r.Post(
+		sessions+"/{session_id}/resume",
+		auth.PermReportsRead,
+		deps.ExplorationSessions,
+	)
+	r.Delete(
+		sessions+"/{session_id}",
+		auth.PermReportsRead,
+		deps.ExplorationSessions,
+	)
+
 	const limits = "/exploration-limits"
 
 	r.Get(limits, auth.PermUsersManage, deps.ExplorationLimits)

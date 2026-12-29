@@ -8,12 +8,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	http2 "prism/internal/api/http"
 	"prism/internal/api/http/dto"
 	"prism/internal/api/http/handlers"
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/exploration"
 	"prism/internal/integration"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
@@ -64,9 +66,14 @@ func newAuthCallWithIntegrations(
 		status.New(pool, "test", nil, func() bool { return true }, nil), log,
 	)
 	deps.Integrations = handlers.Integrations(settings, maxBody, log)
-	deps.ExplorationLimits = handlers.ExplorationLimits(
-		auth.NewExplorationLimits(pool), maxBody, log,
-	)
+
+	limits := auth.NewExplorationLimits(pool)
+	research := exploration.NewSessions(limits.Effective, time.Hour, log)
+	t.Cleanup(func() { require.NoError(t, research.Close()) })
+
+	deps.ExplorationSessions = handlers.ExplorationSessions(research, log)
+	deps.ExplorationLimits = handlers.ExplorationLimits(limits, maxBody, log)
+
 	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
 	deps.Reports = handlers.NewReportsHandler(
 		service.NewReportReader(pool),

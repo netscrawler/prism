@@ -1441,6 +1441,97 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/exploration-sessions:
+    post:
+      operationId: createExplorationSession
+      summary: Открыть личную сессию DuckDB
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "201":
+          description: Идентификатор личной сессии в текущем процессе Prism
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExplorationSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/exploration-sessions/{session_id}/resume:
+    post:
+      operationId: resumeExplorationSession
+      summary: Возобновить сессию и продлить срок бездействия
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Идентификатор личной сессии в текущем процессе Prism
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExplorationSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/exploration-sessions/{session_id}:
+    delete:
+      operationId: endExplorationSession
+      summary: Завершить сессию и удалить временные данные
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Временные данные удалены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/exploration-limits:
     get:
       operationId: getExplorationLimits
@@ -12814,6 +12905,14 @@ components:
         created_at:
           type: string
           format: date-time
+    ExplorationSession:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
     ExplorationLimits:
       type: object
       additionalProperties: false

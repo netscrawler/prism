@@ -427,3 +427,10 @@ func IdentifierKey(name string) string {
 func quoteIdentifier(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
+
+// Exec выполняет служебную команду на том же соединении, что и Materialize.
+func (s *Session) Exec(ctx context.Context, query string, args ...any) error {
+	_, err := s.conn.ExecContext(ctx, query, args...)
+
+	return err
+}

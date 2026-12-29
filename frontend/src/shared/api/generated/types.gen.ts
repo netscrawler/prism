@@ -2442,6 +2442,10 @@ export type Group = {
     created_at: string;
 };
 
+export type ExplorationSession = {
+    id: string;
+};
+
 export type ExplorationLimits = {
     global: {
         /**
@@ -4676,6 +4680,145 @@ export type GetGroupRemovalImpactResponses = {
 };
 
 export type GetGroupRemovalImpactResponse = GetGroupRemovalImpactResponses[keyof GetGroupRemovalImpactResponses];
+
+export type CreateExplorationSessionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/exploration-sessions';
+};
+
+export type CreateExplorationSessionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Слишком много попыток (rate_limited)
+     */
+    429: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CreateExplorationSessionError = CreateExplorationSessionErrors[keyof CreateExplorationSessionErrors];
+
+export type CreateExplorationSessionResponses = {
+    /**
+     * Идентификатор личной сессии в текущем процессе Prism
+     */
+    201: ExplorationSession;
+};
+
+export type CreateExplorationSessionResponse = CreateExplorationSessionResponses[keyof CreateExplorationSessionResponses];
+
+export type ResumeExplorationSessionData = {
+    body?: never;
+    path: {
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/exploration-sessions/{session_id}/resume';
+};
+
+export type ResumeExplorationSessionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ResumeExplorationSessionError = ResumeExplorationSessionErrors[keyof ResumeExplorationSessionErrors];
+
+export type ResumeExplorationSessionResponses = {
+    /**
+     * Идентификатор личной сессии в текущем процессе Prism
+     */
+    200: ExplorationSession;
+};
+
+export type ResumeExplorationSessionResponse = ResumeExplorationSessionResponses[keyof ResumeExplorationSessionResponses];
+
+export type EndExplorationSessionData = {
+    body?: never;
+    path: {
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/exploration-sessions/{session_id}';
+};
+
+export type EndExplorationSessionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type EndExplorationSessionError = EndExplorationSessionErrors[keyof EndExplorationSessionErrors];
+
+export type EndExplorationSessionResponses = {
+    /**
+     * Временные данные удалены
+     */
+    204: void;
+};
+
+export type EndExplorationSessionResponse = EndExplorationSessionResponses[keyof EndExplorationSessionResponses];
 
 export type GetExplorationLimitsData = {
     body?: never;

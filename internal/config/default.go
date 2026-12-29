@@ -17,8 +17,9 @@ import (
 // Default создаёт пример конфигурации со значениями по умолчанию.
 func Default() *Config {
 	return &Config{
-		Jobs:           defaultJobs(),
-		ReportTimezone: defaultReportTimezone,
+		ExplorationIdleTimeout: defaultExplorationIdleTimeout,
+		Jobs:                   defaultJobs(),
+		ReportTimezone:         defaultReportTimezone,
 		Run: runConfig{
 			MaxResultBytes:    defaultResultMaxBytes,
 			WorkspaceMaxBytes: defaultWorkspaceBytes,

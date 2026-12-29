@@ -57,6 +57,8 @@ type Config struct {
 	Jobs jobs `comment:"Выполнение запусков отчётов." yaml:"jobs"`
 	// ReportTimezone задаёт часовой пояс отчётов и расписаний.
 	ReportTimezone string `comment:"Часовой пояс отчётов и расписаний (IANA)." env:"PRISM_REPORT_TIMEZONE" yaml:"report_timezone"`
+	// ExplorationIdleTimeout ограничивает простой сессии исследования.
+	ExplorationIdleTimeout time.Duration `comment:"Срок бездействия сессии исследования." env:"PRISM_EXPLORATION_IDLE_TIMEOUT" yaml:"exploration_idle_timeout"`
 	// DuckDB задаёт лимиты DuckDB для каждого запуска графа.
 	DuckDB duck.Config `comment:"Настройки DuckDB для запуска графа." yaml:"duckdb"`
 	// Run задаёт параметры рабочих каталогов запусков.
@@ -88,6 +90,8 @@ const (
 	defaultResultMaxBytes   = 100 << 20
 	defaultWorkspaceBytes   = 1 << 30
 	defaultArtifactTTL      = 24 * time.Hour
+
+	defaultExplorationIdleTimeout = 30 * time.Minute
 )
 
 type jobs struct {
@@ -156,9 +160,12 @@ type timeout struct {
 // Load загружает конфигурацию из файла или из переменных окружения.
 func Load(path string) (*Config, error) {
 	cfg := Config{
-		Runs:           runlog.Config{Retention: runlog.DefaultRetention},
-		Jobs:           defaultJobs(),
-		ReportTimezone: defaultReportTimezone,
+		Runs: runlog.Config{
+			Retention: runlog.DefaultRetention,
+		},
+		ExplorationIdleTimeout: defaultExplorationIdleTimeout,
+		Jobs:                   defaultJobs(),
+		ReportTimezone:         defaultReportTimezone,
 		Run: runConfig{
 			MaxResultBytes:    defaultResultMaxBytes,
 			WorkspaceMaxBytes: defaultWorkspaceBytes,
@@ -269,6 +276,7 @@ func (c Config) Validate() error {
 		name string
 		ok   bool
 	}{
+		{"exploration_idle_timeout", c.ExplorationIdleTimeout > 0},
 		{"jobs.concurrency", c.Jobs.Concurrency > 0},
 		{"jobs.queue_size", c.Jobs.QueueSize > 0},
 		{"jobs.run_timeout", c.Jobs.RunTimeout > 0},

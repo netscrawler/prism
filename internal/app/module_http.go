@@ -17,6 +17,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/deps"
+	"prism/internal/exploration"
 	"prism/internal/export/browser"
 	"prism/internal/integration"
 	"prism/internal/metrics"
@@ -113,6 +114,12 @@ func newWebDeps(
 
 	rl := auth.NewRateLimiter(20, time.Minute)
 	checkLimiter := auth.NewConnectionCheckLimiter()
+	limits := auth.NewExplorationLimits(pool)
+	research := exploration.NewSessions(
+		limits.Effective,
+		cfg.ExplorationIdleTimeout,
+		log,
+	)
 	sessions := auth.NewSessions(pool)
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -126,7 +133,7 @@ func newWebDeps(
 		OnStop: func(context.Context) error {
 			cancel()
 
-			return nil
+			return research.Close()
 		},
 	})
 
@@ -156,9 +163,14 @@ func newWebDeps(
 		Users: apihandlers.NewUsersHandler(
 			admin, sessions, maxBody, log,
 		),
-		Integrations: apihandlers.Integrations(integrations, maxBody, log),
+		Integrations: apihandlers.Integrations(
+			integrations,
+			maxBody,
+			log,
+		),
+		ExplorationSessions: apihandlers.ExplorationSessions(research, log),
 		ExplorationLimits: apihandlers.ExplorationLimits(
-			auth.NewExplorationLimits(pool), maxBody, log,
+			limits, maxBody, log,
 		),
 		Audit: apihandlers.NewAuditHandler(
 			queries,
