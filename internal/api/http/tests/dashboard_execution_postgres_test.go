@@ -39,6 +39,25 @@ func (s *dashboardSources) FetchSource(
 		return nil, errors.New("SECRET: Jira unavailable")
 	}
 
+	if strings.Contains(req.Query, "as started") {
+		return &table.Table{
+			Columns: []table.Column{
+				{Name: "started", Type: table.DateTime},
+				{Name: "finished", Type: table.DateTime},
+				{Name: "task", Type: table.String},
+				{Name: "status", Type: table.String},
+			},
+			Rows: [][]any{
+				{
+					time.Unix(0, 0).UTC(),
+					time.Unix(3600, 0).UTC(),
+					"API",
+					"Проверка",
+				},
+			},
+		}, nil
+	}
+
 	if strings.Contains(req.Query, "2 as dest") {
 		return &table.Table{
 			Columns: []table.Column{
@@ -866,4 +885,51 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	check(viewer, "/view", `"version":6,`, pivot)
 	publish()
 	check(viewer, "/view", `"version":7,`, formatted)
+
+	body = strings.Replace(
+		body,
+		"1 as id, 2 as dest",
+		"now() as started, now() as finished, 'API' as task, 'Проверка' as status",
+		1,
+	)
+
+	checkTime := func(token, suffix, kind, extra string) {
+		t.Helper()
+
+		rec := f.call(t, token, http.MethodPost, url+suffix, "{}", "", 200)
+		validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}"+suffix, rec)
+
+		var result struct {
+			Panels map[string]struct {
+				Visualization json.RawMessage `json:"visualization"`
+			} `json:"panels"`
+		}
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		require.JSONEq(
+			t,
+			`{"kind":"`+kind+`","time_zone":"UTC","intervals":[{"label":"API","start":0,"end":3600000`+extra+`}]}`,
+			string(result.Panels["sales"].Visualization),
+		)
+	}
+
+	const bindings = `,"x":"started","y":"finished","value":"task"`
+
+	for _, kind := range []string{"timeline", "gantt", "calendar"} {
+		save(`"kind":"` + kind + `"` + bindings)
+
+		extra := ""
+		if kind == "calendar" {
+			extra = `,"days":["1970-01-01"]`
+		}
+
+		checkTime(owner, "/preview", kind, extra)
+	}
+
+	save(`"kind":"state_history"` + bindings + `,"state":"status"`)
+	checkTime(owner, "/preview", "state_history", `,"state":"Проверка"`)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	check(viewer, "/view", `"version":7,`, formatted)
+	publish()
+	checkTime(viewer, "/view", "state_history", `,"state":"Проверка"`)
 }

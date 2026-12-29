@@ -625,3 +625,51 @@ test('Автор настраивает сводную таблицу и пор�
   await expect.poll(() => scroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   await expect(page.getByRole('cell', { name: /Критично/ }).first()).toBeInViewport({ ratio: 1 });
 });
+
+test('Автор меняет временные панели с клавиатуры', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'state_history',
+    time_zone: 'UTC',
+    intervals: [
+      {
+        label: 'Почта',
+        state: 'Обслуживание',
+        start: Date.UTC(2026, 11, 29, 9),
+        end: Date.UTC(2026, 11, 29, 11),
+      },
+    ],
+  });
+  const settings = () => definition().panels[0]!.visualization;
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('timeline');
+  const bindings = { x: 'started', y: 'finished', value: 'service' };
+  await kind.focus();
+  for (const [label, field] of [
+    ['Начало', 'started'],
+    ['Окончание', 'finished'],
+    ['Событие', 'service'],
+  ] as const) {
+    await page.keyboard.press('Tab');
+    await expect(page.getByLabel(label, { exact: true })).toBeFocused();
+    await page.keyboard.type(field);
+  }
+  for (const name of ['timeline', 'gantt', 'calendar']) {
+    await kind.selectOption(name);
+    await expect.poll(settings).toEqual({ kind: name, ...bindings });
+  }
+  await kind.selectOption('state_history');
+  await page.getByLabel('Состояние', { exact: true }).fill('status');
+  await expect.poll(settings).toEqual({ kind: 'state_history', ...bindings, state: 'status' });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'История состояний' }).first()).toContainText(
+    'Обслуживание',
+  );
+  await editorScreenshots(page, '04021');
+  await page.setViewportSize({ width: 360, height: 800 });
+  const preview = page.getByRole('region', { name: 'История состояний' }).first();
+  await preview.press('ArrowRight');
+  await expect.poll(() => preview.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await kind.selectOption('gantt');
+  await expect.poll(settings).toEqual({ kind: 'gantt', ...bindings });
+});

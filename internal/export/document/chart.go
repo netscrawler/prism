@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	axisTime        = "time"
 	maxChartSeries  = 20
 	maxChartPoints  = 5000
 	maxTreemapDepth = 256
@@ -96,7 +97,7 @@ func (input chartInput) bind(fields ...*chartField) error {
 func (input chartInput) axisType(field *chartField) string {
 	switch input.source.Columns[field.index].Type {
 	case table.Date, table.DateTime:
-		return "time"
+		return axisTime
 	default:
 		return "category"
 	}

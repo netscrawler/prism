@@ -103,3 +103,147 @@
   height: 9px;
   clip-path: polygon(0 60%, 35% 20%, 60% 50%, 100% 0, 100% 100%, 0 100%);
 }
+.scroll caption {
+  padding: 4px 12px;
+  color: var(--third);
+  text-align: left;
+}
+.scale tbody th {
+  background: transparent;
+  color: var(--fg);
+}
+.scale tbody :is(th, td:not(:where(.numeric))) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 144px;
+}
+.axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 260px;
+}
+.scale :is(th, td):has(.axis, .track) {
+  width: 100%;
+}
+.track {
+  padding-block: 10px;
+  background: repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px 25%);
+  border-right: 1px solid var(--rule);
+}
+.task,
+.event {
+  min-width: 2px;
+  height: 14px;
+  border-radius: 2px;
+}
+.event {
+  height: 4px;
+  margin-block: 5px;
+}
+.event::before {
+  content: '';
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: inherit;
+  transform: translate(-50%, -3px);
+}
+.period {
+  display: block;
+  width: max-content;
+  white-space: pre;
+  color: var(--second);
+  font-size: 11.5px;
+}
+.scroll .calendar {
+  table-layout: fixed;
+  min-width: 742px;
+}
+.scroll .calendar td {
+  border-inline: 1px solid var(--rule);
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 5px 8px;
+}
+.calendar time {
+  color: var(--second);
+  font-size: 11.5px;
+}
+.calendar td div {
+  padding-left: 6px;
+  border-left: 2px solid var(--sky);
+  margin: 4px 0;
+}
+.calendar .period {
+  white-space: normal;
+  width: auto;
+  font-size: 11px;
+}
+.timePanel {
+  container-type: inline-size;
+}
+@container (width < 760px) {
+  .scale {
+    min-width: 300px;
+  }
+  .scale,
+  .scale :is(caption, thead, tbody) {
+    display: block;
+  }
+  .scale tr {
+    display: grid;
+    grid-template-columns: minmax(76px, 1fr) auto;
+    align-items: center;
+    border-bottom: 1px solid var(--rule);
+    padding: 4px 12px;
+    gap: 2px 8px;
+  }
+  .scale tbody tr :is(th, td),
+  .scale thead tr th {
+    padding: 0;
+    height: auto;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+  }
+  .scale thead tr {
+    background: var(--bg2);
+  }
+  .scale thead th:not(:has(.axis)) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  .scale :is(th, td):has(.axis, .track) {
+    grid-column: 1 / -1;
+  }
+  .scale .axis {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .axis span:last-child {
+    text-align: right;
+  }
+  .scale tbody th {
+    grid-column: 1;
+  }
+  .scale td:has(.period) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    text-align: right;
+  }
+  .scale td.numeric,
+  .scale tbody th + td:not(:has(.track)) {
+    grid-row: 2;
+    text-align: left;
+    white-space: normal;
+  }
+  .track {
+    padding-block: 4px;
+  }
+}

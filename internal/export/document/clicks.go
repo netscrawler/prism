@@ -247,7 +247,7 @@ func visibleChartRows(chart *ChartView, count int) []bool {
 	visible := make([]bool, count)
 	for _, series := range chart.Series {
 		for _, point := range series.Points {
-			if chart.XType == "time" && point.X == nil {
+			if chart.XType == axisTime && point.X == nil {
 				continue
 			}
 

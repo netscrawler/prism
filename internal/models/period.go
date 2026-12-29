@@ -73,8 +73,8 @@ func (p PeriodName) Range(now time.Time) (from, to time.Time, err error) {
 
 	location := now.Location()
 
-	from = localDateStart(start, location)
-	to = localDateStart(end, location)
+	from = LocalDateStart(start, location)
+	to = LocalDateStart(end, location)
 
 	return from, to, nil
 }
@@ -84,11 +84,15 @@ func NextDayStart(now time.Time) time.Time {
 	year, month, day := now.Date()
 	tomorrow := time.Date(year, month, day+1, 0, 0, 0, 0, time.UTC)
 
-	return localDateStart(tomorrow, now.Location())
+	return LocalDateStart(tomorrow, now.Location())
 }
 
-func localDateStart(date time.Time, location *time.Location) time.Time {
+// LocalDateStart возвращает начало календарной даты в заданном часовом поясе.
+func LocalDateStart(date time.Time, location *time.Location) time.Time {
 	year, month, day := date.Date()
+
+	date = time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+
 	guess := time.Date(year, month, day, 0, 0, 0, 0, location)
 	zoneStart, zoneEnd := guess.ZoneBounds()
 	_, offset := guess.Zone()

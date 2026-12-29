@@ -75,6 +75,7 @@ type DashboardVisualization struct {
 	Y        string          `json:"y,omitempty"`
 	Size     string          `json:"size,omitempty"`
 	Value    string          `json:"value,omitempty"`
+	State    string          `json:"state,omitempty"`
 	Bins     int             `json:"bins,omitzero"`
 	Series   []layout.Series `json:"series,omitempty"`
 	Warning  *float64        `json:"warning,omitempty"`
@@ -251,6 +252,7 @@ func dashboardVisualizationSchema() schema {
 			tableKey, "line", "pie", "doughnut", "bar", "area", "combo",
 			"scatter", "bubble", "heatmap", "histogram", "boxplot",
 			"treemap", "sankey", "waterfall", "pivot",
+			"timeline", "gantt", "calendar", "state_history",
 		},
 		thresholdKinds...)
 	view := objectSchema(schema{
@@ -259,6 +261,7 @@ func dashboardVisualizationSchema() schema {
 		"y":     column,
 		"size":  column,
 		"value": column,
+		"state": column,
 		"bins": schema{
 			typeKey:    integerType,
 			minimumKey: 1,
@@ -306,14 +309,24 @@ func dashboardVisualizationSchema() schema {
 			"waterfall",
 		),
 		when(exact("x", "y", "size"), "bubble"),
-		when(exact("x", "y", "value"), "heatmap", "treemap", "sankey", "pivot"),
+		when(
+			exact("x", "y", "value"),
+			"heatmap",
+			"treemap",
+			"sankey",
+			"pivot",
+			"timeline",
+			"gantt",
+			"calendar",
+		),
+		when(exact("x", "y", "value", "state"), "state_history"),
 		when(exact("y", "bins"), "histogram"),
 		when(withSeries(plain), "bar", "area"),
 		when(withSeries(combo), "combo"),
 		when(schema{
 			requiredKey: []string{"y"},
 			propertiesKey: schema{
-				"x": forbidden, series: forbidden,
+				"x": forbidden, "state": forbidden, series: forbidden,
 				"size": forbidden, "value": forbidden, "bins": forbidden,
 			},
 		}, thresholdKinds...),

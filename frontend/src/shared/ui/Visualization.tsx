@@ -4,6 +4,7 @@ import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardResult, DashboardVisualization } from '../api';
 import { distribution, type DistributionView } from './distribution';
 import { alerts, format, Indicator } from './Indicator';
+import { TimePanel, timeLabels } from './TimePanel';
 import styles from './Visualization.module.css';
 
 type Props = {
@@ -12,6 +13,8 @@ type Props = {
 };
 
 export function Visualization({ view, data }: Props) {
+  if ('intervals' in view)
+    return view.intervals.length ? <TimePanel view={view} /> : <p role="status">Нет данных</p>;
   if ('samples' in view) {
     return view.samples.length ? <Distribution view={view} /> : <p role="status">Нет данных</p>;
   }
@@ -124,21 +127,6 @@ const titles = {
 
 const marks = { bar: 'Столбцы', area: 'Область', line: 'Линия', pie: 'Сектор' };
 const palette = ['--good', '--warn', '--sky', '--bad', '--aqua', '--orange'];
-
-function timeLabels(zone: string, offset = 0, dateOnly = false) {
-  const options: Intl.DateTimeFormatOptions = {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    ...(!dateOnly && ({ hour: '2-digit', minute: '2-digit' } as const)),
-  };
-  try {
-    return new Intl.DateTimeFormat('ru', { ...options, timeZone: zone }).format;
-  } catch {
-    const utc = new Intl.DateTimeFormat('ru', { ...options, timeZone: 'UTC' });
-    return (ms: number) => utc.format(ms + offset * 1000);
-  }
-}
 
 function usePlot(
   view: ChartView | DistributionView,

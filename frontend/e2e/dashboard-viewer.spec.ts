@@ -642,3 +642,47 @@ test('Сводная таблица и пороги читаются в обеи
   await expect(page.locator('[data-panel="empty"]')).toContainText('Нет данных');
   await checkThemes(page, pivot.getByRole('table'), '04020');
 });
+
+test('Пересечения временных панелей видны в обеих темах', async ({ page }) => {
+  const start = Date.UTC(2026, 11, 28, 23);
+  const hour = 3600000;
+  const intervals = [
+    { label: 'Сбор данных', start, end: start + 3 * hour },
+    { label: 'Проверка', start: start + hour, end: start + 2 * hour },
+  ];
+  const time = { time_zone: 'UTC', intervals };
+  await showViews(page, {
+    timeline: { ...time, kind: 'timeline' },
+    gantt: { ...time, kind: 'gantt' },
+    history: {
+      ...time,
+      kind: 'state_history',
+      intervals: intervals.map((i) => ({ ...i, label: 'Почта', state: i.label })),
+    },
+    calendar: {
+      ...time,
+      kind: 'calendar',
+      intervals: intervals.map((i, n) => ({
+        ...i,
+        days: n ? ['2026-12-29'] : ['2026-12-28', '2026-12-29'],
+      })),
+    },
+    empty: { kind: 'timeline', time_zone: 'UTC', intervals: [] },
+  });
+  const region = (name: string) => page.getByRole('region', { name });
+  await expect(region('Временная шкала').locator('tbody tr')).toHaveCount(2);
+  const gantt = region('Диаграмма Ганта');
+  await expect(gantt).toContainText('3 ч');
+  await expect(region('История состояний').getByText('Почта')).toHaveCount(2);
+  const day = region('Календарь').locator('td:has(time[datetime="2026-12-29"])');
+  await expect(day).toContainText('Сбор данных');
+  await expect(day).toContainText('Проверка');
+  await expect(page.locator('[data-panel="empty"]')).toContainText('Нет данных');
+  await checkThemes(page, gantt, '04021');
+  for (const name of ['Временная шкала', 'Диаграмма Ганта', 'История состояний']) {
+    expect(await region(name).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  const calendar = region('Календарь');
+  await calendar.press('ArrowRight');
+  await expect.poll(() => calendar.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+});

@@ -17,6 +17,7 @@ import (
 type VisualizationOptions struct {
 	Kind, X, Y        string
 	Size, Value       string
+	State             string
 	Bins              int
 	Series            []layout.Series
 	Warning, Critical *float64
@@ -44,6 +45,8 @@ type Visualization struct {
 	DateOnly   bool          `json:"date_only,omitzero"`
 	Points     []Point       `json:"points,omitzero"`
 	Series     []ChartSeries `json:"series,omitzero"`
+
+	Intervals []document.Interval `json:"intervals,omitzero"`
 }
 
 // ChartSeries связывает легенду с видом и точками одного ряда.
@@ -109,6 +112,28 @@ func RenderVisualization(
 			Columns: columns,
 			Samples: samples,
 		}, nil
+
+	case "timeline", "gantt", "calendar", "state_history":
+		intervals, err := document.ResolveIntervals(
+			ctx,
+			data,
+			document.IntervalFields{
+				Kind:  opts.Kind,
+				X:     opts.X,
+				Y:     opts.Y,
+				Value: opts.Value,
+				State: opts.State,
+			},
+			loc,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		result := &Visualization{Kind: opts.Kind, Intervals: intervals}
+		result.setTimeZone(loc)
+
+		return result, nil
 
 	case "pivot":
 		columns, rows, err := document.ResolvePivot(
@@ -214,6 +239,15 @@ func tableVisualization(view *document.TableView) *Visualization {
 	return result
 }
 
+func (view *Visualization) setTimeZone(loc *time.Location) {
+	loc = format.ReportLocation(loc)
+
+	epoch := time.Unix(0, 0).In(loc)
+
+	view.TimeZone = cmp.Or(loc.String(), epoch.Format("-07:00"))
+	_, view.TimeOffset = epoch.Zone()
+}
+
 func chartVisualization(view *document.ChartView) *Visualization {
 	result := &Visualization{Kind: string(view.Kind)}
 	if view.Kind == layout.ChartKindPie ||
@@ -239,10 +273,8 @@ func chartVisualization(view *document.ChartView) *Visualization {
 	}
 
 	if view.XType == axisTime {
-		loc := format.ReportLocation(view.Location)
+		result.setTimeZone(view.Location)
 
-		result.TimeZone = loc.String()
-		_, result.TimeOffset = time.Unix(0, 0).In(loc).Zone()
 		result.DateOnly = view.Formats.X.Kind == format.Date
 	}
 

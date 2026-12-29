@@ -532,10 +532,16 @@ export type LibraryPanelContent = {
         y: string;
         bins: number;
     } | {
-        kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot';
+        kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar';
         x: string;
         y: string;
         value: string;
+    } | {
+        kind: 'state_history';
+        x: string;
+        y: string;
+        value: string;
+        state: string;
     } | {
         kind: 'bubble';
         x: string;
@@ -635,10 +641,16 @@ export type DashboardDraft = {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar';
                 x: string;
                 y: string;
                 value: string;
+            } | {
+                kind: 'state_history';
+                x: string;
+                y: string;
+                value: string;
+                state: string;
             } | {
                 kind: 'bubble';
                 x: string;
@@ -743,10 +755,16 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot' | 'timeline' | 'gantt' | 'calendar';
                 x: string;
                 y: string;
                 value: string;
+            } | {
+                kind: 'state_history';
+                x: string;
+                y: string;
+                value: string;
+                state: string;
             } | {
                 kind: 'bubble';
                 x: string;
@@ -833,6 +851,29 @@ export type DashboardVisualization = {
     kind: 'pivot';
     columns: Array<string>;
     rows: Array<Array<string>>;
+} | {
+    kind: 'timeline' | 'gantt' | 'calendar' | 'state_history';
+    time_zone: string;
+    time_offset_seconds?: number;
+    intervals: Array<{
+        label: string;
+        /**
+         * Начало включительно в миллисекундах Unix
+         */
+        start: number;
+        /**
+         * Окончание исключительно в миллисекундах Unix
+         */
+        end: number;
+        /**
+         * Состояние объекта в state_history
+         */
+        state?: string;
+        /**
+         * Занятые даты в часовом поясе календаря
+         */
+        days?: Array<string>;
+    }>;
 } | {
     kind: 'conditional_table';
     columns: Array<string>;

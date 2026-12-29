@@ -8,6 +8,10 @@ export const visualizationNames: Record<Kind, string> = {
   table: 'Таблица',
   pivot: 'Сводная таблица',
   conditional_table: 'Таблица с условным форматированием',
+  timeline: 'Временная шкала',
+  gantt: 'Диаграмма Ганта',
+  calendar: 'Календарь',
+  state_history: 'История состояний',
   line: 'Линия',
   bar: 'Столбцы',
   area: 'Области',
@@ -29,8 +33,13 @@ export const visualizationNames: Record<Kind, string> = {
   sparkline: 'Sparkline',
 };
 
-const columnLabels: Partial<Record<Kind, [string, string]>> = {
-  pivot: ['Строки', 'Столбцы'],
+const columnLabels: Partial<Record<Kind, [string, string, string?]>> = {
+  pivot: ['Строки', 'Столбцы', 'Значение ячейки'],
+  heatmap: ['Ось X', 'Ось Y', 'Значение ячейки'],
+  timeline: ['Начало', 'Окончание', 'Событие'],
+  gantt: ['Начало', 'Окончание', 'Задача'],
+  calendar: ['Начало', 'Окончание', 'Событие'],
+  state_history: ['Начало', 'Окончание', 'Объект'],
   pie: ['Подпись сектора', 'Значение сектора'],
   doughnut: ['Подпись сектора', 'Значение сектора'],
   boxplot: ['Колонка группировки', 'Ось Y'],
@@ -50,7 +59,10 @@ export function Settings({
   const indicator =
     view && 'y' in view && !('x' in view) && view.kind !== 'histogram' ? view : undefined;
   const chart = view && 'series' in view ? view : undefined;
-  const [category, measure] = columnLabels[view?.kind ?? 'table'] ?? ['Ось X', 'Ось Y'];
+  const [category, measure, valueLabel = 'Вес'] = columnLabels[view?.kind ?? 'table'] ?? [
+    'Ось X',
+    'Ось Y',
+  ];
   const scale =
     indicator?.kind === 'gauge' || indicator?.kind === 'bar_gauge' ? indicator : undefined;
 
@@ -59,8 +71,18 @@ export function Settings({
     const x = view && 'x' in view ? view.x : '';
     const y = view && 'y' in view ? view.y : (chart?.series[0]?.field ?? '');
     if (kind === 'bubble') return set({ kind, x, y, size: '' });
-    if (kind === 'pivot' || kind === 'heatmap' || kind === 'treemap' || kind === 'sankey')
-      return set({ kind, x, y, value: view && 'value' in view ? view.value : '' });
+    const value = view && 'value' in view ? view.value : '';
+    if (kind === 'state_history') return set({ kind, x, y, value, state: '' });
+    if (
+      kind === 'timeline' ||
+      kind === 'gantt' ||
+      kind === 'calendar' ||
+      kind === 'pivot' ||
+      kind === 'heatmap' ||
+      kind === 'treemap' ||
+      kind === 'sankey'
+    )
+      return set({ kind, x, y, value });
     if (kind === 'histogram') return set({ kind, y, bins: 10 });
     if (
       kind === 'line' ||
@@ -148,11 +170,21 @@ export function Settings({
       )}
       {view && 'value' in view && (
         <label>
-          {view.kind === 'heatmap' || view.kind === 'pivot' ? 'Значение ячейки' : 'Вес'}
+          {valueLabel}
           <input
             required
             value={view.value}
             onChange={(e) => set({ ...view, value: e.target.value })}
+          />
+        </label>
+      )}
+      {view?.kind === 'state_history' && (
+        <label>
+          Состояние
+          <input
+            required
+            value={view.state}
+            onChange={(e) => set({ ...view, state: e.target.value })}
           />
         </label>
       )}

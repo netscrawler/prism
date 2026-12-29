@@ -9786,10 +9786,19 @@ components:
                         additionalProperties: false
                         required: [kind, x, y, value]
                         properties:
-                          kind: {type: string, enum: [heatmap, treemap, sankey, pivot]}
+                          kind: {type: string, enum: [heatmap, treemap, sankey, pivot, timeline, gantt, calendar]}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
                           value: {type: string, minLength: 1}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, x, y, value, state]
+                        properties:
+                          kind: {type: string, const: state_history}
+                          x: {type: string, minLength: 1}
+                          y: {type: string, minLength: 1}
+                          value: {type: string, minLength: 1}
+                          state: {type: string, minLength: 1}
                       - type: object
                         additionalProperties: false
                         required: [kind, x, y, size]
@@ -9998,6 +10007,29 @@ components:
               items:
                 type: array
                 items: {type: string}
+        - type: object
+          additionalProperties: false
+          required: [kind, time_zone, intervals]
+          properties:
+            kind: {type: string, enum: [timeline, gantt, calendar, state_history]}
+            time_zone: {type: string}
+            time_offset_seconds: {type: integer}
+            intervals:
+              type: array
+              maxItems: 5000
+              items:
+                type: object
+                additionalProperties: false
+                required: [label, start, end]
+                properties:
+                  label: {type: string}
+                  start: {type: integer, format: int64, description: Начало включительно в миллисекундах Unix}
+                  end: {type: integer, format: int64, description: Окончание исключительно в миллисекундах Unix}
+                  state: {type: string, description: Состояние объекта в state_history}
+                  days:
+                    type: array
+                    description: Занятые даты в часовом поясе календаря
+                    items: {type: string, format: date}
         - type: object
           additionalProperties: false
           required: [kind, columns, rows, column, statuses]

@@ -294,3 +294,77 @@ it('выводит заданные пороги и статусы сервер�
   );
   expect(single).not.toContain('Предупреждение');
 });
+
+const hour = 3600000;
+const morning = Date.parse('2026-03-01T10:00:00+03:00');
+const task = { label: 'Сбор', start: morning, end: morning + 4 * hour };
+const nested = { label: 'Проверка', start: morning + hour, end: morning + 2 * hour };
+
+it.each(['timeline', 'gantt'] as const)(
+  'показывает вложенные интервалы на общей шкале %s',
+  (kind) => {
+    const view = { kind, time_zone: 'Europe/Moscow', intervals: [task, nested] };
+    const html = renderToStaticMarkup(<Visualization view={view} />);
+    expect(html).toMatch(/Сбор.*width:100%.*Проверка.*margin-left:25%;width:25%/);
+    expect(html).toMatch(/Europe\/Moscow.*10:00.*14:00.*11:00.*12:00/);
+    if (kind === 'gantt') expect(html).toMatch(/4 ч.*1 ч/);
+    expect(renderToStaticMarkup(<Visualization view={{ ...view, intervals: [] }} />)).toContain(
+      'Нет данных',
+    );
+  },
+);
+
+it('группирует историю объекта без потери одновременных состояний и миллисекунд', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'state_history',
+        time_zone: 'UTC',
+        intervals: [
+          { ...task, state: 'Работает' },
+          { ...nested, state: 'Готов' },
+          { ...task, start: morning + hour + 1, state: '<Сбой>' },
+        ],
+      }}
+    />,
+  );
+  expect(html).toMatch(/Проверка.*Готов.*Сбор.*Работает.*Сбор.*&lt;Сбой&gt;.*08:00:00,001/);
+});
+
+it('размещает событие во всех занятых днях в зоне панели, включая переход недели', () => {
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'calendar',
+        time_zone: 'Europe/Moscow',
+        intervals: [
+          { ...task, end: morning + 38 * hour, days: ['2026-03-01', '2026-03-02'] },
+          {
+            ...nested,
+            start: nested.start + 24 * hour,
+            end: nested.end + 24 * hour,
+            days: ['2026-03-02'],
+          },
+        ],
+      }}
+    />,
+  );
+  expect(html).toMatch(/2026-03-01.*Сбор.*<\/tr><tr>.*2026-03-02.*Сбор.*Проверка/);
+  expect(html.match(/Сбор/g)).toHaveLength(2);
+  expect(html.match(/Проверка/g)).toHaveLength(1);
+  expect(html).toContain('03.03.2026, 00:00');
+});
+
+it('различает границы повторного часа при переводе часов назад', () => {
+  const start = Date.parse('2026-10-25T00:45:00Z');
+  const html = renderToStaticMarkup(
+    <Visualization
+      view={{
+        kind: 'gantt',
+        time_zone: 'Europe/Berlin',
+        intervals: [{ label: 'Тест', start, end: start + hour / 2 }],
+      }}
+    />,
+  );
+  expect(html).toMatch(/02:45 GMT\+2.*02:15 GMT\+1.*30 мин/);
+});
