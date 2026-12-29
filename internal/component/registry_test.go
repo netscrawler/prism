@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 82)
+	require.Len(t, definitions, 83)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1089,26 +1089,31 @@ func TestStringTransforms(t *testing.T) {
 	}
 }
 
-// № 037 @D11.16.1.
-func TestDateTimeParse(t *testing.T) {
+// № 037 @D11.16.1 @D11.16.2.
+func TestDateTimeFormats(t *testing.T) {
 	t.Parallel()
 
-	def, ok := component.Lookup("xf.dt.parse")
-	require.True(t, ok)
-	require.Equal(t, "Разбор даты и времени", def.Title)
-	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
-	require.Equal(t, 1, def.Outputs)
+	for name, title := range map[string]string{
+		"xf.dt.parse":  "Разбор даты и времени",
+		"xf.dt.format": "Форматирование даты и времени",
+	} {
+		def, ok := component.Lookup(name)
+		require.True(t, ok, name)
+		require.Equal(t, title, def.Title)
+		require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+		require.Equal(t, 1, def.Outputs)
 
-	properties, ok := def.Schema()["properties"].(map[string]any)
-	require.True(t, ok)
+		properties, ok := def.Schema()["properties"].(map[string]any)
+		require.True(t, ok)
 
-	format, ok := properties["format"].(map[string]any)
-	require.True(t, ok)
-	require.Equal(t, "%Y-%m-%d", format["default"])
-	require.Equal(t, []string{
-		"%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y",
-		"%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M:%S%z",
-	}, format["enum"])
+		format, ok := properties["format"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, "%Y-%m-%d", format["default"])
+		require.Equal(t, []string{
+			"%Y-%m-%d", "%d.%m.%Y", "%d/%m/%Y",
+			"%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%d %H:%M:%S%z",
+		}, format["enum"])
+	}
 }
 
 // № 037 @D11.15.3.

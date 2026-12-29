@@ -37,6 +37,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 		return err
 
 	case componentSplit, componentToColumns, componentDTParse,
+		componentDTFormat,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
 		componentStripHTML, componentURLParse, componentHash, componentConcat,
@@ -209,10 +210,8 @@ func executeColumns(
 	message := "Не удалось изменить типы полей. Проверьте значения и настройки."
 
 	switch {
-	case node.Component == componentSplit:
-		code, message = "split_failed", "Не удалось разбить значение в список. Проверьте поле и разделитель."
 	case props.text.Operation != "":
-		code, message = "string_failed", "Не удалось преобразовать строку. Проверьте поле и настройки."
+		code, message = stringTransformError(node.Component)
 	case !casting:
 		code, message = addColumnError(node.Component)
 
@@ -335,6 +334,19 @@ func columnExecutionError(err error, code, message string) (string, string) {
 	default:
 		return code, message
 	}
+}
+
+func stringTransformError(component string) (string, string) {
+	if component == componentSplit {
+		return "split_failed", "Не удалось разбить значение в список. Проверьте поле и разделитель."
+	}
+
+	message := "Не удалось преобразовать строку. Проверьте поле и настройки."
+	if component == componentDTFormat {
+		message = "Проверьте тип поля. Формат со смещением подходит только для момента времени."
+	}
+
+	return "string_failed", message
 }
 
 func addColumnError(component string) (string, string) {

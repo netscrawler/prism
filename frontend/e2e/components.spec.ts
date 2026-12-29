@@ -81,6 +81,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.concat': { table: 'orders', column: 'tags', suffix: ' ! ' },
   'xf.text.reverse': { table: 'orders', column: 'tags' },
   'xf.dt.parse': { table: 'orders', column: 'tags', format: '%d.%m.%Y' },
+  'xf.dt.format': { table: 'orders', column: 'tags', format: '%d.%m.%Y' },
   'xf.text.slug': { table: 'orders', column: 'tags' },
   'xf.text.strip_html': { table: 'orders', column: 'tags' },
   'xf.text.tocolumns': { table: 'orders', column: 'tags', delimiter: '|', output_columns: 'a, b' },
@@ -245,7 +246,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -264,21 +265,18 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       },
     }),
   );
+  await page.route('**/api/v1/datasets?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await openEditor(page, []);
   await button(page, 'Схема').click();
   const field = (name: string) => page.getByLabel(name, { exact: true });
   const common = ['Подключение', 'Выходная таблица', 'Имя параметра'];
   for (const component of catalog) {
     await button(page, 'Добавить').click();
-    const choice =
-      component.kind === 'source' ? 'test-' + component.connection.kinds[0] : component.name;
-    await button(
-      page,
-      'Добавить ' +
-        choice +
-        (component.kind === 'source' ? ' · ' + component.connection.kinds[0] + ' · Личное' : ''),
-    ).click();
-    if (component.kind === 'source') await expect(field('Подключение')).toHaveValue(choice);
+    const kind = component.kind === 'source' && component.connection.kinds[0];
+    if (kind) {
+      await button(page, 'Добавить test-' + kind + ' · ' + kind + ' · Личное').click();
+      await expect(field('Подключение')).toHaveValue('test-' + kind);
+    } else await button(page, 'Добавить ' + component.name).click();
     const form = page.getByRole('region', { name: 'Свойства компонента' });
     const tables = ['Таблица 1', 'Таблица 2', 'Выходная таблица'];
     const fill = ['Входная таблица', 'Заполняемое поле', 'Поле сортировки 1', 'Выходная таблица'];
@@ -304,6 +302,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
         'Тайм-аут, с',
       ],
       'src.postgres': ['SQL'],
+      'src.dataset': ['Выходная таблица'],
       'xf.sql': ['SQL', 'Выходная таблица'],
       'xf.lua': ['Режим Lua', 'Lua'],
       'xf.project': ['Входная таблица', 'Выходная таблица'],
@@ -348,6 +347,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.concat': [...aggregateFields, 'Суффикс'],
       'xf.text.reverse': aggregateFields,
       'xf.dt.parse': aggregateFields,
+      'xf.dt.format': aggregateFields,
       'xf.text.slug': aggregateFields,
       'xf.text.strip_html': aggregateFields,
       'xf.text.tocolumns': [
@@ -427,8 +427,10 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
     const labels = expected[component.name] ?? [
       Object.hasOwn(examples[component.name]!, 'query') ? 'Запрос' : 'Идентификатор',
     ];
-    for (const name of component.kind === 'source' ? [...common, ...labels] : labels)
+    for (const name of kind ? [...common, ...labels] : labels)
       await expect(form.getByLabel(name, { exact: true })).toBeVisible();
+    if (component.name === 'src.dataset')
+      await expect(form.getByRole('combobox', { name: 'Набор данных', exact: true })).toBeVisible();
     if (component.name === 'xf.case')
       await expect(form.getByRole('combobox', { name: 'Регистр', exact: true })).toHaveValue(
         'upper',
@@ -449,7 +451,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       await expect(form.getByRole('combobox', { name: 'Режим', exact: true })).toHaveValue(
         'encode',
       );
-    if (component.name === 'xf.dt.parse')
+    if (component.name === 'xf.dt.parse' || component.name === 'xf.dt.format')
       await expect(form.getByRole('combobox', { name: 'Формат', exact: true })).toHaveValue(
         '%Y-%m-%d',
       );

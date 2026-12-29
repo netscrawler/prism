@@ -1023,3 +1023,16 @@ it('@D11.16.1 № 037 · дата по умолчанию, локальное в
   );
   expect(renderColumn('xf.dt.parse', { ...values, format: '%Q' })).toContain('%Q · недоступно');
 });
+
+it('@D11.16.2 № 037 · вывод момента в UTC', () => {
+  const values = { table: 'orders', column: 'created' };
+  const form = renderColumn('xf.dt.format', values);
+  expect(form).toContain('value="%Y-%m-%d" selected=""');
+  expect(form).toContain('UTC');
+  expect(form).toContain('только для моментов');
+  expect(form).toContain('2026-12-28 00:15:00+00:00');
+  expect(form).not.toContain('+03:00');
+  expect(renderColumn('xf.dt.format', { ...values, format: '%Y-%m-%dT%H:%M:%S%z' })).toContain(
+    'value="%Y-%m-%dT%H:%M:%S%z" selected="">2026-12-28T00:15:00+00:00',
+  );
+});

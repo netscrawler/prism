@@ -115,6 +115,18 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
+	case "xf.dt.format":
+		typ, err := s.physicalType(
+			ctx,
+			"memory.main."+quoteIdentifier(source),
+			field,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		expr = dateTimeFormatSQL(field, typ, rule.Format)
+
 	case "xf.text.base64":
 		var err error
 
@@ -238,6 +250,39 @@ func (rule StringRule) expression(field string) (string, []driver.NamedValue) {
 	return "", nil
 }
 
+func dateTimeFormat(format string) string {
+	formats := component.DateTimeFormats()
+
+	format = cmp.Or(format, formats[0])
+
+	if !slices.Contains(formats, format) {
+		return ""
+	}
+
+	return format
+}
+
+func dateTimeFormatSQL(field, typ, format string) string {
+	format = dateTimeFormat(format)
+	if format == "" {
+		return ""
+	}
+
+	if typ == typeTimestampTZ {
+		// Преобразование через эпоху не зависит от часового пояса сессии.
+		field = "make_timestamp(epoch_us(" + field + "))"
+		format = strings.Replace(format, "%z", "+00:00", 1)
+	} else {
+		kind, _, err := outputType(typ, field)
+		if err != nil || (kind != table.Date && kind != table.DateTime) ||
+			strings.HasSuffix(format, "%z") {
+			return ""
+		}
+	}
+
+	return "strftime(" + field + ", " + quoteLiteral(format) + ")"
+}
+
 // try_strptime принимает неполные числа, epoch и infinity, а также смещения вроде +99:99.
 var dateTimePattern = strings.NewReplacer(
 	"%Y", "[0-9]{4}", "%m", "[0-9]{2}", "%d", "[0-9]{2}", ".", "[.]",
@@ -246,11 +291,8 @@ var dateTimePattern = strings.NewReplacer(
 )
 
 func dateTimeSQL(value, format string) string {
-	formats := component.DateTimeFormats()
-
-	format = cmp.Or(format, formats[0])
-
-	if !slices.Contains(formats, format) {
+	format = dateTimeFormat(format)
+	if format == "" {
 		return ""
 	}
 
@@ -482,10 +524,8 @@ func (s *Session) base64SQL(
 ) (string, error) {
 	relation := "memory.main." + quoteIdentifier(source)
 
-	var typ string
-
-	if err := s.conn.QueryRowContext(ctx, "SELECT typeof(first("+field+")) FROM "+relation+" WHERE false").
-		Scan(&typ); err != nil {
+	typ, err := s.physicalType(ctx, relation, field)
+	if err != nil {
 		return "", err
 	}
 

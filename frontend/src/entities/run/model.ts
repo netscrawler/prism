@@ -155,6 +155,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.strip_html',
         'xf.text.tocolumns',
         'xf.dt.parse',
+        'xf.dt.format',
         'xf.url.parse',
         'xf.hash',
         'xf.text.match',
@@ -172,6 +173,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.dt.format')
+            return 'Выберите поле с датой или временем. Форматы со смещением доступны только для моментов.';
           if (node.component === 'xf.dt.parse')
             return 'Не удалось разобрать дату и время. Проверьте поле и формат.';
           if (node.component === 'xf.text.tocolumns')

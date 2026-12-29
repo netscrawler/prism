@@ -53,6 +53,7 @@ func TestStringFieldJournal(t *testing.T) {
 		"xf.text.padding":    "Text padding failed",
 		"xf.text.reverse":    "Text reversal failed",
 		"xf.dt.parse":        "Date and time parsing failed",
+		"xf.dt.format":       "Date and time formatting failed",
 		"xf.text.slug":       "Slug conversion failed",
 		"xf.text.strip_html": "HTML tag removal failed",
 		"xf.text.tocolumns":  "Text to columns failed",

@@ -2941,3 +2941,55 @@ test('@D11.16.1 № 037 · исправление формата, проба м�
   await expect(format).toHaveValue(expected.properties.format);
   await expect(result).toHaveValue('moment');
 });
+
+test('@D11.16.2 № 037 · вывод момента в UTC, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'formatted',
+    component: 'xf.dt.format',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'created' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select TIMESTAMPTZ '2026-12-28 00:15:00+03' as created",
+  );
+  const format = page.getByRole('combobox', { name: 'Формат', exact: true });
+  await expect(format).toHaveValue('%Y-%m-%d');
+  await format.selectOption({ label: '2026-12-28T00:15:00+00:00' });
+  await expect(format).toHaveAccessibleDescription(/UTC.*только для моментов/);
+  await format.press('Tab');
+  const result = field(page, 'Имя результата');
+  await expect(result).toBeFocused();
+  await result.fill('label');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, format: '%Y-%m-%dT%H:%M:%S%z', output_column: 'label' },
+  };
+  const text = '2026-12-27T21:15:00+00:00';
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'created', type: 'datetime' },
+          { name: 'label', type: 'string' },
+        ],
+        rows: [['2026-12-27T21:15:00Z', text]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: text, exact: true })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(format).toHaveValue(expected.properties.format);
+  await expect(result).toHaveValue('label');
+});

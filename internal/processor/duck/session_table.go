@@ -18,12 +18,26 @@ import (
 const (
 	typeDate        = "DATE"
 	typeTimestampNS = "TIMESTAMP_NS"
+	typeTimestampTZ = "TIMESTAMP WITH TIME ZONE"
 	typeVarchar     = "VARCHAR"
 	typeBigInt      = "BIGINT"
 	typeFloat       = "FLOAT"
 	typeDouble      = "DOUBLE"
 	typeBoolean     = "BOOLEAN"
 )
+
+// first сохраняет тип поля даже на пустом входе.
+func (s *Session) physicalType(
+	ctx context.Context,
+	relation, field string,
+) (string, error) {
+	var typ string
+
+	err := s.conn.QueryRowContext(ctx, "SELECT typeof(first("+field+")) FROM "+relation+" WHERE false").
+		Scan(&typ)
+
+	return typ, err
+}
 
 // DistinctOptions возвращает упорядоченные значения уже вычисленной колонки.
 func (s *Session) DistinctOptions(
@@ -199,7 +213,7 @@ func outputType(sqlType, column string) (table.Type, string, error) {
 		"TIMESTAMP_S",
 		"TIMESTAMP_MS",
 		typeTimestampNS,
-		"TIMESTAMP WITH TIME ZONE":
+		typeTimestampTZ:
 		return table.DateTime, column, nil
 	case "INTERVAL":
 		return table.Duration, column, nil

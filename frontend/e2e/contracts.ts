@@ -137,6 +137,20 @@ const expressionDefs = {
 };
 const card = { card_uuid: string, params: pairs };
 const query = { query: string, params: pairs };
+const dateTimeField = {
+  ...textField,
+  format: {
+    enum: [
+      '%Y-%m-%d',
+      '%d.%m.%Y',
+      '%d/%m/%Y',
+      '%Y-%m-%d %H:%M:%S',
+      '%Y-%m-%dT%H:%M:%S%z',
+      '%Y-%m-%d %H:%M:%S%z',
+    ],
+    default: '%Y-%m-%d',
+  },
+};
 const properties: Record<string, object> = {
   'src.appmetrica': card,
   'src.metabase': card,
@@ -291,20 +305,8 @@ const properties: Record<string, object> = {
   'xf.format': { ...textField, pattern: string },
   'xf.concat': { ...textField, suffix: string },
   'xf.text.reverse': textField,
-  'xf.dt.parse': {
-    ...textField,
-    format: {
-      enum: [
-        '%Y-%m-%d',
-        '%d.%m.%Y',
-        '%d/%m/%Y',
-        '%Y-%m-%d %H:%M:%S',
-        '%Y-%m-%dT%H:%M:%S%z',
-        '%Y-%m-%d %H:%M:%S%z',
-      ],
-      default: '%Y-%m-%d',
-    },
-  },
+  'xf.dt.parse': dateTimeField,
+  'xf.dt.format': dateTimeField,
   'xf.text.slug': textField,
   'xf.text.strip_html': textField,
   'xf.text.tocolumns': {
@@ -640,6 +642,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.concat',
                       'xf.text.reverse',
                       'xf.dt.parse',
+                      'xf.dt.format',
                       'xf.text.slug',
                       'xf.text.strip_html',
                       'xf.text.repeat',

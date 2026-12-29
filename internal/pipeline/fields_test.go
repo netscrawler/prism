@@ -156,6 +156,8 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{input, "xf.dt.format", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.format", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{input, "xf.dt.parse", `{"table":"Orders","column":"id"}`, "table_not_found"},
 		{input, "xf.dt.parse", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{input, "xf.dt.parse", `{"table":"orders","column":"id","format":"sensitive"}`, "string_failed"},
@@ -1457,7 +1459,7 @@ func TestNumericPadding(t *testing.T) {
 	)
 }
 
-// № 037 @D11.15.5 @D11.15.6 @D11.15.7 @D11.15.8.
+// № 037 @D11.15.5 @D11.15.6 @D11.15.7 @D11.15.8 @D11.16.2.
 func TestTextFieldTransforms(t *testing.T) {
 	t.Parallel()
 
@@ -1513,6 +1515,11 @@ func TestTextFieldTransforms(t *testing.T) {
 		{"xf.text.reverse", reverse, "", columns, [][]any{
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
+		{
+			"xf.dt.format", "(1, DATE '2024-02-29'), (2, NULL)", `,"format":"%d.%m.%Y","output_column":"label"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Date}, {Name: "label", Type: table.String}},
+			[][]any{{int64(1), time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC), "29.02.2024"}, {int64(2), nil, nil}},
+		},
 		{"xf.dt.parse", "(1, 42)", "", []table.Column{columns[0], {Name: "code", Type: table.Date}}, [][]any{{int64(1), nil}}},
 		{"xf.text.reverse", reverse, `,"output_column":"reversed"`, append(columns, table.Column{Name: "reversed", Type: table.String}), [][]any{
 			{int64(1), " яА", "Ая "},
@@ -1558,10 +1565,19 @@ func TestTextFieldTransforms(t *testing.T) {
 		}
 	}
 
+	const instant = "TIMESTAMPTZ '2024-02-29 00:15:00+03'"
+
 	for _, tc := range []struct {
 		component, options, value, want string
 	}{
 		{"xf.text.tocolumns", `,"delimiter":"2","output_columns":"id","drop_source":true`, "120", "1"},
+		{"xf.dt.format", "", "DATE '2024-02-29'", "2024-02-29"},
+		{"xf.dt.format", `,"format":"%d/%m/%Y"`, "DATE '2024-02-29'", "29/02/2024"},
+		{"xf.dt.format", `,"format":"%Y-%m-%d %H:%M:%S"`, "DATE '2024-02-29'", "2024-02-29 00:00:00"},
+		{"xf.dt.format", `,"format":"%Y-%m-%d %H:%M:%S"`, "TIMESTAMP '2024-02-29 00:15:00'", "2024-02-29 00:15:00"},
+		{"xf.dt.format", "", instant, "2024-02-28"},
+		{"xf.dt.format", `,"format":"%Y-%m-%dT%H:%M:%S%z"`, instant, "2024-02-28T21:15:00+00:00"},
+		{"xf.dt.format", `,"format":"%Y-%m-%d %H:%M:%S%z"`, instant, "2024-02-28 21:15:00+00:00"},
 		{"xf.text.reverse", "", "120", "021"},
 		{"xf.text.slug", "", "120", "120"},
 		{"xf.text.strip_html", "", "120", "120"},
@@ -1585,6 +1601,10 @@ func TestTextFieldTransforms(t *testing.T) {
 			"fields",
 		)
 		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err)
+		require.Equal(t, [][]any{{tc.want}}, preview.Tables[1].Rows)
 
 		run, err := r.Run(ctx, snap)
 		require.NoError(t, err)

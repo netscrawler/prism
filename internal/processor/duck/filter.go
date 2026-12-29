@@ -366,7 +366,7 @@ func filterSQL(column, typ, op string, values []string) string {
 }
 
 func preciseTimes(typ string, input *table.Table, index int) bool {
-	if typ == inputTypes[table.Duration] || typ == "TIMESTAMP WITH TIME ZONE" {
+	if typ == inputTypes[table.Duration] || typ == typeTimestampTZ {
 		for _, row := range input.Rows {
 			switch v := row[index].(type) {
 			case time.Duration:
