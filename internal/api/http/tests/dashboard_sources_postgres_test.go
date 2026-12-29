@@ -19,7 +19,7 @@ import (
 const (
 	dashboardList  = "/api/v1/dashboards"
 	dashboardCheck = "/sources/check"
-	blankDashboard = `{"name":"Sales","definition":{"schema_version":2,"panels":[]}}`
+	blankDashboard = `{"name":"Sales","description":"","definition":{"schema_version":2,"panels":[]}}`
 )
 
 func dashboardWithDataset(id string) string {
@@ -152,6 +152,16 @@ func TestPostgresDashboardSourcePermissions(t *testing.T) {
 		editorID,
 	)
 	require.NoError(t, err)
+	check(404)
+	f.call(
+		t,
+		owner,
+		http.MethodPost,
+		url+"/publish",
+		"",
+		httplib.ETag("dashboard", path.Base(url), 1),
+		204,
+	)
 	f.call(t, viewer, http.MethodGet, url+"/draft", "", "", 403)
 	f.call(t, viewer, http.MethodGet, ds, "", "", 404)
 	check(403)
@@ -329,4 +339,94 @@ func TestPostgresDashboardCheckAfterArchive(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 	require.NoError(t, tx.Commit(ctx))
 	require.Equal(t, 404, <-done)
+}
+
+func TestPostgresDashboardPublishedSources(t *testing.T) {
+	t.Parallel()
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	conn := f.datasetConnection(t, ownerID)
+	a, aTag := f.publishedDataset(t, owner, conn)
+	b, _ := f.publishedDataset(t, owner, conn)
+	initial := dashboardWithDataset(path.Base(a))
+	created := f.call(
+		t,
+		owner,
+		http.MethodPost,
+		dashboardList,
+		initial,
+		"",
+		201,
+	)
+	url := created.Header().Get(httplib.Location)
+	tag := created.Header().Get(httplib.HeaderETag)
+	_, err := f.pool.Exec(
+		t.Context(),
+		"insert into dashboard_grants(dashboard_id,level) values ($1,'view')",
+		path.Base(url),
+	)
+	require.NoError(t, err)
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"insert into dataset_grants(dataset_id,level) values ($1,'view'),($2,'view')",
+		path.Base(a),
+		path.Base(b),
+	)
+	require.NoError(t, err)
+
+	consumers := func(ds string) string {
+		t.Helper()
+
+		return f.call(
+			t,
+			viewer,
+			http.MethodGet,
+			ds+consumersPath,
+			"",
+			"",
+			200,
+		).Body.String()
+	}
+	require.JSONEq(t, emptyConsumers, consumers(a))
+
+	grant := url + "/datasets/" + path.Base(a)
+	f.call(t, owner, http.MethodPut, grant, "", aTag, 204)
+
+	write := func(method, suffix, body string) {
+		t.Helper()
+
+		tag = f.call(t, owner, method, url+suffix, body, tag, 204).
+			Header().
+			Get(httplib.HeaderETag)
+	}
+	write(http.MethodPost, "/publish", "")
+
+	next := strings.Replace(
+		dashboardWithDataset(path.Base(b)),
+		"Sales",
+		"Private",
+		1,
+	)
+	write(http.MethodPut, "/draft", next)
+	require.Contains(t, consumers(a), "Sales")
+	require.JSONEq(t, emptyConsumers, consumers(b))
+	f.call(t, viewer, http.MethodGet, url+dashboardCheck, "", "", 204)
+	f.call(t, owner, http.MethodPost, a+"/archive", "", aTag, 409)
+	write(http.MethodPost, "/publish", "")
+	require.JSONEq(t, emptyConsumers, consumers(a))
+	require.Contains(t, consumers(b), "Private")
+	write(http.MethodPost, "/versions/1/rollback", "")
+	f.call(t, viewer, http.MethodGet, url+dashboardCheck, "", "", 403)
+	write(http.MethodPut, "/draft", next)
+	write(http.MethodPost, "/publish", "")
+	f.call(t, owner, http.MethodPost, a+"/archive", "", aTag, 204)
+	f.call(t, owner, http.MethodPost, url+"/versions/1/rollback", "", tag, 422)
+
+	draft := f.call(t, owner, http.MethodGet, url+"/draft", "", "", 200)
+	require.Equal(t, tag, draft.Header().Get(httplib.HeaderETag))
+	require.Contains(t, draft.Body.String(), "Private")
+	require.Contains(t, consumers(b), "Private")
 }

@@ -57,8 +57,14 @@ with item as (
     select id, name, description, revision, dashboard_permission(id, $2::uuid)::text as level
     from dashboards ds where ds.id=$3
 )
-select i.id, i.name, i.description, i.revision, i.level, (case when $1::boolean and i.level in ('edit','publish','manage') then d.draft end)::json as draft
-from item i join dashboards d using(id) where i.level is not null
+select i.id, coalesce(p.name,i.name)::text as name, coalesce(p.description,i.description)::text as description,
+       i.revision, i.level, (case when $1::boolean and i.level in ('edit','publish','manage') then d.draft end)::json as draft
+from item i join dashboards d using(id)
+left join lateral (
+    select name, description from dashboard_publications
+    where dashboard_id=i.id order by version desc limit 1
+) p on i.level in ('view','export')
+where i.level is not null
 `
 
 type GetDashboardParams struct {
@@ -149,7 +155,12 @@ const listDashboards = `-- name: ListDashboards :one
 with catalog as (
     select id, name, description, dashboard_permission(id, $1::uuid)::text as level from dashboards
 ), visible as (
-    select id, name, description, level from catalog where level is not null
+    select c.id, coalesce(p.name,c.name) as name, coalesce(p.description,c.description) as description, c.level
+    from catalog c left join lateral (
+        select name, description from dashboard_publications
+        where dashboard_id=c.id order by version desc limit 1
+    ) p on c.level in ('view','export')
+    where c.level is not null
 ), page as (
     select id, name, description, level from visible order by name, id
     limit $3::bigint offset $2::bigint

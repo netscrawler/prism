@@ -2,7 +2,12 @@
 with catalog as (
     select id, name, description, dashboard_permission(id, sqlc.arg(actor)::uuid)::text as level from dashboards
 ), visible as (
-    select * from catalog where level is not null
+    select c.id, coalesce(p.name,c.name) as name, coalesce(p.description,c.description) as description, c.level
+    from catalog c left join lateral (
+        select name, description from dashboard_publications
+        where dashboard_id=c.id order by version desc limit 1
+    ) p on c.level in ('view','export')
+    where c.level is not null
 ), page as (
     select * from visible order by name, id
     limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint
@@ -16,8 +21,14 @@ with item as (
     select id, name, description, revision, dashboard_permission(id, sqlc.arg(actor)::uuid)::text as level
     from dashboards ds where ds.id=sqlc.arg(id)
 )
-select i.*, (case when sqlc.arg(with_draft)::boolean and i.level in ('edit','publish','manage') then d.draft end)::json as draft
-from item i join dashboards d using(id) where i.level is not null;
+select i.id, coalesce(p.name,i.name)::text as name, coalesce(p.description,i.description)::text as description,
+       i.revision, i.level, (case when sqlc.arg(with_draft)::boolean and i.level in ('edit','publish','manage') then d.draft end)::json as draft
+from item i join dashboards d using(id)
+left join lateral (
+    select name, description from dashboard_publications
+    where dashboard_id=i.id order by version desc limit 1
+) p on i.level in ('view','export')
+where i.level is not null;
 
 -- name: CreateDashboard :exec
 insert into dashboards (id, owner_id, name, description, draft) values ($1,$2,$3,$4,$5);

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AnalyzeLuaData, AnalyzeLuaErrors, AnalyzeLuaResponses, ApproveDashboardConnectionData, ApproveDashboardConnectionErrors, ApproveDashboardConnectionResponses, ApproveDashboardDatasetData, ApproveDashboardDatasetErrors, ApproveDashboardDatasetResponses, ApproveDatasetConnectionData, ApproveDatasetConnectionErrors, ApproveDatasetConnectionResponses, ArchiveDashboardData, ArchiveDashboardErrors, ArchiveDashboardResponses, ArchiveDatasetData, ArchiveDatasetErrors, ArchiveDatasetResponses, ArchiveReportData, ArchiveReportErrors, ArchiveReportResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CheckDashboardSourcesData, CheckDashboardSourcesErrors, CheckDashboardSourcesResponses, CheckIntegrationData, CheckIntegrationErrors, CheckIntegrationResponses, CompletePostgresData, CompletePostgresErrors, CompletePostgresResponses, CopyReportData, CopyReportDatasetData, CopyReportDatasetErrors, CopyReportDatasetResponses, CopyReportErrors, CopyReportResponses, CreateAlertRuleData, CreateAlertRuleErrors, CreateAlertRuleResponses, CreateChatTopicData, CreateChatTopicErrors, CreateChatTopicResponses, CreateConnectionData, CreateConnectionErrors, CreateConnectionResponses, CreateCronData, CreateCronErrors, CreateCronResponses, CreateDashboardData, CreateDashboardErrors, CreateDashboardResponses, CreateDatasetData, CreateDatasetErrors, CreateDatasetResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, CreateLdapMappingData, CreateLdapMappingErrors, CreateLdapMappingResponses, CreateRecipientData, CreateRecipientErrors, CreateRecipientResponses, CreateReportData, CreateReportErrors, CreateReportLinkData, CreateReportLinkErrors, CreateReportLinkResponses, CreateReportResponses, CreateRunData, CreateRunErrors, CreateRunResponses, CreateScriptData, CreateScriptErrors, CreateScriptResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTelegramLinkData, CreateTelegramLinkErrors, CreateTelegramLinkResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, DeleteAlertRuleData, DeleteAlertRuleErrors, DeleteAlertRuleResponses, DeleteChatData, DeleteChatErrors, DeleteChatResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteCronData, DeleteCronErrors, DeleteCronResponses, DeleteDatasetData, DeleteDatasetErrors, DeleteDatasetResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DeleteLdapMappingData, DeleteLdapMappingErrors, DeleteLdapMappingResponses, DeleteLdapTombstoneData, DeleteLdapTombstoneErrors, DeleteLdapTombstoneResponses, DeleteRecipientData, DeleteRecipientErrors, DeleteRecipientResponses, DeleteReportData, DeleteReportErrors, DeleteReportResponses, DeleteScriptData, DeleteScriptErrors, DeleteScriptResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTelegramLinkData, DeleteTelegramLinkErrors, DeleteTelegramLinkResponses, DeleteUserData, DeleteUserErrors, DeleteUserResponses, DeleteUserTelegramLinkData, DeleteUserTelegramLinkErrors, DeleteUserTelegramLinkResponses, DiffReportVersionsData, DiffReportVersionsErrors, DiffReportVersionsResponses, DiffScriptVersionsData, DiffScriptVersionsErrors, DiffScriptVersionsResponses, DiscardConnectionDraftData, DiscardConnectionDraftErrors, DiscardConnectionDraftResponses, ExtractReportDatasetData, ExtractReportDatasetErrors, ExtractReportDatasetResponses, GetAlertRuleAccessData, GetAlertRuleAccessErrors, GetAlertRuleAccessResponses, GetAlertRuleData, GetAlertRuleErrors, GetAlertRuleResponses, GetAuditFilterOptionsData, GetAuditFilterOptionsErrors, GetAuditFilterOptionsResponses, GetChatAccessData, GetChatAccessErrors, GetChatAccessResponses, GetChatData, GetChatErrors, GetChatResponses, GetComponentsData, GetComponentsErrors, GetComponentsResponses, GetConnectionAccessData, GetConnectionAccessErrors, GetConnectionAccessResponses, GetConnectionData, GetConnectionErrors, GetConnectionResponses, GetCronAccessData, GetCronAccessErrors, GetCronAccessResponses, GetCronData, GetCronErrors, GetCronResponses, GetDashboardAccessData, GetDashboardAccessErrors, GetDashboardAccessResponses, GetDashboardData, GetDashboardDraftData, GetDashboardDraftErrors, GetDashboardDraftResponses, GetDashboardErrors, GetDashboardResponses, GetDashboardVersionData, GetDashboardVersionErrors, GetDashboardVersionResponses, GetDatasetAccessData, GetDatasetAccessErrors, GetDatasetAccessResponses, GetDatasetData, GetDatasetDraftData, GetDatasetDraftErrors, GetDatasetDraftResponses, GetDatasetErrors, GetDatasetResponses, GetDatasetSourceData, GetDatasetSourceErrors, GetDatasetSourceResponses, GetDatasetVersionData, GetDatasetVersionErrors, GetDatasetVersionResponses, GetDeliveryVersionData, GetDeliveryVersionErrors, GetDeliveryVersionResponses, GetDictionariesData, GetDictionariesErrors, GetDictionariesResponses, GetGroupData, GetGroupErrors, GetGroupRemovalImpactData, GetGroupRemovalImpactErrors, GetGroupRemovalImpactResponses, GetGroupResponses, GetHomeData, GetHomeErrors, GetHomeResponses, GetIntegrationData, GetIntegrationErrors, GetIntegrationResponses, GetLdapMappingData, GetLdapMappingErrors, GetLdapMappingResponses, GetLiveDashboardData, GetLiveDashboardErrors, GetLiveDashboardResponses, GetMeData, GetMeErrors, GetMeResponses, GetOpenApiData, GetOpenApiResponses, GetOutputViewData, GetOutputViewErrors, GetOutputViewResponses, GetParameterOptionsData, GetParameterOptionsErrors, GetParameterOptionsResponses, GetPublicReportData, GetPublicReportErrors, GetPublicReportResponses, GetRecipientAccessData, GetRecipientAccessErrors, GetRecipientAccessResponses, GetRecipientData, GetRecipientErrors, GetRecipientResponses, GetReportAccessData, GetReportAccessErrors, GetReportAccessResponses, GetReportData, GetReportErrors, GetReportResponses, GetReportSchemaData, GetReportSchemaErrors, GetReportSchemaResponses, GetReportVersionData, GetReportVersionErrors, GetReportVersionResponses, GetRunArtifactData, GetRunArtifactErrors, GetRunArtifactResponses, GetRunData, GetRunErrors, GetRunFilterOptionsData, GetRunFilterOptionsErrors, GetRunFilterOptionsResponses, GetRunResponses, GetScriptAccessData, GetScriptAccessErrors, GetScriptAccessResponses, GetScriptData, GetScriptErrors, GetScriptResponses, GetScriptVersionData, GetScriptVersionErrors, GetScriptVersionResponses, GetSecretAccessData, GetSecretAccessErrors, GetSecretAccessResponses, GetSecretData, GetSecretErrors, GetSecretResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetUserData, GetUserErrors, GetUserResponses, GetViewStatusData, GetViewStatusErrors, GetViewStatusResponses, ListAlertRulesData, ListAlertRulesErrors, ListAlertRulesResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListChatTopicsData, ListChatTopicsErrors, ListChatTopicsResponses, ListConnectionsData, ListConnectionsErrors, ListConnectionsResponses, ListCronsData, ListCronsErrors, ListCronsResponses, ListDashboardsData, ListDashboardsErrors, ListDashboardsResponses, ListDashboardVersionsData, ListDashboardVersionsErrors, ListDashboardVersionsResponses, ListDatasetConsumersData, ListDatasetConsumersErrors, ListDatasetConsumersResponses, ListDatasetResultsData, ListDatasetResultsErrors, ListDatasetResultsResponses, ListDatasetsData, ListDatasetsErrors, ListDatasetsResponses, ListDatasetVersionsData, ListDatasetVersionsErrors, ListDatasetVersionsResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLdapMappingsData, ListLdapMappingsErrors, ListLdapMappingsResponses, ListLdapTombstonesData, ListLdapTombstonesErrors, ListLdapTombstonesResponses, ListRecipientsData, ListRecipientsErrors, ListRecipientsResponses, ListReportLinksData, ListReportLinksErrors, ListReportLinksResponses, ListReportsData, ListReportsErrors, ListReportsResponses, ListReportVersionsData, ListReportVersionsErrors, ListReportVersionsResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListScriptsData, ListScriptsErrors, ListScriptsResponses, ListScriptVersionsData, ListScriptVersionsErrors, ListScriptVersionsResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListUserTokensData, ListUserTokensErrors, ListUserTokensResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewCronData, PreviewCronErrors, PreviewCronResponses, PreviewLdapMappingsData, PreviewLdapMappingsErrors, PreviewLdapMappingsResponses, PreviewRunData, PreviewRunErrors, PreviewRunResponses, PublishDatasetData, PublishDatasetErrors, PublishDatasetResponses, QueryDatasetData, QueryDatasetErrors, QueryDatasetResponses, RecordHomeVisitData, RecordHomeVisitErrors, RecordHomeVisitResponses, RefreshDatasetData, RefreshDatasetErrors, RefreshDatasetResponses, RenderPreviewLayoutData, RenderPreviewLayoutErrors, RenderPreviewLayoutResponses, ResetUserPasswordData, ResetUserPasswordErrors, ResetUserPasswordResponses, ResolveDashboardClickData, ResolveDashboardClickErrors, ResolveDashboardClickResponses, RestoreDatasetResultData, RestoreDatasetResultErrors, RestoreDatasetResultResponses, RestoreReportData, RestoreReportErrors, RestoreReportResponses, RevokeDashboardConnectionData, RevokeDashboardConnectionErrors, RevokeDashboardConnectionResponses, RevokeDashboardDatasetData, RevokeDashboardDatasetErrors, RevokeDashboardDatasetResponses, RevokeDatasetConnectionData, RevokeDatasetConnectionErrors, RevokeDatasetConnectionResponses, RevokeReportLinkData, RevokeReportLinkErrors, RevokeReportLinkResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RevokeUserSessionsData, RevokeUserSessionsErrors, RevokeUserSessionsResponses, RevokeUserTokenData, RevokeUserTokenErrors, RevokeUserTokenResponses, RollbackDatasetData, RollbackDatasetErrors, RollbackDatasetResponses, RollbackReportData, RollbackReportErrors, RollbackReportResponses, RollbackScriptData, RollbackScriptErrors, RollbackScriptResponses, SaveAlertRuleData, SaveAlertRuleErrors, SaveAlertRuleResponses, SaveChatData, SaveChatErrors, SaveChatResponses, SaveConnectionData, SaveConnectionErrors, SaveConnectionResponses, SaveCronData, SaveCronErrors, SaveCronResponses, SaveDashboardAccessData, SaveDashboardAccessErrors, SaveDashboardAccessResponses, SaveDashboardDraftData, SaveDashboardDraftErrors, SaveDashboardDraftResponses, SaveDatasetAccessData, SaveDatasetAccessErrors, SaveDatasetAccessResponses, SaveDatasetDraftData, SaveDatasetDraftErrors, SaveDatasetDraftResponses, SaveGroupData, SaveGroupErrors, SaveGroupResponses, SaveLdapMappingData, SaveLdapMappingErrors, SaveLdapMappingResponses, SaveRecipientData, SaveRecipientErrors, SaveRecipientResponses, SaveReportAccessData, SaveReportAccessErrors, SaveReportAccessResponses, SaveReportData, SaveReportErrors, SaveReportResponses, SaveScriptData, SaveScriptErrors, SaveScriptResponses, SaveSecretData, SaveSecretErrors, SaveSecretResponses, SaveUserData, SaveUserErrors, SaveUserResponses, SetAlertRuleAccessData, SetAlertRuleAccessErrors, SetAlertRuleAccessResponses, SetChatAccessData, SetChatAccessErrors, SetChatAccessResponses, SetConnectionAccessData, SetConnectionAccessErrors, SetConnectionAccessResponses, SetCronAccessData, SetCronAccessErrors, SetCronAccessResponses, SetHomePinData, SetHomePinErrors, SetHomePinResponses, SetRecipientAccessData, SetRecipientAccessErrors, SetRecipientAccessResponses, SetScriptAccessData, SetScriptAccessErrors, SetScriptAccessResponses, SetSecretAccessData, SetSecretAccessErrors, SetSecretAccessResponses, StartLiveDashboardData, StartLiveDashboardErrors, StartLiveDashboardResponses, StartOutputViewData, StartOutputViewErrors, StartOutputViewResponses, TestConnectionData, TestConnectionDraftData, TestConnectionDraftErrors, TestConnectionDraftResponses, TestConnectionErrors, TestConnectionResponses, TestDraftRunData, TestDraftRunErrors, TestDraftRunResponses, TrialLuaData, TrialLuaErrors, TrialLuaResponses, UnlockUserData, UnlockUserErrors, UnlockUserResponses, UpdateIntegrationData, UpdateIntegrationErrors, UpdateIntegrationResponses, ValidateNewReportData, ValidateNewReportErrors, ValidateNewReportResponses, ValidateReportData, ValidateReportErrors, ValidateReportResponses } from './types.gen';
+import type { AnalyzeLuaData, AnalyzeLuaErrors, AnalyzeLuaResponses, ApproveDashboardConnectionData, ApproveDashboardConnectionErrors, ApproveDashboardConnectionResponses, ApproveDashboardDatasetData, ApproveDashboardDatasetErrors, ApproveDashboardDatasetResponses, ApproveDatasetConnectionData, ApproveDatasetConnectionErrors, ApproveDatasetConnectionResponses, ArchiveDashboardData, ArchiveDashboardErrors, ArchiveDashboardResponses, ArchiveDatasetData, ArchiveDatasetErrors, ArchiveDatasetResponses, ArchiveReportData, ArchiveReportErrors, ArchiveReportResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, CheckDashboardSourcesData, CheckDashboardSourcesErrors, CheckDashboardSourcesResponses, CheckIntegrationData, CheckIntegrationErrors, CheckIntegrationResponses, CompareDashboardPublicationsData, CompareDashboardPublicationsErrors, CompareDashboardPublicationsResponses, CompletePostgresData, CompletePostgresErrors, CompletePostgresResponses, CopyReportData, CopyReportDatasetData, CopyReportDatasetErrors, CopyReportDatasetResponses, CopyReportErrors, CopyReportResponses, CreateAlertRuleData, CreateAlertRuleErrors, CreateAlertRuleResponses, CreateChatTopicData, CreateChatTopicErrors, CreateChatTopicResponses, CreateConnectionData, CreateConnectionErrors, CreateConnectionResponses, CreateCronData, CreateCronErrors, CreateCronResponses, CreateDashboardData, CreateDashboardErrors, CreateDashboardResponses, CreateDatasetData, CreateDatasetErrors, CreateDatasetResponses, CreateGroupData, CreateGroupErrors, CreateGroupResponses, CreateLdapMappingData, CreateLdapMappingErrors, CreateLdapMappingResponses, CreateRecipientData, CreateRecipientErrors, CreateRecipientResponses, CreateReportData, CreateReportErrors, CreateReportLinkData, CreateReportLinkErrors, CreateReportLinkResponses, CreateReportResponses, CreateRunData, CreateRunErrors, CreateRunResponses, CreateScriptData, CreateScriptErrors, CreateScriptResponses, CreateSecretData, CreateSecretErrors, CreateSecretResponses, CreateTelegramLinkData, CreateTelegramLinkErrors, CreateTelegramLinkResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, DeleteAlertRuleData, DeleteAlertRuleErrors, DeleteAlertRuleResponses, DeleteChatData, DeleteChatErrors, DeleteChatResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteCronData, DeleteCronErrors, DeleteCronResponses, DeleteDatasetData, DeleteDatasetErrors, DeleteDatasetResponses, DeleteGroupData, DeleteGroupErrors, DeleteGroupResponses, DeleteLdapMappingData, DeleteLdapMappingErrors, DeleteLdapMappingResponses, DeleteLdapTombstoneData, DeleteLdapTombstoneErrors, DeleteLdapTombstoneResponses, DeleteRecipientData, DeleteRecipientErrors, DeleteRecipientResponses, DeleteReportData, DeleteReportErrors, DeleteReportResponses, DeleteScriptData, DeleteScriptErrors, DeleteScriptResponses, DeleteSecretData, DeleteSecretErrors, DeleteSecretResponses, DeleteTelegramLinkData, DeleteTelegramLinkErrors, DeleteTelegramLinkResponses, DeleteUserData, DeleteUserErrors, DeleteUserResponses, DeleteUserTelegramLinkData, DeleteUserTelegramLinkErrors, DeleteUserTelegramLinkResponses, DiffReportVersionsData, DiffReportVersionsErrors, DiffReportVersionsResponses, DiffScriptVersionsData, DiffScriptVersionsErrors, DiffScriptVersionsResponses, DiscardConnectionDraftData, DiscardConnectionDraftErrors, DiscardConnectionDraftResponses, DuplicateDashboardData, DuplicateDashboardErrors, DuplicateDashboardResponses, ExtractReportDatasetData, ExtractReportDatasetErrors, ExtractReportDatasetResponses, GetAlertRuleAccessData, GetAlertRuleAccessErrors, GetAlertRuleAccessResponses, GetAlertRuleData, GetAlertRuleErrors, GetAlertRuleResponses, GetAuditFilterOptionsData, GetAuditFilterOptionsErrors, GetAuditFilterOptionsResponses, GetChatAccessData, GetChatAccessErrors, GetChatAccessResponses, GetChatData, GetChatErrors, GetChatResponses, GetComponentsData, GetComponentsErrors, GetComponentsResponses, GetConnectionAccessData, GetConnectionAccessErrors, GetConnectionAccessResponses, GetConnectionData, GetConnectionErrors, GetConnectionResponses, GetCronAccessData, GetCronAccessErrors, GetCronAccessResponses, GetCronData, GetCronErrors, GetCronResponses, GetDashboardAccessData, GetDashboardAccessErrors, GetDashboardAccessResponses, GetDashboardData, GetDashboardDraftData, GetDashboardDraftErrors, GetDashboardDraftResponses, GetDashboardErrors, GetDashboardPublicationData, GetDashboardPublicationErrors, GetDashboardPublicationResponses, GetDashboardResponses, GetDashboardVersionData, GetDashboardVersionErrors, GetDashboardVersionResponses, GetDatasetAccessData, GetDatasetAccessErrors, GetDatasetAccessResponses, GetDatasetData, GetDatasetDraftData, GetDatasetDraftErrors, GetDatasetDraftResponses, GetDatasetErrors, GetDatasetResponses, GetDatasetSourceData, GetDatasetSourceErrors, GetDatasetSourceResponses, GetDatasetVersionData, GetDatasetVersionErrors, GetDatasetVersionResponses, GetDeliveryVersionData, GetDeliveryVersionErrors, GetDeliveryVersionResponses, GetDictionariesData, GetDictionariesErrors, GetDictionariesResponses, GetGroupData, GetGroupErrors, GetGroupRemovalImpactData, GetGroupRemovalImpactErrors, GetGroupRemovalImpactResponses, GetGroupResponses, GetHomeData, GetHomeErrors, GetHomeResponses, GetIntegrationData, GetIntegrationErrors, GetIntegrationResponses, GetLdapMappingData, GetLdapMappingErrors, GetLdapMappingResponses, GetLiveDashboardData, GetLiveDashboardErrors, GetLiveDashboardResponses, GetMeData, GetMeErrors, GetMeResponses, GetOpenApiData, GetOpenApiResponses, GetOutputViewData, GetOutputViewErrors, GetOutputViewResponses, GetParameterOptionsData, GetParameterOptionsErrors, GetParameterOptionsResponses, GetPublicReportData, GetPublicReportErrors, GetPublicReportResponses, GetRecipientAccessData, GetRecipientAccessErrors, GetRecipientAccessResponses, GetRecipientData, GetRecipientErrors, GetRecipientResponses, GetReportAccessData, GetReportAccessErrors, GetReportAccessResponses, GetReportData, GetReportErrors, GetReportResponses, GetReportSchemaData, GetReportSchemaErrors, GetReportSchemaResponses, GetReportVersionData, GetReportVersionErrors, GetReportVersionResponses, GetRunArtifactData, GetRunArtifactErrors, GetRunArtifactResponses, GetRunData, GetRunErrors, GetRunFilterOptionsData, GetRunFilterOptionsErrors, GetRunFilterOptionsResponses, GetRunResponses, GetScriptAccessData, GetScriptAccessErrors, GetScriptAccessResponses, GetScriptData, GetScriptErrors, GetScriptResponses, GetScriptVersionData, GetScriptVersionErrors, GetScriptVersionResponses, GetSecretAccessData, GetSecretAccessErrors, GetSecretAccessResponses, GetSecretData, GetSecretErrors, GetSecretResponses, GetSystemStatusData, GetSystemStatusErrors, GetSystemStatusResponses, GetUserData, GetUserErrors, GetUserResponses, GetViewStatusData, GetViewStatusErrors, GetViewStatusResponses, ListAlertRulesData, ListAlertRulesErrors, ListAlertRulesResponses, ListAuditEventsData, ListAuditEventsErrors, ListAuditEventsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListChatTopicsData, ListChatTopicsErrors, ListChatTopicsResponses, ListConnectionsData, ListConnectionsErrors, ListConnectionsResponses, ListCronsData, ListCronsErrors, ListCronsResponses, ListDashboardPublicationsData, ListDashboardPublicationsErrors, ListDashboardPublicationsResponses, ListDashboardsData, ListDashboardsErrors, ListDashboardsResponses, ListDashboardVersionsData, ListDashboardVersionsErrors, ListDashboardVersionsResponses, ListDatasetConsumersData, ListDatasetConsumersErrors, ListDatasetConsumersResponses, ListDatasetResultsData, ListDatasetResultsErrors, ListDatasetResultsResponses, ListDatasetsData, ListDatasetsErrors, ListDatasetsResponses, ListDatasetVersionsData, ListDatasetVersionsErrors, ListDatasetVersionsResponses, ListGroupsData, ListGroupsErrors, ListGroupsResponses, ListLdapMappingsData, ListLdapMappingsErrors, ListLdapMappingsResponses, ListLdapTombstonesData, ListLdapTombstonesErrors, ListLdapTombstonesResponses, ListRecipientsData, ListRecipientsErrors, ListRecipientsResponses, ListReportLinksData, ListReportLinksErrors, ListReportLinksResponses, ListReportsData, ListReportsErrors, ListReportsResponses, ListReportVersionsData, ListReportVersionsErrors, ListReportVersionsResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListScriptsData, ListScriptsErrors, ListScriptsResponses, ListScriptVersionsData, ListScriptVersionsErrors, ListScriptVersionsResponses, ListSecretsData, ListSecretsErrors, ListSecretsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListUserTokensData, ListUserTokensErrors, ListUserTokensResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, PreviewCronData, PreviewCronErrors, PreviewCronResponses, PreviewDashboardData, PreviewDashboardErrors, PreviewDashboardResponses, PreviewLdapMappingsData, PreviewLdapMappingsErrors, PreviewLdapMappingsResponses, PreviewRunData, PreviewRunErrors, PreviewRunResponses, PublishDashboardData, PublishDashboardErrors, PublishDashboardResponses, PublishDatasetData, PublishDatasetErrors, PublishDatasetResponses, QueryDatasetData, QueryDatasetErrors, QueryDatasetResponses, RecordHomeVisitData, RecordHomeVisitErrors, RecordHomeVisitResponses, RefreshDatasetData, RefreshDatasetErrors, RefreshDatasetResponses, RenderPreviewLayoutData, RenderPreviewLayoutErrors, RenderPreviewLayoutResponses, ResetUserPasswordData, ResetUserPasswordErrors, ResetUserPasswordResponses, ResolveDashboardClickData, ResolveDashboardClickErrors, ResolveDashboardClickResponses, RestoreDatasetResultData, RestoreDatasetResultErrors, RestoreDatasetResultResponses, RestoreReportData, RestoreReportErrors, RestoreReportResponses, RevokeDashboardConnectionData, RevokeDashboardConnectionErrors, RevokeDashboardConnectionResponses, RevokeDashboardDatasetData, RevokeDashboardDatasetErrors, RevokeDashboardDatasetResponses, RevokeDatasetConnectionData, RevokeDatasetConnectionErrors, RevokeDatasetConnectionResponses, RevokeReportLinkData, RevokeReportLinkErrors, RevokeReportLinkResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RevokeUserSessionsData, RevokeUserSessionsErrors, RevokeUserSessionsResponses, RevokeUserTokenData, RevokeUserTokenErrors, RevokeUserTokenResponses, RollbackDashboardData, RollbackDashboardErrors, RollbackDashboardResponses, RollbackDatasetData, RollbackDatasetErrors, RollbackDatasetResponses, RollbackReportData, RollbackReportErrors, RollbackReportResponses, RollbackScriptData, RollbackScriptErrors, RollbackScriptResponses, SaveAlertRuleData, SaveAlertRuleErrors, SaveAlertRuleResponses, SaveChatData, SaveChatErrors, SaveChatResponses, SaveConnectionData, SaveConnectionErrors, SaveConnectionResponses, SaveCronData, SaveCronErrors, SaveCronResponses, SaveDashboardAccessData, SaveDashboardAccessErrors, SaveDashboardAccessResponses, SaveDashboardDraftData, SaveDashboardDraftErrors, SaveDashboardDraftResponses, SaveDatasetAccessData, SaveDatasetAccessErrors, SaveDatasetAccessResponses, SaveDatasetDraftData, SaveDatasetDraftErrors, SaveDatasetDraftResponses, SaveGroupData, SaveGroupErrors, SaveGroupResponses, SaveLdapMappingData, SaveLdapMappingErrors, SaveLdapMappingResponses, SaveRecipientData, SaveRecipientErrors, SaveRecipientResponses, SaveReportAccessData, SaveReportAccessErrors, SaveReportAccessResponses, SaveReportData, SaveReportErrors, SaveReportResponses, SaveScriptData, SaveScriptErrors, SaveScriptResponses, SaveSecretData, SaveSecretErrors, SaveSecretResponses, SaveUserData, SaveUserErrors, SaveUserResponses, SetAlertRuleAccessData, SetAlertRuleAccessErrors, SetAlertRuleAccessResponses, SetChatAccessData, SetChatAccessErrors, SetChatAccessResponses, SetConnectionAccessData, SetConnectionAccessErrors, SetConnectionAccessResponses, SetCronAccessData, SetCronAccessErrors, SetCronAccessResponses, SetHomePinData, SetHomePinErrors, SetHomePinResponses, SetRecipientAccessData, SetRecipientAccessErrors, SetRecipientAccessResponses, SetScriptAccessData, SetScriptAccessErrors, SetScriptAccessResponses, SetSecretAccessData, SetSecretAccessErrors, SetSecretAccessResponses, StartLiveDashboardData, StartLiveDashboardErrors, StartLiveDashboardResponses, StartOutputViewData, StartOutputViewErrors, StartOutputViewResponses, TestConnectionData, TestConnectionDraftData, TestConnectionDraftErrors, TestConnectionDraftResponses, TestConnectionErrors, TestConnectionResponses, TestDraftRunData, TestDraftRunErrors, TestDraftRunResponses, TrialLuaData, TrialLuaErrors, TrialLuaResponses, UnlockUserData, UnlockUserErrors, UnlockUserResponses, UpdateIntegrationData, UpdateIntegrationErrors, UpdateIntegrationResponses, ValidateNewReportData, ValidateNewReportErrors, ValidateNewReportResponses, ValidateReportData, ValidateReportErrors, ValidateReportResponses, ViewDashboardData, ViewDashboardErrors, ViewDashboardResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -1872,7 +1872,7 @@ export const setHomePin = <ThrowOnError extends boolean = false>(options: Option
 /**
  * Список доступных дашбордов
  *
- * Для всех вошедших. Учитывает права до подсчёта total и пагинации. Порядок по имени и ID. Каждый дашборд встречается один раз.
+ * Для всех вошедших. Учитывает права до подсчёта total и пагинации. Порядок по имени и ID. Каждый дашборд встречается один раз. С edit видны черновики, с view или export только опубликованные имя и описание.
  */
 export const listDashboards = <ThrowOnError extends boolean = false>(options?: Options<ListDashboardsData, ThrowOnError>): RequestResult<ListDashboardsResponses, ListDashboardsErrors, ThrowOnError> => (options?.client ?? client).get<ListDashboardsResponses, ListDashboardsErrors, ThrowOnError>({
     security: [{
@@ -1910,7 +1910,7 @@ export const createDashboard = <ThrowOnError extends boolean = false>(options: O
 /**
  * Карточка дашборда
  *
- * Постоянный адрес дашборда. Для всех вошедших с доступом от view. Возвращает только метаданные. Скрытый или архивный дашборд даёт 404.
+ * Постоянный адрес дашборда. Для всех вошедших с доступом от view. С edit возвращает метаданные черновика, для view и export только публикации. Скрытый или архивный дашборд даёт 404.
  */
 export const getDashboard = <ThrowOnError extends boolean = false>(options: Options<GetDashboardData, ThrowOnError>): RequestResult<GetDashboardResponses, GetDashboardErrors, ThrowOnError> => (options.client ?? client).get<GetDashboardResponses, GetDashboardErrors, ThrowOnError>({
     security: [{
@@ -1996,6 +1996,154 @@ export const saveDashboardAccess = <ThrowOnError extends boolean = false>(option
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * Получить данные опубликованного дашборда
+ *
+ * С view. До первой публикации возвращает 404 даже для редактора. Права на дашборд и согласия на источники проверяются до и после вычисления.
+ */
+export const viewDashboard = <ThrowOnError extends boolean = false>(options: Options<ViewDashboardData, ThrowOnError>): RequestResult<ViewDashboardResponses, ViewDashboardErrors, ThrowOnError> => (options.client ?? client).post<ViewDashboardResponses, ViewDashboardErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/dashboards/{id}/view',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Проверить сохранённый черновик дашборда
+ *
+ * С edit. Выполнение не создаёт публикацию. Права на дашборд и согласия на источники проверяются до и после вычисления.
+ */
+export const previewDashboard = <ThrowOnError extends boolean = false>(options: Options<PreviewDashboardData, ThrowOnError>): RequestResult<PreviewDashboardResponses, PreviewDashboardErrors, ThrowOnError> => (options.client ?? client).post<PreviewDashboardResponses, PreviewDashboardErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/dashboards/{id}/preview',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Опубликовать черновик
+ *
+ * С publish. Создаёт новую версию с автором и временем. Запрос без тела. Устаревшая ревизия даёт 409 version_conflict.
+ */
+export const publishDashboard = <ThrowOnError extends boolean = false>(options: Options<PublishDashboardData, ThrowOnError>): RequestResult<PublishDashboardResponses, PublishDashboardErrors, ThrowOnError> => (options.client ?? client).post<PublishDashboardResponses, PublishDashboardErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/dashboards/{id}/publish',
+    ...options
+});
+
+/**
+ * Восстановить версию дашборда
+ *
+ * С publish. Восстанавливает черновик и создаёт новую публикацию. Запрос без тела. Устаревшая ревизия даёт 409 version_conflict.
+ */
+export const rollbackDashboard = <ThrowOnError extends boolean = false>(options: Options<RollbackDashboardData, ThrowOnError>): RequestResult<RollbackDashboardResponses, RollbackDashboardErrors, ThrowOnError> => (options.client ?? client).post<RollbackDashboardResponses, RollbackDashboardErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/dashboards/{id}/versions/{version}/rollback',
+    ...options
+});
+
+/**
+ * Создать личную копию черновика
+ *
+ * С edit. Новая копия не наследует историю, назначения и разрешения на источники. Запрос без тела. Устаревшая ревизия даёт 409 version_conflict.
+ */
+export const duplicateDashboard = <ThrowOnError extends boolean = false>(options: Options<DuplicateDashboardData, ThrowOnError>): RequestResult<DuplicateDashboardResponses, DuplicateDashboardErrors, ThrowOnError> => (options.client ?? client).post<DuplicateDashboardResponses, DuplicateDashboardErrors, ThrowOnError>({
+    security: [
+        {
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        },
+        { name: 'X-CSRF-Token', type: 'apiKey' },
+        { scheme: 'bearer', type: 'http' }
+    ],
+    url: '/api/v1/dashboards/{id}/duplicate',
+    ...options
+});
+
+/**
+ * История публикаций дашборда
+ *
+ * Начиная с edit. Версии от новых к старым, без графа.
+ */
+export const listDashboardPublications = <ThrowOnError extends boolean = false>(options: Options<ListDashboardPublicationsData, ThrowOnError>): RequestResult<ListDashboardPublicationsResponses, ListDashboardPublicationsErrors, ThrowOnError> => (options.client ?? client).get<ListDashboardPublicationsResponses, ListDashboardPublicationsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/dashboards/{id}/versions',
+    ...options
+});
+
+/**
+ * Прочитать публикацию дашборда
+ *
+ * С edit. Возвращает полный снимок документа.
+ */
+export const getDashboardPublication = <ThrowOnError extends boolean = false>(options: Options<GetDashboardPublicationData, ThrowOnError>): RequestResult<GetDashboardPublicationResponses, GetDashboardPublicationErrors, ThrowOnError> => (options.client ?? client).get<GetDashboardPublicationResponses, GetDashboardPublicationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/dashboards/{id}/versions/{version}',
+    ...options
+});
+
+/**
+ * Сравнить две публикации дашборда
+ *
+ * С edit. Возвращает оба полных снимка документа.
+ */
+export const compareDashboardPublications = <ThrowOnError extends boolean = false>(options: Options<CompareDashboardPublicationsData, ThrowOnError>): RequestResult<CompareDashboardPublicationsResponses, CompareDashboardPublicationsErrors, ThrowOnError> => (options.client ?? client).get<CompareDashboardPublicationsResponses, CompareDashboardPublicationsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'prism_session',
+            type: 'apiKey'
+        }, { scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/dashboards/{id}/compare',
+    ...options
 });
 
 /**

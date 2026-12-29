@@ -42,9 +42,15 @@ with access as (
     where c.kind='report' and ((report_permissions(r.id,sqlc.arg(actor)::uuid) & 5)=5 or
         (r.active and not r.archived and (report_permissions(r.id,sqlc.arg(actor)::uuid) & 3)<>0))
     union all
-    select c.kind, b.id, b.name, '/dashboards/' || b.id
+    select c.kind, b.id, coalesce(p.name,b.name), '/dashboards/' || b.id
     from consumers c join dashboards b using(id)
-    where c.kind='dashboard' and dashboard_permission(b.id,sqlc.arg(actor)::uuid) is not null
+    cross join lateral dashboard_permission(b.id,sqlc.arg(actor)::uuid) as g(level)
+    left join lateral (
+        select name, dataset_ids from dashboard_publications
+        where dashboard_id=b.id order by version desc limit 1
+    ) p on g.level in ('view','export')
+    where c.kind='dashboard' and (g.level in ('edit','publish','manage')
+        or sqlc.arg(dataset_id)::uuid=any(p.dataset_ids))
 ), page as (
     select * from visible order by name,kind,id
     limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint

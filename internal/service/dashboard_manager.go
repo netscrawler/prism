@@ -19,9 +19,13 @@ import (
 )
 
 const (
-	dashboardObject       = "dashboard"
-	dashboardDraftAction  = "dashboard.draft"
-	dashboardAccessAction = "dashboard.access"
+	dashboardObject          = "dashboard"
+	dashboardDraftAction     = "dashboard.draft"
+	dashboardAccessAction    = "dashboard.access"
+	dashboardArchiveAction   = "dashboard.archive"
+	dashboardPublishAction   = "dashboard.publish"
+	dashboardRollbackAction  = "dashboard.rollback"
+	dashboardDuplicateAction = "dashboard.duplicate"
 )
 
 // DashboardManager управляет самостоятельными дашбордами кабинета.
@@ -66,6 +70,7 @@ func (d DashboardDraft) validateAndReplaceSources(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
+	keepPublished bool,
 ) error {
 	if err := checkCatalogName(
 		d.Name,
@@ -86,7 +91,7 @@ func (d DashboardDraft) validateAndReplaceSources(
 		}
 	}
 
-	return replaceDashboardSources(ctx, q, id, doc)
+	return replaceDashboardSources(ctx, q, id, doc, keepPublished)
 }
 
 // List возвращает страницу видимых дашбордов и их общее число.
@@ -243,20 +248,7 @@ func (m *DashboardManager) CreateDraft(
 	id := uuid.New()
 
 	err := m.write(ctx, id, "dashboard.create", func(q *sqlcgen.Queries) error {
-		if err := input.validateAndReplaceSources(ctx, q, id); err != nil {
-			return err
-		}
-
-		return q.CreateDashboard(
-			ctx,
-			sqlcgen.CreateDashboardParams{
-				ID:          accessUUID(id),
-				OwnerID:     accessActor(ctx),
-				Name:        input.Name,
-				Description: input.Description,
-				Draft:       input.Definition,
-			},
-		)
+		return input.create(ctx, q, id)
 	})
 	if err != nil {
 		return uuid.Nil, err
@@ -265,11 +257,38 @@ func (m *DashboardManager) CreateDraft(
 	return id, nil
 }
 
-func canWriteDashboard(level string, manage bool) bool {
-	canEdit := level == string(sqlcgen.DashboardLevelEdit) ||
-		level == string(sqlcgen.DashboardLevelPublish)
+func (d DashboardDraft) create(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+) error {
+	if err := d.validateAndReplaceSources(ctx, q, id, false); err != nil {
+		return err
+	}
 
-	return level == "manage" || (!manage && canEdit)
+	return q.CreateDashboard(ctx, sqlcgen.CreateDashboardParams{
+		ID:          accessUUID(id),
+		OwnerID:     accessActor(ctx),
+		Name:        d.Name,
+		Description: d.Description,
+		Draft:       d.Definition,
+	})
+}
+
+func canWriteDashboard(level, action string) bool {
+	if level == string(sqlcgen.DashboardLevelManage) {
+		return true
+	}
+
+	publish := level == string(sqlcgen.DashboardLevelPublish)
+	switch action {
+	case dashboardDraftAction, dashboardDuplicateAction:
+		return publish || level == string(sqlcgen.DashboardLevelEdit)
+	case dashboardPublishAction, dashboardRollbackAction:
+		return publish
+	default:
+		return false
+	}
 }
 
 // CheckWrite проверяет право до выдачи ошибки If-Match без загрузки документа и назначений.
@@ -283,7 +302,7 @@ func (m *DashboardManager) CheckWrite(
 		return err
 	}
 
-	if !canWriteDashboard(item.Level, action != dashboardDraftAction) {
+	if !canWriteDashboard(item.Level, action) {
 		return m.AuditDenied(ctx, action)
 	}
 
@@ -295,31 +314,40 @@ func lockDashboard(
 	q *sqlcgen.Queries,
 	id uuid.UUID,
 	revision int64,
-	manage bool,
-) error {
+	action string,
+) (DashboardDraft, error) {
+	var draft DashboardDraft
+
 	if _, err := q.LockDashboard(ctx, accessUUID(id)); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return models.ErrNotFound
+			return draft, models.ErrNotFound
 		}
 
-		return err
+		return draft, err
 	}
 
 	// После ожидания блокировки заново читаем назначения.
-	row, err := readDashboard(ctx, q, id, false)
+	withDraft := action == dashboardPublishAction ||
+		action == dashboardDuplicateAction
+
+	row, err := readDashboard(ctx, q, id, withDraft)
 	if err != nil {
-		return err
+		return draft, err
 	}
 
-	if !canWriteDashboard(row.Level, manage) {
-		return auth.ErrPermissionDenied
+	if !canWriteDashboard(row.Level, action) {
+		return draft, auth.ErrPermissionDenied
 	}
 
 	if row.Revision != revision {
-		return &models.VersionConflictError{Current: row.Revision}
+		return draft, &models.VersionConflictError{Current: row.Revision}
 	}
 
-	return nil
+	return DashboardDraft{
+		Name:        row.Name,
+		Description: row.Description,
+		Definition:  row.Draft,
+	}, nil
 }
 
 // SaveDraft заменяет документ после проверки прав и общей ревизии.
@@ -334,25 +362,42 @@ func (m *DashboardManager) SaveDraft(
 		id,
 		dashboardDraftAction,
 		func(q *sqlcgen.Queries) error {
-			if err := lockDashboard(ctx, q, id, revision, false); err != nil {
-				return err
-			}
-
-			if err := input.validateAndReplaceSources(ctx, q, id); err != nil {
-				return err
-			}
-
-			return q.UpdateDashboardDraft(
+			if _, err := lockDashboard(
 				ctx,
-				sqlcgen.UpdateDashboardDraftParams{
-					ID:          accessUUID(id),
-					Name:        input.Name,
-					Description: input.Description,
-					Draft:       input.Definition,
-				},
-			)
+				q,
+				id,
+				revision,
+				dashboardDraftAction,
+			); err != nil {
+				return err
+			}
+
+			return input.save(ctx, q, id, true)
 		},
 	)
+}
+
+func (d DashboardDraft) save(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+	keepPublished bool,
+) error {
+	if err := d.validateAndReplaceSources(
+		ctx,
+		q,
+		id,
+		keepPublished,
+	); err != nil {
+		return err
+	}
+
+	return q.UpdateDashboardDraft(ctx, sqlcgen.UpdateDashboardDraftParams{
+		ID:          accessUUID(id),
+		Name:        d.Name,
+		Description: d.Description,
+		Draft:       d.Definition,
+	})
 }
 
 // Archive скрывает дашборд для всех ролей, сохраняя документ.
@@ -364,9 +409,15 @@ func (m *DashboardManager) Archive(
 	return m.write(
 		ctx,
 		id,
-		"dashboard.archive",
+		dashboardArchiveAction,
 		func(q *sqlcgen.Queries) error {
-			if err := lockDashboard(ctx, q, id, revision, true); err != nil {
+			if _, err := lockDashboard(
+				ctx,
+				q,
+				id,
+				revision,
+				dashboardArchiveAction,
+			); err != nil {
 				return err
 			}
 
@@ -375,6 +426,7 @@ func (m *DashboardManager) Archive(
 				q,
 				id,
 				dsl.Dashboard{},
+				false,
 			); err != nil {
 				return err
 			}
@@ -401,12 +453,12 @@ func (m *DashboardManager) SetAccess(
 				return err
 			}
 
-			if lockErr := lockDashboard(
+			if _, lockErr := lockDashboard(
 				ctx,
 				q,
 				id,
 				revision,
-				true,
+				dashboardAccessAction,
 			); lockErr != nil {
 				return lockErr
 			}

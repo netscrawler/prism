@@ -101,3 +101,63 @@ func TestPostgresDashboardVariables(t *testing.T) {
 	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 	require.Nil(t, denied)
 }
+
+func TestPostgresDashboardPreview(t *testing.T) {
+	t.Parallel()
+
+	f := newScriptHTTPFixture(t)
+	_, owner := f.account(t, auth.RoleEditor)
+
+	const body = `{"name":"Sales","definition":{"schema_version":2,"panels":[{"id":"%[1]s"}],"items":[{"panel":"%[1]s"}],"variables":[{"id":"region","type":"single","scope":"dashboard","column":"id","options":["%[1]s"]}]}}`
+
+	created := f.call(
+		t,
+		owner,
+		http.MethodPost,
+		dashboardList,
+		fmt.Sprintf(body, "public"),
+		"",
+		201,
+	)
+	url := created.Header().Get(httplib.Location)
+	tag := created.Header().Get(httplib.HeaderETag)
+	run := func(suffix string, status int) string {
+		t.Helper()
+
+		return f.call(
+			t,
+			owner,
+			http.MethodPost,
+			url+suffix,
+			`{"values":{}}`,
+			"",
+			status,
+		).Body.String()
+	}
+	run("/view", 404)
+	require.Contains(t, run("/preview", 200), "public")
+
+	tag = f.call(t, owner, http.MethodPost, url+"/publish", "", tag, 204).
+		Header().
+		Get(httplib.HeaderETag)
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		url+"/draft",
+		fmt.Sprintf(body, "private"),
+		tag,
+		204,
+	)
+
+	for suffix, want := range map[string]string{"/view": "public", "/preview": "private"} {
+		require.JSONEq(
+			t,
+			fmt.Sprintf(
+				`{"panels":{"%[1]s":{}},"options":{"region":["%[1]s"]},"option_warnings":{}}`,
+				want,
+			),
+			run(suffix, 200),
+		)
+	}
+}

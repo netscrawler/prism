@@ -3,10 +3,14 @@ package service
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"maps"
 	"slices"
 	"time"
 
+	"prism/internal/audit"
+	"prism/internal/auth"
 	"prism/internal/dataset"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -24,9 +28,9 @@ const (
 
 // DashboardPanelResult содержит только выбранную таблицу и безопасное сообщение панели.
 type DashboardPanelResult struct {
-	Data    *table.Table
-	Error   string
-	Warning string
+	Data    *table.Table `json:"data,omitempty"`
+	Error   string       `json:"error,omitempty"`
+	Warning string       `json:"warning,omitempty"`
 }
 
 type dashboardGraph struct {
@@ -51,9 +55,27 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
-	Panels         map[string]DashboardPanelResult
-	Options        map[string][]string
-	OptionWarnings map[string]string
+	Panels         map[string]DashboardPanelResult `json:"panels"`
+	Options        map[string][]string             `json:"options"`
+	OptionWarnings map[string]string               `json:"option_warnings"`
+}
+
+// JSON изолирует несовместимые с JSON значения (например, NaN) в пределах одной панели.
+func (r *DashboardResult) JSON() ([]byte, error) {
+	durations := json.FormatDurationAsNano(true)
+
+	body, err := jsonv2.Marshal(r, durations)
+	if err == nil {
+		return body, nil
+	}
+
+	for key, panel := range r.Panels {
+		if _, panelErr := jsonv2.Marshal(panel, durations); panelErr != nil {
+			r.Panels[key] = DashboardPanelResult{Error: dashboardPanelError}
+		}
+	}
+
+	return jsonv2.Marshal(r, durations)
 }
 
 // ExecuteFiltered применяет выбор зрителя к таблицам сохранённого дашборда.
@@ -61,6 +83,46 @@ func (m *DashboardManager) ExecuteFiltered(
 	ctx context.Context,
 	id uuid.UUID,
 	values map[string]json.RawMessage,
+) (*DashboardResult, error) {
+	result, err := m.executeDashboard(ctx, id, values, false)
+	if errors.Is(err, auth.ErrPermissionDenied) {
+		return nil, m.AuditDenied(ctx, "dashboard.view")
+	}
+
+	return result, err
+}
+
+// Preview выполняет сохранённый черновик только для редактора.
+func (m *DashboardManager) Preview(
+	ctx context.Context,
+	id uuid.UUID,
+	values map[string]json.RawMessage,
+) (*DashboardResult, error) {
+	const action = "dashboard.preview"
+
+	result, err := m.executeDashboard(ctx, id, values, true)
+	if errors.Is(err, auth.ErrPermissionDenied) {
+		return nil, m.AuditDenied(ctx, action)
+	}
+
+	event := audit.Event{
+		ObjectType: dashboardObject,
+		Action:     action,
+		Result:     audit.ResultFailed,
+	}
+	if err == nil {
+		event.Result = audit.ResultSuccess
+		event.ObjectKey = id.String()
+	}
+
+	return result, audit.WriteStandalone(ctx, m.pool, m.log, event, err)
+}
+
+func (m *DashboardManager) executeDashboard(
+	ctx context.Context,
+	id uuid.UUID,
+	values map[string]json.RawMessage,
+	preview bool,
 ) (*DashboardResult, error) {
 	var (
 		doc      dsl.Dashboard
@@ -71,9 +133,18 @@ func (m *DashboardManager) ExecuteFiltered(
 	results := make(map[string]DashboardPanelResult)
 
 	planErr := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-		var err error
+		row, err := readDashboard(ctx, q, id, preview)
+		if err != nil {
+			return err
+		}
 
-		doc, revision, err = dashboardDocument(ctx, q, id)
+		if preview {
+			revision = row.Revision
+			err = json.Unmarshal(row.Draft, &doc)
+		} else {
+			doc, revision, err = publishedDashboard(ctx, q, id)
+		}
+
 		if err != nil {
 			return err
 		}
@@ -113,7 +184,19 @@ func (m *DashboardManager) ExecuteFiltered(
 			return err
 		}
 
-		if row.Revision != revision {
+		current := row.Revision
+		if preview {
+			if !canWriteDashboard(row.Level, dashboardDraftAction) {
+				return auth.ErrPermissionDenied
+			}
+		} else {
+			current, err = q.CurrentDashboardVersion(ctx, accessUUID(id))
+			if err != nil {
+				return err
+			}
+		}
+
+		if current != revision {
 			return &models.VersionConflictError{Current: row.Revision}
 		}
 

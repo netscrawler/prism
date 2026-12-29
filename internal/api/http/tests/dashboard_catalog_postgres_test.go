@@ -134,6 +134,21 @@ func TestPostgresDashboardCatalog(t *testing.T) {
 
 	tag = saved.Header().Get(httplib.HeaderETag)
 
+	for _, token := range []string{other, member, viewer} {
+		get(token, path, 404)
+		require.JSONEq(
+			t,
+			`{"items":[],"total":0}`,
+			get(token, list, 200).Body.String(),
+		)
+	}
+
+	get(other, draft, 404)
+	get(member, access, 404)
+
+	saved = f.call(t, publisher, http.MethodPost, path+"/publish", "", tag, 204)
+	tag = saved.Header().Get(httplib.HeaderETag)
+
 	const item = `{"id":%q,"name":"A","description":"Sales","level":%q}`
 
 	for token, level := range map[string]string{
@@ -201,8 +216,18 @@ func TestPostgresDashboardCatalog(t *testing.T) {
 		tag = saved.Header().Get(httplib.HeaderETag)
 		f.call(t, token, http.MethodPut, draft, invalid, tag, 422)
 		require.JSONEq(t, body, get(token, draft, 200).Body.String())
-		require.Contains(t, get(other, path, 200).Body.String(), name)
+		require.JSONEq(
+			t,
+			fmt.Sprintf(item, result.ID, "view"),
+			get(other, path, 200).Body.String(),
+		)
 	}
+
+	require.JSONEq(
+		t,
+		`{"items":[`+fmt.Sprintf(item, result.ID, "export")+`],"total":1}`,
+		get(member, list+"?limit=1", 200).Body.String(),
+	)
 
 	onlyGroup := strings.Replace(grants, `"view"`, "null", 1)
 
@@ -274,6 +299,6 @@ func TestPostgresDashboardCatalog(t *testing.T) {
 	from audit_events where object_type='dashboard' and object_key=$1`, result.ID.String()).
 		Scan(&writes, &leaks)
 	require.NoError(t, err)
-	require.Equal(t, 9, writes)
+	require.Equal(t, 10, writes)
 	require.Zero(t, leaks)
 }

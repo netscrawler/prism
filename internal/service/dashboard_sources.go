@@ -42,6 +42,7 @@ func replaceDashboardSources(
 	q *sqlcgen.Queries,
 	id uuid.UUID,
 	doc dsl.Dashboard,
+	keepPublished bool,
 ) error {
 	ctx = connection.WithScope(ctx, connection.Scope{})
 
@@ -81,11 +82,46 @@ func replaceDashboardSources(
 			keep.Connections = append(keep.Connections, accessUUID(source))
 		}
 
-		for _, source := range refs.Datasets {
-			keep.Datasets = append(keep.Datasets, accessUUID(source.ID))
+		sources = append(sources, refs.Datasets...)
+	}
+
+	if keepPublished {
+		published, err := publishedDashboardGraphs(ctx, q, id)
+		if err != nil {
+			return err
 		}
 
-		sources = append(sources, refs.Datasets...)
+		// Право автора на источники проверяем только для новой редакции.
+		for _, nodes := range published {
+			refs, err := dataset.Sources(dsl.Dataset{Nodes: nodes})
+			if err != nil {
+				return err
+			}
+
+			sources = append(sources, refs...)
+
+			for i := range nodes {
+				ids, err := store.DatasetConnectionIDs(ctx, q, nodes[i:i+1])
+				if errors.Is(err, connection.ErrNotFound) {
+					continue
+				}
+
+				if err != nil {
+					return err
+				}
+
+				for _, source := range ids {
+					keep.Connections = append(
+						keep.Connections,
+						accessUUID(source),
+					)
+				}
+			}
+		}
+	}
+
+	for _, source := range sources {
+		keep.Datasets = append(keep.Datasets, accessUUID(source.ID))
 	}
 
 	if err := store.ReplaceDatasetSources(
@@ -101,11 +137,47 @@ func replaceDashboardSources(
 	return q.PruneDashboardSources(ctx, keep)
 }
 
-func dashboardDocument(
+func publishedDashboardGraphs(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+) ([][]dsl.Node, error) {
+	doc, _, err := publishedDashboard(ctx, q, id)
+	if errors.Is(err, models.ErrNotFound) {
+		return nil, nil
+	}
+
+	return dashboardGraphs(doc), err
+}
+
+func publishedDashboard(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
 ) (dsl.Dashboard, int64, error) {
+	var doc dsl.Dashboard
+
+	row, err := q.CurrentDashboardGraph(ctx, accessUUID(id))
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return doc, 0, models.ErrNotFound
+	}
+
+	if err != nil {
+		return doc, 0, err
+	}
+
+	err = json.Unmarshal(row.Definition, &doc)
+
+	return doc, row.Version, err
+}
+
+// Для проверки источников редактор открывает черновик, зритель — публикацию.
+func dashboardDocument(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+) (dsl.Dashboard, bool, error) {
 	var doc dsl.Dashboard
 
 	raw, err := q.DashboardSourceGraph(
@@ -115,25 +187,30 @@ func dashboardDocument(
 			Actor: accessActor(ctx),
 		},
 	)
+
 	if errors.Is(err, pgx.ErrNoRows) {
-		return doc, 0, models.ErrNotFound
+		return doc, false, models.ErrNotFound
 	}
 
 	if err != nil {
-		return doc, 0, err
+		return doc, false, err
 	}
 
 	// После ожидания блокировки заново читаем назначения.
 	row, err := readDashboard(ctx, q, id, false)
 	if err != nil {
-		return doc, 0, err
+		return doc, false, err
 	}
 
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return doc, 0, err
+	if !canWriteDashboard(row.Level, dashboardDraftAction) {
+		doc, _, err = publishedDashboard(ctx, q, id)
+
+		return doc, false, err
 	}
 
-	return doc, row.Revision, nil
+	err = json.Unmarshal(raw, &doc)
+
+	return doc, true, err
 }
 
 func dashboardSourceRevision(
@@ -247,18 +324,27 @@ func (m *DashboardManager) SetSource(
 		perm,
 		event,
 		func(q *sqlcgen.Queries) error {
-			var (
-				doc dsl.Dashboard
-				err error
-			)
+			var graphs [][]dsl.Node
 
 			// Владелец источника может отозвать согласие даже у скрытого дашборда.
 			if revision != 0 {
-				doc, _, err = dashboardDocument(ctx, q, id)
+				doc, edit, err := dashboardDocument(ctx, q, id)
 				if err != nil {
 					return err
 				}
+
+				graphs = dashboardGraphs(doc)
+				if edit {
+					published, readErr := publishedDashboardGraphs(ctx, q, id)
+					if readErr != nil {
+						return readErr
+					}
+
+					graphs = append(graphs, published...)
+				}
 			}
+
+			var err error
 
 			if kind == connectionSource {
 				_, err = q.LockDatasetConnection(ctx, pair.ConnectionID)
@@ -286,7 +372,7 @@ func (m *DashboardManager) SetSource(
 				return &models.VersionConflictError{Current: current}
 			}
 
-			return approveDashboardSource(ctx, q, dashboardGraphs(doc), pair)
+			return approveDashboardSource(ctx, q, graphs, pair)
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -27,6 +27,33 @@ func (q *Queries) ApproveDashboardSource(ctx context.Context, arg ApproveDashboa
 	return err
 }
 
+const currentDashboardGraph = `-- name: CurrentDashboardGraph :one
+select version, definition from dashboard_publications where dashboard_id=$1 order by version desc limit 1
+`
+
+type CurrentDashboardGraphRow struct {
+	Version    int64
+	Definition []byte
+}
+
+func (q *Queries) CurrentDashboardGraph(ctx context.Context, dashboardID pgtype.UUID) (CurrentDashboardGraphRow, error) {
+	row := q.db.QueryRow(ctx, currentDashboardGraph, dashboardID)
+	var i CurrentDashboardGraphRow
+	err := row.Scan(&i.Version, &i.Definition)
+	return i, err
+}
+
+const currentDashboardVersion = `-- name: CurrentDashboardVersion :one
+select version from dashboard_publications where dashboard_id=$1 order by version desc limit 1
+`
+
+func (q *Queries) CurrentDashboardVersion(ctx context.Context, dashboardID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, currentDashboardVersion, dashboardID)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
 const dashboardSourceApproved = `-- name: DashboardSourceApproved :one
 select exists(select from dashboard_sources
     where dashboard_id=$1 and (connection_id=$2 or dataset_id=$3) for share)

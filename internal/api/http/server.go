@@ -496,10 +496,14 @@ func registerDashboardRoutes(
 		r.Use(h.AuditDenied)
 		r.Get(draft, auth.PermReportsWrite, h.Get)
 		r.Get(access, auth.PermReportsWrite, h.Get)
+		r.Get(detail+"/versions", auth.PermReportsWrite, h.History)
+		r.Get(detail+"/versions/{version}", auth.PermReportsWrite, h.History)
+		r.Get(detail+"/compare", auth.PermReportsWrite, h.History)
 	})
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(handlers.DecodeDashboardBody(maxBody))
 		r.Use(session...)
+		r.Post(detail+"/view", auth.PermReportsRead, h.Execute)
 		r.Put(conn, auth.PermConnectionsManage, h.SetSource)
 		r.Delete(conn, auth.PermConnectionsManage, h.SetSource)
 		r.Put(dataset, auth.PermReportsWrite, h.SetSource)
@@ -507,6 +511,14 @@ func registerDashboardRoutes(
 		r.Use(h.AuditDenied)
 		r.Post(list, auth.PermReportsWrite, h.Create)
 		r.Put(draft, auth.PermReportsWrite, h.Update)
+		r.Post(detail+"/preview", auth.PermReportsWrite, h.Execute)
+		r.Post(detail+"/publish", auth.PermReportsWrite, h.Update)
+		r.Post(detail+"/duplicate", auth.PermReportsWrite, h.Update)
+		r.Post(
+			detail+"/versions/{version}/rollback",
+			auth.PermReportsWrite,
+			h.Update,
+		)
 		r.Post(detail+"/archive", auth.PermReportsWrite, h.Update)
 	})
 	r.Group("", func(r *common.PermRouter) {

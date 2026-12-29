@@ -78,9 +78,18 @@ func (f scriptHTTPFixture) dashboardViewer(
 	t.Helper()
 
 	viewer, _ := f.account(t, auth.RoleViewer)
-	url := f.call(t, owner, http.MethodPost, dashboardList, body, "", 201).
-		Header().
-		Get(httplib.Location)
+	created := f.call(t, owner, http.MethodPost, dashboardList, body, "", 201)
+	url := created.Header().Get(httplib.Location)
+	f.call(
+		t,
+		owner,
+		http.MethodPost,
+		url+"/publish",
+		"",
+		created.Header().Get(httplib.HeaderETag),
+		204,
+	)
+
 	_, err := f.pool.Exec(
 		t.Context(),
 		`insert into dashboard_grants(dashboard_id,account_id,level) values ($1,$2,'view')`,
@@ -269,6 +278,16 @@ func TestPostgresDashboardExecutionDatasets(t *testing.T) {
 
 func TestPostgresDashboardExecutionRevoked(t *testing.T) {
 	t.Parallel()
+	checkDashboardRevoked(t, false)
+}
+
+func TestPostgresDashboardPreviewRevoked(t *testing.T) {
+	t.Parallel()
+	checkDashboardRevoked(t, true)
+}
+
+func checkDashboardRevoked(t *testing.T, preview bool) {
+	t.Helper()
 
 	sources := &dashboardSources{
 		started: make(chan struct{}),
@@ -300,7 +319,30 @@ func TestPostgresDashboardExecutionRevoked(t *testing.T) {
 		204,
 	)
 
+	execute := f.dashboards.ExecuteFiltered
+
+	var editor uuid.UUID
+
+	if preview {
+		editor, _ = f.account(t, auth.RoleEditor)
+
+		_, err := f.pool.Exec(
+			ctx,
+			"insert into dashboard_grants(dashboard_id,account_id,level) values ($1,$2,'edit')",
+			path.Base(url),
+			editor,
+		)
+		require.NoError(t, err)
+
+		ctx = auth.WithPrincipal(
+			t.Context(),
+			auth.Principal{AccountID: editor, Role: auth.RoleEditor},
+		)
+		execute = f.dashboards.Preview
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+
 	defer cancel()
 
 	id := uuid.MustParse(path.Base(url))
@@ -314,7 +356,7 @@ func TestPostgresDashboardExecutionRevoked(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		got, err = f.dashboards.ExecuteFiltered(ctx, id, nil)
+		got, err = execute(ctx, id, nil)
 	}()
 
 	select {
@@ -325,10 +367,56 @@ func TestPostgresDashboardExecutionRevoked(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 
-	f.call(t, owner, http.MethodDelete, grant, "", "", 204)
+	if preview {
+		_, updateErr := f.pool.Exec(
+			ctx,
+			"update dashboard_grants set level='view' where dashboard_id=$1 and account_id=$2",
+			id,
+			editor,
+		)
+		require.NoError(t, updateErr)
+	} else {
+		f.call(t, owner, http.MethodDelete, grant, "", "", 204)
+	}
+
 	close(sources.release)
 	<-done
 	require.NoError(t, ctx.Err())
 	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 	require.Nil(t, got)
+}
+
+func TestPostgresDashboardNonFinitePanel(t *testing.T) {
+	t.Parallel()
+
+	f := newScriptHTTPFixtureWithSources(
+		t,
+		4096,
+		map[string]collector.SourceFetcher{"src.postgres": &dashboardSources{}},
+	)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	conn := f.datasetConnection(t, ownerID)
+	_, url := f.dashboardViewer(
+		t,
+		owner,
+		`{"name":"Sales","definition":{"schema_version":2,
+ "nodes":[`+datasetSource+`,{"id":"bad","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select 'NaN'::double as amount from orders"}}],
+ "panels":[{"id":"ok","source":{"scope":"shared","node":"orders","table":"orders"}},
+ {"id":"bad","source":{"scope":"shared","node":"bad","table":"bad"}}],"items":[{"panel":"ok"},{"panel":"bad"}]}}`,
+	)
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		url+"/connections/"+conn,
+		"",
+		httplib.ETag("connection", conn, 1),
+		204,
+	)
+
+	rec := f.call(t, owner, http.MethodPost, url+"/view", "{}", "", 200)
+	validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}/view", rec)
+	require.Contains(t, rec.Body.String(), `"rows":[[1]]`)
+	require.Contains(t, rec.Body.String(), `"bad":{"error":`)
+	require.NotContains(t, rec.Body.String(), "NaN")
 }

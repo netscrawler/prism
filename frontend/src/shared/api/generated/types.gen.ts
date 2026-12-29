@@ -505,6 +505,84 @@ export type DashboardDraft = {
             id: DashboardIdentifier;
             items?: DashboardItems;
         }>;
+        variables?: Array<DashboardVariable>;
+    };
+};
+
+export type DashboardVariable = {
+    id: DashboardIdentifier;
+    type: 'single' | 'multi' | 'text' | 'number' | 'range' | 'date' | 'period' | 'toggle';
+    scope: 'dashboard' | 'tab' | 'group' | 'panel';
+    target?: DashboardIdentifier;
+    column: string;
+    exclude?: Array<DashboardIdentifier>;
+    options?: Array<string>;
+    source?: {
+        scope: 'shared';
+        node: DashboardIdentifier;
+        table: string;
+    };
+    option_column?: string;
+    depends_on?: {
+        [key in DashboardIdentifier]?: string;
+    };
+};
+
+export type DashboardPublicationMetadata = {
+    version: ReportVersionNumber;
+    author_id: string;
+    published_at: string;
+    name: string;
+    description: string;
+};
+
+export type DashboardPublication = DashboardPublicationMetadata & {
+    definition: {
+        schema_version: 2;
+        nodes?: DashboardNodes;
+        panels: Array<{
+            id: DashboardIdentifier;
+            nodes?: DashboardNodes;
+            source?: {
+                scope: 'shared' | 'local';
+                node: DashboardIdentifier;
+                table: string;
+            };
+        }>;
+        items?: DashboardItems;
+        tabs?: Array<{
+            id: DashboardIdentifier;
+            items?: DashboardItems;
+        }>;
+        variables?: Array<DashboardVariable>;
+    };
+};
+
+export type DashboardFilters = {
+    /**
+     * Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
+     */
+    values?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+export type DashboardResult = {
+    panels: {
+        [key: string]: {
+            data?: {
+                columns: Array<DatasetColumn>;
+                rows: Array<Array<unknown>>;
+            };
+            error?: string;
+            warning?: string;
+        };
+    };
+    options: {
+        [key: string]: Array<string>;
+    };
+    option_warnings: {
+        [key: string]: string;
     };
 };
 
@@ -8175,6 +8253,501 @@ export type SaveDashboardAccessResponses = {
 };
 
 export type SaveDashboardAccessResponse = SaveDashboardAccessResponses[keyof SaveDashboardAccessResponses];
+
+export type ViewDashboardData = {
+    body: DashboardFilters;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/view';
+};
+
+export type ViewDashboardErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ViewDashboardError = ViewDashboardErrors[keyof ViewDashboardErrors];
+
+export type ViewDashboardResponses = {
+    /**
+     * Данные панелей и варианты фильтров без исходных графов
+     */
+    200: DashboardResult;
+};
+
+export type ViewDashboardResponse = ViewDashboardResponses[keyof ViewDashboardResponses];
+
+export type PreviewDashboardData = {
+    body: DashboardFilters;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/preview';
+};
+
+export type PreviewDashboardErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type PreviewDashboardError = PreviewDashboardErrors[keyof PreviewDashboardErrors];
+
+export type PreviewDashboardResponses = {
+    /**
+     * Данные панелей и варианты фильтров без исходных графов
+     */
+    200: DashboardResult;
+};
+
+export type PreviewDashboardResponse = PreviewDashboardResponses[keyof PreviewDashboardResponses];
+
+export type PublishDashboardData = {
+    body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/publish';
+};
+
+export type PublishDashboardErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type PublishDashboardError = PublishDashboardErrors[keyof PublishDashboardErrors];
+
+export type PublishDashboardResponses = {
+    /**
+     * Создана новая публикация
+     */
+    204: void;
+};
+
+export type PublishDashboardResponse = PublishDashboardResponses[keyof PublishDashboardResponses];
+
+export type RollbackDashboardData = {
+    body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+        version: ReportVersionNumber;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/versions/{version}/rollback';
+};
+
+export type RollbackDashboardErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RollbackDashboardError = RollbackDashboardErrors[keyof RollbackDashboardErrors];
+
+export type RollbackDashboardResponses = {
+    /**
+     * Создана новая публикация
+     */
+    204: void;
+};
+
+export type RollbackDashboardResponse = RollbackDashboardResponses[keyof RollbackDashboardResponses];
+
+export type DuplicateDashboardData = {
+    body?: never;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/duplicate';
+};
+
+export type DuplicateDashboardErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type DuplicateDashboardError = DuplicateDashboardErrors[keyof DuplicateDashboardErrors];
+
+export type DuplicateDashboardResponses = {
+    /**
+     * Личный дашборд создан
+     */
+    201: {
+        id: string;
+    };
+};
+
+export type DuplicateDashboardResponse = DuplicateDashboardResponses[keyof DuplicateDashboardResponses];
+
+export type ListDashboardPublicationsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/dashboards/{id}/versions';
+};
+
+export type ListDashboardPublicationsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListDashboardPublicationsError = ListDashboardPublicationsErrors[keyof ListDashboardPublicationsErrors];
+
+export type ListDashboardPublicationsResponses = {
+    /**
+     * История публикаций дашборда
+     */
+    200: PageEnvelope & {
+        items?: Array<DashboardPublicationMetadata>;
+    };
+};
+
+export type ListDashboardPublicationsResponse = ListDashboardPublicationsResponses[keyof ListDashboardPublicationsResponses];
+
+export type GetDashboardPublicationData = {
+    body?: never;
+    path: {
+        id: string;
+        version: ReportVersionNumber;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/versions/{version}';
+};
+
+export type GetDashboardPublicationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDashboardPublicationError = GetDashboardPublicationErrors[keyof GetDashboardPublicationErrors];
+
+export type GetDashboardPublicationResponses = {
+    /**
+     * Прочитать публикацию дашборда
+     */
+    200: DashboardPublication;
+};
+
+export type GetDashboardPublicationResponse = GetDashboardPublicationResponses[keyof GetDashboardPublicationResponses];
+
+export type CompareDashboardPublicationsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query: {
+        from: ReportVersionNumber;
+        to: ReportVersionNumber;
+    };
+    url: '/api/v1/dashboards/{id}/compare';
+};
+
+export type CompareDashboardPublicationsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CompareDashboardPublicationsError = CompareDashboardPublicationsErrors[keyof CompareDashboardPublicationsErrors];
+
+export type CompareDashboardPublicationsResponses = {
+    /**
+     * Сравнить две публикации дашборда
+     */
+    200: {
+        from: DashboardPublication;
+        to: DashboardPublication;
+    };
+};
+
+export type CompareDashboardPublicationsResponse = CompareDashboardPublicationsResponses[keyof CompareDashboardPublicationsResponses];
 
 export type ArchiveDashboardData = {
     body?: never;

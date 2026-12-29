@@ -3988,6 +3988,7 @@ paths:
       description: >-
         Для всех вошедших. Учитывает права до подсчёта total и пагинации.
         Порядок по имени и ID. Каждый дашборд встречается один раз.
+        С edit видны черновики, с view или export только опубликованные имя и описание.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -4075,7 +4076,8 @@ paths:
       summary: Карточка дашборда
       description: >-
         Постоянный адрес дашборда. Для всех вошедших с доступом от view.
-        Возвращает только метаданные. Скрытый или архивный дашборд даёт 404.
+        С edit возвращает метаданные черновика, для view и export только публикации.
+        Скрытый или архивный дашборд даёт 404.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -4259,6 +4261,368 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/view:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: viewDashboard
+      summary: Получить данные опубликованного дашборда
+      description: С view. До первой публикации возвращает 404 даже для редактора. Права на дашборд и согласия на источники проверяются до и после вычисления.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardFilters"
+      responses:
+        "200":
+          description: Данные панелей и варианты фильтров без исходных графов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: previewDashboard
+      summary: Проверить сохранённый черновик дашборда
+      description: С edit. Выполнение не создаёт публикацию. Права на дашборд и согласия на источники проверяются до и после вычисления.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardFilters"
+      responses:
+        "200":
+          description: Данные панелей и варианты фильтров без исходных графов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/publish:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: publishDashboard
+      summary: Опубликовать черновик
+      description: С publish. Создаёт новую версию с автором и временем. Запрос без тела. Устаревшая ревизия даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Создана новая публикация
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/versions/{version}/rollback:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: version
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ReportVersionNumber"
+    post:
+      operationId: rollbackDashboard
+      summary: Восстановить версию дашборда
+      description: С publish. Восстанавливает черновик и создаёт новую публикацию. Запрос без тела. Устаревшая ревизия даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Создана новая публикация
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/duplicate:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: duplicateDashboard
+      summary: Создать личную копию черновика
+      description: С edit. Новая копия не наследует историю, назначения и разрешения на источники. Запрос без тела. Устаревшая ревизия даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "201":
+          description: Личный дашборд создан
+          headers:
+            Location:
+              description: Постоянный адрес карточки
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/versions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listDashboardPublications
+      summary: История публикаций дашборда
+      description: Начиная с edit. Версии от новых к старым, без графа.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: История публикаций дашборда
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DashboardPublicationMetadata"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/versions/{version}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: version
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ReportVersionNumber"
+    get:
+      operationId: getDashboardPublication
+      summary: Прочитать публикацию дашборда
+      description: С edit. Возвращает полный снимок документа.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Прочитать публикацию дашборда
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardPublication"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/compare:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: from
+        in: query
+        required: true
+        schema:
+          $ref: "#/components/schemas/ReportVersionNumber"
+      - name: to
+        in: query
+        required: true
+        schema:
+          $ref: "#/components/schemas/ReportVersionNumber"
+    get:
+      operationId: compareDashboardPublications
+      summary: Сравнить две публикации дашборда
+      description: С edit. Возвращает оба полных снимка документа.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Сравнить две публикации дашборда
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [from, to]
+                properties:
+                  from:
+                    $ref: "#/components/schemas/DashboardPublication"
+                  to:
+                    $ref: "#/components/schemas/DashboardPublication"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
         "503":
@@ -8985,6 +9349,108 @@ components:
                     $ref: "#/components/schemas/DashboardIdentifier"
                   items:
                     $ref: "#/components/schemas/DashboardItems"
+            variables:
+              type: array
+              items:
+                $ref: "#/components/schemas/DashboardVariable"
+    DashboardVariable:
+      type: object
+      additionalProperties: false
+      required: [id, type, scope, column]
+      properties:
+        id:
+          $ref: "#/components/schemas/DashboardIdentifier"
+        type: {type: string, enum: [single, multi, text, number, range, date, period, toggle]}
+        scope: {type: string, enum: [dashboard, tab, group, panel]}
+        target:
+          $ref: "#/components/schemas/DashboardIdentifier"
+        column: {type: string, minLength: 1}
+        exclude:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/DashboardIdentifier"
+        options:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, minLength: 1}
+        source:
+          type: object
+          additionalProperties: false
+          required: [scope, node, table]
+          properties:
+            scope: {type: string, const: shared}
+            node:
+              $ref: "#/components/schemas/DashboardIdentifier"
+            table: {type: string, minLength: 1}
+        option_column: {type: string, minLength: 1}
+        depends_on:
+          type: object
+          propertyNames:
+            $ref: "#/components/schemas/DashboardIdentifier"
+          additionalProperties: {type: string, minLength: 1}
+    DashboardPublicationMetadata:
+      type: object
+      required: [version, author_id, published_at, name, description]
+      properties:
+        version:
+          $ref: "#/components/schemas/ReportVersionNumber"
+        author_id: {type: string, format: uuid}
+        published_at: {type: string, format: date-time}
+        name: {type: string}
+        description: {type: string}
+    DashboardPublication:
+      allOf:
+        - $ref: "#/components/schemas/DashboardPublicationMetadata"
+        - type: object
+          required: [definition]
+          properties:
+            definition:
+              $ref: "#/components/schemas/DashboardDraft/properties/definition"
+    DashboardFilters:
+      type: object
+      additionalProperties: false
+      properties:
+        values:
+          type: [object, "null"]
+          description: Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
+          additionalProperties: true
+    DashboardResult:
+      type: object
+      additionalProperties: false
+      required: [panels, options, option_warnings]
+      properties:
+        panels:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              data:
+                type: object
+                additionalProperties: false
+                required: [columns, rows]
+                properties:
+                  columns:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DatasetColumn"
+                  rows:
+                    type: array
+                    items:
+                      type: array
+                      items: {}
+              error: {type: string}
+              warning: {type: string}
+        options:
+          type: object
+          additionalProperties:
+            type: array
+            items: {type: string}
+        option_warnings:
+          type: object
+          additionalProperties: {type: string}
     DatasetLevel:
       type: string
       enum: [use, view, edit, manage]

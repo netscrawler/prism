@@ -20,9 +20,11 @@ import (
 )
 
 const (
-	dashboardResource   = "dashboard"
-	dashboardDraftPath  = "draft"
-	dashboardAccessPath = "access"
+	dashboardResource      = "dashboard"
+	dashboardDraftPath     = "draft"
+	dashboardAccessPath    = "access"
+	dashboardPreviewPath   = "preview"
+	dashboardDuplicatePath = "duplicate"
 )
 
 // DashboardsHandler обслуживает самостоятельные дашборды кабинета.
@@ -39,14 +41,35 @@ func NewDashboardsHandler(
 	return &DashboardsHandler{manager: manager, log: log}
 }
 
-type dashboardDraftKey struct{}
+type (
+	dashboardDraftKey   struct{}
+	dashboardFiltersKey struct{}
+)
 
 // DecodeDashboardBody проверяет тело до проверки сессии.
 func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch path.Base(r.Pattern) {
-			case "archive", "{connection_id}", "{dataset_id}":
+			case dashboardPreviewPath, "view":
+				input := decodeReportActionBody[dashboardFilters](w, r, maxBody)
+				if input != nil {
+					ctx := context.WithValue(
+						r.Context(),
+						dashboardFiltersKey{},
+						input,
+					)
+					next.ServeHTTP(w, r.WithContext(ctx))
+				}
+
+				return
+
+			case "archive",
+				"publish",
+				"rollback",
+				dashboardDuplicatePath,
+				"{connection_id}",
+				"{dataset_id}":
 				if requireEmptyBody(w, r, maxBody) {
 					next.ServeHTTP(w, r)
 				}
@@ -81,6 +104,18 @@ func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 	}
 }
 
+func dashboardAuditAction(r *http.Request) string {
+	action := path.Base(r.Pattern)
+	switch action {
+	case "dashboards":
+		action = "create"
+	case "{version}":
+		action = "versions"
+	}
+
+	return "dashboard." + action
+}
+
 // AuditDenied фиксирует отказ по роли до проверки прав на объект.
 func (h *DashboardsHandler) AuditDenied(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,12 +125,7 @@ func (h *DashboardsHandler) AuditDenied(next http.Handler) http.Handler {
 		}
 
 		if !auth.HasPerm(p, auth.PermReportsWrite) {
-			action := path.Base(r.Pattern)
-			if action == "dashboards" {
-				action = "create"
-			}
-
-			err := h.manager.AuditDenied(r.Context(), "dashboard."+action)
+			err := h.manager.AuditDenied(r.Context(), dashboardAuditAction(r))
 			h.fail(w, r, uuid.Nil, err)
 
 			return
@@ -169,7 +199,16 @@ func (h *DashboardsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set(httplib.Location, r.URL.Path+"/"+id.String())
+	h.created(w, r, id, r.URL.Path)
+}
+
+func (h *DashboardsHandler) created(
+	w http.ResponseWriter,
+	r *http.Request,
+	id uuid.UUID,
+	list string,
+) {
+	w.Header().Set(httplib.Location, list+"/"+id.String())
 	setDashboardETag(w, id, 1)
 	respondJSON(
 		w,
@@ -222,7 +261,7 @@ func (h *DashboardsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, r, h.log, http.StatusOK, body, "write dashboard")
 }
 
-// Update меняет черновик, назначения либо архивирует дашборд.
+// Update выполняет запись по общей ревизии дашборда.
 func (h *DashboardsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
@@ -269,6 +308,26 @@ func (h *DashboardsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 
 		err = h.manager.SetAccess(ctx, id, revision, input)
+
+	case "publish":
+		err = h.manager.Publish(ctx, id, revision)
+	case "rollback":
+		version, ok := common.ReadPathVersion(w, r)
+		if !ok {
+			return
+		}
+
+		err = h.manager.Rollback(ctx, id, revision, int(version))
+
+	case dashboardDuplicatePath:
+		copyID, copyErr := h.manager.Duplicate(ctx, id, revision)
+		if copyErr != nil {
+			h.fail(w, r, id, copyErr)
+		} else {
+			h.created(w, r, copyID, path.Dir(path.Dir(r.URL.Path)))
+		}
+
+		return
 
 	case "archive":
 		err = h.manager.Archive(ctx, id, revision)
