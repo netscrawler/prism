@@ -1,0 +1,149 @@
+import { expect, it } from 'vitest';
+import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
+import { charts } from './charts';
+import { transform } from './columns';
+
+function table(schema: Record<string, string>, rows: Table['rows']): Table {
+  return {
+    name: 'result',
+    columns: Object.entries(schema).map(([name, type]) => ({ name, type })),
+    rows,
+  };
+}
+
+function suggested(data: Table) {
+  const first = charts(data)[0]!;
+  return first.render(first.fields.map((f) => f.options[0]!));
+}
+
+it('сохраняет нулевой и точный KPI, исключает пустые и нечисловые результаты', () => {
+  const metric = { count: 'integer' };
+  expect(suggested(table(metric, [[0]]))).toEqual({ kind: 'kpi', label: 'count', value: 0 });
+  expect(suggested(table(metric, [['9007199254740993']]))).toMatchObject({
+    value: '9007199254740993',
+  });
+  for (const rows of [[], [[null]], [['']], [['Infinity']]])
+    expect(charts(table(metric, rows))).toEqual([]);
+  expect(charts(table({ city: 'string' }, [['Омск']]))).toEqual([]);
+});
+
+it('строит линию в порядке дат и оставляет пропуск в ряду', () => {
+  const data = table({ n: 'number', day: 'date' }, [
+    [2, '2026-01-03'],
+    [null, '2026-01-02'],
+    [0, '2026-01-01'],
+  ]);
+  expect(suggested(data)).toMatchObject({
+    kind: 'line',
+    label: 'n',
+    time_zone: 'UTC',
+    points: [{ y: 0 }, { y: null }, { y: 2 }],
+  });
+});
+
+it('показывает столбцы по категориям после фильтра и группировки, разрешает смену показателя', () => {
+  const data = table({ city: 'string', a: 'integer', b: 'number' }, [
+    ['Омск', 0, 2],
+    ['Омск', 1, 5],
+    ['Тула', 2, 3],
+  ]);
+  const { table: filtered } = transform(data, [
+    { op: 'exclude', column: 0, value: 'Тула' },
+    { op: 'group', column: 0, metric: 2, fn: 'sum' },
+  ]);
+  expect(suggested(filtered)).toMatchObject({
+    kind: 'bar',
+    series: [{ points: [{ x: 'Омск', y: 7 }] }],
+  });
+  const bar = charts(data).find((c) => c.kind === 'bar')!;
+  expect(bar.render(['city', 'b'])).toMatchObject({
+    series: [{ label: 'b', points: [{ y: 2 }, { y: 5 }, { y: 3 }] }],
+  });
+  expect(bar.render(['city', 'missing'])).toBeUndefined();
+  expect(bar.render(['city', 'city'])).toBeUndefined();
+});
+
+it('отличает пару чисел от координат и исключает неполные точки', () => {
+  expect(
+    suggested(
+      table({ x: 'integer', y: 'number' }, [
+        [0, 1],
+        [null, 2],
+        [3, null],
+      ]),
+    ),
+  ).toMatchObject({ kind: 'scatter', samples: [['0', '1']] });
+  expect(
+    suggested(
+      table({ latitude: 'number', longitude: 'number' }, [
+        [55, 37],
+        [100, 130],
+      ]),
+    ),
+  ).toMatchObject({ kind: 'map', samples: [[37, 55, '37, 55']] });
+});
+
+it('суммирует совпадающие ячейки тепловой карты без NULL', () => {
+  expect(
+    suggested(
+      table({ x: 'string', y: 'string', count: 'number' }, [
+        ['A', 'B', 1],
+        ['A', 'B', 2],
+        ['X', 'Y', null],
+      ]),
+    ),
+  ).toMatchObject({ kind: 'heatmap', samples: [['A', 'B', 3]] });
+});
+
+it('гистограмма учитывает каждое наблюдение, включая строки после первой страницы', () => {
+  const rows = Array.from({ length: 501 }, () => [0]);
+  expect(suggested(table({ n: 'integer' }, [...rows, [null]]))).toMatchObject({
+    kind: 'histogram',
+    samples: [[0, 0, 501]],
+  });
+});
+
+it('совмещает ряды на общей оси UTC и даёт выбрать размер пузырей', () => {
+  const data = table({ day: 'datetime', a: 'integer', b: 'number', size: 'number' }, [
+    ['2026-01-02T00:00:00', 1, 2, 3],
+    ['2026-01-02T01:00:00+03:00', 4, 5, 6],
+  ]);
+  const choices = charts(data);
+  expect(choices.find((c) => c.kind === 'combo')?.render(['day', 'a', 'b'])).toMatchObject({
+    series: [
+      { as: 'bar', points: [{ y: 4 }, { y: 1, position: Date.UTC(2026, 0, 2) }] },
+      { as: 'line', points: [{ y: 5 }, { y: 2 }] },
+    ],
+  });
+  expect(choices.find((c) => c.kind === 'bubble')?.render(['a', 'b', 'size'])).toMatchObject({
+    samples: [
+      ['1', '2', '3'],
+      ['4', '5', '6'],
+    ],
+  });
+});
+
+it('берёт последние два числа для KPI и сохраняет пропуски мини-графика', () => {
+  const views = charts(table({ n: 'number' }, [[5], [null], [0], [null]]));
+  expect(views.find((c) => c.kind === 'kpi')?.render(['n'])).toMatchObject({ value: 0, delta: -5 });
+  expect(views.find((c) => c.kind === 'sparkline')?.render(['n'])).toMatchObject({
+    values: [5, null, 0, null],
+  });
+  expect(suggested(table({ n: 'number' }, [['2.5']]))).toMatchObject({ value: 2.5 });
+  expect(
+    charts(table({ n: 'integer' }, [['9007199254740992'], ['9007199254740993']]))
+      .find((c) => c.kind === 'kpi')
+      ?.render(['n']),
+  ).toMatchObject({ delta: '1' });
+});
+
+it('не передаёт десятичную дробь в целочисленный режим мини-графика', () => {
+  const mixed = charts(table({ n: 'number' }, [[1.5], ['9007199254740993']]));
+  expect(mixed.find((c) => c.kind === 'sparkline')?.render(['n'])).toMatchObject({
+    value: '9007199254740993',
+  });
+  const views = charts(table({ n: 'number' }, [['2'], [1.5]]));
+  expect(views.find((c) => c.kind === 'sparkline')?.render(['n'])).toMatchObject({
+    values: [2, 1.5],
+  });
+});

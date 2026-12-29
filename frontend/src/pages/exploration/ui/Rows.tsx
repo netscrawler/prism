@@ -5,6 +5,7 @@ import { historyReducer, initialHistory, related, selection, type Row } from '..
 import { removeStep, transform, type Step } from '../model/columns';
 import { ColumnAction, labels } from './ColumnAction';
 import { ChevronDown, Pin } from 'lucide-react';
+import { Charts, type ChartSettings } from './Charts';
 import { Statistics, type Analysis } from './Statistics';
 import css from './Result.module.css';
 
@@ -187,9 +188,13 @@ const histories = new WeakMap<Table, typeof initialHistory & { analysis?: Analys
 export function Rows({
   data: source,
   statistics,
+  chart,
   page,
   setPage,
-}: Pick<GridProps, 'data' | 'page' | 'setPage'> & { statistics: boolean }) {
+}: Pick<GridProps, 'data' | 'page' | 'setPage'> & {
+  statistics: boolean;
+  chart?: ChartSettings;
+}) {
   const [{ history, view }, setState] = useState(() => {
     const history = histories.get(source) ?? initialHistory;
     return { history, view: transform(source, history.present) };
@@ -212,6 +217,7 @@ export function Rows({
   const column = range?.left ?? 0;
   const value = row?.[column] ?? null;
 
+  if (chart) return <Charts data={data} {...chart} />;
   if (statistics) {
     return (
       <Statistics

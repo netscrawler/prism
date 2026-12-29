@@ -263,3 +263,22 @@ pre.scroll {
 .card .action button[type='button']:hover {
   background: var(--bg3);
 }
+
+.charts {
+  overflow: auto;
+  min-height: 180px;
+}
+.charts .tools {
+  align-items: end;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 0;
+}
+.charts select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+dialog.panel .charts {
+  --plot-height: max(234px, 60vh);
+}

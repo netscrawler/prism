@@ -411,8 +411,13 @@ export function Exploration() {
             key={`result:${tab.id}`}
             results={results}
             sql={sql || builder || pipeline}
-            view={resultView === 'json' || resultView === 'statistics' ? resultView : 'table'}
-            onView={(resultView) => replace({ ...tab, state: { ...tab.state, resultView } })}
+            view={
+              resultView === 'chart' || resultView === 'json' || resultView === 'statistics'
+                ? resultView
+                : 'table'
+            }
+            state={tab.state}
+            change={(patch) => replace({ ...tab, state: { ...tab.state, ...patch } })}
             height={size(display?.height, 420, 200, 1200)}
             onHeight={(height) => layout({ height })}
           />

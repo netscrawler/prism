@@ -5,13 +5,14 @@ import css from './Result.module.css';
 
 import type { ExecutionResult } from '../model/session';
 
-type View = 'table' | 'statistics' | 'json';
+type View = 'table' | 'chart' | 'statistics' | 'json';
 
 type Props = {
   results?: ExecutionResult[];
   sql: boolean;
   view: View;
-  onView: (view: View) => void;
+  state?: Record<string, unknown>;
+  change: (patch: Record<string, unknown>) => void;
   height: number;
   onHeight: (height: number) => void;
 };
@@ -20,7 +21,7 @@ function showResult(dialog: HTMLDialogElement | null) {
   dialog?.showModal();
 }
 
-export function Result({ results, sql, view, onView, height, onHeight }: Props) {
+export function Result({ results, sql, view, state, change, height, onHeight }: Props) {
   const [selected, select] = useState<ExecutionResult>();
   if (selected && !results?.includes(selected)) select(undefined);
   const result = selected ?? results?.at(-1);
@@ -30,10 +31,16 @@ export function Result({ results, sql, view, onView, height, onHeight }: Props) 
   function resize(value: number) {
     onHeight(Math.max(200, Math.min(1200, Math.round(value))));
   }
+  function onView(resultView: View) {
+    change({ resultView });
+  }
   const views = (
     <>
       <button aria-pressed={view === 'table'} onClick={() => onView('table')}>
         Таблица
+      </button>
+      <button aria-pressed={view === 'chart'} onClick={() => onView('chart')}>
+        График
       </button>
       <button aria-pressed={view === 'statistics'} onClick={() => onView('statistics')}>
         Статистика
@@ -44,6 +51,8 @@ export function Result({ results, sql, view, onView, height, onHeight }: Props) 
     </>
   );
   const data = result?.data;
+  const index = result ? results?.indexOf(result) : undefined;
+  const chartKey = 'charts' + index;
   if (!data && page !== 1) setPage(1);
   function content() {
     if (result?.loading)
@@ -73,7 +82,12 @@ export function Result({ results, sql, view, onView, height, onHeight }: Props) 
           </pre>
         ) : (
           <Rows
-            key={results?.indexOf(result!)}
+            key={index}
+            chart={
+              view === 'chart'
+                ? { saved: state?.[chartKey], save: (value) => change({ [chartKey]: value }) }
+                : undefined
+            }
             data={data}
             statistics={view === 'statistics'}
             page={page}

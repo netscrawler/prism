@@ -54,22 +54,9 @@ function field(rows: Row[], column: Table['columns'][number], index: number) {
   };
 }
 
-function describe(numbers: number[], scale: number) {
-  const values = numbers.filter(Number.isFinite).sort((a, b) => a - b);
+export function histogram(values: number[]) {
   const min = values[0]!,
     max = values.at(-1)!;
-  function percentile(p: number) {
-    const position = (values.length - 1) * p;
-    const fraction = position % 1;
-    return values[Math.floor(position)]! * (1 - fraction) + values[Math.ceil(position)]! * fraction;
-  }
-  const p25 = percentile(0.25),
-    p75 = percentile(0.75);
-  const margin = 1.5 * (p75 - p25);
-  const outliers = values.filter((x) => x < p25 - margin || x > p75 + margin);
-  const average = values.reduce((sum, value) => sum + value / scale, 0) / values.length;
-  const variance =
-    values.reduce((sum, value) => sum + (value / scale - average) ** 2, 0) / values.length;
   const size = min === max ? 1 : Math.min(10, Math.ceil(Math.sqrt(values.length)));
   function boundary(i: number) {
     if (i === 0) return min;
@@ -89,6 +76,25 @@ function describe(numbers: number[], scale: number) {
     while (i < size - 1 && value >= bins[i]!.to) i++;
     bins[i]!.count++;
   }
+  return bins;
+}
+
+function describe(numbers: number[], scale: number) {
+  const values = numbers.filter(Number.isFinite).sort((a, b) => a - b);
+  const min = values[0]!,
+    max = values.at(-1)!;
+  function percentile(p: number) {
+    const position = (values.length - 1) * p;
+    const fraction = position % 1;
+    return values[Math.floor(position)]! * (1 - fraction) + values[Math.ceil(position)]! * fraction;
+  }
+  const p25 = percentile(0.25),
+    p75 = percentile(0.75);
+  const margin = 1.5 * (p75 - p25);
+  const outliers = values.filter((x) => x < p25 - margin || x > p75 + margin);
+  const average = values.reduce((sum, value) => sum + value / scale, 0) / values.length;
+  const variance =
+    values.reduce((sum, value) => sum + (value / scale - average) ** 2, 0) / values.length;
   return {
     min,
     max,
@@ -99,7 +105,7 @@ function describe(numbers: number[], scale: number) {
     p95: percentile(0.95),
     deviation: Math.sqrt(variance) * scale,
     outliers,
-    bins,
+    bins: histogram(values),
   };
 }
 

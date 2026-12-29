@@ -645,6 +645,14 @@ test('SQL, выделение, параметры и серия запросов
   await expect(button('Колонка price')).toBeVisible();
   await button('Запрос 2').click();
   await expect(button('Колонка Цена')).toBeVisible();
+  await button('График').click();
+  const kind = page.getByLabel('Вид графика');
+  await kind.selectOption('stat');
+  await button('Запрос 1').click();
+  await expect(kind).toHaveValue('kpi');
+  await button('Запрос 2').click();
+  await expect(kind).toHaveValue('stat');
+  await button('Таблица').click();
   await button('Запрос 1').click();
   await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
   await expect(button('Карточка записи')).toHaveCount(0);
@@ -1777,4 +1785,79 @@ test('Пайплайн передаёт результат PostgreSQL в DuckDB'
   await button('Выполнить пайплайн').click();
   await expect(page.getByRole('alert')).toContainText('новый источник');
   expect(sent).toHaveLength(2);
+});
+
+test('Графики одного результата сохраняют поля и выбор без строк', async ({ page }) => {
+  await session(page, 'viewer');
+  let saved = 'null',
+    reads = 0;
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    reads++;
+    return r.fulfill({
+      json: {
+        name: 'tmp_chart_42',
+        columns: [
+          { name: 'Город', type: 'string' },
+          { name: 'Заказы', type: 'integer' },
+          { name: reads === 3 ? 'Сумма' : 'Цена', type: 'number' },
+        ],
+        rows: [
+          ['Омск', 4, 90],
+          ['Тула', 2, 80],
+        ],
+      },
+    });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const kind = page.getByLabel('Вид графика');
+  const metric = page.getByRole('combobox', { name: 'Показатель', exact: true });
+  const variant = page.getByRole('combobox', { name: 'Представление', exact: true });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  await button('Выполнить').click();
+  await button('График').press('Enter');
+  await expect(button('График')).toBeFocused();
+  await kind.selectOption('bar');
+  await metric.selectOption('Заказы');
+  await button('Добавить график').click();
+  await kind.selectOption('histogram');
+  await metric.selectOption('Цена');
+  await button('На весь экран').click();
+  await expect(page.getByRole('dialog').getByRole('img', { name: /Гистограмма/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await checkThemes(page, '6622');
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  expect(saved).not.toMatch(/Омск|tmp_chart_42/);
+  await button('Новая вкладка').click();
+  await expect(button('Таблица')).toHaveAttribute('aria-pressed', 'true');
+  await button('Вкладка 1').click();
+  await expect(variant).toHaveValue('1');
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  await page.reload();
+  await expect(button('График')).toHaveAttribute('aria-pressed', 'true');
+  expect(reads).toBe(1);
+  await button('Выполнить').click();
+  await expect(variant).toHaveValue('1');
+  await expect(kind).toHaveValue('histogram');
+  await expect(metric).toHaveValue('Цена');
+  await button('Выполнить').click();
+  await expect(page.getByText(/График недоступен/)).toBeVisible();
+  await metric.selectOption('Сумма');
+  await expect(page.getByRole('img', { name: /Гистограмма/ })).toBeVisible();
+  await variant.selectOption('0');
+  await expect(kind).toHaveValue('bar');
+  await expect(metric).toHaveValue('Заказы');
+  await button('Удалить график').click();
+  await expect(kind).toHaveValue('histogram');
+  await button('Таблица').click();
+  await expect(button('Колонка Город')).toBeVisible();
+  expect(reads).toBe(3);
 });
