@@ -4788,6 +4788,66 @@ export type GetGroupRemovalImpactResponses = {
 
 export type GetGroupRemovalImpactResponse = GetGroupRemovalImpactResponses[keyof GetGroupRemovalImpactResponses];
 
+export type GetExplorationCatalogData = {
+    body?: never;
+    path?: never;
+    query: {
+        connection: string;
+    };
+    url: '/api/v1/exploration-catalog';
+};
+
+export type GetExplorationCatalogErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * Недоступен каталог PostgreSQL или LDAP
+     */
+    503: Error;
+};
+
+export type GetExplorationCatalogError = GetExplorationCatalogErrors[keyof GetExplorationCatalogErrors];
+
+export type GetExplorationCatalogResponses = {
+    /**
+     * Объекты и колонки с правом чтения
+     */
+    200: {
+        database: string;
+        objects: Array<{
+            schema: string;
+            name: string;
+            kind: 'table' | 'view' | 'materialized_view';
+            description?: string;
+            columns: Array<{
+                name: string;
+                type: string;
+                description?: string;
+            }>;
+        }>;
+    };
+};
+
+export type GetExplorationCatalogResponse = GetExplorationCatalogResponses[keyof GetExplorationCatalogResponses];
+
 export type CreateExplorationSessionData = {
     body?: never;
     path?: never;

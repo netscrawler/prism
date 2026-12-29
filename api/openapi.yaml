@@ -1441,6 +1441,63 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/exploration-catalog:
+    get:
+      operationId: getExplorationCatalog
+      summary: Прочитать доступные объекты текущей базы PostgreSQL
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: connection
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+      responses:
+        "200":
+          description: Объекты и колонки с правом чтения
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [database, objects]
+                properties:
+                  database: {type: string}
+                  objects:
+                    type: array
+                    items:
+                      type: object
+                      required: [schema, name, kind, columns]
+                      properties:
+                        schema: {type: string}
+                        name: {type: string}
+                        kind: {type: string, enum: [table, view, materialized_view]}
+                        description: {type: string}
+                        columns:
+                          type: array
+                          items:
+                            type: object
+                            required: [name, type]
+                            properties:
+                              name: {type: string}
+                              type: {type: string}
+                              description: {type: string}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          description: Недоступен каталог PostgreSQL или LDAP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/exploration-sessions:
     post:
       operationId: createExplorationSession

@@ -40,6 +40,7 @@
   gap: 12px;
 }
 .catalog {
+  overflow-wrap: anywhere;
   flex: none;
   max-width: 40%;
   background: var(--bg1);
@@ -47,18 +48,18 @@
   border: 1px solid var(--rule);
   border-radius: 4px;
 }
-.catalog label {
+.catalog > label {
   display: block;
   margin: 10px 0;
   color: var(--second);
   font-size: 12px;
 }
-.catalog input {
+.catalog > label input {
   width: 100%;
   margin: 4px 0;
   accent-color: var(--orange);
 }
-.catalog button {
+.catalog > button {
   justify-content: start;
   width: 100%;
   border: 0;
@@ -112,10 +113,11 @@
     max-width: 100%;
     width: 100% !important;
   }
-  .catalog label {
+  .catalog > label {
     display: none;
   }
   .body input,
+  .body form button,
   .page button {
     min-height: 44px;
   }

@@ -45,10 +45,10 @@ AND pg_catalog.left(a.attname, pg_catalog.length($3::text)) = $3
 ORDER BY a.attnum LIMIT 50`
 )
 
-func (s completionContext) catalog(
-	ctx context.Context,
-	entry connection.Entry,
-) (items []CompletionItem, err error) {
+func withCatalog(
+	ctx context.Context, entry connection.Entry,
+	read func(context.Context, pgx.Tx) error,
+) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
@@ -58,7 +58,7 @@ func (s completionContext) catalog(
 
 	target, release, err := c.acquireSnapshot(ctx, entry)
 	if err != nil {
-		return nil, errors.New("postgres connection unavailable")
+		return errors.New("postgres connection unavailable")
 	}
 	defer release()
 
@@ -68,7 +68,7 @@ func (s completionContext) catalog(
 
 	tx, err := target.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
-		return nil, errors.New("postgres transaction unavailable")
+		return errors.New("postgres transaction unavailable")
 	}
 
 	defer func() {
@@ -77,20 +77,34 @@ func (s completionContext) catalog(
 		}
 	}()
 
+	if err = read(ctx, tx); err != nil {
+		return errors.New("postgres catalog unavailable")
+	}
+
+	return nil
+}
+
+func (s completionContext) catalog(
+	ctx context.Context,
+	entry connection.Entry,
+) ([]CompletionItem, error) {
+	var items []CompletionItem
+
 	sql, args := columnsSQL, []any{s.schema, s.table, s.prefix}
 	if s.relations {
 		sql, args = relationsSQL, []any{s.schema, s.prefix}
 	}
 
-	rows, err := tx.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, errors.New("postgres catalog unavailable")
-	}
+	err := withCatalog(ctx, entry, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, sql, args...)
+		if err != nil {
+			return err
+		}
 
-	items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[CompletionItem])
-	if err != nil {
-		return nil, errors.New("postgres catalog unavailable")
-	}
+		items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[CompletionItem])
 
-	return items, nil
+		return err
+	})
+
+	return items, err
 }

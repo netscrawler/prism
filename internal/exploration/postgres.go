@@ -42,16 +42,13 @@ func (req TableRequest) query(rows int64) string {
 	return fmt.Sprintf("SELECT * FROM %s LIMIT %d", name, rows)
 }
 
-// Read проверяет право владельца сессии на конкретный снимок подключения.
-func (req TableRequest) Read(
-	ctx context.Context,
-	owner uuid.UUID,
-	queries *sqlcgen.Queries,
-	sources connection.Provider,
-	rows int64,
-) (*table.Table, pgtype.UUID, error) {
-	if !req.Valid() || connection.IsLocal(req.Connection) {
-		return nil, pgtype.UUID{}, connection.ErrNotFound
+// PostgresSource проверяет доступ пользователя к имени и полученному снимку подключения.
+func PostgresSource(
+	ctx context.Context, owner uuid.UUID, queries *sqlcgen.Queries,
+	sources connection.Provider, name string,
+) (connection.Entry, error) {
+	if connection.IsLocal(name) {
+		return connection.Entry{}, connection.ErrNotFound
 	}
 
 	actor := pgtype.UUID{Bytes: owner, Valid: true}
@@ -59,20 +56,20 @@ func (req TableRequest) Read(
 	allowed, err := queries.CanCompletePostgres(
 		ctx,
 		sqlcgen.CanCompletePostgresParams{
-			Name: req.Connection, Actor: actor,
+			Name: name, Actor: actor,
 		},
 	)
 	if err != nil {
-		return nil, pgtype.UUID{}, err
+		return connection.Entry{}, err
 	}
 
 	if !allowed {
-		return nil, pgtype.UUID{}, connection.ErrNotFound
+		return connection.Entry{}, connection.ErrNotFound
 	}
 
-	entry, err := sources.Get(ctx, req.Kind, req.Connection)
+	entry, err := sources.Get(ctx, connection.Postgres, name)
 	if err != nil {
-		return nil, pgtype.UUID{}, err
+		return connection.Entry{}, err
 	}
 
 	// Между проверкой имени и чтением снимка подключение могли заменить.
@@ -84,11 +81,31 @@ func (req TableRequest) Read(
 		},
 	)
 	if err != nil {
-		return nil, pgtype.UUID{}, err
+		return connection.Entry{}, err
 	}
 
 	if !allowed {
+		return connection.Entry{}, connection.ErrNotFound
+	}
+
+	return entry, nil
+}
+
+// Read проверяет право владельца сессии на конкретный снимок подключения.
+func (req TableRequest) Read(
+	ctx context.Context,
+	owner uuid.UUID,
+	queries *sqlcgen.Queries,
+	sources connection.Provider,
+	rows int64,
+) (*table.Table, pgtype.UUID, error) {
+	if !req.Valid() {
 		return nil, pgtype.UUID{}, connection.ErrNotFound
+	}
+
+	entry, err := PostgresSource(ctx, owner, queries, sources, req.Connection)
+	if err != nil {
+		return nil, pgtype.UUID{}, err
 	}
 
 	c := postgres.New()

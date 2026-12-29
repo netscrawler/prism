@@ -7,6 +7,7 @@ import { Confirm } from '../../../shared/ui/Confirm';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
 import { changeSource, nextId, selection } from '../model/tabs';
+import { Navigator } from './Navigator';
 import { Result } from './Result';
 import css from './Exploration.module.css';
 
@@ -29,9 +30,10 @@ export function Exploration() {
   const { doc, update, error, saving, retry } = useDraft();
   const session = useExecution(account ?? '');
   const collapsed = doc?.display?.collapsed === true;
+  const canBrowse = !!me && can(me, 'read_resources');
   const catalog = useSourceQuery(
     ['exploration', account, 'connections'],
-    !!me && can(me, 'read_resources') && !collapsed,
+    canBrowse && !collapsed,
     async (signal) =>
       (await availableConnections(me?.role === 'admin', signal))
         .filter((c) => c.kind === 'postgres')
@@ -150,6 +152,14 @@ export function Exploration() {
                 {name}
               </button>
             ))}
+            {canBrowse && input.connection.trim() && (
+              <Navigator
+                key={JSON.stringify([me.id, tab.id, input.connection])}
+                account={me.id}
+                input={input}
+                choose={edit}
+              />
+            )}
           </aside>
         )}
         <div className={css.body}>

@@ -1,0 +1,112 @@
+.navigator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.navigator :is(input[type='search'], select, textarea) {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  background: var(--bg2);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.tree {
+  overflow: auto;
+  max-height: 55dvh;
+  padding: 4px;
+}
+
+.tree summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  padding: 6px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tree details[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  align-items: start;
+}
+
+.row button {
+  border: 0;
+  background: transparent;
+  padding: 4px;
+}
+
+.row button:first-child {
+  display: block;
+  padding-left: 12px;
+  text-align: left;
+}
+
+.row button[aria-pressed='true'] {
+  color: var(--orange);
+  background: var(--bg2);
+}
+
+.row button:hover {
+  background: var(--bg3);
+}
+
+.tree small {
+  display: block;
+  color: var(--second);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.columns {
+  margin-left: 12px;
+  font-size: 12px;
+}
+
+.columns label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.columns input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--orange);
+}
+
+.columns .sql {
+  display: block;
+  margin: 6px 0;
+  color: var(--second);
+}
+
+.sql textarea {
+  display: block;
+  margin-top: 4px;
+  resize: vertical;
+  font-family: monospace;
+}
+
+@media (max-width: 767px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .navigator :is(input[type='search'], select, summary, label) {
+    min-height: 44px;
+  }
+}

@@ -186,6 +186,7 @@ func TestIntegrationCompletion(t *testing.T) {
 	)
 
 	require.Empty(t, labels(t, reader, columns))
+	require.Empty(t, salesObjects(t, reader))
 	exec("GRANT USAGE ON SCHEMA pgcoll_sales TO pgcoll_reader")
 	require.ElementsMatch(
 		t,
@@ -215,4 +216,59 @@ func TestIntegrationCompletion(t *testing.T) {
 	exec("REVOKE SELECT(id) ON pgcoll_sales.orders FROM pgcoll_reader")
 	require.Empty(t, labels(t, reader, columns))
 	require.Empty(t, labels(t, reader, from))
+	require.Empty(t, salesObjects(t, reader))
+
+	exec(`ALTER TABLE pgcoll_sales.orders ADD COLUMN amount numeric(8,2);
+ COMMENT ON TABLE pgcoll_sales.orders IS 'Orders';
+ COMMENT ON COLUMN pgcoll_sales.orders.amount IS 'Total';
+ COMMENT ON COLUMN pgcoll_sales.orders.hidden IS 'Secret';
+ CREATE VIEW pgcoll_sales.orders_view AS SELECT id FROM pgcoll_sales.orders;
+ CREATE MATERIALIZED VIEW pgcoll_sales.totals AS SELECT id FROM pgcoll_sales.orders;
+ GRANT SELECT(id,amount) ON pgcoll_sales.orders TO pgcoll_reader;
+ GRANT SELECT ON pgcoll_sales.orders_view, pgcoll_sales.totals TO pgcoll_reader;`)
+	require.Equal(t, []CatalogObject{
+		{
+			Schema:      "pgcoll_sales",
+			Name:        "orders",
+			Kind:        "table",
+			Description: "Orders",
+			Columns: []CatalogColumn{
+				{
+					Name: "id",
+					Type: "integer",
+				},
+				{Name: "amount", Type: "numeric(8,2)", Description: "Total"},
+			},
+		},
+		{
+			Schema:  "pgcoll_sales",
+			Name:    "orders_view",
+			Kind:    "view",
+			Columns: []CatalogColumn{{Name: "id", Type: "integer"}},
+		},
+		{
+			Schema:  "pgcoll_sales",
+			Name:    "totals",
+			Kind:    "materialized_view",
+			Columns: []CatalogColumn{{Name: "id", Type: "integer"}},
+		},
+	}, salesObjects(t, reader))
+}
+
+func salesObjects(t *testing.T, entry connection.Entry) []CatalogObject {
+	t.Helper()
+
+	catalog, err := ReadCatalog(t.Context(), entry)
+	require.NoError(t, err)
+	require.NotEmpty(t, catalog.Database)
+
+	var sales []CatalogObject
+
+	for _, obj := range catalog.Objects {
+		if obj.Schema == "pgcoll_sales" {
+			sales = append(sales, obj)
+		}
+	}
+
+	return sales
 }

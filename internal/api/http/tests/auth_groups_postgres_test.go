@@ -88,6 +88,7 @@ func newAuthCallWithIntegrations(
 
 	deps.Explorations = handlers.NewExplorationsHandler(storage, log)
 	deps.ExplorationHistory = handlers.ExplorationHistory(history, log)
+	deps.ExplorationCatalog = handlers.ExplorationCatalog(queries, sources, log)
 	deps.ExecuteExploration = handlers.ExecuteExploration(
 		research,
 		history,

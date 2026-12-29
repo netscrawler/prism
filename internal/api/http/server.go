@@ -53,6 +53,8 @@ type WebDeps struct {
 	ExecuteExploration http.HandlerFunc
 	// ExplorationHistory выдаёт личный журнал и сохранённые результаты.
 	ExplorationHistory http.HandlerFunc
+	// ExplorationCatalog выдаёт метаданные подключённой базы.
+	ExplorationCatalog http.HandlerFunc
 	// ExplorationLimits управляет лимитами исследования данных.
 	ExplorationLimits http.HandlerFunc
 	// Groups группы доступа пользователя.

@@ -148,6 +148,7 @@ func registerResourceRoutes(
 	const history = "/exploration-history"
 
 	r.Get(history, auth.PermReportsRead, deps.ExplorationHistory)
+	r.Get("/exploration-catalog", auth.PermReportsRead, deps.ExplorationCatalog)
 	r.Get(
 		history+"/{execution_id}/result",
 		auth.PermReportsRead,

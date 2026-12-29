@@ -1,4 +1,4 @@
-import { expect, test, type Route } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { id, session } from './lua-fixture';
 import { accountAction } from './account-menu';
 
@@ -6,6 +6,25 @@ const draft = '**/api/v1/exploration-draft';
 const sessions = '**/api/v1/exploration-sessions';
 const raw =
   '{"name":"result","columns":[{"name":"Заказ","type":"integer"},{"name":"Дата","type":"string"}],"rows":[[9007199254740993,null]]}';
+
+async function checkThemes(page: Page, prefix: string) {
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    for (const [width, height] of [
+      [1280, 720],
+      [1920, 1080],
+      [768, 1024],
+      [360, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      if (process.env.PRISM_SCREENSHOTS)
+        await page.screenshot({ path: '/tmp/' + prefix + theme + width + '.png', fullPage: true });
+    }
+  }
+}
 
 test('Вкладки исследования, возобновление и очистка', async ({ page }) => {
   await session(page, 'viewer');
@@ -55,25 +74,11 @@ test('Вкладки исследования, возобновление и о�
   await page.goto('/exploration');
   await page.getByLabel('Подключение', { exact: true }).fill('sales');
   await table.fill('orders');
+  await expect(button('Открыть каталог')).toHaveCount(0);
   await button('Выполнить').click();
   await expect(page.getByRole('cell', { name: 'NULL' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '9007199254740993' })).toBeVisible();
-  for (const theme of ['Тёмная', 'Светлая'] as const) {
-    await accountAction(page, theme);
-    for (const [width, height] of [
-      [1280, 720],
-      [1920, 1080],
-      [768, 1024],
-      [360, 800],
-    ] as const) {
-      await page.setViewportSize({ width, height });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-        width,
-      );
-      if (process.env.PRISM_SCREENSHOTS)
-        await page.screenshot({ path: '/tmp/667' + theme + width + '.png', fullPage: true });
-    }
-  }
+  await checkThemes(page, '667');
   await page.setViewportSize({ width: 1280, height: 800 });
   await button('На весь экран').click();
   await page.getByRole('dialog').getByText('JSON').click();
@@ -174,4 +179,116 @@ test('Загрузка, пустая таблица и отказ при пов�
   await run.click();
   await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
+});
+
+test('Навигатор редактора, SELECT и отзыв доступа', async ({ page }) => {
+  await session(page);
+  const name = 'Заказы."архив"';
+  const schema = 'отдел продаж';
+  const column = 'сумма "₽"';
+  const object = {
+    name,
+    schema,
+    kind: 'materialized_view',
+    description: 'Закрытые сделки',
+    columns: [
+      { name: 'id', type: 'integer' },
+      { name: column, type: 'numeric(12,2)', description: 'Выручка' },
+    ],
+  };
+  const catalog = '**/api/v1/exploration-catalog?connection=sales';
+  let saved = 'null';
+  let forbidden = 0;
+  await page.route('**/api/v1/connections*', (r) =>
+    r.fulfill({ json: { items: [{ kind: 'postgres', name: 'sales' }], total: 1 } }),
+  );
+  await page.route(sessions, (route) => {
+    forbidden++;
+    return route.abort();
+  });
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(catalog, (r) =>
+    r.fulfill({
+      json: {
+        database: 'warehouse',
+        objects: [
+          object,
+          { ...object, name: 'other', kind: 'table', columns: [{ name: 'id', type: 'integer' }] },
+        ],
+      },
+    }),
+  );
+  await page.route(
+    catalog,
+    async (route) => {
+      await expect(page.getByText('Загружаем каталог…')).toBeVisible();
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const search = page.getByRole('searchbox');
+  const filter = page.getByLabel('Показать объекты');
+  const sql = page.getByLabel('SELECT по выбранным колонкам');
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await button('Открыть каталог').click();
+  await search.fill('ВЫРУЧКА');
+  await expect(button('other')).toHaveCount(0);
+  await button(name).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Схема', { exact: true })).toHaveValue(schema);
+  await expect(page.getByLabel('Таблица', { exact: true })).toHaveValue(name);
+  await button('Добавить в избранное ' + name).click();
+  await page.getByRole('checkbox', { name: column, exact: true }).check();
+  await expect(sql).toHaveValue(
+    /SELECT "сумма ""₽"""\s+FROM "отдел продаж"\."Заказы\.""архив""";?$/,
+  );
+  await filter.selectOption({ label: 'Избранное' });
+  await expect(sql).toBeVisible();
+  await search.clear();
+  await filter.selectOption({ label: 'Все' });
+  await expect(sql).toBeVisible();
+  await checkThemes(page, '668');
+  await expect(sql).toBeVisible();
+  await button('Новая вкладка').click();
+  await expect(sql).toHaveCount(0);
+  await expect(page.getByLabel('Таблица', { exact: true })).toHaveValue('');
+  await button('Вкладка 1').click();
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  await page.reload();
+  await button('Открыть каталог').click();
+  await search.fill('архив');
+  for (const label of ['Недавние', 'Избранное']) {
+    await filter.selectOption({ label });
+    await expect(button(name)).toBeVisible();
+  }
+  await button('Убрать из избранного ' + name).click();
+  await expect(button(name)).toHaveCount(0);
+  await filter.selectOption({ label: 'Все' });
+  await button(name).click();
+  await page.getByRole('checkbox', { name: 'id', exact: true }).check();
+  await expect(sql).toBeVisible();
+  await search.clear();
+  await button('other').click();
+  await expect(sql).toHaveCount(0);
+  await button(name).click();
+  await expect(sql).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'id', exact: true }).check();
+  await expect(sql).toBeVisible();
+  await page.route(catalog, (r) => r.fulfill({ status: 404, json: { error: 'not_found' } }), {
+    times: 1,
+  });
+  await button('Обновить каталог').click();
+  await expect(page.locator('aside').getByRole('alert')).toBeVisible();
+  await expect(button(name)).toHaveCount(0);
+  await expect(sql).toHaveCount(0);
+  await page.route(catalog, (r) => r.fulfill({ json: { database: 'warehouse', objects: [] } }));
+  await button('Повторить').click();
+  await expect(page.getByText('Нет доступных объектов.')).toBeVisible();
+  await expect(button(name)).toHaveCount(0);
+  expect(forbidden).toBe(0);
 });
