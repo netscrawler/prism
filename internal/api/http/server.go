@@ -45,6 +45,8 @@ type WebDeps struct {
 	SystemStatus http.HandlerFunc
 	// Integrations обслуживает настройки интеграций.
 	Integrations http.HandlerFunc
+	// ExplorationLimits управляет лимитами исследования данных.
+	ExplorationLimits http.HandlerFunc
 	// Groups группы доступа пользователя.
 	Groups *handlers.GroupsHandler
 	// Sources разрешает имена подключений редактора.

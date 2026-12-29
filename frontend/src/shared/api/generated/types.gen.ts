@@ -2442,6 +2442,89 @@ export type Group = {
     created_at: string;
 };
 
+export type ExplorationLimits = {
+    global: {
+        /**
+         * Длительность запроса в секундах. Начальное глобальное значение — 300.
+         */
+        query_seconds: number;
+        /**
+         * Число параллельных запросов. Начальное глобальное значение — 2.
+         */
+        parallel_queries: number;
+        /**
+         * Память в байтах. Начальное глобальное значение — 536870912.
+         */
+        memory_bytes: number;
+        /**
+         * Временное дисковое пространство в байтах. Начальное глобальное значение — 1073741824.
+         */
+        temp_bytes: number;
+        /**
+         * Размер файла в байтах. Начальное глобальное значение — 104857600.
+         */
+        file_bytes: number;
+        /**
+         * Число возвращаемых строк. Начальное глобальное значение — 100000.
+         */
+        rows: number;
+        /**
+         * Срок хранения результата в секундах. Начальное глобальное значение — 86400.
+         */
+        retention_seconds: number;
+        /**
+         * Число активных сессий. Начальное глобальное значение — 2.
+         */
+        sessions: number;
+    };
+    /**
+     * Назначения по ID групп доступа. Удаление группы снимает её назначение и меняет ETag настроек.
+     */
+    groups: Array<ExplorationLimitAssignment>;
+    /**
+     * Назначения по ID учётных записей. Удаление учётной записи снимает её назначение и меняет ETag настроек.
+     */
+    users: Array<ExplorationLimitAssignment>;
+};
+
+export type ExplorationLimitAssignment = {
+    id: string;
+    limits: {
+        /**
+         * Длительность запроса в секундах. Начальное глобальное значение — 300.
+         */
+        query_seconds?: number;
+        /**
+         * Число параллельных запросов. Начальное глобальное значение — 2.
+         */
+        parallel_queries?: number;
+        /**
+         * Память в байтах. Начальное глобальное значение — 536870912.
+         */
+        memory_bytes?: number;
+        /**
+         * Временное дисковое пространство в байтах. Начальное глобальное значение — 1073741824.
+         */
+        temp_bytes?: number;
+        /**
+         * Размер файла в байтах. Начальное глобальное значение — 104857600.
+         */
+        file_bytes?: number;
+        /**
+         * Число возвращаемых строк. Начальное глобальное значение — 100000.
+         */
+        rows?: number;
+        /**
+         * Срок хранения результата в секундах. Начальное глобальное значение — 86400.
+         */
+        retention_seconds?: number;
+        /**
+         * Число активных сессий. Начальное глобальное значение — 2.
+         */
+        sessions?: number;
+    };
+};
+
 export type GroupRemovalImpact = {
     name: string;
     member_count: number;
@@ -2450,7 +2533,7 @@ export type GroupRemovalImpact = {
      */
     blocked: boolean;
     assignments: Array<{
-        kind: 'report' | 'report_alert' | 'dataset' | 'dashboard' | 'library_panel' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
+        kind: 'report' | 'report_alert' | 'dataset' | 'dashboard' | 'library_panel' | 'exploration_limits' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
         /**
          * Отсутствует у закрытой зависимости.
          */
@@ -4593,6 +4676,114 @@ export type GetGroupRemovalImpactResponses = {
 };
 
 export type GetGroupRemovalImpactResponse = GetGroupRemovalImpactResponses[keyof GetGroupRemovalImpactResponses];
+
+export type GetExplorationLimitsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/exploration-limits';
+};
+
+export type GetExplorationLimitsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetExplorationLimitsError = GetExplorationLimitsErrors[keyof GetExplorationLimitsErrors];
+
+export type GetExplorationLimitsResponses = {
+    /**
+     * Настройки исследования и версия для следующей записи
+     */
+    200: ExplorationLimits;
+};
+
+export type GetExplorationLimitsResponse = GetExplorationLimitsResponses[keyof GetExplorationLimitsResponses];
+
+export type UpdateExplorationLimitsData = {
+    body: ExplorationLimits;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/exploration-limits';
+};
+
+export type UpdateExplorationLimitsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type UpdateExplorationLimitsError = UpdateExplorationLimitsErrors[keyof UpdateExplorationLimitsErrors];
+
+export type UpdateExplorationLimitsResponses = {
+    /**
+     * Настройки исследования и версия для следующей записи
+     */
+    200: ExplorationLimits;
+};
+
+export type UpdateExplorationLimitsResponse = UpdateExplorationLimitsResponses[keyof UpdateExplorationLimitsResponses];
 
 export type GetIntegrationData = {
     body?: never;

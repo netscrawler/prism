@@ -465,6 +465,18 @@ type EmailTemplate struct {
 	Body    *string
 }
 
+type ExplorationLimit struct {
+	Singleton bool
+	Limits    []byte
+	Revision  int64
+}
+
+type ExplorationLimitOverride struct {
+	GroupID   pgtype.UUID
+	AccountID pgtype.UUID
+	Limits    []byte
+}
+
 type HomeItem struct {
 	AccountID pgtype.UUID
 	ReportID  pgtype.UUID

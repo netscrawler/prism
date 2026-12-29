@@ -64,6 +64,9 @@ func newAuthCallWithIntegrations(
 		status.New(pool, "test", nil, func() bool { return true }, nil), log,
 	)
 	deps.Integrations = handlers.Integrations(settings, maxBody, log)
+	deps.ExplorationLimits = handlers.ExplorationLimits(
+		auth.NewExplorationLimits(pool), maxBody, log,
+	)
 	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
 	deps.Reports = handlers.NewReportsHandler(
 		service.NewReportReader(pool),

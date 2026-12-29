@@ -94,6 +94,10 @@ func registerReportDetailRoutes(
 func registerResourceRoutes(
 	r *common.PermRouter, deps WebDeps, maxBodyBytes int64, publicOrigin string,
 ) {
+	const limits = "/exploration-limits"
+
+	r.Get(limits, auth.PermUsersManage, deps.ExplorationLimits)
+	r.Put(limits, auth.PermUsersManage, deps.ExplorationLimits)
 	registerConnectionRoutes(r, deps.Connections)
 	registerSecretRoutes(r, deps.Secrets)
 	registerScriptRoutes(r, deps.Scripts)

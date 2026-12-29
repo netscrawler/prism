@@ -157,6 +157,9 @@ func newWebDeps(
 			admin, sessions, maxBody, log,
 		),
 		Integrations: apihandlers.Integrations(integrations, maxBody, log),
+		ExplorationLimits: apihandlers.ExplorationLimits(
+			auth.NewExplorationLimits(pool), maxBody, log,
+		),
 		Audit: apihandlers.NewAuditHandler(
 			queries,
 			cfg.Retention.Audit,

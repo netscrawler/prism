@@ -48,6 +48,10 @@ with members as (
     from dashboard_grants g join dashboards d on d.id=g.dashboard_id
     where g.group_id=sqlc.arg(group_id)::uuid
     union all
+    select 'exploration_limits',g.id,g.name,o.limits,null,null
+    from exploration_limit_overrides o join access_groups g on g.id=o.group_id
+    where o.group_id=sqlc.arg(group_id)::uuid
+    union all
     select 'library_panel',p.id,v.name,to_jsonb(g.level),null,null
     from library_panel_grants g join library_panels p on p.id=g.panel_id
     join library_panel_versions v on v.panel_id=p.id and v.version=p.version

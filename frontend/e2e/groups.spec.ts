@@ -49,6 +49,7 @@ test('@A03 № 163 новое назначение требует повторн
           { kind: 'report', name: 'ReviewDraft', lost: ['boris'], retained: ['anna'] },
           { kind: 'dashboard', name: 'Регионы' },
           { kind: 'dataset', name: 'Продажи' },
+          { kind: 'exploration_limits', name: 'Север' },
           { kind: 'ldap', name: 'AD-North' },
           { kind: 'script' },
           ...(changed ? [{ kind: 'chat', name: 'Смена' }] : []),
@@ -68,6 +69,7 @@ test('@A03 № 163 новое назначение требует повторн
     await expect(section).toContainText('Сохранят доступ: anna');
     await expect(section).toContainText('Дашборд: Регионы');
     await expect(section).toContainText('Набор данных: Продажи');
+    await expect(section).toContainText('Лимиты исследования: Север');
     await expect(section).toContainText('AD-North');
     await expect(section).toContainText('Скрипт: закрытое назначение');
   }
