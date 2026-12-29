@@ -1254,4 +1254,141 @@ test('Конструктор выполняет запрос в PostgreSQL и н
   await expect(page.getByText('Сохраняем…')).toHaveCount(0);
   expect(saved).toContain('api_token');
   expect(saved).not.toContain('private-value');
+
+  await button('Удалить шаг 1').click();
+  const add = async (kind: string) => {
+    await page.getByRole('combobox', { name: 'Новый шаг' }).selectOption(kind);
+    await button('Добавить шаг').click();
+  };
+  await add('join');
+  await page.getByLabel('Таблица справа').fill('clients');
+  await page.getByLabel('Ключ слева').fill('client_id');
+  await page.getByLabel('Ключ справа').fill('id');
+  await page.getByLabel('Колонка справа 1').fill('api_key');
+  await page.getByLabel('Имя результата 1').fill('client_key');
+  await button('Применить шаг').click();
+  await add('filter');
+  await page.getByLabel('Колонка', { exact: true }).fill('client_key');
+  const secret = page.getByLabel(/^Значение/);
+  await expect(secret).toHaveAttribute('type', 'password');
+  await secret.fill('private-value');
+  await button('Применить шаг').click();
+  const pending = holdRequest(page, sessions + '/' + id + '/sql');
+  await button('Выполнить').click();
+  const request = await pending;
+  expect(request.request().postDataJSON()).toMatchObject({
+    kind: 'postgres',
+    connection: 'sales',
+    params: { secret_p1: 'private-value' },
+    sql: expect.stringContaining('INNER JOIN "public"."clients"'),
+  });
+  await request.fulfill({ body: raw, contentType: 'application/json' });
+  await button('Удалить шаг 1').click();
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  expect(saved).not.toContain('private-value');
+  expect(saved).not.toContain('clients');
+});
+
+test('Конструктор соединяет задачи Jira и справочник Excel в DuckDB', async ({ page }) => {
+  await session(page, 'editor');
+  let saved = 'null';
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  const path = sessions + '/' + id;
+  await page.route(path + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route('**/api/v1/connections*', (r) =>
+    r.fulfill({ json: { items: [{ kind: 'jira', name: 'support' }], total: 1 } }),
+  );
+  await page.route(path + '/execute', (r) =>
+    r.fulfill({
+      json: { name: 'issues', columns: [{ name: 'team', type: 'string' }], rows: [['A']] },
+    }),
+  );
+  await page.route(path + '/files?*', (r) =>
+    r.fulfill({
+      json: {
+        name: 'teams',
+        columns: [
+          { name: 'code', type: 'string' },
+          { name: 'title', type: 'string' },
+        ],
+        rows: [['A', 'Сервис']],
+      },
+    }),
+  );
+  const sent: { kind: string; sql: string }[] = [];
+  await page.route(path + '/sql', (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({ body: raw, contentType: 'application/json' });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const add = async (kind: string) => {
+    await page.getByRole('combobox', { name: 'Новый шаг', exact: true }).selectOption(kind);
+    await button('Добавить шаг').press('Enter');
+  };
+  await page.goto('/exploration');
+  await button('Jira').click();
+  await button('support').click();
+  await field('JQL').fill('project = SLA');
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: 'A' })).toBeVisible();
+  await button('Файл или вставка').click();
+  await page.getByRole('combobox', { name: 'Способ загрузки', exact: true }).selectOption('tsv');
+  await page.getByLabel('Вставьте таблицу из Excel').fill('code\ttitle\nA\tСервис');
+  await button('Загрузить').click();
+  await expect(page.getByRole('cell', { name: 'Сервис' })).toBeVisible();
+  await button('Конструктор').click();
+  await page.getByRole('combobox', { name: 'Результат', exact: true }).selectOption('issues');
+  await button('Применить источник').click();
+  await add('join');
+  await page.getByRole('combobox', { name: 'Тип соединения', exact: true }).selectOption('LEFT');
+  await page.getByRole('combobox', { name: 'Результат справа', exact: true }).selectOption('teams');
+  await field('Ключ слева').fill('team');
+  await field('Ключ справа').fill('code');
+  await field('Колонка справа 1').fill('title');
+  await field('Имя результата 1').fill('team');
+  await expect(button('Применить шаг')).toBeDisabled();
+  await field('Имя результата 1').fill('department');
+  await checkThemes(page, '6617join');
+  await button('Применить шаг').click();
+  await add('window');
+  await page.getByRole('combobox', { name: 'Функция', exact: true }).selectOption('RANK');
+  await field('Разбить по').fill('department');
+  await field('Сортировать по').fill('team');
+  await field('Имя результата').fill('position');
+  await button('Применить шаг').click();
+  for (const [kind, label] of [
+    ['subquery', 'Имя подзапроса'],
+    ['cte', 'Имя CTE'],
+  ] as const) {
+    await add(kind);
+    await field(label).fill(kind + '_data');
+    await button('Применить шаг').click();
+  }
+  await button('Изменить шаг 4').click();
+  await field('Имя CTE').fill('changed');
+  await button('Применить шаг').click();
+  await button('Отменить').click();
+  await page.getByText('Показать SQL').click();
+  const code = page.locator('details pre');
+  await expect(code).toContainText('WITH "cte_data"');
+  await expect(code).toContainText('"subquery_data"');
+  await page.getByRole('button', { name: /Предпросмотр шага 1/ }).click();
+  await expect(page.getByRole('cell', { name: 'NULL' })).toBeVisible();
+  expect(sent[0]!.kind).toBe('duckdb');
+  expect(sent[0]!.sql).toContain('LEFT JOIN "teams"');
+  expect(sent[0]!.sql).not.toContain('RANK');
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  await page.reload();
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: 'NULL' })).toBeVisible();
+  expect(sent[1]!.sql).toContain('RANK() OVER');
+  expect(sent[1]!.sql).toContain('WITH "cte_data"');
+  await button('Изменить шаг 1').click();
+  await field('Имя результата 1').fill('TEAM');
+  await expect(button('Применить шаг')).toBeDisabled();
 });

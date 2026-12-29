@@ -1,7 +1,7 @@
 import { sensitive } from './library';
 export type Source =
   | { kind: 'postgres'; connection: string; schema: string; table: string }
-  | { kind: 'duckdb'; table: string };
+  | { kind: 'duckdb'; table: string; columns?: string[] };
 
 export const comparisons = [
   '=',
@@ -16,11 +16,30 @@ export const comparisons = [
 ] as const;
 export const arithmetic = ['+', '-', '*', '/'] as const;
 export const aggregates = ['COUNT', 'SUM', 'AVG', 'MIN', 'MAX'] as const;
+export const joinTypes = ['INNER', 'LEFT'] as const;
+export const windowFunctions = ['ROW_NUMBER', 'RANK', 'DENSE_RANK'] as const;
 export type Condition =
   | { column: string; op: (typeof comparisons)[number]; value: string }
   | { logic: 'AND' | 'OR'; conditions: Condition[] };
 export type Aggregate = { fn: (typeof aggregates)[number]; column: string; alias: string };
 export type Operation =
+  | {
+      kind: 'join';
+      type: (typeof joinTypes)[number];
+      source: Source;
+      left: string;
+      right: string;
+      fields: { column: string; alias: string }[];
+    }
+  | {
+      kind: 'window';
+      fn: (typeof windowFunctions)[number];
+      partition: string;
+      order: string;
+      direction: 'ASC' | 'DESC';
+      alias: string;
+    }
+  | { kind: 'cte' | 'subquery'; alias: string }
   | { kind: 'columns'; columns: string[] }
   | { kind: 'filter'; condition: Condition }
   | {
@@ -56,9 +75,40 @@ function condition(value: unknown, depth = 0): value is Condition {
   return text(value.column) && text(value.value) && comparisons.some((op) => op === value.op);
 }
 
+function isSource(source: unknown): source is Source {
+  return (
+    record(source) &&
+    text(source.table) &&
+    ((source.kind === 'duckdb' &&
+      (source.columns === undefined ||
+        (Array.isArray(source.columns) && source.columns.every(text)))) ||
+      (source.kind === 'postgres' && text(source.connection) && text(source.schema)))
+  );
+}
+
 function operation(step: unknown): step is Operation {
   if (!record(step)) return false;
   switch (step.kind) {
+    case 'join':
+      return (
+        joinTypes.some((type) => type === step.type) &&
+        isSource(step.source) &&
+        text(step.left) &&
+        text(step.right) &&
+        Array.isArray(step.fields) &&
+        step.fields.every((item) => record(item) && text(item.column) && text(item.alias))
+      );
+    case 'window':
+      return (
+        windowFunctions.some((fn) => fn === step.fn) &&
+        text(step.partition) &&
+        text(step.order) &&
+        (step.direction === 'ASC' || step.direction === 'DESC') &&
+        text(step.alias)
+      );
+    case 'subquery':
+    case 'cte':
+      return text(step.alias);
     case 'columns':
       return Array.isArray(step.columns) && step.columns.every(text);
     case 'filter':
@@ -94,21 +144,19 @@ function operation(step: unknown): step is Operation {
 }
 
 export function isBuilderQuery(value: unknown): value is BuilderQuery {
-  if (!record(value) || !record(value.source)) return false;
-  const { source, steps } = value;
   return (
-    text(source.table) &&
-    (source.kind === 'duckdb' ||
-      (source.kind === 'postgres' && text(source.connection) && text(source.schema))) &&
-    Array.isArray(steps) &&
-    steps.every(operation)
+    record(value) &&
+    isSource(value.source) &&
+    Array.isArray(value.steps) &&
+    value.steps.every(operation)
   );
 }
 
 export function outputColumns(columns: string[], steps: Operation[]) {
   for (const step of steps) {
     if (step.kind === 'columns') columns = step.columns;
-    if (step.kind === 'calculate') columns = [...columns, step.alias];
+    if (step.kind === 'calculate' || step.kind === 'window') columns = [...columns, step.alias];
+    if (step.kind === 'join') columns = [...columns, ...step.fields.map((field) => field.alias)];
     if (step.kind === 'group') columns = [...step.columns, ...step.aggregates.map((a) => a.alias)];
   }
   return columns;
@@ -125,36 +173,64 @@ function number(value: string) {
   return value;
 }
 
+function columnKey(source: Source, name: string) {
+  return source.kind === 'duckdb' ? name.replace(/[A-Z]/g, (letter) => letter.toLowerCase()) : name;
+}
+
+export function isSensitiveColumn({ source, steps }: BuilderQuery, index: number, column: string) {
+  if (sensitive.test(column)) return true;
+  const key = columnKey(source, column);
+  for (let i = index - 1; i >= 0; i--) {
+    const step = steps[i]!;
+    if (
+      (step.kind === 'columns' || step.kind === 'group') &&
+      !step.columns.some((name) => columnKey(source, name) === key)
+    )
+      return false;
+    if (step.kind !== 'join') continue;
+    const field = step.fields.find((item) => columnKey(source, item.alias) === key);
+    if (field) return sensitive.test(field.column);
+  }
+  return false;
+}
+
 export function draftQuery(query: BuilderQuery): BuilderQuery {
-  function redact(item: Condition): Condition {
-    if ('logic' in item) return { ...item, conditions: item.conditions.map(redact) };
-    return sensitive.test(item.column) ? { ...item, value: '' } : item;
+  function redact(item: Condition, index: number): Condition {
+    if ('logic' in item)
+      return { ...item, conditions: item.conditions.map((child) => redact(child, index)) };
+    return isSensitiveColumn(query, index, item.column) ? { ...item, value: '' } : item;
   }
   return {
     ...query,
-    steps: query.steps.map((step) =>
-      step.kind === 'filter' ? { ...step, condition: redact(step.condition) } : step,
+    steps: query.steps.map((step, index) =>
+      step.kind === 'filter' ? { ...step, condition: redact(step.condition, index) } : step,
     ),
   };
+}
+
+function tableName(source: Source) {
+  if (!source.table.trim()) throw new Error('Выберите таблицу.');
+  if (source.kind === 'postgres' && (!source.connection.trim() || !source.schema.trim()))
+    throw new Error('Укажите подключение и схему PostgreSQL.');
+  return (source.kind === 'postgres' ? quote(source.schema) + '.' : '') + quote(source.table);
 }
 
 export function buildSQL(query: BuilderQuery, columns: string[] = []) {
   if (!isBuilderQuery(query)) throw new Error('Проверьте настройки шагов конструктора.');
   const { source, steps } = query;
-  if (!source.table.trim()) throw new Error('Выберите таблицу.');
-  if (source.kind === 'postgres' && (!source.connection.trim() || !source.schema.trim()))
-    throw new Error('Укажите подключение и схему PostgreSQL.');
 
   const params: Record<string, string> = {};
   let sequence = 0;
-  function where(item: Condition): string {
+  function where(item: Condition, index: number): string {
     if ('logic' in item) {
       if (!item.conditions.length) throw new Error('Добавьте условие в группу.');
-      return '(' + item.conditions.map(where).join(' ' + item.logic + ' ') + ')';
+      return (
+        '(' + item.conditions.map((child) => where(child, index)).join(' ' + item.logic + ' ') + ')'
+      );
     }
     const test = quote(item.column) + ' ' + item.op;
     if (item.op === 'IS NULL' || item.op === 'IS NOT NULL') return test;
-    const secret = sensitive.test(item.column);
+    const secret = isSensitiveColumn(query, index, item.column);
     if (secret && !item.value)
       throw new Error('Введите значение для «' + item.column + '» в настройках фильтра.');
     const name = (secret ? 'secret_p' : 'p') + ++sequence;
@@ -162,28 +238,56 @@ export function buildSQL(query: BuilderQuery, columns: string[] = []) {
     return test + (source.kind === 'postgres' ? ' @' : ' $') + name;
   }
 
-  const table =
-    (source.kind === 'postgres' ? quote(source.schema) + '.' : '') + quote(source.table);
+  const table = tableName(source);
   let sql = '';
   for (const [i, step] of steps.entries()) {
     const next = outputColumns(columns, [step]);
     if (next !== columns) {
-      const names =
-        source.kind === 'duckdb'
-          ? next.map((name) => name.replace(/[A-Z]/g, (letter) => letter.toLowerCase()))
-          : next;
+      const names = next.map((name) => columnKey(source, name));
       if (new Set(names).size !== names.length)
         throw new Error('Имена колонок результата должны быть уникальными.');
       columns = next;
     }
-    const from = sql ? '(\n' + sql + '\n) AS step' + i : table;
+    const input = sql ? '(\n' + sql + '\n)' : table;
+    const from = sql ? input + ' AS step' + i : table;
     switch (step.kind) {
+      case 'join': {
+        if (
+          step.source.kind !== source.kind ||
+          (source.kind === 'postgres' &&
+            step.source.kind === 'postgres' &&
+            source.connection !== step.source.connection)
+        )
+          throw new Error(
+            'Выберите таблицу из того же подключения или объедините результаты в DuckDB.',
+          );
+        if (!step.fields.length) throw new Error('Выберите колонки правой таблицы.');
+        const fields = step.fields.map(
+          ({ column, alias }) => `rhs.${quote(column)} AS ${quote(alias)}`,
+        );
+        sql = `SELECT lhs.*, ${fields.join(', ')} FROM ${input} AS lhs\n${step.type} JOIN ${tableName(step.source)} AS rhs ON lhs.${quote(step.left)} = rhs.${quote(step.right)}`;
+        break;
+      }
+      case 'window': {
+        const partition = step.partition ? 'PARTITION BY ' + quote(step.partition) + ' ' : '';
+        const over = `${partition}ORDER BY ${quote(step.order)} ${step.direction}`;
+        sql = `SELECT *, ${step.fn}() OVER (${over}) AS ${quote(step.alias)} FROM ${from}`;
+        break;
+      }
+      case 'subquery':
+        sql = `SELECT * FROM (\n${sql || 'SELECT * FROM ' + table}\n) AS ${quote(step.alias)}`;
+        break;
+      case 'cte': {
+        const name = quote(step.alias);
+        sql = `WITH ${name} AS (\n${sql || 'SELECT * FROM ' + table}\n)\nSELECT * FROM ${name}`;
+        break;
+      }
       case 'columns':
         if (!step.columns.length) throw new Error('Выберите хотя бы одну колонку.');
         sql = 'SELECT ' + step.columns.map(quote).join(', ') + ' FROM ' + from;
         break;
       case 'filter':
-        sql = 'SELECT * FROM ' + from + '\nWHERE ' + where(step.condition);
+        sql = 'SELECT * FROM ' + from + '\nWHERE ' + where(step.condition, i);
         break;
       case 'calculate': {
         const operand = step.operand === 'number' ? number(step.value) : quote(step.value);

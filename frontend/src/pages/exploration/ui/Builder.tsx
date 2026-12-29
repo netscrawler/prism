@@ -6,6 +6,7 @@ import {
   buildSQL,
   draftQuery,
   isBuilderQuery,
+  isSensitiveColumn,
   outputColumns,
   type BuilderQuery,
   type Operation,
@@ -14,7 +15,7 @@ import {
 import { explorationId } from '../model/library';
 import type { useExecution } from '../model/session';
 import { nextId, selection } from '../model/tabs';
-import { OperationFields, newOperation, operationNames } from './OperationFields';
+import { OperationFields, newOperation, operationNames, tableFields } from './OperationFields';
 import css from './Exploration.module.css';
 
 type Tab = ExplorationDsl['tabs'][number];
@@ -63,23 +64,24 @@ export function Builder({
   const connection = source.kind === 'postgres' ? source.connection : '';
   const [delayed] = useDebouncedValue(connection, 300);
   const catalog = useCatalog(account, connection, !!connection.trim() && delayed === connection);
-  const local = session.tables.find((t) => t.name === source.table);
+  const tables =
+    source.kind === 'duckdb' ? session.tables : catalog.error ? [] : (catalog.data?.objects ?? []);
   const relations =
-    source.kind === 'postgres' && !catalog.error
-      ? catalog.data?.objects.filter((o) => o.schema === source.schema)
-      : undefined;
+    source.kind === 'postgres'
+      ? tables.filter((t) => 'schema' in t && t.schema === source.schema)
+      : tables;
+  const selected = relations.find((t) => t.name === source.table);
   const columns =
-    (source.kind === 'duckdb'
-      ? local
-      : relations?.find((o) => o.name === source.table)
-    )?.columns.map((c) => c.name) ?? [];
+    selected?.columns.map((c) => c.name) ??
+    (source.kind === 'duckdb' ? source.columns : undefined) ??
+    [];
   const loading = session.results.get(tab.id)?.at(-1)?.loading;
   const busy = session.busy || loading;
   const { past, future } = history;
   const count = history.preview ?? steps.length;
   const generated = generate({ source, steps: steps.slice(0, count) }, columns);
   // После возобновления список таблиц пуст. Доступ к сохранённому результату проверит сервер.
-  const missing = source.kind === 'duckdb' && !local && (!session.active || !!draft || !query);
+  const missing = source.kind === 'duckdb' && !selected && (!session.active || !!draft || !query);
   function save(
     next: BuilderQuery,
     changes: BuilderHistory = { past: saved ? [...past, saved] : [], future: [] },
@@ -101,6 +103,16 @@ export function Builder({
     remember(changes);
     setDraft(undefined);
     setEditing(undefined);
+  }
+  function revise(index: number, value?: Operation) {
+    const next = steps.slice();
+    // Изменение состава колонок может снять маску с последующих фильтров.
+    const kind = steps[index]?.kind;
+    if (kind === 'join' || kind === 'columns' || kind === 'group')
+      next.splice(index + 1, next.length, ...saved!.steps.slice(index + 1));
+    if (value) next[index] = value;
+    else next.splice(index, 1);
+    save({ source, steps: next });
   }
   function preview(index: number) {
     const result = generate({ source, steps: steps.slice(0, index) }, columns);
@@ -144,7 +156,7 @@ export function Builder({
               <option value="duckdb">Результат в DuckDB</option>
             </select>
           </label>
-          {source.kind === 'postgres' ? (
+          {source.kind === 'postgres' && (
             <>
               <label>
                 Подключение
@@ -159,49 +171,20 @@ export function Builder({
                   <option key={name}>{name}</option>
                 ))}
               </datalist>
-              <label>
-                Схема
-                <input
-                  value={source.schema}
-                  onChange={(e) => setDraft({ ...source, schema: e.target.value })}
-                />
-              </label>
-              <label>
-                Таблица
-                <input
-                  list="builder-tables"
-                  value={source.table}
-                  onChange={(e) => setDraft({ ...source, table: e.target.value })}
-                />
-              </label>
-              <datalist id="builder-tables">
-                {relations?.map((o) => (
-                  <option key={o.name}>{o.name}</option>
-                ))}
-              </datalist>
             </>
-          ) : (
-            <label>
-              Результат
-              <select
-                value={source.table}
-                onChange={(e) => setDraft({ ...source, table: e.target.value })}
-              >
-                {!local && <option value={source.table}>Выберите результат</option>}
-                {session.tables.map((t, i) => (
-                  <option key={t.name} value={t.name}>
-                    {i + 1}. {t.name} · {t.columns.map((c) => c.name).join(', ')}
-                  </option>
-                ))}
-              </select>
-            </label>
           )}
+          {tableFields(source, relations, setDraft)}
         </div>
         {source.kind === 'duckdb' && !table && <p>Сначала прочитайте таблицу или выполните SQL.</p>}
         <div className={css.bar}>
           <button
             disabled={busy || missing || 'error' in check}
-            onClick={() => save({ source, steps: saved?.steps ?? [] })}
+            onClick={() =>
+              save({
+                source: source.kind === 'duckdb' ? { ...source, columns } : source,
+                steps: saved?.steps ?? [],
+              })
+            }
           >
             Применить источник
           </button>
@@ -252,8 +235,21 @@ export function Builder({
               disabled={busy || !!editing}
               aria-label={i ? 'Изменить шаг ' + i : 'Изменить источник'}
               onClick={() => {
-                if (i) setEditing({ index: i - 1, value: steps[i - 1]! });
-                else setDraft(source);
+                if (!i) return setDraft(source);
+                let value = steps[i - 1]!;
+                if (
+                  value.kind === 'join' &&
+                  (value.source.kind !== source.kind ||
+                    (value.source.kind === 'postgres' && value.source.connection !== connection))
+                )
+                  value = {
+                    ...value,
+                    source:
+                      source.kind === 'duckdb'
+                        ? { kind: 'duckdb', table: '' }
+                        : { ...source, table: '' },
+                  };
+                setEditing({ index: i - 1, value });
               }}
             >
               Изменить
@@ -262,7 +258,7 @@ export function Builder({
               <button
                 disabled={busy || !!editing}
                 aria-label={'Удалить шаг ' + i}
-                onClick={() => save({ source, steps: steps.filter((_, index) => index !== i - 1) })}
+                onClick={() => revise(i - 1)}
               >
                 Удалить
               </button>
@@ -280,6 +276,8 @@ export function Builder({
           </h3>
           <OperationFields
             columns={inputs}
+            tables={tables}
+            sensitive={(column) => isSensitiveColumn(query, editing.index, column)}
             value={editing.value}
             onChange={(value) => setEditing({ ...editing, value })}
           />
@@ -287,11 +285,7 @@ export function Builder({
           <div className={css.bar}>
             <button
               disabled={!!active && 'error' in active}
-              onClick={() => {
-                const next = steps.slice();
-                next[editing.index] = editing.value;
-                save({ source, steps: next });
-              }}
+              onClick={() => revise(editing.index, editing.value)}
             >
               Применить шаг
             </button>
@@ -315,7 +309,7 @@ export function Builder({
             onClick={() =>
               setEditing({
                 index: steps.length,
-                value: newOperation(kind, outputColumns(columns, steps)),
+                value: newOperation(kind, outputColumns(columns, steps), source),
               })
             }
           >

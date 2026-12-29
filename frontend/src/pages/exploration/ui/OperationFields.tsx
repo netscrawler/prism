@@ -4,19 +4,25 @@ import {
   aggregates,
   arithmetic,
   comparisons,
+  joinTypes,
+  windowFunctions,
   type Aggregate,
   type Condition,
   type Operation,
+  type Source,
 } from '../model/builder';
-import { sensitive } from '../model/library';
 import css from './Exploration.module.css';
 import styles from './OperationFields.module.css';
 
 export const operationNames: Record<Operation['kind'], string> = {
   columns: 'Колонки',
+  join: 'Соединение (JOIN)',
   filter: 'Фильтр',
   calculate: 'Вычисление',
   group: 'Группировка',
+  window: 'Оконная функция',
+  subquery: 'Подзапрос',
+  cte: 'CTE',
   sort: 'Сортировка',
   limit: 'Лимит',
 };
@@ -37,11 +43,29 @@ function count(): Aggregate {
   return { fn: 'COUNT', column: '', alias: aggregateNames.COUNT };
 }
 
-export function newOperation(kind: Operation['kind'], columns: string[]): Operation {
+export function newOperation(
+  kind: Operation['kind'],
+  columns: string[],
+  source: Source,
+): Operation {
   const column = columns[0] ?? '';
   switch (kind) {
     case 'columns':
       return { kind, columns: [column] };
+    case 'join':
+      return {
+        kind,
+        type: 'INNER',
+        source: source.kind === 'duckdb' ? { kind: 'duckdb', table: '' } : { ...source, table: '' },
+        left: column,
+        right: '',
+        fields: [{ column: '', alias: '' }],
+      };
+    case 'window':
+      return { kind, fn: 'ROW_NUMBER', partition: '', order: column, direction: 'ASC', alias: '' };
+    case 'subquery':
+    case 'cte':
+      return { kind, alias: '' };
     case 'filter':
       return { kind, condition: { logic: 'AND', conditions: [predicate(column)] } };
     case 'calculate':
@@ -84,13 +108,69 @@ function remove(title: string, action: () => void) {
   );
 }
 
+type Table = { schema?: string; name: string; columns: { name: string }[] };
+
+export function tableFields(
+  source: Source,
+  tables: Table[],
+  change: (next: Source) => void,
+  right = false,
+) {
+  const suffix = right ? ' справа' : '';
+  const list = right ? 'join-tables' : 'builder-tables';
+  if (source.kind === 'postgres')
+    return (
+      <>
+        <label>
+          Схема{suffix}
+          <input
+            value={source.schema}
+            onChange={(e) => change({ ...source, schema: e.target.value })}
+          />
+        </label>
+        <label>
+          Таблица{suffix}
+          <input
+            list={list}
+            value={source.table}
+            onChange={(e) => change({ ...source, table: e.target.value })}
+          />
+        </label>
+        <datalist id={list}>
+          {tables.map((t) => (
+            <option key={t.name} value={t.name} />
+          ))}
+        </datalist>
+      </>
+    );
+  return (
+    <label>
+      Результат{suffix}
+      <select value={source.table} onChange={(e) => change({ ...source, table: e.target.value })}>
+        {!tables.some((t) => t.name === source.table) && (
+          <option value={source.table}>{source.table || 'Выберите результат'}</option>
+        )}
+        {tables.map((t, i) => (
+          <option key={t.name} value={t.name}>
+            {i + 1}. {t.name} · {t.columns.map((c) => c.name).join(', ')}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function OperationFields({
   value,
   columns,
+  tables,
+  sensitive,
   onChange,
 }: {
   value: Operation;
   columns: string[];
+  tables: Table[];
+  sensitive: (column: string) => boolean;
   onChange: (next: Operation) => void;
 }) {
   const list = useId();
@@ -127,14 +207,14 @@ export function OperationFields({
             'Колонка',
             item.column,
             (column) =>
-              change({ ...item, column, value: sensitive.test(item.column) ? '' : item.value }),
+              change({ ...item, column, value: sensitive(item.column) ? '' : item.value }),
             list,
           )}
           {choice('Сравнение', comparisons, item.op, (op) =>
             change({ ...item, op, value: op.startsWith('IS ') ? '' : item.value }),
           )}
           {!item.op.startsWith('IS ') &&
-            (sensitive.test(item.column) ? (
+            (sensitive(item.column) ? (
               <label>
                 Значение
                 <input
@@ -199,6 +279,79 @@ export function OperationFields({
   }
   function fields() {
     switch (value.kind) {
+      case 'join': {
+        const { source, fields } = value;
+        const available =
+          source.kind === 'postgres' ? tables.filter((t) => t.schema === source.schema) : tables;
+        const selected = available.find((t) => t.name === source.table);
+        const rightList = list + '-right';
+        return (
+          <>
+            <div className={css.fields}>
+              {choice(
+                'Тип соединения',
+                joinTypes,
+                value.type,
+                (type) => onChange({ ...value, type }),
+                {
+                  INNER: 'Совпадения (INNER)',
+                  LEFT: 'Все слева (LEFT)',
+                },
+              )}
+              {tableFields(source, available, (source) => onChange({ ...value, source }), true)}
+            </div>
+            <datalist id={rightList}>
+              {selected?.columns.map((c) => (
+                <option key={c.name} value={c.name} />
+              ))}
+            </datalist>
+            <div className={css.fields}>
+              {field('Ключ слева', value.left, (left) => onChange({ ...value, left }), list)}
+              {field(
+                'Ключ справа',
+                value.right,
+                (right) => onChange({ ...value, right }),
+                rightList,
+              )}
+            </div>
+            {fields.map((item, i) => {
+              const edit = (column: string, alias: string) =>
+                onChange({
+                  ...value,
+                  fields: fields.map((f, j) => (i === j ? { column, alias } : f)),
+                });
+              return (
+                <div key={i} className={css.fields}>
+                  {field(
+                    'Колонка справа ' + (i + 1),
+                    item.column,
+                    (column) => edit(column, item.alias === item.column ? column : item.alias),
+                    rightList,
+                  )}
+                  {field('Имя результата ' + (i + 1), item.alias, (alias) =>
+                    edit(item.column, alias),
+                  )}
+                  {fields.length > 1 &&
+                    remove('Убрать колонку справа ' + (i + 1), () =>
+                      onChange({ ...value, fields: fields.filter((_, j) => i !== j) }),
+                    )}
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => onChange({ ...value, fields: [...fields, { column: '', alias: '' }] })}
+            >
+              Добавить колонку справа
+            </button>
+          </>
+        );
+      }
+      case 'subquery':
+      case 'cte':
+        return field(value.kind === 'cte' ? 'Имя CTE' : 'Имя подзапроса', value.alias, (alias) =>
+          onChange({ ...value, alias }),
+        );
       case 'columns':
       case 'group': {
         const grouping = value.kind === 'group';
@@ -305,10 +458,30 @@ export function OperationFields({
             {field('Имя результата', value.alias, (alias) => onChange({ ...value, alias }))}
           </div>
         );
+      case 'window':
       case 'sort':
         return (
           <div className={css.fields}>
-            {field('Колонка', value.column, (column) => onChange({ ...value, column }), list)}
+            {value.kind === 'window' ? (
+              <>
+                {choice('Функция', windowFunctions, value.fn, (fn) => onChange({ ...value, fn }))}
+                {field(
+                  'Разбить по',
+                  value.partition,
+                  (partition) => onChange({ ...value, partition }),
+                  list,
+                  'Все строки',
+                )}
+                {field(
+                  'Сортировать по',
+                  value.order,
+                  (order) => onChange({ ...value, order }),
+                  list,
+                )}
+              </>
+            ) : (
+              field('Колонка', value.column, (column) => onChange({ ...value, column }), list)
+            )}
             {choice(
               'Направление',
               ['ASC', 'DESC'] as const,
@@ -316,6 +489,8 @@ export function OperationFields({
               (direction) => onChange({ ...value, direction }),
               { ASC: 'По возрастанию', DESC: 'По убыванию' },
             )}
+            {value.kind === 'window' &&
+              field('Имя результата', value.alias, (alias) => onChange({ ...value, alias }))}
           </div>
         );
       case 'limit':

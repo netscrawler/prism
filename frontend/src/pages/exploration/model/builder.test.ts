@@ -165,3 +165,130 @@ it('не позволяет затенить исходную колонку и�
     buildSQL({ source, steps: [{ kind: 'group', columns: [], aggregates: [count, count] }] }),
   ).toThrow('уникальными');
 });
+
+const join = {
+  kind: 'join',
+  type: 'INNER',
+  source: { kind: 'postgres', connection: 'sales', schema: 'crm', table: 'clients' },
+  left: 'buyer',
+  right: 'id',
+  fields: [{ column: 'full"name', alias: 'client' }],
+} as const satisfies BuilderQuery['steps'][number];
+
+const rank = {
+  kind: 'window',
+  fn: 'RANK',
+  partition: 'client',
+  order: 'amount',
+  direction: 'DESC',
+  alias: 'place',
+} as const;
+
+it('соединяет данные в PostgreSQL, ранжирует внутри групп и фильтрует результат', () => {
+  const steps: BuilderQuery['steps'] = [
+    join,
+    rank,
+    { kind: 'filter', condition: { column: 'place', op: '=', value: '1' } },
+  ];
+  const { sql, params } = buildSQL({ source: query.source, steps });
+  expect(sql).toContain('lhs.*, rhs."full""name" AS "client"');
+  expect(sql).toContain('INNER JOIN "crm"."clients" AS rhs ON lhs."buyer" = rhs."id"');
+  expect(sql).toContain('RANK() OVER (PARTITION BY "client" ORDER BY "amount" DESC) AS "place"');
+  expect(sql).toMatch(/WHERE "place" = @p1$/);
+  expect(params).toEqual({ p1: '1' });
+  expect(outputColumns(['amount', 'buyer'], steps)).toEqual(['amount', 'buyer', 'client', 'place']);
+});
+
+it('оборачивает шаги DuckDB в подзапрос и CTE, сохраняя параметры и колонки', () => {
+  const source = { kind: 'duckdb', table: 'result_1' } as const;
+  const steps: BuilderQuery['steps'] = [
+    { ...join, type: 'LEFT', source: { kind: 'duckdb', table: 'result_2' } },
+    { kind: 'filter', condition: { column: 'client', op: '=', value: 'Алиса' } },
+    { kind: 'subquery', alias: 'вы"борка' },
+    { ...rank, fn: 'ROW_NUMBER', partition: '' },
+    { kind: 'cte', alias: 'итог' },
+    { kind: 'sort', column: 'place', direction: 'ASC' },
+  ];
+  const preview = buildSQL({ source, steps: steps.slice(0, 3) });
+  expect(preview.sql).toContain('LEFT JOIN "result_2" AS rhs');
+  expect(preview.sql).toContain('WHERE "client" = $p1\n) AS "вы""борка"');
+  expect(preview.params).toEqual({ p1: 'Алиса' });
+  const { sql, params } = buildSQL({ source, steps });
+  expect(sql).toContain('WITH "итог" AS (\nSELECT *, ROW_NUMBER() OVER (ORDER BY "amount" DESC)');
+  expect(sql).toContain(preview.sql);
+  expect(sql).toMatch(/SELECT \* FROM "итог"\nORDER BY "place" ASC$/);
+  expect(params).toEqual(preview.params);
+  expect(outputColumns([], steps)).toEqual(['client', 'place']);
+});
+
+it('отклоняет чужое подключение, неполные настройки и повреждённые операции', () => {
+  for (const step of [
+    { ...join, type: 'CROSS' },
+    { ...join, source: { kind: 'postgres', table: 'clients' } },
+    { ...join, fields: [null] },
+    { ...rank, fn: 'random' },
+    { ...rank, direction: 'ASC; DELETE' },
+    { kind: 'subquery', alias: 1 },
+    { kind: 'cte', alias: '\0' },
+  ])
+    expect(isBuilderQuery({ source: query.source, steps: [step] })).toBe(false);
+  for (const step of [
+    { ...join, source: { ...join.source, connection: 'other' } },
+    { ...join, source: { kind: 'duckdb', table: 'result_2' } },
+    { ...join, fields: [] },
+    { ...join, right: '' },
+    { ...rank, order: '' },
+    { kind: 'cte', alias: ' ' },
+  ] satisfies BuilderQuery['steps'])
+    expect(() => buildSQL({ source: query.source, steps: [step] })).toThrow();
+  for (const step of [join, rank])
+    expect(() => buildSQL({ source: query.source, steps: [step] }, ['client', 'place'])).toThrow(
+      'уникальными',
+    );
+});
+
+it('скрывает значение фильтра по переименованной чувствительной колонке JOIN', () => {
+  const input: BuilderQuery = {
+    source: { kind: 'duckdb', table: 'orders' },
+    steps: [
+      {
+        ...join,
+        source: { kind: 'duckdb', table: 'clients' },
+        fields: [{ column: 'api_token', alias: 'ClientID' }],
+      },
+      { kind: 'filter', condition: { column: 'clientid', op: '=', value: 'hidden' } },
+    ],
+  };
+  expect(buildSQL(input).params).toEqual({ secret_p1: 'hidden' });
+  expect(JSON.stringify(draftQuery(input))).not.toContain('hidden');
+  expect(() => buildSQL(draftQuery(input))).toThrow('clientid');
+});
+
+it('не скрывает ранний фильтр из-за последующего JOIN с тем же именем', () => {
+  const input: BuilderQuery = {
+    source: query.source,
+    steps: [
+      { kind: 'filter', condition: { column: 'code', op: '=', value: 'A' } },
+      { kind: 'columns', columns: ['buyer'] },
+      { ...join, fields: [{ column: 'api_key', alias: 'code' }] },
+      { kind: 'filter', condition: { column: 'code', op: '=', value: 'hidden' } },
+    ],
+  };
+  expect(buildSQL(input).params).toEqual({ p1: 'A', secret_p2: 'hidden' });
+  expect(draftQuery(input).steps[0]).toEqual(input.steps[0]);
+  expect(JSON.stringify(draftQuery(input))).not.toContain('hidden');
+});
+
+it('после отбора колонок позволяет повторно использовать имя для ранга', () => {
+  const input: BuilderQuery = {
+    source: query.source,
+    steps: [
+      { ...join, fields: [{ column: 'api_key', alias: 'place' }] },
+      { kind: 'columns', columns: ['amount', 'client'] },
+      rank,
+      { kind: 'filter', condition: { column: 'place', op: '=', value: '1' } },
+    ],
+  };
+  expect(buildSQL(input).params).toEqual({ p1: '1' });
+  expect(draftQuery(input)).toEqual(input);
+});
