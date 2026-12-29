@@ -2168,7 +2168,7 @@ export const saveDatasetAccess = <ThrowOnError extends boolean = false>(options:
 /**
  * Отозвать разрешение набора на подключение
  *
- * Для владельца подключения и admin. Доступ к набору и If-Match не требуются. Возвращает 204 и при отсутствии разрешения или набора.
+ * Для владельца подключения и admin. Доступ к набору и If-Match не требуются. Отзывает согласия на источник и на запись. Возвращает 204 и при отсутствии разрешения или набора.
  */
 export const revokeDatasetConnection = <ThrowOnError extends boolean = false>(options: Options<RevokeDatasetConnectionData, ThrowOnError>): RequestResult<RevokeDatasetConnectionResponses, RevokeDatasetConnectionErrors, ThrowOnError> => (options.client ?? client).delete<RevokeDatasetConnectionResponses, RevokeDatasetConnectionErrors, ThrowOnError>({
     security: [
@@ -2185,9 +2185,9 @@ export const revokeDatasetConnection = <ThrowOnError extends boolean = false>(op
 });
 
 /**
- * Разрешить набору публиковать данные подключения
+ * Подтвердить публикацию источника или запись результатов набора
  *
- * Для владельца подключения с просмотром набора и для admin. Подключение должно использоваться в текущем черновике напрямую или через Prometheus. If-Match содержит ETag из GET /api/v1/connections/{connection_id}. При смене сервера или базы требуется новое подтверждение.
+ * Для владельца подключения с просмотром набора и для admin. Подключение должно использоваться в текущем черновике напрямую или через Prometheus, для записи — в storage_connection с read_only=false. If-Match содержит ETag из GET /api/v1/connections/{connection_id}. При смене сервера или базы требуется новое подтверждение.
  */
 export const approveDatasetConnection = <ThrowOnError extends boolean = false>(options: Options<ApproveDatasetConnectionData, ThrowOnError>): RequestResult<ApproveDatasetConnectionResponses, ApproveDatasetConnectionErrors, ThrowOnError> => (options.client ?? client).put<ApproveDatasetConnectionResponses, ApproveDatasetConnectionErrors, ThrowOnError>({
     security: [

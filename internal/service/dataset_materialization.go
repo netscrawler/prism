@@ -98,7 +98,7 @@ func (m *DatasetManager) refresh(
 		}
 	}
 
-	if m.resultDir == "" {
+	if m.resultDir == "" && d.StorageConnection == "" {
 		return errors.New("dataset materialization requires storage.path")
 	}
 
@@ -343,11 +343,10 @@ func (m *DatasetManager) materialized(
 		}
 	}
 
-	value.data, err = readDatasetResult(
+	value.data, err = run.readDatasetResult(
 		ctx,
 		m.resultDir,
 		row,
-		run.root.Selection.Output.Columns,
 	)
 
 	return value, err

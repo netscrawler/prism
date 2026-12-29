@@ -95,6 +95,7 @@ func (m *DatasetManager) SetConnection(
 	ctx context.Context,
 	id, connectionID uuid.UUID,
 	revision int64,
+	write bool,
 ) error {
 	event := audit.Event{
 		Action:     "dataset.connection",
@@ -103,6 +104,7 @@ func (m *DatasetManager) SetConnection(
 		Details: map[string]any{
 			"connection_id": connectionID,
 			"approved":      revision != 0,
+			"write":         write,
 		},
 	}
 	err := db.ExecTx(ctx, m.pool, func(q *sqlcgen.Queries) error {
@@ -140,7 +142,7 @@ func (m *DatasetManager) SetConnection(
 			); err != nil {
 				return err
 			}
-		} else if err := approveDatasetConnection(ctx, q, id, connectionID, revision); err != nil {
+		} else if err := approveDatasetConnection(ctx, q, id, connectionID, revision, write); err != nil {
 			return err
 		}
 
@@ -169,6 +171,7 @@ func approveDatasetConnection(
 	q *sqlcgen.Queries,
 	id, connectionID uuid.UUID,
 	revision int64,
+	write bool,
 ) error {
 	if _, err := q.LockDataset(ctx, accessUUID(id)); err != nil {
 		return err
@@ -195,6 +198,22 @@ func approveDatasetConnection(
 
 	if err = json.Unmarshal(raw, &draft); err != nil {
 		return fmt.Errorf("decode dataset draft: %w", err)
+	}
+
+	if write {
+		storage, lockErr := q.LockDatasetStorage(ctx, draft.StorageConnection)
+		if lockErr != nil {
+			return lockErr
+		}
+
+		if storage != accessUUID(connectionID) {
+			return models.ErrNotFound
+		}
+
+		return q.ApproveDatasetWrite(ctx, sqlcgen.ApproveDatasetWriteParams{
+			DatasetID:    accessUUID(id),
+			ConnectionID: storage,
+		})
 	}
 
 	ids, err := store.DatasetConnectionIDs(ctx, q, draft.Nodes)

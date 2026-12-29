@@ -536,6 +536,10 @@ export type DatasetCombinationColumns = {
 };
 
 export type DatasetGraph = {
+    /**
+     * Имя внешнего подключения PostgreSQL
+     */
+    storage_connection?: string;
     cache?: DatasetCache;
     schema_version: number;
     nodes: Array<{
@@ -596,6 +600,10 @@ export type DatasetDraft = {
     name: string;
     description?: string;
     definition: {
+        /**
+         * Общее подключение PostgreSQL для кеша или материализации. Требуются read_only=false и согласие на запись. Без поля используется Parquet.
+         */
+        storage_connection?: string;
         cache?: DatasetCache;
         materialization?: DatasetMaterialization;
         schema_version: 2;
@@ -8633,7 +8641,12 @@ export type ApproveDatasetConnectionData = {
         id: string;
         connection_id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Отдельно разрешить запись результатов. Без флага подтверждается только источник.
+         */
+        write?: boolean;
+    };
     url: '/api/v1/datasets/{id}/connections/{connection_id}';
 };
 
@@ -8676,7 +8689,7 @@ export type ApproveDatasetConnectionError = ApproveDatasetConnectionErrors[keyof
 
 export type ApproveDatasetConnectionResponses = {
     /**
-     * Публикация разрешена
+     * Согласие выдано
      */
     204: void;
 };

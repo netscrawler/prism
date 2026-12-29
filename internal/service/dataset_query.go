@@ -41,9 +41,16 @@ type DatasetResult struct {
 	Rows    [][]any        `json:"rows"`
 }
 
+type datasetConnection struct {
+	connection.Entry
+
+	destination string
+}
+
 type datasetRun struct {
 	root         *dataset.Plan
-	publications map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node
+	storage      map[*dataset.Plan]datasetConnection
+	publications map[sqlcgen.ResolveDatasetVersionParams]dsl.Dataset
 	graphs       map[*dataset.Plan]pipeline.Snapshot
 	needed       map[*dataset.Plan][]string
 	ready        <-chan singleflight.Result
@@ -101,8 +108,9 @@ func (m *DatasetManager) planDataset(
 	query DatasetQuery,
 ) (datasetRun, error) {
 	run := datasetRun{
-		graphs: make(map[*dataset.Plan]pipeline.Snapshot),
-		needed: make(map[*dataset.Plan][]string),
+		graphs:  make(map[*dataset.Plan]pipeline.Snapshot),
+		storage: make(map[*dataset.Plan]datasetConnection),
+		needed:  make(map[*dataset.Plan][]string),
 	}
 
 	err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
@@ -179,6 +187,26 @@ func (r datasetRun) prepare(
 		return err
 	}
 
+	if name := p.Definition.StorageConnection; name != "" {
+		entry, loadErr := s.Connections.ForRun(q).
+			Get(ctx, connection.Postgres, name)
+		if loadErr != nil {
+			return loadErr
+		}
+
+		cfg, ok := entry.Config.(connection.PostgresConfig)
+		if !ok {
+			return connection.ErrNotFound
+		}
+
+		destination, destErr := cfg.DatasetDestination()
+		if destErr != nil {
+			return destErr
+		}
+
+		r.storage[p] = datasetConnection{Entry: entry, destination: destination}
+	}
+
 	r.needed[p] = needed
 	r.graphs[p] = snap
 
@@ -195,8 +223,8 @@ func (r datasetRun) prepare(
 // Разрешения проверяются даже для веток, не участвующих в расчёте выхода.
 func datasetPublications(
 	root *dataset.Plan,
-) map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node {
-	pubs := make(map[sqlcgen.ResolveDatasetVersionParams][]dsl.Node)
+) map[sqlcgen.ResolveDatasetVersionParams]dsl.Dataset {
+	pubs := make(map[sqlcgen.ResolveDatasetVersionParams]dsl.Dataset)
 
 	var visit func(*dataset.Plan)
 
@@ -209,7 +237,7 @@ func datasetPublications(
 			return
 		}
 
-		pubs[key] = p.Definition.Nodes
+		pubs[key] = p.Definition
 		for _, child := range p.Inputs {
 			visit(child)
 		}
@@ -219,8 +247,8 @@ func datasetPublications(
 	return pubs
 }
 
-func (r datasetRun) connections() []connection.Entry {
-	var entries []connection.Entry
+func (r datasetRun) connections() []datasetConnection {
+	var entries []datasetConnection
 
 	seen := make(map[*dataset.Plan]bool)
 
@@ -232,7 +260,13 @@ func (r datasetRun) connections() []connection.Entry {
 		}
 
 		seen[p] = true
-		entries = append(entries, r.graphs[p].Connections...)
+		for _, entry := range r.graphs[p].Connections {
+			entries = append(entries, datasetConnection{Entry: entry})
+		}
+
+		if entry, ok := r.storage[p]; ok {
+			entries = append(entries, entry)
+		}
 
 		for _, id := range r.needed[p] {
 			visit(p.Inputs[id])
@@ -243,11 +277,25 @@ func (r datasetRun) connections() []connection.Entry {
 	return entries
 }
 
-func (r datasetRun) key() string {
+func (r datasetRun) key() string { return r.connectionKey(false) }
+
+// Смена пароля разделяет выполняемые запросы, но не сбрасывает позицию в том же хранилище.
+func (r datasetRun) connectionKey(inFlight bool) string {
 	sources := sha256.New()
 	fmt.Fprint(sources, r.root.Key)
 
 	for _, entry := range r.connections() {
+		if entry.destination != "" && !inFlight {
+			fmt.Fprintf(
+				sources,
+				"/storage/%s/%q",
+				uuid.UUID(entry.ID.Bytes),
+				entry.destination,
+			)
+
+			continue
+		}
+
 		fmt.Fprintf(
 			sources,
 			"/%s/%d",
@@ -267,9 +315,7 @@ type datasetValue struct {
 func (m *DatasetManager) startDataset(
 	run datasetRun,
 ) <-chan singleflight.Result {
-	key := run.key()
-
-	return m.queries.DoChan(key, func() (any, error) {
+	return m.queries.DoChan(run.connectionKey(true), func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
 		defer cancel()
 
@@ -278,7 +324,7 @@ func (m *DatasetManager) startDataset(
 		}
 
 		if run.root.Definition.Cache != nil {
-			return m.cachedDataset(ctx, run, key)
+			return m.cachedDataset(ctx, run, run.key())
 		}
 
 		return m.computeDataset(ctx, run, make(map[*dataset.Plan]datasetValue))
@@ -425,7 +471,7 @@ func (r datasetRun) checkSources(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 ) error {
-	for key, nodes := range r.publications {
+	for key, graph := range r.publications {
 		if _, err := q.ResolveDatasetVersion(ctx, key); err != nil {
 			return err
 		}
@@ -434,7 +480,7 @@ func (r datasetRun) checkSources(
 			ctx,
 			q,
 			key.DatasetID.Bytes,
-			nodes,
+			graph,
 		); err != nil {
 			return err
 		}

@@ -65,8 +65,9 @@ func TestPostgresDatasetConnections(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []uuid.UUID{prom, grafana, http}, ids)
 
-	edit := func() error { return CheckDatasetEditor(ctx, q, id, editor, nodes) }
-	access := func() error { return CheckDatasetConnections(ctx, q, id, nodes) }
+	graph := dsl.Dataset{Nodes: nodes}
+	edit := func() error { return CheckDatasetEditor(ctx, q, id, editor, graph) }
+	access := func() error { return CheckDatasetConnections(ctx, q, id, graph) }
 
 	exec(
 		`insert into dataset_grants(dataset_id,account_id,level) values($1,$2,'view')`,
@@ -85,6 +86,40 @@ func TestPostgresDatasetConnections(t *testing.T) {
 	require.ErrorIs(t, access(), connection.ErrNotFound)
 	exec(`insert into dataset_connections values ($1,$2,true)`, id, grafana)
 	require.NoError(t, access())
+
+	graph.StorageConnection = "api"
+
+	require.ErrorIs(t, edit(), connection.ErrNotFound)
+	require.ErrorIs(t, access(), connection.ErrNotFound)
+
+	storage := uuid.New()
+	exec(
+		`insert into connections(id,name,kind,properties,updated_by_id,updated_by_login)
+        values($1,'warehouse','postgres','{"read_only":false}',$2,'owner')`,
+		storage,
+		owner,
+	)
+
+	graph.StorageConnection = "warehouse"
+
+	require.ErrorIs(t, edit(), connection.ErrNotFound)
+	exec("update source_access set everyone_mask=2 where id=$1", storage)
+	require.NoError(t, edit())
+	exec("insert into dataset_connections values ($1,$2,true)", id, storage)
+	require.ErrorIs(t, access(), connection.ErrNotFound)
+	exec(
+		"update dataset_connections set write_approved=true where connection_id=$1",
+		storage,
+	)
+	require.NoError(t, access())
+	exec(
+		`update connections set properties='{"read_only":true}' where id=$1`,
+		storage,
+	)
+	require.ErrorIs(t, edit(), connection.ErrNotFound)
+	require.ErrorIs(t, access(), connection.ErrNotFound)
+
+	graph.StorageConnection = ""
 
 	for _, source := range []uuid.UUID{grafana, secret, http} {
 		exec(`update source_access set everyone_mask=0 where id=$1`, source)

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"prism/internal/connection"
 	"prism/internal/dataset"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
@@ -24,7 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// RefreshResult сохраняет выбранный выход в закрытом каталоге сервера.
+// RefreshResult сохраняет выбранный выход в хранилище публикации.
 func (m *DatasetManager) RefreshResult(
 	ctx context.Context, dir string, id uuid.UUID, query DatasetQuery,
 ) error {
@@ -124,12 +125,7 @@ func (m *DatasetManager) incrementalBase(
 		}
 	}
 
-	data, err := readDatasetResult(
-		ctx,
-		dir,
-		row,
-		run.root.Selection.Output.Columns,
-	)
+	data, err := run.readDatasetResult(ctx, dir, row)
 
 	return data, &row.ID, err
 }
@@ -173,10 +169,6 @@ func (m *DatasetManager) saveResult(
 	record sqlcgen.InsertDatasetResultParams,
 	check func(context.Context, *sqlcgen.Queries) error,
 ) error {
-	if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
-		return mkdirErr
-	}
-
 	fileID := uuid.New()
 	path := filepath.Join(dir, fileID.String()+".parquet")
 
@@ -186,45 +178,92 @@ func (m *DatasetManager) saveResult(
 	record.PlanKey = run.key()
 	record.FileID = accessUUID(fileID)
 
-	err := duck.WriteParquet(ctx, path, data)
-	if err == nil {
-		record.Checksum, err = resultChecksum(path)
+	cfg, external := run.storage[run.root].Config.(connection.PostgresConfig)
+	if !external && run.root.Definition.StorageConnection != "" {
+		return connection.ErrNotFound
 	}
 
-	inserted := false
-	if err == nil {
-		err = m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-			// Номер версии выделяется под блокировкой до фиксации транзакции.
-			if _, lockErr := q.LockDataset(
-				ctx,
-				record.DatasetID,
-			); lockErr != nil {
-				return lockErr
-			}
+	var err error
 
-			if checkErr := check(ctx, q); checkErr != nil {
-				return checkErr
-			}
+	if !external {
+		if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
+			return mkdirErr
+		}
 
-			insertErr := q.InsertDatasetResult(ctx, record)
-
-			inserted = insertErr == nil
-
-			return insertErr
-		})
-	}
-
-	// После успешного INSERT исход COMMIT при потере связи неизвестен.
-	pgErr, _ := errors.AsType[*pgconn.PgError](err)
-	if !inserted || errors.Is(err, pgx.ErrTxCommitRollback) ||
-		(pgErr != nil && pgErr.SeverityUnlocalized == "ERROR") {
-		removeErr := os.Remove(path)
-		if !errors.Is(removeErr, os.ErrNotExist) {
-			return errors.Join(err, removeErr)
+		err = duck.WriteParquet(ctx, path, data)
+		if err == nil {
+			record.Checksum, err = resultChecksum(path)
 		}
 	}
 
-	return err
+	if err != nil {
+		return removeDatasetFile(path, err)
+	}
+
+	inserted := false
+
+	err = m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
+		// Номер версии выделяется под блокировкой до фиксации транзакции.
+		if _, lockErr := q.LockDataset(
+			ctx,
+			record.DatasetID,
+		); lockErr != nil {
+			return lockErr
+		}
+
+		if checkErr := check(ctx, q); checkErr != nil {
+			return checkErr
+		}
+
+		// До завершения записи удерживаем блокировки согласий и назначения подключения.
+		if external {
+			sum, writeErr := writeExternal(ctx, cfg, fileID, data)
+			if writeErr != nil {
+				return writeErr
+			}
+
+			record.Checksum = sum
+		}
+
+		insertErr := q.InsertDatasetResult(ctx, record)
+
+		inserted = insertErr == nil
+
+		return insertErr
+	})
+
+	// После успешного INSERT исход COMMIT при потере связи неизвестен.
+	pgErr, _ := errors.AsType[*pgconn.PgError](err)
+	if inserted && !errors.Is(err, pgx.ErrTxCommitRollback) &&
+		(pgErr == nil || pgErr.SeverityUnlocalized != "ERROR") {
+		return err
+	}
+
+	if !external {
+		return removeDatasetFile(path, err)
+	}
+
+	if record.Checksum == nil {
+		return err
+	}
+
+	cleanup, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		m.timeout,
+	)
+
+	defer cancel()
+
+	return errors.Join(err, dropExternal(cleanup, cfg, fileID))
+}
+
+func removeDatasetFile(path string, cause error) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return cause
+	}
+
+	return errors.Join(cause, err)
 }
 
 // StoredResult читает текущую версию без выполнения источников.
@@ -241,12 +280,7 @@ func (m *DatasetManager) StoredResult(
 		return DatasetResult{}, queryError(err)
 	}
 
-	data, err := readDatasetResult(
-		ctx,
-		dir,
-		row,
-		run.root.Selection.Output.Columns,
-	)
+	data, err := run.readDatasetResult(ctx, dir, row)
 	if err != nil {
 		return DatasetResult{}, err
 	}
@@ -254,13 +288,24 @@ func (m *DatasetManager) StoredResult(
 	return m.deliverDataset(ctx, run, datasetValue{data: data})
 }
 
-func readDatasetResult(
+func (r datasetRun) readDatasetResult(
 	ctx context.Context,
 	dir string,
 	row sqlcgen.DatasetResult,
-	columns []table.Column,
 ) (*table.Table, error) {
-	path := filepath.Join(dir, uuid.UUID(row.FileID.Bytes).String()+".parquet")
+	columns := r.root.Selection.Output.Columns
+	id := uuid.UUID(row.FileID.Bytes)
+
+	if r.root.Definition.StorageConnection != "" {
+		cfg, ok := r.storage[r.root].Config.(connection.PostgresConfig)
+		if !ok {
+			return nil, connection.ErrNotFound
+		}
+
+		return readExternal(ctx, cfg, id, columns, row.Checksum)
+	}
+
+	path := filepath.Join(dir, id.String()+".parquet")
 
 	sum, err := resultChecksum(path)
 	if err != nil {
@@ -280,7 +325,7 @@ func (m *DatasetManager) cachedDataset(
 	run datasetRun,
 	key string,
 ) (datasetValue, error) {
-	if m.resultDir == "" {
+	if m.resultDir == "" && run.root.Definition.StorageConnection == "" {
 		return datasetValue{}, errors.New("dataset cache requires storage.path")
 	}
 
@@ -292,11 +337,9 @@ func (m *DatasetManager) cachedDataset(
 	}
 
 	created := row.CreatedAt.Time
-	columns := run.root.Selection.Output.Columns
-
 	if row.CreatedAt.Valid &&
 		time.Since(created) < time.Duration(cache.TTLSeconds)*time.Second {
-		data, readErr := readDatasetResult(ctx, m.resultDir, row, columns)
+		data, readErr := run.readDatasetResult(ctx, m.resultDir, row)
 
 		return datasetValue{data: data}, readErr
 	}
@@ -335,7 +378,7 @@ func (m *DatasetManager) cachedDataset(
 	)
 	defer cancel()
 
-	data, readErr := readDatasetResult(readCtx, m.resultDir, row, columns)
+	data, readErr := run.readDatasetResult(readCtx, m.resultDir, row)
 
 	return datasetValue{data: data, staleUntil: until}, readErr
 }

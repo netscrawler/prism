@@ -267,7 +267,7 @@ func checkDatasetSources(
 	graph dsl.Dataset,
 ) error {
 	actor := accessActor(ctx)
-	err := store.CheckDatasetEditor(ctx, q, id, actor.Bytes, graph.Nodes)
+	err := store.CheckDatasetEditor(ctx, q, id, actor.Bytes, graph)
 
 	if errors.Is(err, connection.ErrNotFound) {
 		return invalidDatasetSource()

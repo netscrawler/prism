@@ -17,9 +17,12 @@ import (
 )
 
 func TestPostgresDatasetIncrementalAppend(t *testing.T) {
-	t.Parallel()
+	testDatasetStorage(t, testIncrementalAppend)
+}
 
-	f := newDatasetQueryFixture(t)
+func testIncrementalAppend(t *testing.T, f datasetQueryFixture) {
+	t.Helper()
+
 	m := f.manager
 	f.publish(f.root, 2, fmt.Sprintf(`{
 		"schema_version":2,"parameters":[{"name":"amount","type":"integer","default":1}],
@@ -60,6 +63,9 @@ func TestPostgresDatasetIncrementalAppend(t *testing.T) {
 
 	require.ErrorIs(t, m.Refresh(f.viewer, f.root), auth.ErrPermissionDenied)
 	require.NoError(t, refresh())
+	f.exec(
+		"update connections set revision=revision+1, properties=properties || '{\"statement_timeout\":1000000000}'::jsonb where name='warehouse'",
+	)
 	check("1", false, 2)
 	check("10", false, 12)
 
@@ -78,9 +84,11 @@ func TestPostgresDatasetIncrementalAppend(t *testing.T) {
 }
 
 func TestPostgresDatasetIncrementalUpsert(t *testing.T) {
-	t.Parallel()
+	testDatasetStorage(t, testIncrementalUpsert)
+}
 
-	f := newDatasetQueryFixture(t)
+func testIncrementalUpsert(t *testing.T, f datasetQueryFixture) {
+	t.Helper()
 	f.publish(f.root, 2, fmt.Sprintf(`{
 		"schema_version":2,
 		"materialization":{"combinations":[{}],"incremental":{"sales":{"mode":"upsert","cursor":"total","key":"item"}}},

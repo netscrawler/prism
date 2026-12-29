@@ -243,3 +243,46 @@ func TestDatasetIncremental(t *testing.T) {
 		require.False(t, result.Valid, input)
 	}
 }
+
+func TestDatasetStorage(t *testing.T) {
+	t.Parallel()
+
+	const prefix = `{"schema_version":2,"nodes":[` + sourceNode + `],"outputs":[` + ordersOutput + `],"storage_connection":`
+
+	for _, tc := range []struct {
+		config string
+		valid  bool
+	}{
+		{`"warehouse","cache":{"ttl_seconds":1}`, true},
+		{`"warehouse","materialization":{"combinations":[{}]}`, true},
+		{`"warehouse"`, false},
+		{`"","cache":{"ttl_seconds":1}`, false},
+	} {
+		d, result := dsl.ValidateDataset(
+			[]byte(prefix+tc.config+"}"),
+			dsl.ValidationContext{},
+		)
+		require.Equal(
+			t,
+			tc.valid,
+			result.Valid,
+			"%s: %+v",
+			tc.config,
+			result.Fields,
+		)
+
+		if tc.valid {
+			require.Equal(t, "warehouse", d.StorageConnection)
+		}
+	}
+}
+
+func TestDatasetStorageColumn(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"ctid", "_prism_row", strings.Repeat("я", 32)} {
+		raw := `{"schema_version":2,"storage_connection":"pg","cache":{"ttl_seconds":1},"nodes":[` + sourceNode + `],"outputs":[{"node":"orders","table":"orders","columns":[{"name":"` + name + `","type":"integer"}]}]}`
+		_, result := dsl.ValidateDataset([]byte(raw), dsl.ValidationContext{})
+		require.False(t, result.Valid, name)
+	}
+}

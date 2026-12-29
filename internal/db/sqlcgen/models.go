@@ -226,9 +226,10 @@ type Dataset struct {
 }
 
 type DatasetConnection struct {
-	DatasetID    pgtype.UUID
-	ConnectionID pgtype.UUID
-	Approved     bool
+	DatasetID     pgtype.UUID
+	ConnectionID  pgtype.UUID
+	Approved      bool
+	WriteApproved bool
 }
 
 type DatasetConsumer struct {

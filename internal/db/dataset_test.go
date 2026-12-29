@@ -190,7 +190,7 @@ func TestDatasetConnectionPermissions(t *testing.T) {
 		owner,
 	)
 	exec(
-		"insert into connections(id,name,kind,properties,updated_by_login) values ($1,'c','http','{}','a')",
+		"insert into connections(id,name,kind,properties,updated_by_login) values ($1,'c','postgres','{}','a')",
 		c,
 	)
 
@@ -201,7 +201,7 @@ func TestDatasetConnectionPermissions(t *testing.T) {
 	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
 	exec("update datasets set owner_id=$1 where id=$2", next, a)
 
-	check := func(id uuid.UUID, want bool) {
+	check := func(id uuid.UUID, read, write bool) {
 		t.Helper()
 
 		arg := sqlcgen.DatasetConnectionApprovedParams(pair)
@@ -210,10 +210,30 @@ func TestDatasetConnectionPermissions(t *testing.T) {
 
 		got, err := q.DatasetConnectionApproved(ctx, arg)
 		require.NoError(t, err)
-		require.Equal(t, want, got)
+		require.Equal(t, read, got)
+
+		granted, err := q.DatasetWriteApproved(
+			ctx,
+			sqlcgen.DatasetWriteApprovedParams(arg),
+		)
+		require.NoError(t, err)
+		require.Equal(t, write, granted)
 	}
-	check(a, true)
-	check(b, false)
+	check(a, true, false)
+
+	grant := sqlcgen.ApproveDatasetWriteParams(pair)
+	require.NoError(t, q.ApproveDatasetWrite(ctx, grant))
+	check(a, true, true)
+	check(b, false, false)
+
+	// Отзыв между получением снимка публикации и проверкой согласия прерывает запись.
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	require.NoError(t, err)
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	_, err = tx.Exec(ctx, "select 1 from dataset_connections")
+	require.NoError(t, err)
 	require.NoError(
 		t,
 		q.RevokeDatasetConnection(
@@ -221,9 +241,17 @@ func TestDatasetConnectionPermissions(t *testing.T) {
 			sqlcgen.RevokeDatasetConnectionParams(pair),
 		),
 	)
-	check(a, false)
+
+	_, err = q.WithTx(tx).
+		DatasetWriteApproved(ctx, sqlcgen.DatasetWriteApprovedParams(pair))
+	require.ErrorContains(t, err, "40001")
+	check(a, false, false)
+	require.NoError(t, q.ApproveDatasetWrite(ctx, grant))
+	check(a, false, true)
+	require.NoError(t, q.InvalidateDatasetPermissions(ctx, pair.ConnectionID))
+	check(a, false, false)
 	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
-	check(a, true)
+	check(a, true, false)
 }
 
 func TestDatasetConnectionWarning(t *testing.T) {

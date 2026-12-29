@@ -174,7 +174,7 @@ func AuthorizedDatasetResolver(
 			ctx,
 			q,
 			id,
-			pub.Versions[n].Nodes,
+			pub.Versions[n],
 		)
 	}
 }

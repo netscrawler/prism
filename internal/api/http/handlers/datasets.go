@@ -208,7 +208,7 @@ func (h *DatasetsHandler) SetAccess(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// SetConnection подтверждает публикацию по ETag подключения или отзывает согласие.
+// SetConnection подтверждает публикацию или запись по ETag подключения, DELETE отзывает оба разрешения.
 func (h *DatasetsHandler) SetConnection(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -250,7 +250,29 @@ func (h *DatasetsHandler) SetConnection(
 		}
 	}
 
-	err := h.manager.SetConnection(ctx, id, connectionID, revision)
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil ||
+		len(query) != 0 &&
+			(r.Method != http.MethodPut || len(query) != 1 || !query.Has("write")) {
+		invalidReportFilter("expected write only on PUT").WriteCtx(w, r)
+
+		return
+	}
+
+	write, failure := reportBoolFilter(query, "write")
+	if failure != nil {
+		failure.WriteCtx(w, r)
+
+		return
+	}
+
+	err = h.manager.SetConnection(
+		ctx,
+		id,
+		connectionID,
+		revision,
+		write != nil && *write,
+	)
 	if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		httplib.VersionConflict(connectionResource, connectionID.String(), conflict.Current).
 			WriteCtx(w, r)

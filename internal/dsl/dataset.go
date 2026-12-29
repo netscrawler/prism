@@ -17,13 +17,14 @@ import (
 
 // Dataset задаёт граф набора и таблицы, доступные его потребителям.
 type Dataset struct {
-	SchemaVersion   int                     `json:"schema_version"`
-	Materialization *DatasetMaterialization `json:"materialization,omitempty"`
-	Cache           *DatasetCache           `json:"cache,omitempty"`
-	Parameters      []params.Decl           `json:"parameters,omitempty"`
-	Nodes           []Node                  `json:"nodes"`
-	Outputs         []DatasetOutput         `json:"outputs"`
-	XUI             jsontext.Value          `json:"x-ui,omitempty"`
+	StorageConnection string                  `json:"storage_connection,omitempty"`
+	SchemaVersion     int                     `json:"schema_version"`
+	Materialization   *DatasetMaterialization `json:"materialization,omitempty"`
+	Cache             *DatasetCache           `json:"cache,omitempty"`
+	Parameters        []params.Decl           `json:"parameters,omitempty"`
+	Nodes             []Node                  `json:"nodes"`
+	Outputs           []DatasetOutput         `json:"outputs"`
+	XUI               jsontext.Value          `json:"x-ui,omitempty"`
 }
 
 // DatasetCache задаёт срок хранения и политику выдачи при сбое обновления.
@@ -70,7 +71,8 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 		enumKey: []string{"block", DatasetLastSuccess},
 	}
 	root := objectSchema(schema{
-		"materialization": materializationSchema(seconds, policy),
+		"storage_connection": resourceNameSchema(),
+		"materialization":    materializationSchema(seconds, policy),
 		"cache": objectSchema(schema{
 			"ttl_seconds":     seconds,
 			"on_error":        policy,
@@ -178,6 +180,42 @@ func ValidateDataset(
 	}
 
 	g.checkDatasetOutputs(d.Outputs)
+
+	if d.StorageConnection != "" {
+		if d.Cache == nil && d.Materialization == nil {
+			g.issues = addIssue(
+				g.issues,
+				"/storage_connection",
+				"invalid_storage",
+				"Выберите кеширование или материализацию.",
+			)
+		}
+
+		for _, out := range d.Outputs {
+			for _, col := range out.Columns {
+				if len(col.Name) > 63 ||
+					slices.Contains(
+						[]string{
+							"_prism_row",
+							"ctid",
+							"tableoid",
+							"xmin",
+							"xmax",
+							"cmin",
+							"cmax",
+						},
+						col.Name,
+					) {
+					g.issues = addIssue(
+						g.issues,
+						"/outputs",
+						"invalid_storage_column",
+						"Имя колонки PostgreSQL ограничено 63 байтами. Служебные имена PostgreSQL и _prism_row зарезервированы.",
+					)
+				}
+			}
+		}
+	}
 
 	if len(g.issues) > 0 {
 		return Dataset{}, NewValidationResult(g.issues)

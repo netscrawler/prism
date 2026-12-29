@@ -417,6 +417,48 @@ func TestPostgresDatasetConnection(t *testing.T) {
 	put(admin, tag, 204)
 	warning(source, false)
 
+	writeURL := url + "?write=true"
+	f.call(t, source, http.MethodPut, writeURL, "", tag, 404)
+	exec(
+		`update datasets set draft=(draft::jsonb || '{"storage_connection":"pg","cache":{"ttl_seconds":60}}')::json where id=$1`,
+		id,
+	)
+	f.call(t, source, http.MethodPut, writeURL, "", tag, 404)
+	exec(
+		`update connections set properties='{"read_only":false}' where id=$1`,
+		conn,
+	)
+	warning(source, true)
+	f.call(t, source, http.MethodPut, writeURL+"&write=false", "", tag, 400)
+	f.call(
+		t,
+		source,
+		http.MethodPut,
+		writeURL,
+		"",
+		httplib.ETag("connection", conn.String(), 1),
+		409,
+	)
+	f.call(t, source, http.MethodPut, writeURL, "", tag, 204)
+	warning(source, false)
+	f.call(t, source, http.MethodDelete, url, "", "", 204)
+	f.call(t, source, http.MethodPut, writeURL, "", tag, 204)
+	warning(source, true)
+	put(source, tag, 204)
+	warning(source, false)
+	exec(
+		`insert into dataset_versions(dataset_id,version,name,description,definition)
+        select id,1,name,description,draft from datasets where id=$1`,
+		id,
+	)
+	exec(
+		`update datasets set draft=(draft::jsonb - 'storage_connection')::json where id=$1`,
+		id,
+	)
+	f.call(t, source, http.MethodDelete, url, "", "", 204)
+	put(source, tag, 204)
+	warning(source, true)
+
 	var (
 		count   int
 		details string
@@ -430,4 +472,5 @@ func TestPostgresDatasetConnection(t *testing.T) {
 	)
 	require.GreaterOrEqual(t, count, 3)
 	require.NotContains(t, details, "SECRET")
+	require.Contains(t, details, `"write": true`)
 }

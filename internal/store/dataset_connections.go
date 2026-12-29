@@ -23,7 +23,7 @@ func CheckDatasetEditor(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id, actor uuid.UUID,
-	nodes []dsl.Node,
+	graph dsl.Dataset,
 ) error {
 	item, err := q.GetDataset(ctx, sqlcgen.GetDatasetParams{
 		ID:    pgtype.UUID{Bytes: id, Valid: true},
@@ -41,7 +41,7 @@ func CheckDatasetEditor(
 	_, result, err := validateGraphReferences(
 		connection.WithScope(ctx, connection.Scope{}),
 		q,
-		dsl.Report{Nodes: nodes},
+		dsl.Report{Nodes: graph.Nodes},
 		actor,
 	)
 	if err != nil {
@@ -52,7 +52,20 @@ func CheckDatasetEditor(
 		return connection.ErrNotFound
 	}
 
-	return nil
+	if graph.StorageConnection == "" {
+		return nil
+	}
+
+	storage, err := q.LockDatasetStorage(ctx, graph.StorageConnection)
+	if err == nil {
+		err = checkSourceUse(ctx, q, storage, actor)
+	}
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return connection.ErrNotFound
+	}
+
+	return err
 }
 
 // DatasetConnectionIDs блокирует прямые и косвенные подключения до конца транзакции.
@@ -130,28 +143,56 @@ func CheckDatasetConnections(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
-	nodes []dsl.Node,
+	graph dsl.Dataset,
 ) error {
-	ids, err := DatasetConnectionIDs(ctx, q, nodes)
+	ids, err := DatasetConnectionIDs(ctx, q, graph.Nodes)
 	if err != nil {
 		return err
 	}
 
 	for _, source := range ids {
-		approved, err := q.DatasetConnectionApproved(
+		approved, checkErr := q.DatasetConnectionApproved(
 			ctx,
 			sqlcgen.DatasetConnectionApprovedParams{
 				DatasetID:    pgtype.UUID{Bytes: id, Valid: true},
 				ConnectionID: pgtype.UUID{Bytes: source, Valid: true},
 			},
 		)
-		if err != nil {
-			return fmt.Errorf("check dataset connection: %w", err)
+		if checkErr != nil {
+			return fmt.Errorf("check dataset connection: %w", checkErr)
 		}
 
 		if !approved {
 			return connection.ErrNotFound
 		}
+	}
+
+	if graph.StorageConnection == "" {
+		return nil
+	}
+
+	storage, err := q.LockDatasetStorage(ctx, graph.StorageConnection)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return connection.ErrNotFound
+	}
+
+	if err != nil {
+		return err
+	}
+
+	approved, err := q.DatasetWriteApproved(
+		ctx,
+		sqlcgen.DatasetWriteApprovedParams{
+			DatasetID:    pgtype.UUID{Bytes: id, Valid: true},
+			ConnectionID: storage,
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	if !approved {
+		return connection.ErrNotFound
 	}
 
 	return nil

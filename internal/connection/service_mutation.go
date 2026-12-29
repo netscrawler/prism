@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
+	"strings"
 
 	"prism/internal/audit"
 	"prism/internal/db"
@@ -271,19 +271,34 @@ func datasetDestinationChanged(before, after any) bool {
 		return false
 	}
 
-	// Учитываем также резервные серверы и базу по умолчанию с именем пользователя.
-	a, errA := pgx.ParseConfig(old.DSN.Value())
-	b, errB := pgx.ParseConfig(next.DSN.Value())
+	a, errA := old.DatasetDestination()
+	b, errB := next.DatasetDestination()
 
-	return errA != nil || errB != nil || a.Host != b.Host || a.Port != b.Port ||
-		cmp.Or(a.Database, a.User) != cmp.Or(b.Database, b.User) ||
-		!slices.EqualFunc(
-			a.Fallbacks,
-			b.Fallbacks,
-			func(x, y *pgconn.FallbackConfig) bool {
-				return x.Host == y.Host && x.Port == y.Port
-			},
-		)
+	return errA != nil || errB != nil || a != b
+}
+
+// DatasetDestination идентифицирует базу и резервные серверы независимо от пароля.
+func (c PostgresConfig) DatasetDestination() (string, error) {
+	cfg, err := pgx.ParseConfig(c.DSN.Value())
+	if err != nil {
+		return "", errors.New("invalid dataset destination")
+	}
+
+	var key strings.Builder
+
+	fmt.Fprintf(
+		&key,
+		"%q/%q:%d",
+		cmp.Or(cfg.Database, cfg.User),
+		cfg.Host,
+		cfg.Port,
+	)
+
+	for _, fallback := range cfg.Fallbacks {
+		fmt.Fprintf(&key, "/%q:%d", fallback.Host, fallback.Port)
+	}
+
+	return key.String(), nil
 }
 
 // Delete удаляет подключение, если версия совпадает и зависимостей нет.

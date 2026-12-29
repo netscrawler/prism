@@ -9,7 +9,7 @@ import (
 	"prism/internal/export/table"
 )
 
-// previous принадлежит этому обновлению и загружен из проверенного Parquet.
+// previous принадлежит этому обновлению и загружен из проверенной версии.
 func mergeDataset(
 	load dsl.IncrementalLoad,
 	previous, batch *table.Table,

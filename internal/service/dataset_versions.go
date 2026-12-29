@@ -206,7 +206,7 @@ func checkPublication(
 		return 0, sourceErr
 	}
 
-	err = store.CheckDatasetConnections(ctx, q, id, graph.Nodes)
+	err = store.CheckDatasetConnections(ctx, q, id, graph)
 	if errors.Is(err, connection.ErrNotFound) {
 		return 0, invalidDatasetSource()
 	}

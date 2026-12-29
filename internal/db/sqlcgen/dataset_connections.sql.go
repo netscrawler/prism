@@ -27,8 +27,24 @@ func (q *Queries) ApproveDatasetConnection(ctx context.Context, arg ApproveDatas
 	return err
 }
 
+const approveDatasetWrite = `-- name: ApproveDatasetWrite :exec
+insert into dataset_connections(dataset_id, connection_id, approved, write_approved)
+values ($1, $2, false, true)
+on conflict (dataset_id, connection_id) do update set write_approved=true
+`
+
+type ApproveDatasetWriteParams struct {
+	DatasetID    pgtype.UUID
+	ConnectionID pgtype.UUID
+}
+
+func (q *Queries) ApproveDatasetWrite(ctx context.Context, arg ApproveDatasetWriteParams) error {
+	_, err := q.db.Exec(ctx, approveDatasetWrite, arg.DatasetID, arg.ConnectionID)
+	return err
+}
+
 const datasetConnectionApproved = `-- name: DatasetConnectionApproved :one
-select exists(select from dataset_connections where dataset_id=$1 and connection_id=$2 and approved)
+select exists(select from dataset_connections where dataset_id=$1 and connection_id=$2 and approved for share)
 `
 
 type DatasetConnectionApprovedParams struct {
@@ -67,8 +83,25 @@ func (q *Queries) DatasetConnectionManager(ctx context.Context, arg DatasetConne
 	return i, err
 }
 
+const datasetWriteApproved = `-- name: DatasetWriteApproved :one
+select exists(select from dataset_connections where dataset_id=$1 and connection_id=$2 and write_approved for share)
+`
+
+type DatasetWriteApprovedParams struct {
+	DatasetID    pgtype.UUID
+	ConnectionID pgtype.UUID
+}
+
+func (q *Queries) DatasetWriteApproved(ctx context.Context, arg DatasetWriteApprovedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, datasetWriteApproved, arg.DatasetID, arg.ConnectionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const invalidateDatasetPermissions = `-- name: InvalidateDatasetPermissions :exec
-update dataset_connections set approved=false where connection_id=$1 and approved
+update dataset_connections set approved=false, write_approved=false
+where connection_id=$1 and (approved or write_approved)
 `
 
 func (q *Queries) InvalidateDatasetPermissions(ctx context.Context, connectionID pgtype.UUID) error {
@@ -87,8 +120,20 @@ func (q *Queries) LockDatasetConnection(ctx context.Context, id pgtype.UUID) (pg
 	return id_2, err
 }
 
+const lockDatasetStorage = `-- name: LockDatasetStorage :one
+select id from connections where name=$1 and name not like '@report:%'
+    and kind='postgres' and properties->'read_only'='false'::jsonb for share
+`
+
+func (q *Queries) LockDatasetStorage(ctx context.Context, name string) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockDatasetStorage, name)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const revokeDatasetConnection = `-- name: RevokeDatasetConnection :exec
-update dataset_connections set approved=false where dataset_id=$1 and connection_id=$2
+update dataset_connections set approved=false, write_approved=false where dataset_id=$1 and connection_id=$2
 `
 
 type RevokeDatasetConnectionParams struct {

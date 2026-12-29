@@ -106,6 +106,10 @@ func TestPostgresDatasetPermissionOnUpdate(t *testing.T) {
 		ConnectionID: scopeID(item.ID),
 	}
 	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
+	require.NoError(
+		t,
+		q.ApproveDatasetWrite(ctx, sqlcgen.ApproveDatasetWriteParams(pair)),
+	)
 
 	update := func(want bool) {
 		t.Helper()
@@ -119,6 +123,13 @@ func TestPostgresDatasetPermissionOnUpdate(t *testing.T) {
 		)
 		require.NoError(t, readErr)
 		require.Equal(t, want, approved)
+
+		writable, writeErr := q.DatasetWriteApproved(
+			ctx,
+			sqlcgen.DatasetWriteApprovedParams(pair),
+		)
+		require.NoError(t, writeErr)
+		require.Equal(t, want, writable)
 
 		card, cardErr := q.GetDataset(
 			ctx,
@@ -140,6 +151,10 @@ func TestPostgresDatasetPermissionOnUpdate(t *testing.T) {
 
 	update(false)
 	require.NoError(t, q.ApproveDatasetConnection(ctx, pair))
+	require.NoError(
+		t,
+		q.ApproveDatasetWrite(ctx, sqlcgen.ApproveDatasetWriteParams(pair)),
+	)
 
 	input.Postgres.Password = new("third")
 
