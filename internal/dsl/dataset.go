@@ -66,9 +66,9 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 				table.Date, table.DateTime, table.Duration,
 			}},
 		}, nameKey, "type")},
-		"node":   schema{typeKey: stringType, patternKey: NodeIDPattern},
+		nodeKey:  schema{typeKey: stringType, patternKey: NodeIDPattern},
 		tableKey: schema{typeKey: stringType, minLengthKey: 1},
-	}, "node", tableKey)
+	}, nodeKey, tableKey)
 	positiveInt := schema{
 		typeKey:    integerType,
 		minimumKey: 1,
@@ -94,7 +94,7 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 			"on_error":       policy,
 			maxAgeSecondsKey: positiveInt,
 		}, "ttl_seconds"),
-		"schema_version": schema{typeKey: integerType, constKey: Version},
+		schemaVersionKey: schema{typeKey: integerType, constKey: Version},
 		"parameters": schema{
 			typeKey:  arrayType,
 			itemsKey: parameterSchema(),
@@ -106,7 +106,7 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 			itemsKey:   output,
 		},
 		"x-ui": schema{typeKey: objectType},
-	}, "schema_version", nodesKey, "outputs")
+	}, schemaVersionKey, nodesKey, "outputs")
 	_, compiled := compileSchema(root)
 
 	return compiled
@@ -259,7 +259,7 @@ func (g *graph) checkDatasetOutputs(outputs []DatasetOutput) {
 		case !ok:
 			g.issues = addIssue(
 				g.issues,
-				path.AppendToken("node"),
+				path.AppendToken(nodeKey),
 				"unknown_output_node",
 				"Узел не найден.",
 			)

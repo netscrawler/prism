@@ -86,6 +86,10 @@ func validateSchema(raw []byte, compiled *jsonschema.Schema) []FieldError {
 		return []FieldError{decodeError(err)}
 	}
 
+	return validateInstance(instance, compiled)
+}
+
+func validateInstance(instance any, compiled *jsonschema.Schema) []FieldError {
 	nodes, ok := schemaValue(instance, nodesKey).([]any)
 	if !ok {
 		nodes = nil

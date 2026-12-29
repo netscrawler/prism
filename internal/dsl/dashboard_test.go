@@ -1,0 +1,100 @@
+package dsl_test
+
+import (
+	"encoding/json/v2"
+	"strings"
+	"testing"
+
+	"prism/internal/dsl"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestDashboardLayout(t *testing.T) {
+	t.Parallel()
+
+	for _, raw := range []string{
+		`{"schema_version":2,"panels":[{"id":"a"}],"items":[{"panel":"a"}]}`,
+		`{"schema_version":2,"panels":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"e"},{"id":"f"}],
+  "items":[{"panel":"a"},{"group":{"id":"g","collapsed":true,"panels":["c","b"]}},{"panel":"d"}],
+  "tabs":[{"id":"first","items":[{"group":{"id":"h","collapsed":false,"panels":["e"]}},{"panel":"f"}]},{"id":"last"}]}`,
+	} {
+		d, result := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+		require.True(t, result.Valid, "%+v", result.Fields)
+
+		encoded, err := json.Marshal(d)
+		require.NoError(t, err)
+		require.JSONEq(t, raw, string(encoded))
+	}
+}
+
+func TestDashboardInvalidLayout(t *testing.T) {
+	t.Parallel()
+
+	const start = `{"schema_version":2,"panels":[{"id":"a"}],`
+
+	for _, tc := range []struct{ raw, want string }{
+		{`{"schema_version":1,"panels":[]}`, "/schema_version invalid_schema_version"},
+		{start + `"extra":1}`, "/extra unknown_field"},
+		{start + `"tabs":false}`, "/tabs invalid_type"},
+		{start + `"items":[{}]}`, "/items/0 invalid_schema"},
+		{start + `"items":[{"panel":"a","group":{"id":"g","panels":[]}}]}`, "/items/0 invalid_schema"},
+		{start + `"items":[{"panel":"x"}]}`, "/items/0/panel unknown_panel"},
+		{start + `"items":[]}`, "/panels/0/id unplaced_panel"},
+		{start + `"items":[{"panel":"a"}],"tabs":[{"id":"t","items":[{"group":{"id":"g","panels":["a"]}}]}]}`, "/tabs/0/items/0/group/panels/0 duplicate_reference"},
+		{`{"schema_version":2,"panels":[{"id":"a"},{"id":"a"}]}`, "/panels/1/id duplicate_id"},
+		{`{"schema_version":2,"panels":[{"id":""}]}`, "/panels/0/id invalid_schema"},
+		{start + `"tabs":[{"id":"bad-id"}]}`, "/tabs/0/id invalid_schema"},
+		{start + `"items":[{"group":{"id":"` + strings.Repeat("x", 65) + `","panels":["a"]}}]}`, "/items/0/group/id invalid_schema"},
+		{start + `"tabs":[{"id":"t"},{"id":"t"}]}`, "/tabs/1/id duplicate_id"},
+		{start + `"tabs":[{"id":"t","items":[{"group":{"id":"g","panels":["a"]}}]},{"id":"u","items":[{"group":{"id":"g","panels":[]}}]}]}`, "/tabs/1/items/0/group/id duplicate_id"},
+	} {
+		d, result := dsl.ValidateDashboard(
+			[]byte(tc.raw),
+			dsl.ValidationContext{},
+		)
+		require.Contains(t, fieldKeys(result.Fields), tc.want)
+		require.Zero(t, d)
+	}
+}
+
+func TestDashboardGraphs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		shared = `"source":{"scope":"shared","node":"orders","table":"orders"}`
+		local  = `"nodes":[` + sourceNode + `],"source":{"scope":"local","node":"orders","table":"orders"}`
+		raw    = `{"schema_version":2,"nodes":[` + sourceNode + `],"panels":[{"id":"a",` + shared + `},{"id":"b",` + shared + `},{"id":"c",` + local + `},{"id":"d",` + local + `}],"items":[{"panel":"a"},{"panel":"b"},{"panel":"c"},{"panel":"d"}]}`
+	)
+
+	d, result := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+	require.True(t, result.Valid, "%+v", result.Fields)
+	require.Len(t, d.Panels, 4)
+	require.Equal(t, "local", d.Panels[2].Source.Scope)
+
+	const cycle = `{"id":"x","component":"xf.sql","inputs":["x"],"properties":{"sql":"select 1"}}`
+
+	expr := `{"column":"id"}`
+
+	for range 9 {
+		expr = `{"op":"add","left":` + expr + `,"right":{"column":"id"}}`
+	}
+
+	for _, tc := range []struct{ before, after, want string }{
+		{shared, strings.Replace(shared, "shared", "local", 1), "/panels/0/source/node unknown_output_node"},
+		{shared, strings.Replace(shared, `"table":"orders"`, `"table":"missing"`, 1), "/panels/0/source/table unknown_output_table"},
+		{sourceNode, sourceNode + "," + sourceNode, "/nodes/1/id duplicate_node_id"},
+		{local, `"nodes":[` + cycle + `]`, "/panels/2/nodes/0/inputs cycle"},
+		{local, `"nodes":[` + strings.Replace(cycle, `["x"]`, `["orders"]`, 1) + `]`, "/panels/2/nodes/0/inputs/0 unknown_input"},
+		{local, strings.Replace(local, "query", "typo", 1), "/panels/2/nodes/0/properties/typo unknown_field"},
+		{local, `"nodes":[` + sourceNode + "," + sinkNode("orders", "orders") + `]`, "/panels/2/nodes/1/component invalid_dashboard_component"},
+		{local, `"nodes":[{"id":"x","component":"xf.addcol","properties":{"expression":` + expr + `}}]`, "/panels/2/nodes/0/properties/expression" + strings.Repeat("/left", 8) + " invalid_schema"},
+	} {
+		invalid, res := dsl.ValidateDashboard(
+			[]byte(strings.Replace(raw, tc.before, tc.after, 1)),
+			dsl.ValidationContext{},
+		)
+		require.Contains(t, fieldKeys(res.Fields), tc.want)
+		require.Zero(t, invalid)
+	}
+}

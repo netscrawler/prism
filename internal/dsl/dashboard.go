@@ -1,0 +1,310 @@
+package dsl
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"slices"
+	"strconv"
+	"sync"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+// Dashboard описывает самостоятельный дашборд с общим графом данных.
+type Dashboard struct {
+	SchemaVersion int              `json:"schema_version"`
+	Nodes         []Node           `json:"nodes,omitempty"`
+	Panels        []DashboardPanel `json:"panels"`
+	Items         []DashboardItem  `json:"items,omitempty"`
+	Tabs          []DashboardTab   `json:"tabs,omitempty"`
+}
+
+// DashboardPanel задаёт локальный граф и необязательный источник данных панели.
+type DashboardPanel struct {
+	ID     string           `json:"id"`
+	Nodes  []Node           `json:"nodes,omitempty"`
+	Source *DashboardSource `json:"source,omitempty"`
+}
+
+// DashboardSource выбирает таблицу общего (shared) или собственного (local) графа.
+type DashboardSource struct {
+	Scope string `json:"scope"`
+	Node  string `json:"node"`
+	Table string `json:"table"`
+}
+
+// DashboardTab объединяет панели и группы вкладки в авторском порядке.
+type DashboardTab struct {
+	ID    string          `json:"id"`
+	Items []DashboardItem `json:"items,omitempty"`
+}
+
+// DashboardItem размещает одну панель или группу.
+type DashboardItem struct {
+	Panel string          `json:"panel,omitempty"`
+	Group *DashboardGroup `json:"group,omitempty"`
+}
+
+// DashboardGroup хранит порядок панелей и исходное состояние группы.
+type DashboardGroup struct {
+	ID        string   `json:"id"`
+	Collapsed bool     `json:"collapsed"`
+	Panels    []string `json:"panels"`
+}
+
+var dashboardSchemas = sync.OnceValues(
+	func() (*jsonschema.Schema, *jsonschema.Schema) {
+		id := schema{typeKey: stringType, patternKey: NodeIDPattern}
+		group := objectSchema(schema{
+			idKey:       id,
+			"collapsed": schema{typeKey: booleanType},
+			"panels":    schema{typeKey: arrayType, itemsKey: id},
+		}, idKey, "panels")
+		item := objectSchema(schema{"panel": id, "group": group})
+
+		item["minProperties"] = 1
+		item["maxProperties"] = 1
+
+		items := schema{typeKey: arrayType, itemsKey: item}
+		tab := objectSchema(schema{idKey: id, itemsKey: items}, idKey)
+		nodes := nodesSchema(reportComponents)
+		_, root := compileSchema(objectSchema(schema{
+			schemaVersionKey: schema{typeKey: integerType, constKey: Version},
+			nodesKey:         nodes,
+			"panels":         schema{typeKey: arrayType},
+			itemsKey:         items,
+			"tabs":           schema{typeKey: arrayType, itemsKey: tab},
+		}, schemaVersionKey, "panels"))
+
+		// Отдельная схема сохраняет проверку глубины выражений и диагностику узлов от /nodes.
+		source := objectSchema(schema{
+			"scope": schema{
+				typeKey: stringType,
+				enumKey: []string{"shared", "local"},
+			},
+			nodeKey:  id,
+			tableKey: schema{typeKey: stringType, minLengthKey: 1},
+		}, "scope", nodeKey, tableKey)
+		_, panel := compileSchema(objectSchema(schema{
+			idKey:    id,
+			nodesKey: nodes,
+			"source": source,
+		}, idKey))
+
+		return root, panel
+	},
+)
+
+// ValidateDashboard проверяет размещение панелей и ссылки без выполнения запросов.
+func ValidateDashboard(
+	raw []byte,
+	ctx ValidationContext,
+) (Dashboard, ValidationResult) {
+	var d Dashboard
+
+	if err := json.Unmarshal(
+		raw,
+		&d,
+		json.RejectUnknownMembers(true),
+		strictTypes,
+	); err != nil {
+		return Dashboard{}, NewValidationResult([]FieldError{decodeError(err)})
+	}
+
+	if issue := checkEnvelope(d.SchemaVersion, nil); issue != nil {
+		return Dashboard{}, NewValidationResult([]FieldError{*issue})
+	}
+
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return Dashboard{}, NewValidationResult([]FieldError{decodeError(err)})
+	}
+
+	root, panelSchema := dashboardSchemas()
+	if issues := validateInstance(instance, root); len(issues) > 0 {
+		return Dashboard{}, NewValidationResult(issues)
+	}
+
+	shared := dashboardGraph(d.Nodes, ctx)
+	issues := shared.issues
+
+	for i, panel := range d.Panels {
+		index := strconv.Itoa(i)
+		path := jsontext.Pointer("/panels").AppendToken(index)
+		localIssues := validateInstance(
+			schemaValue(instance, "panels", index),
+			panelSchema,
+		)
+
+		if len(localIssues) == 0 {
+			localIssues = panel.graphIssues(&shared, ctx)
+		}
+
+		for _, issue := range localIssues {
+			issue.Path = string(path) + issue.Path
+			issues = append(issues, issue)
+		}
+	}
+
+	issues = append(issues, d.layoutIssues()...)
+	if len(issues) > 0 {
+		return Dashboard{}, NewValidationResult(issues)
+	}
+
+	return d, NewValidationResult(nil)
+}
+
+func dashboardGraph(nodes []Node, ctx ValidationContext) graph {
+	g := validateGraph(nodes, nil, ctx)
+	for i, node := range nodes {
+		if node.Component == reportOutput {
+			g.issues = addIssue(
+				g.issues,
+				nodePath(i).AppendToken(componentKey),
+				"invalid_dashboard_component",
+				"Узел отчёта недоступен на дашборде.",
+			)
+		}
+	}
+
+	return g
+}
+
+func (p DashboardPanel) graphIssues(
+	shared *graph,
+	ctx ValidationContext,
+) []FieldError {
+	local := dashboardGraph(p.Nodes, ctx)
+	if p.Source == nil {
+		return local.issues
+	}
+
+	source := shared
+	if p.Source.Scope == "local" {
+		source = &local
+	}
+
+	return source.checkDashboardSource(local.issues, *p.Source)
+}
+
+func (g *graph) checkDashboardSource(
+	issues []FieldError,
+	source DashboardSource,
+) []FieldError {
+	node, ok := g.indexes[source.Node]
+	if !ok {
+		return addIssue(
+			issues,
+			"/source/node",
+			"unknown_output_node",
+			"Узел не найден.",
+		)
+	}
+
+	if !slices.ContainsFunc(
+		g.outputs[node],
+		func(t tableOutput) bool { return t.name == source.Table },
+	) {
+		return addIssue(
+			issues,
+			"/source/table",
+			"unknown_output_table",
+			"Узел не объявляет такую таблицу.",
+		)
+	}
+
+	return issues
+}
+
+func (d Dashboard) layoutIssues() []FieldError {
+	var issues []FieldError
+
+	panels, tabs, groups := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	register := func(ids map[string]bool, id string, path jsontext.Pointer) {
+		if ids[id] {
+			issues = addIssue(
+				issues,
+				path.AppendToken(idKey),
+				"duplicate_id",
+				"Идентификатор уже используется.",
+			)
+		}
+
+		ids[id] = true
+	}
+
+	for i, p := range d.Panels {
+		register(
+			panels,
+			p.ID,
+			jsontext.Pointer("/panels").AppendToken(strconv.Itoa(i)),
+		)
+	}
+
+	placed := map[string]bool{}
+	place := func(id string, path jsontext.Pointer) {
+		switch {
+		case !panels[id]:
+			issues = addIssue(
+				issues,
+				path,
+				"unknown_panel",
+				"Панель не найдена.",
+			)
+
+		case placed[id]:
+			issues = addIssue(
+				issues,
+				path,
+				"duplicate_reference",
+				"Панель уже размещена.",
+			)
+
+		default:
+			placed[id] = true
+		}
+	}
+	checkItems := func(items []DashboardItem, parent jsontext.Pointer) {
+		for i, item := range items {
+			path := parent.AppendToken(itemsKey).AppendToken(strconv.Itoa(i))
+			if item.Group == nil {
+				place(item.Panel, path.AppendToken("panel"))
+
+				continue
+			}
+
+			path = path.AppendToken("group")
+			register(groups, item.Group.ID, path)
+
+			for j, id := range item.Group.Panels {
+				place(
+					id,
+					path.AppendToken("panels").AppendToken(strconv.Itoa(j)),
+				)
+			}
+		}
+	}
+	checkItems(d.Items, "")
+
+	for i, tab := range d.Tabs {
+		path := jsontext.Pointer("/tabs").AppendToken(strconv.Itoa(i))
+		register(tabs, tab.ID, path)
+		checkItems(tab.Items, path)
+	}
+
+	for i, p := range d.Panels {
+		if !placed[p.ID] {
+			path := jsontext.Pointer("/panels").AppendToken(strconv.Itoa(i))
+
+			issues = addIssue(
+				issues,
+				path.AppendToken(idKey),
+				"unplaced_panel",
+				"Разместите панель на дашборде.",
+			)
+		}
+	}
+
+	return issues
+}

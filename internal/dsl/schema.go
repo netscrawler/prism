@@ -16,11 +16,14 @@ import (
 type schema = map[string]any
 
 const (
-	nameKey       = "name"
-	notKey        = "not"
-	tableKey      = "table"
-	numberType    = "number"
-	additionalKey = "additionalProperties"
+	schemaVersionKey = "schema_version"
+	idKey            = "id"
+	nodeKey          = "node"
+	nameKey          = "name"
+	notKey           = "not"
+	tableKey         = "table"
+	numberType       = "number"
+	additionalKey    = "additionalProperties"
 
 	// NodeIDPattern задаёт допустимые идентификаторы узлов отчёта.
 	NodeIDPattern = `^[a-z0-9_]{1,64}$`
@@ -122,7 +125,7 @@ func buildReportSchema(branch bool) schema {
 	}
 
 	root := objectSchema(schema{
-		"schema_version": schema{typeKey: integerType, constKey: Version},
+		schemaVersionKey: schema{typeKey: integerType, constKey: Version},
 		nameKey: schema{
 			typeKey:    stringType,
 			patternKey: namePattern,
@@ -165,7 +168,7 @@ func buildReportSchema(branch bool) schema {
 		"recipients": referencesSchema(resourceNameSchema()),
 		"crons":      referencesSchema(resourceNameSchema()),
 		"x-ui":       schema{typeKey: objectType},
-	}, "schema_version", nameKey, "title", "evaluation", nodesKey)
+	}, schemaVersionKey, nameKey, "title", "evaluation", nodesKey)
 
 	root["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	root["$id"] = schemaID
@@ -176,10 +179,10 @@ func buildReportSchema(branch bool) schema {
 func parameterSchema() schema {
 	bound := schema{typeKey: []string{stringType, numberType}}
 	optionsFrom := objectSchema(schema{
-		"node":   schema{typeKey: stringType, patternKey: NodeIDPattern},
+		nodeKey:  schema{typeKey: stringType, patternKey: NodeIDPattern},
 		tableKey: schema{typeKey: stringType, minLengthKey: 1},
 		"field":  schema{typeKey: stringType, minLengthKey: 1},
-	}, "node", "field")
+	}, nodeKey, "field")
 
 	return objectSchema(schema{
 		nameKey: schema{
@@ -221,7 +224,7 @@ func buildNodeSchema(def component.Def) schema {
 	}
 
 	properties := schema{
-		"id":         id,
+		idKey:        id,
 		componentKey: schema{constKey: def.Name},
 		inputsKey:    inputs,
 		outputKey: schema{
@@ -232,7 +235,7 @@ func buildNodeSchema(def component.Def) schema {
 		},
 		propertiesKey: def.Schema(),
 	}
-	required := []string{"id", componentKey, propertiesKey}
+	required := []string{idKey, componentKey, propertiesKey}
 
 	if def.Inputs.Min > 0 {
 		required = append(required, inputsKey)
