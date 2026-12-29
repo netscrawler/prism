@@ -2,33 +2,23 @@ import { useMutation, useIsMutating } from '@tanstack/react-query';
 import { CircleCheck } from 'lucide-react';
 import { useState } from 'react';
 import { useSession, useSessionState } from '../../../entities/session';
-import { kindNames, readConnection } from '../../../features/connection-form';
-import type { Connection } from '../../../shared/api';
+import {
+  availableConnections,
+  destination,
+  kindNames,
+  readConnection,
+} from '../../../features/connection-form';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Failure } from '../../../shared/ui/Failure';
 import styles from '../../../shared/ui/Resource.module.css';
-import { availableConnections, changeConsent } from '../api/consents';
+import { changeConsent } from '../api/consents';
 
 const success = {
   publish: 'Публикация разрешена.',
   write: 'Запись разрешена.',
   revoke: 'Разрешения отозваны.',
 };
-
-function destination({ kind, postgres, properties }: Connection) {
-  if (postgres)
-    return postgres.host + ':' + postgres.port + ' / ' + (postgres.database || postgres.user);
-  if (kind === 'prometheus' && properties.grafana)
-    return [properties.grafana, properties.datasource_uid].join(' / ');
-  return String(
-    properties.base_url ||
-      properties.url ||
-      properties.JiraHost ||
-      properties.domain ||
-      kindNames[kind],
-  );
-}
 
 export function Consents({ id, reload }: { id: string; reload: () => void }) {
   const { version, state, clearFailure } = useSessionState();

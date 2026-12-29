@@ -1,0 +1,32 @@
+.options {
+  min-width: 0;
+  width: 100%;
+  resize: vertical;
+  padding: 6px 9px;
+  color: var(--fg);
+  font: inherit;
+  background: var(--bg2);
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+}
+.exclusions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 14px;
+}
+.exclusions label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+}
+.exclusions label input {
+  min-width: 16px;
+  min-height: 16px;
+}
+@media (max-width: 960px) {
+  .exclusions label {
+    min-height: 44px;
+  }
+}

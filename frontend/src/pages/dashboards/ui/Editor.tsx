@@ -14,11 +14,19 @@ import styles from '../../../shared/ui/Resource.module.css';
 import { loadDraft, saveDraft } from '../api/draft';
 import { Conflict } from './Conflict';
 import { Actions } from './Actions';
+import { editGraph } from '../model/serialize';
+import { Data } from './Data';
+import { Variables } from './Variables';
+import css from './Grid.module.css';
 import { GridEditor } from './GridEditor';
 
 type Snapshot = Awaited<ReturnType<typeof loadDraft>>;
 type Local = {
-  manual?: string;
+  manual?: boolean;
+  raw?: string;
+  tab: string;
+  selected: string;
+  invalid?: { text: string; message: string };
   actions: boolean;
   base: Snapshot;
   doc: DashboardDraft;
@@ -86,23 +94,40 @@ function Form({
   const client = useQueryClient();
   const entry = ['dashboard-input', version, id];
   const [saved] = useState(() => client.getQueryData<Local>(entry));
-  const [base, setBase] = useState(saved && !saved.actions ? saved.base : initial);
-  const [doc, setDoc] = useState(saved && !saved.actions ? saved.doc : initial.doc);
+  const restore = saved && (saved.doc !== saved.base.doc || saved.invalid) ? saved : undefined;
+  const [base, setBase] = useState(restore?.base ?? initial);
+  const [doc, setDoc] = useState(restore?.doc ?? initial.doc);
   const [request, setRequest] = useState(saved?.request);
-  const [failure, setFailure] = useState(saved?.failure);
+  const [failure, setFailure] = useState(restore?.failure);
   const [actions, setActions] = useState(saved?.actions ?? false);
   const busy = useIsMutating({ mutationKey: ['dashboard-command', id] }) > 0;
   const [manual, setManual] = useState(saved?.manual);
   const [confirm, setConfirm] = useState(false);
   const [checking, setChecking] = useState(false);
-  const dirty = doc !== base.doc;
+  const [tab, setTab] = useState(saved?.tab ?? 'Макет');
+  const [selection, select] = useState(saved?.selected ?? '');
+  const selected = doc.definition.panels.some((p) => p.id === selection) ? selection : '';
+  const [invalid, setInvalid] = useState<Local['invalid']>(saved?.invalid);
+  const [raw, setRaw] = useState(restore?.raw ?? base.raw);
+  const dirty = doc !== base.doc || !!invalid;
   const [resource, setResource] = useContext(UnsavedResourceContext);
   useLayoutEffect(() => {
     client.removeQueries({ queryKey: ['dashboard-input', version] });
   }, [client, version]);
   useBeforeSessionCheck(() => {
-    if (dirty || actions)
-      client.setQueryData(entry, { base, doc, request, failure, actions, manual });
+    if (dirty || actions || tab !== 'Макет')
+      client.setQueryData(entry, {
+        base,
+        doc,
+        request,
+        failure,
+        actions,
+        manual,
+        raw,
+        tab,
+        selected,
+        invalid,
+      });
   });
   useLayoutEffect(() => {
     if (!dirty) return;
@@ -111,13 +136,13 @@ function Form({
   }, [dirty, setResource]);
 
   useEffect(() => {
-    if (!dirty || request || failure || manual) return;
+    if (!dirty || invalid || request || failure || manual) return;
     const timer = setTimeout(
-      () => setRequest({ sent: doc, result: saveDraft(id, base, doc) }),
+      () => setRequest({ sent: doc, result: saveDraft(id, { ...base, raw }, doc) }),
       600,
     );
     return () => clearTimeout(timer);
-  }, [id, base, doc, dirty, request, failure, manual]);
+  }, [id, base, doc, dirty, request, failure, manual, raw, invalid]);
   useEffect(() => {
     if (!request) return;
     let active = true;
@@ -192,9 +217,12 @@ function Form({
           <>
             <span role="status">{request ? 'Сохраняем…' : saveStatus}</span>
             <button
-              disabled={dirty || preview.isFetching || status === 409}
+              disabled={busy || dirty || preview.isFetching || status === 409}
               className={styles.create}
-              onClick={() => (checking ? void preview.refetch() : setChecking(true))}
+              onClick={() => {
+                setTab('Макет');
+                return checking ? void preview.refetch() : setChecking(true);
+              }}
             >
               Предпросмотр
             </button>
@@ -202,7 +230,10 @@ function Form({
         )}
         <button
           disabled={busy || dirty || !!(actions && resource) || status === 409}
-          onClick={() => setActions(!actions)}
+          onClick={() => {
+            setTab('Макет');
+            setActions(!actions);
+          }}
         >
           {actions ? 'К макету' : versions}
         </button>
@@ -219,16 +250,17 @@ function Form({
           <button onClick={() => (dirty ? setConfirm(true) : reload())}>Перечитать черновик</button>
         </>
       )}
-      {stale && fresh.data && (
+      {stale && !invalid && fresh.data && (
         <Conflict
           base={base}
-          original={manual ?? base.raw}
+          original={raw}
           doc={doc}
           fresh={fresh.data}
           transfer={(raw) => {
             setBase(fresh.data!);
             setDoc(JSON.parse(raw));
-            setManual(raw);
+            setManual(true);
+            setRaw(raw);
             setFailure(undefined);
             setChecking(false);
           }}
@@ -236,10 +268,8 @@ function Form({
       )}
       {manual && (
         <button
-          disabled={!!request || !!failure}
-          onClick={() =>
-            setRequest({ sent: doc, result: saveDraft(id, { ...base, raw: manual }, doc) })
-          }
+          disabled={!!invalid || !!request || !!failure}
+          onClick={() => setRequest({ sent: doc, result: saveDraft(id, { ...base, raw }, doc) })}
         >
           Сохранить перенесённые правки
         </button>
@@ -257,31 +287,77 @@ function Form({
       {actions ? (
         <Actions id={id} level={initial.level} etag={base.etag} reload={reload} />
       ) : (
-        <>
-          <div className={styles.filters}>
-            <label>
-              Название дашборда
-              <input
-                required
-                value={doc.name}
-                onChange={(e) => update({ ...doc, name: e.target.value })}
-              />
-            </label>
-            <label>
-              Описание
-              <input
-                value={doc.description ?? ''}
-                onChange={(e) => update({ ...doc, description: e.target.value })}
-              />
-            </label>
+        <div inert={busy}>
+          <div className={css.pages}>
+            {['Макет', 'Данные', 'Переменные'].map((name) => (
+              <button
+                key={name}
+                disabled={!!invalid}
+                aria-pressed={tab === name}
+                onClick={() => setTab(name)}
+              >
+                {name}
+              </button>
+            ))}
           </div>
           {preview.isFetching && <p role="status">Проверяем черновик…</p>}
-          <GridEditor
-            definition={doc.definition}
-            change={(definition) => update({ ...doc, definition })}
-            preview={dirty || preview.isFetching || error ? undefined : preview.data}
-          />
-        </>
+          {tab === 'Данные' ? (
+            <Data
+              id={id}
+              base={dirty ? undefined : base}
+              reload={reload}
+              doc={doc}
+              raw={raw}
+              selected={selected}
+              select={select}
+              invalid={invalid}
+              update={update}
+              change={(text) => {
+                try {
+                  const next = editGraph(doc, raw, selected, text);
+                  setInvalid(undefined);
+                  setRaw(next.raw);
+                  update(next.doc);
+                } catch (error) {
+                  setInvalid({
+                    text,
+                    message: error instanceof Error ? error.message : 'Проверьте JSON графа.',
+                  });
+                }
+              }}
+            />
+          ) : tab === 'Переменные' ? (
+            <Variables
+              definition={doc.definition}
+              change={(definition) => update({ ...doc, definition })}
+            />
+          ) : (
+            <>
+              <div className={styles.filters}>
+                <label>
+                  Название дашборда
+                  <input
+                    required
+                    value={doc.name}
+                    onChange={(e) => update({ ...doc, name: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Описание
+                  <input
+                    value={doc.description ?? ''}
+                    onChange={(e) => update({ ...doc, description: e.target.value })}
+                  />
+                </label>
+              </div>
+              <GridEditor
+                definition={doc.definition}
+                change={(definition) => update({ ...doc, definition })}
+                preview={dirty || preview.isFetching || error ? undefined : preview.data}
+              />
+            </>
+          )}
+        </div>
       )}
     </>
   );

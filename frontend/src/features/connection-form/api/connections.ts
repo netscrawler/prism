@@ -4,6 +4,7 @@ import {
   getConnection,
   getDictionaries,
   listConnections,
+  pages,
   createConnection,
   saveConnection,
   deleteConnection,
@@ -16,6 +17,12 @@ import {
 
 export type Failure = ReturnType<typeof apiError>;
 type Target = { connection: Connection; etag: string };
+
+export function availableConnections(admin: boolean, signal: AbortSignal) {
+  return pages<Connection>((query) =>
+    listConnections({ query: { ...query, mine: admin ? undefined : true }, signal }),
+  );
+}
 
 export async function readConnections(
   query: ListConnectionsData['query'],

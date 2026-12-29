@@ -1,0 +1,39 @@
+.graph {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.graph > button {
+  justify-self: start;
+}
+.graph textarea,
+.query {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  background: var(--bg2);
+  color: var(--fg);
+  font: 13px/1.5 monospace;
+}
+.inputs {
+  min-width: 0;
+  border: 0;
+}
+.inputs label:has(input) {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+@media (max-width: 767px) {
+  .inputs label:has(input) {
+    min-height: 44px;
+  }
+}
+.inputs label input {
+  min-width: 16px;
+  min-height: 16px;
+  margin-right: 6px;
+}

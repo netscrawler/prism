@@ -1,17 +1,4 @@
-import {
-  approveDatasetConnection,
-  listConnections,
-  pages,
-  readError,
-  revokeDatasetConnection,
-  type Connection,
-} from '../../../shared/api';
-
-export function availableConnections(admin: boolean, signal: AbortSignal) {
-  return pages<Connection>((query) =>
-    listConnections({ query: { ...query, mine: admin ? undefined : true }, signal }),
-  );
-}
+import { approveDatasetConnection, readError, revokeDatasetConnection } from '../../../shared/api';
 
 export async function changeConsent(
   id: string,
