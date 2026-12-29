@@ -53,6 +53,37 @@ export function applicationRequest(
   return { kind, connection, table, params: { ...params, ids, metrics, date1, date2 } } as const;
 }
 
+export function queryTab(
+  id: string,
+  mode: 'sql' | 'pipeline',
+  query: {
+    kind: 'postgres' | 'duckdb';
+    connection?: string;
+    sql: string;
+    params: Record<string, string>;
+  },
+  explorationId?: string,
+): Tab {
+  const { kind, sql } = query;
+  const connection = kind === 'postgres' ? query.connection : undefined;
+  const execution = kind === 'postgres' ? 'source' : 'duckdb';
+  const params = Object.fromEntries(
+    Object.entries(query.params).filter(([key]) => !sensitive.test(key)),
+  );
+  if (mode === 'pipeline')
+    return {
+      id,
+      state: { explorationId, pipeline: true },
+      steps: [{ id: 'pipeline1', mode, execution, query: { sql, connection, params } }],
+    };
+  const tab: Tab = {
+    id,
+    state: { explorationId, sql: true, sqlStep: 'sql1', sqlParams: params },
+    steps: [{ id: 'sql1', mode, execution, query: sql }],
+  };
+  return connection ? changeSource(tab, { connection }) : tab;
+}
+
 export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExecution) {
   const history = 'started_at' in entry;
   const exploration_id = history ? entry.exploration_id : undefined;
@@ -138,13 +169,12 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
     throw new Error('В записи нет SQL-запроса.');
   const postgres = kind === 'postgres';
   const connection = postgres ? entry.connection : undefined;
-  tab.state = { ...tab.state, sql: true, sqlStep: 'sql1', sqlParams: params };
-  tab.steps = [{ id: 'sql1', mode: 'sql', execution: postgres ? 'source' : 'duckdb', query: sql }];
+  const editor = queryTab(id, 'sql', { kind, sql, connection, params }, exploration_id);
   const missing =
     history &&
     splitSQL(sql, kind).some((statement) => statement.names.some((name) => sensitive.test(name)));
   return {
-    tab: connection ? changeSource(tab, { connection }) : tab,
+    tab: { ...editor, title: tab.title },
     run: history && !missing ? [{ kind, sql, connection, params, exploration_id }] : undefined,
   };
 }

@@ -21,7 +21,10 @@ async function checkThemes(page: Page, prefix: string) {
         width,
       );
       if (process.env.PRISM_SCREENSHOTS)
-        await page.screenshot({ path: '/tmp/' + prefix + theme + width + '.png', fullPage: true });
+        await page.screenshot({
+          path: (process.env.TMPDIR ?? '/tmp') + '/' + prefix + theme + width + '.png',
+          fullPage: true,
+        });
     }
   }
 }
@@ -354,6 +357,9 @@ test('SQL, выделение, параметры и серия запросов
   await button('Форматировать').click();
   await expect(field).toHaveValue("SELECT @value::text; SELECT ';'");
   await expect(page.locator('[data-language=postgres] [data-token=keyword]').first()).toBeVisible();
+  await field.fill('SELECT @value::text; SELECT @secret_token');
+  await button('Выполнить').click();
+  await expect(page.getByRole('alert')).toContainText('secret_token');
   await field.focus();
   await field.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(0, 19));
   await field.press('Control+Enter');
@@ -1179,6 +1185,12 @@ test('Конструктор продолжает результат SQL, сох
   expect(sent[2]).toMatchObject({ kind: 'duckdb', params: { p1: '1', p2: '2' } });
   expect(sent[2]!.sql).toContain('"result_1"');
   expect(sent[2]!.sql).not.toContain('LIMIT');
+  await button('Открыть в SQL').press('Enter');
+  await expect(field('SQL-запрос')).toHaveValue(/LIMIT 7/);
+  await expect(field('$p1')).toHaveValue('1');
+  await field('SQL-запрос').fill('select 99');
+  await button('Вкладка 1').click();
+  await expect(page.getByText('В таблице нет строк.')).toBeVisible();
   await button('Выполнить').click();
   await expect(page.getByRole('cell', { name: '4' })).toBeVisible();
   expect(sent[3]!.sql).toContain('LIMIT 7');
@@ -1255,6 +1267,10 @@ test('Конструктор выполняет запрос в PostgreSQL и н
   expect(saved).toContain('api_token');
   expect(saved).not.toContain('private-value');
 
+  await button('Открыть в SQL').click();
+  await expect(page.getByLabel('Подключение', { exact: true })).toHaveValue('sales');
+  await expect(page.getByLabel('@secret_p1')).toHaveValue('');
+  await button('Вкладка 1').click();
   await button('Удалить шаг 1').click();
   const add = async (kind: string) => {
     await page.getByRole('combobox', { name: 'Новый шаг' }).selectOption(kind);
@@ -1304,7 +1320,18 @@ test('Конструктор соединяет задачи Jira и справ�
   );
   await page.route(path + '/execute', (r) =>
     r.fulfill({
-      json: { name: 'issues', columns: [{ name: 'team', type: 'string' }], rows: [['A']] },
+      json: {
+        name: 'issues',
+        columns: [
+          { name: 'team', type: 'string' },
+          { name: 'duedate', type: 'string' },
+        ],
+        rows: [
+          ['A', '2026-12-10'],
+          ['A', '2026-12-11'],
+          ['B', '2026-12-30'],
+        ],
+      },
     }),
   );
   await page.route(path + '/files?*', (r) =>
@@ -1315,13 +1342,30 @@ test('Конструктор соединяет задачи Jira и справ�
           { name: 'code', type: 'string' },
           { name: 'title', type: 'string' },
         ],
-        rows: [['A', 'Сервис']],
+        rows: [
+          ['A', 'Сервис'],
+          ['B', 'Ops'],
+        ],
       },
     }),
   );
   const sent: { kind: string; sql: string }[] = [];
   await page.route(path + '/sql', (r) => {
     sent.push(r.request().postDataJSON());
+    if (sent.at(-1)!.sql.startsWith('WITH input AS'))
+      return r.fulfill({
+        json: {
+          name: 'summary',
+          columns: [
+            { name: 'department', type: 'string' },
+            { name: 'overdue', type: 'integer' },
+          ],
+          rows: [
+            ['Ops', 0],
+            ['Сервис', 2],
+          ],
+        },
+      });
     return r.fulfill({ body: raw, contentType: 'application/json' });
   });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -1335,10 +1379,10 @@ test('Конструктор соединяет задачи Jira и справ�
   await button('support').click();
   await field('JQL').fill('project = SLA');
   await button('Выполнить').click();
-  await expect(page.getByRole('cell', { name: 'A' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'A', exact: true })).toHaveCount(2);
   await button('Файл или вставка').click();
   await page.getByRole('combobox', { name: 'Способ загрузки', exact: true }).selectOption('tsv');
-  await page.getByLabel('Вставьте таблицу из Excel').fill('code\ttitle\nA\tСервис');
+  await page.getByLabel('Вставьте таблицу из Excel').fill('code\ttitle\nA\tСервис\nB\tOps');
   await button('Загрузить').click();
   await expect(page.getByRole('cell', { name: 'Сервис' })).toBeVisible();
   await button('Конструктор').click();
@@ -1388,7 +1432,82 @@ test('Конструктор соединяет задачи Jira и справ�
   await expect(page.getByRole('cell', { name: 'NULL' })).toBeVisible();
   expect(sent[1]!.sql).toContain('RANK() OVER');
   expect(sent[1]!.sql).toContain('WITH "cte_data"');
+  await button('Открыть в пайплайне').press('Enter');
+  const sql = page.getByRole('textbox', { name: 'SQL шага' });
+  await expect(sql).toHaveValue(sent[1]!.sql);
+  await button('Добавить шаг').click();
+  const summary =
+    "SELECT department, count(*) FILTER (WHERE duedate < '2026-12-29') AS overdue FROM input GROUP BY department ORDER BY department";
+  await sql.fill(summary);
+  await button('Удалить шаг').click();
+  await button('Отменить').click();
+  await expect(button('Шаг 2 · DuckDB')).toBeVisible();
+  await button('Повторить').click();
+  await expect(button('Шаг 2 · DuckDB')).toHaveCount(0);
+  await button('Отменить').click();
+  await button('Шаг 2 · DuckDB').click();
+  await expect(sql).toHaveValue(summary);
+  await checkThemes(page, '6618pipeline');
+  await button('Шаг 1 · DuckDB').click();
+  const first = holdRequest(page, path + '/sql');
+  await button('Выполнить до шага').click();
+  const pending = await first;
+  await expect(page.getByText('Выполняем запрос…')).toBeVisible();
+  await pending.fulfill({ json: { name: 'preview', columns: [], rows: [] } });
+  await expect(page.getByText('В таблице нет строк.')).toBeVisible();
+  await button('Выполнить пайплайн').click();
+  await expect(button('Запрос 2')).toBeVisible();
+  await expect(page.getByRole('row', { name: 'Сервис 2' })).toBeVisible();
+  await expect(page.getByRole('row', { name: 'Ops 0' })).toBeVisible();
+  expect(sent[2]!.sql).toEqual(sent[1]!.sql);
+  expect(sent[3]!.sql).toContain('WITH input AS (SELECT * FROM "result")');
+  expect(sent[3]!.sql).toContain(summary);
+  const failure = holdRequest(page, path + '/sql');
+  await button('Выполнить пайплайн').click();
+  await (await failure).fulfill({ status: 400, json: {} });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  await page.reload();
+  await button('Шаг 2 · DuckDB').click();
+  await expect(sql).toHaveValue(summary);
+  expect(sent).toHaveLength(4);
+  await button('Вкладка 1').click();
   await button('Изменить шаг 1').click();
   await field('Имя результата 1').fill('TEAM');
   await expect(button('Применить шаг')).toBeDisabled();
+});
+
+test('Пайплайн передаёт результат PostgreSQL в DuckDB', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  const sent: { kind: string; sql: string }[] = [];
+  await page.route(sessions + '/' + id + '/sql', (r) => {
+    sent.push(r.request().postDataJSON());
+    return r.fulfill({
+      json: {
+        name: 'stage_' + sent.length,
+        columns: [{ name: 'n', type: 'integer' }],
+        rows: [[sent.length]],
+      },
+    });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await button('Пайплайн').press('Enter');
+  await button('Добавить шаг').click();
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  const sql = page.getByRole('textbox', { name: 'SQL шага' });
+  await sql.fill('select 1 as n');
+  await button('Добавить шаг').click();
+  await sql.fill('select n + 1 as n from input');
+  await button('Выполнить пайплайн').click();
+  await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
+  expect(sent[0]).toMatchObject({ kind: 'postgres', connection: 'sales', sql: 'select 1 as n' });
+  expect(sent[1]).toMatchObject({ kind: 'duckdb', sql: expect.stringContaining('FROM "stage_1"') });
+  await button('Шаг 1 · PostgreSQL').click();
+  await button('Удалить шаг').click();
+  await button('Выполнить пайплайн').click();
+  await expect(page.getByRole('alert')).toContainText('новый источник');
+  expect(sent).toHaveLength(2);
 });

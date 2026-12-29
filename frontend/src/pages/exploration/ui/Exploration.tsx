@@ -8,8 +8,15 @@ import { availableConnections, kindNames } from '../../../features/connection-fo
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { Confirm } from '../../../shared/ui/Confirm';
 import type { ExplorationExecution, ExplorationSqlEntry } from '../../../shared/api';
-import { explorationId, restore, panelSettings, type PanelRequest } from '../model/library';
+import {
+  queryTab,
+  explorationId,
+  restore,
+  panelSettings,
+  type PanelRequest,
+} from '../model/library';
 import { Builder, type BuilderHistory } from './Builder';
+import { Pipeline, type PipelineHistory } from './Pipeline';
 import { History } from './History';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
@@ -54,6 +61,7 @@ export function Exploration() {
   const me = state.status === 'authenticated' ? state.me : undefined;
   const [account, setAccount] = useState(me?.id);
   if (me && account !== me.id) setAccount(me.id);
+  const [pipelines, setPipelines] = useState(new Map<string, PipelineHistory>());
   const [builders, setBuilders] = useState(new Map<string, BuilderHistory>());
   const [history, setHistory] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -104,13 +112,20 @@ export function Exploration() {
   const input = selection(tab);
   const settings = tab.sources?.find((s) => s.kind === kind)?.settings;
   const results = session.results.get(tab.id);
-  const builder = tab.state?.builder === true;
-  const sql = !builder && tab.state?.sql === true;
-  function mode(value: 'read' | 'sql' | 'builder') {
-    if (builder !== (value === 'builder')) session.clear(tab.id);
+  const pipeline = tab.state?.pipeline === true;
+  const builder = !pipeline && tab.state?.builder === true;
+  const sql = !pipeline && !builder && tab.state?.sql === true;
+  function mode(value: 'read' | 'sql' | 'builder' | 'pipeline') {
+    if (builder !== (value === 'builder') || pipeline !== (value === 'pipeline'))
+      session.clear(tab.id);
     replace({
       ...tab,
-      state: { ...tab.state, sql: value === 'sql', builder: value === 'builder' },
+      state: {
+        ...tab.state,
+        pipeline: value === 'pipeline',
+        sql: value === 'sql',
+        builder: value === 'builder',
+      },
     });
   }
   const loading = results?.at(-1)?.loading;
@@ -192,6 +207,9 @@ export function Exploration() {
               const next = new Map(builders);
               next.delete(tab.id);
               setBuilders(next);
+              const remainingPipelines = new Map(pipelines);
+              remainingPipelines.delete(tab.id);
+              setPipelines(remainingPipelines);
               const remaining = tabs.filter((t) => t !== tab);
               update({
                 ...doc,
@@ -224,21 +242,27 @@ export function Exploration() {
             {sources.map(([value, name]) => (
               <button
                 key={value}
-                aria-pressed={!builder && kind === value}
+                aria-pressed={!pipeline && !builder && kind === value}
                 disabled={loading}
                 onClick={() => {
-                  if (kind === value && !sql && !builder) return;
+                  if (kind === value && !sql && !builder && !pipeline) return;
                   session.clear(tab.id);
                   replace({
                     ...tab,
-                    state: { ...tab.state, source: value, sql: false, builder: false },
+                    state: {
+                      ...tab.state,
+                      source: value,
+                      sql: false,
+                      builder: false,
+                      pipeline: false,
+                    },
                   });
                 }}
               >
                 {name}
               </button>
             ))}
-            {connectionSource && !builder && (
+            {connectionSource && !builder && !pipeline && (
               <>
                 <h3>Подключения</h3>
                 {catalog.isFetching && <p role="status">Загружаем подключения…</p>}
@@ -278,7 +302,11 @@ export function Exploration() {
         )}
         <div className={css.body}>
           <div className={css.tabs} role="group" aria-label="Режим ввода">
-            <button aria-pressed={!sql && !builder} disabled={loading} onClick={() => mode('read')}>
+            <button
+              aria-pressed={!sql && !builder && !pipeline}
+              disabled={loading}
+              onClick={() => mode('read')}
+            >
               Чтение таблицы
             </button>
             <button aria-pressed={sql} disabled={loading} onClick={() => mode('sql')}>
@@ -287,17 +315,33 @@ export function Exploration() {
             <button aria-pressed={builder} disabled={loading} onClick={() => mode('builder')}>
               Конструктор
             </button>
+            <button aria-pressed={pipeline} disabled={loading} onClick={() => mode('pipeline')}>
+              Пайплайн
+            </button>
           </div>
           {history && (
             <History key={`history:${me.id}`} account={me.id} busy={session.busy} repeat={open} />
           )}
-          {builder ? (
+          {pipeline ? (
+            <Pipeline
+              key={tab.id}
+              tab={tab}
+              session={session}
+              replace={replace}
+              history={pipelines.get(tab.id)}
+              remember={(entry) => setPipelines(new Map(pipelines).set(tab.id, entry))}
+            />
+          ) : builder ? (
             <Builder
               key={tab.id}
               tab={tab}
               session={session}
               account={me.id}
               replace={replace}
+              convert={(target, query) => {
+                const next = queryTab(nextId(tabs, 'tab'), target, query, explorationId(tab));
+                update({ ...doc, active_tab: next.id, tabs: [...tabs, next] });
+              }}
               history={builders.get(tab.id)}
               remember={(entry) => setBuilders(new Map(builders).set(tab.id, entry))}
               connections={(catalog.data ?? [])
@@ -365,7 +409,7 @@ export function Exploration() {
           <Result
             key={`result:${tab.id}`}
             results={results}
-            sql={sql || builder}
+            sql={sql || builder || pipeline}
             json={tab.state?.json === true}
             onView={(json) => replace({ ...tab, state: { ...tab.state, json } })}
             height={size(display?.height, 420, 200, 1200)}

@@ -22,6 +22,10 @@ type Tab = ExplorationDsl['tabs'][number];
 export type BuilderHistory = { past: BuilderQuery[]; future: BuilderQuery[]; preview?: number };
 type Props = {
   tab: Tab;
+  convert: (
+    mode: 'sql' | 'pipeline',
+    query: ReturnType<typeof buildSQL> & { kind: Source['kind']; connection?: string },
+  ) => void;
   replace: (tab: Tab) => void;
   account: string;
   connections: string[];
@@ -46,6 +50,7 @@ export function Builder({
   session,
   history = { past: [], future: [] },
   remember,
+  convert,
 }: Props) {
   const items = tab.steps ?? [];
   const current = items.find((s) => s.id === tab.state?.builderStep && s.mode === 'builder');
@@ -79,7 +84,9 @@ export function Builder({
   const busy = session.busy || loading;
   const { past, future } = history;
   const count = history.preview ?? steps.length;
-  const generated = generate({ source, steps: steps.slice(0, count) }, columns);
+  const full = generate({ source, steps }, columns);
+  const generated =
+    count === steps.length ? full : generate({ source, steps: steps.slice(0, count) }, columns);
   // После возобновления список таблиц пуст. Доступ к сохранённому результату проверит сервер.
   const missing = source.kind === 'duckdb' && !selected && (!session.active || !!draft || !query);
   function save(
@@ -329,6 +336,22 @@ export function Builder({
             Выполнить
           </button>
         )}
+        {(['sql', 'pipeline'] as const).map((mode) => (
+          <button
+            key={mode}
+            disabled={busy || !!editing || 'error' in full}
+            onClick={() => {
+              if (!('error' in full))
+                convert(mode, {
+                  ...full,
+                  kind: source.kind,
+                  connection: source.kind === 'postgres' ? connection : undefined,
+                });
+            }}
+          >
+            {mode === 'sql' ? 'Открыть в SQL' : 'Открыть в пайплайне'}
+          </button>
+        ))}
         <span>{count ? 'Предпросмотр до шага ' + count : 'Предпросмотр источника'}</span>
       </div>
       {'error' in generated ? (

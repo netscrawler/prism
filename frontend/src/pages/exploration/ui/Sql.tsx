@@ -72,9 +72,18 @@ export function Sql({
       steps: current ? steps.map((item) => (item === current ? step : item)) : [...steps, step],
     });
   }
+  const [missing, setMissing] = useState('');
   function run(query: string) {
     const batch = splitSQL(query, dialect);
     if (!batch.length) return;
+    const required = batch
+      .flatMap((s) => s.names)
+      .find((name) => sensitive.test(name) && !value(name));
+    setMissing(required ?? '');
+    if (required) {
+      session.clear(tab.id);
+      return;
+    }
     void session.run(
       tab.id,
       batch.map(({ sql, names }) => ({
@@ -151,6 +160,9 @@ export function Sql({
           suggest: (query, cursor) => suggestSQL(query, cursor, dialect, tables),
         }}
       />
+      {missing && names.has(missing) && !value(missing) && (
+        <p role="alert">Введите значение параметра {missing}.</p>
+      )}
       {names.size > 0 && (
         <div className={css.fields}>
           {Array.from(names, (name) => (

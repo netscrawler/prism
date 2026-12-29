@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ExplorationExecution } from '../../../shared/api';
-import { restore, explorationId } from './library';
+import { queryTab, restore, explorationId } from './library';
 import { selection } from './tabs';
 
 const execution: ExplorationExecution = {
@@ -160,3 +160,35 @@ it.each<Pick<ExplorationExecution, 'kind' | 'table' | 'params'>>([
     params: input.params,
   });
 });
+
+it.each(['sql', 'pipeline'] as const)(
+  'переносит запрос в %s без чувствительных значений',
+  (mode) => {
+    for (const kind of ['postgres', 'duckdb'] as const) {
+      const query = {
+        kind,
+        connection: 'db',
+        sql: kind === 'postgres' ? 'select @p1, @secret_p2' : 'select $p1, $secret_p2',
+        params: { p1: '1', secret_p2: 'private' },
+      };
+      const tab = queryTab('tab2', mode, query, 'original');
+      expect(tab.steps?.[0]).toMatchObject({
+        mode,
+        execution: kind === 'postgres' ? 'source' : 'duckdb',
+      });
+      expect(explorationId(tab)).toBe('original');
+      expect(JSON.stringify(tab)).not.toContain('private');
+      expect(query.params.secret_p2).toBe('private');
+      if (mode === 'sql') {
+        expect(tab.state?.sqlParams).toEqual({ p1: '1' });
+        expect(selection(tab).connection).toBe(kind === 'postgres' ? 'db' : '');
+        expect(tab.steps?.[0]?.query).toBe(query.sql);
+      } else
+        expect(tab.steps?.[0]?.query).toEqual({
+          sql: query.sql,
+          connection: kind === 'postgres' ? 'db' : undefined,
+          params: { p1: '1' },
+        });
+    }
+  },
+);

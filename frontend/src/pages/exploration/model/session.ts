@@ -21,6 +21,16 @@ import {
 
 export type FileRequest = { kind: 'file'; file: Blob } & ImportExplorationFileData['query'];
 
+type SqlStep = ExecuteExplorationSqlData['body'] & { previous?: boolean };
+
+function sqlRequest({ previous, ...body }: SqlStep, name?: string) {
+  if (previous) {
+    if (body.kind !== 'duckdb' || !name) throw new Error('Недоступна таблица предыдущего шага.');
+    body.sql = `WITH input AS (SELECT * FROM "${name.replaceAll('"', '""')}")\nSELECT * FROM (\n${body.sql}\n) AS output`;
+  }
+  return body;
+}
+
 export type ExecutionResult = {
   loading?: boolean;
   started?: number;
@@ -175,7 +185,7 @@ export function createExecution(
 
   async function run(
     tab: string,
-    input: FileRequest | ExecuteExplorationData['body'] | ExecuteExplorationSqlData['body'][],
+    input: FileRequest | ExecuteExplorationData['body'] | SqlStep[],
     repeat = false,
   ) {
     if (!account || operation) return;
@@ -191,7 +201,8 @@ export function createExecution(
       notify();
     }
     try {
-      for (const body of Array.isArray(input) ? input : [input]) {
+      for (const step of Array.isArray(input) ? input : [input]) {
+        const body = 'sql' in step ? sqlRequest(step, done.at(-1)?.data?.name) : step;
         let sourceId: string | undefined;
         if (body.kind === 'dataset') sourceId = 'dataset:' + body.dataset_id.toLowerCase();
         else if (body.kind === 'run') sourceId = 'run:' + body.run_id.toLowerCase();

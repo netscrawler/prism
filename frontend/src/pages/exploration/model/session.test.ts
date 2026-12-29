@@ -96,6 +96,38 @@ it('игнорирует запоздалое чтение после смены
   expect(localStorage.getItem('prism.exploration.a')).toBeFalsy();
 });
 
+const first = { kind: 'postgres', connection: 'db', sql: 'select 1' } as const;
+const next = { kind: 'duckdb', sql: 'select * from input', previous: true } as const;
+
+it('привязывает input к таблице текущего запуска и не меняет исходный шаг', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ id }));
+  const model = createExecution('a', vi.fn());
+  for (const name of ['one', 'two"quoted']) {
+    fetch.mockResolvedValueOnce(Response.json({ name })).mockResolvedValueOnce(new Response(raw));
+    await model.run('t1', [first, next]);
+    const request = fetch.mock.calls.at(-1)![0] as Request;
+    expect(await request.json()).toEqual({
+      kind: 'duckdb',
+      sql:
+        'WITH input AS (SELECT * FROM "' +
+        name.replaceAll('"', '""') +
+        '")\nSELECT * FROM (\nselect * from input\n) AS output',
+    });
+  }
+});
+
+it('не берёт input из предыдущего запуска при отсутствии входа', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw));
+  const model = createExecution('a', vi.fn());
+  await model.run('t1', [first]);
+  await model.run('t1', [next]);
+  expect(model.getState().results.get('t1')?.[0]?.error).toContain('предыдущего шага');
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 it('останавливает серию, сохраняет первый результат и отбрасывает запоздалый ответ', async () => {
   let finish!: (response: Response) => void;
   const late = new Promise<Response>((resolve) => {
@@ -107,10 +139,7 @@ it('останавливает серию, сохраняет первый ре�
     .mockResolvedValueOnce(new Response(raw))
     .mockReturnValueOnce(late);
   const model = createExecution('a', vi.fn());
-  const series = model.run(
-    't1',
-    [1, 2, 3].map((n) => ({ kind: 'duckdb', sql: 'select ' + n })),
-  );
+  const series = model.run('t1', [first, next, next]);
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
   model.cancel('t1');
   finish(new Response(raw));
@@ -131,10 +160,7 @@ it('не отправляет следующие операторы после �
     .mockResolvedValueOnce(new Response(raw))
     .mockResolvedValueOnce(Response.json({}, { status: 400 }));
   const model = createExecution('a', vi.fn());
-  await model.run(
-    't1',
-    [1, 2, 3].map((n) => ({ kind: 'duckdb', sql: 'select ' + n })),
-  );
+  await model.run('t1', [first, next, next]);
   const results = model.getState().results.get('t1');
   expect(results?.[0]?.raw).toBe(raw);
   expect(results?.[1]?.error).toBeTruthy();
@@ -256,10 +282,7 @@ it('отказ локальному SQL очищает входы и преды�
     .mockResolvedValueOnce(Response.json({ id }));
   const model = createExecution('a', vi.fn());
   await model.run('source', { kind: 'dataset', dataset_id: id, version: 1, table: 't' });
-  await model.run('sql', [
-    { kind: 'duckdb', sql: 'select * from result' },
-    { kind: 'duckdb', sql: 'select * from result' },
-  ]);
+  await model.run('sql', [{ kind: 'duckdb', sql: 'select * from result' }, next, next]);
   const { results } = model.getState();
   expect(results.has('source')).toBe(false);
   expect(results.get('sql')).toHaveLength(1);
