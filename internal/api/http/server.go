@@ -59,6 +59,8 @@ type WebDeps struct {
 	SharedEntities *handlers.SharedEntitiesHandler
 	// AlertRules обслуживает правила алертов.
 	AlertRules *handlers.AlertRulesHandler
+	// Dashboards обслуживает самостоятельные дашборды.
+	Dashboards *handlers.DashboardsHandler
 	// Datasets обслуживает каталог наборов данных и управление доступом.
 	Datasets *handlers.DatasetsHandler
 	// Reports обслуживает чтение отчётов в личном кабинете.
@@ -190,6 +192,11 @@ func New(
 	// маршрут — со своим правом.
 	perms.Group("/api/v1", func(r *common.PermRouter) {
 		r.Use(mw.NoStore)
+		registerDashboardRoutes(
+			r,
+			webDeps.Dashboards,
+			cfg.MaxBodyBytes,
+			session...)
 		registerDatasetRoutes(r, webDeps.Datasets, cfg.MaxBodyBytes, session...)
 		registerReportWriteRoutes(
 			r,
@@ -464,6 +471,43 @@ func registerSecretRoutes(r *common.PermRouter, h *handlers.SecretsHandler) {
 	r.Post(list, auth.PermSecretsManage, h.Create)
 	r.Put(detail, auth.PermSecretsManage, h.Update)
 	r.Delete(detail, auth.PermSecretsManage, h.Delete)
+}
+
+func registerDashboardRoutes(
+	r *common.PermRouter,
+	h *handlers.DashboardsHandler,
+	maxBody int64,
+	session ...httplib.Middleware,
+) {
+	const (
+		list   = "/dashboards"
+		detail = list + "/{id}"
+		draft  = detail + "/draft"
+		access = detail + "/access"
+	)
+
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(session...)
+		r.Get(list, auth.PermReportsRead, h.List)
+		r.Get(detail, auth.PermReportsRead, h.Get)
+		r.Use(h.AuditDenied)
+		r.Get(draft, auth.PermReportsWrite, h.Get)
+		r.Get(access, auth.PermReportsWrite, h.Get)
+	})
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(handlers.DecodeDashboardBody(maxBody))
+		r.Use(session...)
+		r.Use(h.AuditDenied)
+		r.Post(list, auth.PermReportsWrite, h.Create)
+		r.Put(draft, auth.PermReportsWrite, h.Update)
+		r.Post(detail+"/archive", auth.PermReportsWrite, h.Update)
+	})
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(handlers.DecodeDatasetAccess(maxBody))
+		r.Use(session...)
+		r.Use(h.AuditDenied)
+		r.Put(access, auth.PermReportsWrite, h.Update)
+	})
 }
 
 func registerDatasetRoutes(

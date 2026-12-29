@@ -650,6 +650,7 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 	deps := testWeb(log)
 
 	deps.Sessions = auth.NewSessions(pool)
+	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)
 
 	sources, err := connection.NewProvider(t.Context(), sqlcgen.New(pool), nil)
 	require.NoError(t, err)
@@ -666,6 +667,10 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 		service.NewReportReader(pool),
 		service.NewReportWriter(pool, log),
 		nil,
+		log,
+	)
+	deps.Dashboards = handlers.NewDashboardsHandler(
+		service.NewDashboardManager(pool, log),
 		log,
 	)
 	deps.Datasets = handlers.NewDatasetsHandler(

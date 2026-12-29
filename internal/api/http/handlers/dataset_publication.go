@@ -31,6 +31,28 @@ func datasetAction(r *http.Request) string {
 	return "dataset." + name
 }
 
+func requireEmptyBody(
+	w http.ResponseWriter,
+	r *http.Request,
+	maxBody int64,
+) bool {
+	n, err := io.Copy(io.Discard, io.LimitReader(r.Body, maxBody+1))
+	if n > maxBody {
+		httplib.NewHTTPError(http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds maximum allowed size").
+			WriteCtx(w, r)
+
+		return false
+	}
+
+	if err != nil || n != 0 {
+		invalidReportBody(w, r, "expected an empty body")
+
+		return false
+	}
+
+	return true
+}
+
 // DecodeDatasetBody проверяет синтаксис тела и размер до аутентификации.
 func DecodeDatasetBody(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
@@ -42,17 +64,7 @@ func DecodeDatasetBody(maxBody int64) httplib.Middleware {
 				"dataset.archive",
 				"dataset.delete",
 				"dataset.refresh":
-				n, err := io.Copy(io.Discard, io.LimitReader(r.Body, maxBody+1))
-				if n > maxBody {
-					httplib.NewHTTPError(http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds maximum allowed size").
-						WriteCtx(w, r)
-
-					return
-				}
-
-				if err != nil || n != 0 {
-					invalidReportBody(w, r, "expected an empty body")
-
+				if !requireEmptyBody(w, r, maxBody) {
 					return
 				}
 

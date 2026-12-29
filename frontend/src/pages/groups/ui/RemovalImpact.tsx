@@ -5,6 +5,7 @@ import styles from '../../../shared/ui/Resource.module.css';
 const labels = {
   report: 'Отчёт',
   report_alert: 'Оповещения отчёта',
+  dashboard: 'Дашборд',
   dataset: 'Набор данных',
   ldap: 'Сопоставление AD',
   alert_scope: 'Охват правила',

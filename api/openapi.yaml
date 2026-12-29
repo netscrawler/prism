@@ -3981,6 +3981,328 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards:
+    get:
+      operationId: listDashboards
+      summary: Список доступных дашбордов
+      description: >-
+        Для всех вошедших. Учитывает права до подсчёта total и пагинации.
+        Порядок по имени и ID. Каждый дашборд встречается один раз.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Страница каталога без графов и назначений
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageEnvelope"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DashboardSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      operationId: createDashboard
+      summary: Создать личный дашборд
+      description: Для editor и admin. Автор становится владельцем, начальная ревизия равна 1.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardDraft"
+      responses:
+        "201":
+          description: Личный дашборд создан
+          headers:
+            Location:
+              description: Постоянный адрес карточки
+              schema: {type: string}
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: {type: string, format: uuid}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getDashboard
+      summary: Карточка дашборда
+      description: >-
+        Постоянный адрес дашборда. Для всех вошедших с доступом от view.
+        Возвращает только метаданные. Скрытый или архивный дашборд даёт 404.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Дашборд в пределах действующих прав
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/draft:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getDashboardDraft
+      summary: Прочитать черновик дашборда
+      description: Полный документ для edit, publish и manage.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Прочитать черновик дашборда
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardDraft"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: saveDashboardDraft
+      summary: Заменить черновик дашборда
+      description: Для edit, publish и manage. Требуется If-Match текущего дашборда.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardDraft"
+      responses:
+        "204":
+          description: Заменить черновик дашборда
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/access:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getDashboardAccess
+      summary: Прочитать права на дашборд
+      description: Для editor с уровнем manage и admin. ETag соответствует ревизии дашборда.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Владелец и назначения доступа
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardAccess"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    put:
+      operationId: saveDashboardAccess
+      summary: Назначить доступ к дашборду
+      description: >-
+        Для editor с уровнем manage и admin. Полностью заменяет владельца и назначения,
+        повышает ревизию дашборда. Владелец должен быть активным editor или admin.
+        Повтор адресата, неизвестный адресат или уровень дают 422.
+        Устаревший If-Match даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardAccessWrite"
+      responses:
+        "204":
+          description: Назначения сохранены
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/archive:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: archiveDashboard
+      summary: Архивировать дашборд
+      description: Для manage. Запрос без тела. Устаревшая ревизия даёт 409 version_conflict.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Дашборд архивирован и недоступен по прежней ссылке
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/datasets:
     get:
       operationId: listDatasets
@@ -8369,6 +8691,131 @@ components:
         pinned: {type: boolean}
         node_id: {type: string, pattern: '^[a-z0-9_]{1,64}$'}
         report_title: {type: string}
+    DashboardLevel:
+      type: string
+      enum: [view, export, edit, publish, manage]
+      description: Уровни в порядке расширения прав. Для viewer максимум export.
+    DashboardSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, level]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        level:
+          $ref: "#/components/schemas/DashboardLevel"
+    DashboardGrant:
+      type: object
+      additionalProperties: false
+      required: [id, level]
+      properties:
+        id: {type: string, format: uuid}
+        level:
+          $ref: "#/components/schemas/DashboardLevel"
+    DashboardAccess:
+      type: object
+      additionalProperties: false
+      required: [owner_id, everyone, users, groups]
+      properties:
+        owner_id: {type: [string, "null"], format: uuid, description: После удаления владельца возвращается null}
+        everyone:
+          description: Уровень для всех вошедших. Значение null снимает общее назначение.
+          oneOf:
+            - $ref: "#/components/schemas/DashboardLevel"
+            - type: "null"
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardGrant"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardGrant"
+    DashboardAccessWrite:
+      allOf:
+        - $ref: "#/components/schemas/DashboardAccess"
+        - type: object
+          required: [owner_id]
+          properties:
+            owner_id: {type: string, format: uuid, description: Активный editor или admin}
+    DashboardIdentifier:
+      type: string
+      pattern: "^[a-z0-9_]{1,64}$"
+    DashboardItems:
+      type: array
+      items:
+        type: object
+        additionalProperties: false
+        minProperties: 1
+        maxProperties: 1
+        properties:
+          panel:
+            $ref: "#/components/schemas/DashboardIdentifier"
+          group:
+            type: object
+            additionalProperties: false
+            required: [id, panels]
+            properties:
+              id:
+                $ref: "#/components/schemas/DashboardIdentifier"
+              collapsed: {type: boolean}
+              panels:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DashboardIdentifier"
+    DashboardNodes:
+      type: array
+      description: Узлы общего или локального графа по схеме компонентов DSL v2.
+      items: {type: object}
+    DashboardDraft:
+      type: object
+      additionalProperties: false
+      required: [name, definition]
+      properties:
+        name: {type: string, minLength: 1}
+        description: {type: string}
+        definition:
+          type: object
+          additionalProperties: false
+          required: [schema_version, panels]
+          properties:
+            schema_version: {type: integer, const: 2}
+            nodes:
+              $ref: "#/components/schemas/DashboardNodes"
+            panels:
+              type: array
+              items:
+                type: object
+                required: [id]
+                additionalProperties: false
+                properties:
+                  id:
+                    $ref: "#/components/schemas/DashboardIdentifier"
+                  nodes:
+                    $ref: "#/components/schemas/DashboardNodes"
+                  source:
+                    type: object
+                    additionalProperties: false
+                    required: [scope, node, table]
+                    properties:
+                      scope: {type: string, enum: [shared, local]}
+                      node:
+                        $ref: "#/components/schemas/DashboardIdentifier"
+                      table: {type: string, minLength: 1}
+            items:
+              $ref: "#/components/schemas/DashboardItems"
+            tabs:
+              type: array
+              items:
+                type: object
+                required: [id]
+                additionalProperties: false
+                properties:
+                  id:
+                    $ref: "#/components/schemas/DashboardIdentifier"
+                  items:
+                    $ref: "#/components/schemas/DashboardItems"
     DatasetLevel:
       type: string
       enum: [use, view, edit, manage]
@@ -10351,7 +10798,7 @@ components:
             properties:
               kind:
                 type: string
-                enum: [report, report_alert, dataset, ldap, alert_scope, script, connection, secret, recipient, chat, cron, alert_rule]
+                enum: [report, report_alert, dataset, dashboard, ldap, alert_scope, script, connection, secret, recipient, chat, cron, alert_rule]
               name:
                 type: string
                 description: Отсутствует у закрытой зависимости.

@@ -12,6 +12,51 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type DashboardLevel string
+
+const (
+	DashboardLevelView    DashboardLevel = "view"
+	DashboardLevelExport  DashboardLevel = "export"
+	DashboardLevelEdit    DashboardLevel = "edit"
+	DashboardLevelPublish DashboardLevel = "publish"
+	DashboardLevelManage  DashboardLevel = "manage"
+)
+
+func (e *DashboardLevel) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DashboardLevel(s)
+	case string:
+		*e = DashboardLevel(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DashboardLevel: %T", src)
+	}
+	return nil
+}
+
+type NullDashboardLevel struct {
+	DashboardLevel DashboardLevel
+	Valid          bool // Valid is true if DashboardLevel is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDashboardLevel) Scan(value interface{}) error {
+	if value == nil {
+		ns.DashboardLevel, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DashboardLevel.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDashboardLevel) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DashboardLevel), nil
+}
+
 type DatasetLevel string
 
 const (
@@ -198,6 +243,23 @@ type CronTick struct {
 	ScheduledAt pgtype.Timestamptz
 	EventType   int32
 	SkipReason  *string
+}
+
+type Dashboard struct {
+	ID          pgtype.UUID
+	OwnerID     pgtype.UUID
+	Name        string
+	Description string
+	Draft       []byte
+	Revision    int64
+	Archived    bool
+}
+
+type DashboardGrant struct {
+	DashboardID pgtype.UUID
+	AccountID   pgtype.UUID
+	GroupID     pgtype.UUID
+	Level       DashboardLevel
 }
 
 type DashboardVersion struct {

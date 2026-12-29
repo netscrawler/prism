@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"errors"
-	"strings"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
@@ -29,13 +28,12 @@ type DatasetDraft struct {
 }
 
 func (d DatasetDraft) validate() (dsl.Dataset, error) {
-	if strings.TrimSpace(d.Name) == "" || strings.ContainsRune(d.Name, 0) ||
-		strings.ContainsRune(d.Description, 0) {
-		return dsl.Dataset{}, &auth.ValidationError{
-			Field:   datasetNameField,
-			Code:    "invalid",
-			Message: "Проверьте название и описание набора.",
-		}
+	if err := checkCatalogName(
+		d.Name,
+		d.Description,
+		"Проверьте название и описание набора.",
+	); err != nil {
+		return dsl.Dataset{}, err
 	}
 
 	graph, result := dsl.ValidateDataset(d.Definition, dsl.ValidationContext{})
@@ -190,38 +188,8 @@ func (m *DatasetManager) writeDataset(
 		ObjectType: datasetObject,
 		ObjectKey:  id.String(),
 	}
-	err := db.ExecTx(ctx, m.pool, func(q *sqlcgen.Queries) error {
-		if err := auth.CheckMutationPermission(
-			ctx,
-			q,
-			auth.PermReportsWrite,
-		); err != nil {
-			return err
-		}
 
-		if err := write(q); err != nil {
-			return err
-		}
-
-		event.Result = audit.ResultSuccess
-
-		return audit.Write(ctx, q, event)
-	})
-
-	if errors.Is(err, auth.ErrPermissionDenied) {
-		return m.AuditDenied(ctx, action)
-	}
-
-	if _, ok := errors.AsType[*models.VersionConflictError](
-		err,
-	); ok ||
-		errors.Is(err, ErrDatasetInUse) {
-		event.Result = audit.ResultConflict
-
-		return audit.WriteStandalone(ctx, m.pool, m.log, event, err)
-	}
-
-	return err
+	return writeCatalog(ctx, m.pool, m.log, event, write)
 }
 
 func lockedDraft(

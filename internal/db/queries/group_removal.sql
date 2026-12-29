@@ -44,6 +44,10 @@ with members as (
     from dataset_grants g join datasets d on d.id=g.dataset_id
     where g.group_id=sqlc.arg(group_id)::uuid
     union all
+    select 'dashboard',d.id,d.name,to_jsonb(g.level),null,null
+    from dashboard_grants g join dashboards d on d.id=g.dashboard_id
+    where g.group_id=sqlc.arg(group_id)::uuid
+    union all
     select 'script',s.public_id,s.name,to_jsonb(p)-'revision',null,null
     from script_access_groups g join script_access p using(script_id) join lua_scripts s on s.id=g.script_id
     where g.group_id=sqlc.arg(group_id)::uuid
@@ -69,4 +73,8 @@ where g.id=sqlc.arg(group_id)::uuid;
 
 -- name: LockDatasetsForGroup :exec
 select d.id from datasets d join dataset_grants g on g.dataset_id=d.id
+where g.group_id=sqlc.arg(group_id)::uuid order by d.id for update of d;
+
+-- name: LockDashboardsForGroup :exec
+select d.id from dashboards d join dashboard_grants g on g.dashboard_id=d.id
 where g.group_id=sqlc.arg(group_id)::uuid order by d.id for update of d;

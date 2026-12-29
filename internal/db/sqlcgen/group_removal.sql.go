@@ -56,6 +56,10 @@ with members as (
     from dataset_grants g join datasets d on d.id=g.dataset_id
     where g.group_id=$2::uuid
     union all
+    select 'dashboard',d.id,d.name,to_jsonb(g.level),null,null
+    from dashboard_grants g join dashboards d on d.id=g.dashboard_id
+    where g.group_id=$2::uuid
+    union all
     select 'script',s.public_id,s.name,to_jsonb(p)-'revision',null,null
     from script_access_groups g join script_access p using(script_id) join lua_scripts s on s.id=g.script_id
     where g.group_id=$2::uuid
@@ -91,6 +95,16 @@ func (q *Queries) GetGroupRemovalImpact(ctx context.Context, arg GetGroupRemoval
 	var snapshot []byte
 	err := row.Scan(&snapshot)
 	return snapshot, err
+}
+
+const lockDashboardsForGroup = `-- name: LockDashboardsForGroup :exec
+select d.id from dashboards d join dashboard_grants g on g.dashboard_id=d.id
+where g.group_id=$1::uuid order by d.id for update of d
+`
+
+func (q *Queries) LockDashboardsForGroup(ctx context.Context, groupID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockDashboardsForGroup, groupID)
+	return err
 }
 
 const lockDatasetsForGroup = `-- name: LockDatasetsForGroup :exec

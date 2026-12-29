@@ -371,9 +371,13 @@ func (g *Groups) Delete(
 			return fmt.Errorf("bump script access revisions: %w", bumpErr)
 		}
 
-		// Ревизии наборов поднимет триггер при удалении группы.
+		// Ревизии наборов и дашбордов поднимут триггеры при удалении группы.
 		if lockErr := q.LockDatasetsForGroup(ctx, gid); lockErr != nil {
 			return fmt.Errorf("lock datasets for group removal: %w", lockErr)
+		}
+
+		if lockErr := q.LockDashboardsForGroup(ctx, gid); lockErr != nil {
+			return fmt.Errorf("lock dashboards for group removal: %w", lockErr)
 		}
 
 		impact, members, err := groupImpact(ctx, q, gid)

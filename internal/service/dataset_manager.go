@@ -28,7 +28,6 @@ import (
 const (
 	datasetAccessAction = "dataset.access"
 	datasetObject       = "dataset"
-	datasetNameField    = "name"
 	datasetUse          = "use"
 	datasetManage       = "manage"
 )
@@ -176,19 +175,7 @@ func (m *DatasetManager) GetAccess(
 
 // AuditDenied фиксирует отказ по роли или уровню, не раскрывая объект.
 func (m *DatasetManager) AuditDenied(ctx context.Context, action string) error {
-	event := audit.Event{
-		Action:     action,
-		ObjectType: datasetObject,
-		Result:     audit.ResultDenied,
-	}
-
-	return audit.WriteStandalone(
-		ctx,
-		m.pool,
-		m.log,
-		event,
-		auth.ErrPermissionDenied,
-	)
+	return catalogDenied(ctx, m.pool, m.log, datasetObject, action)
 }
 
 func readDatasetAccess(
@@ -269,11 +256,12 @@ func (m *DatasetManager) SetAccess(
 			return &models.VersionConflictError{Current: before.Revision}
 		}
 
-		if len(locked) != len(input.Groups) {
-			return &auth.ValidationError{
-				Field: "groups", Code: "invalid_groups",
-				Message: "Укажите существующие группы без повторов.",
-			}
+		if lockErr := input.lockRecipients(
+			ctx,
+			q,
+			len(locked),
+		); lockErr != nil {
+			return lockErr
 		}
 
 		if writeErr := replaceDatasetAccess(
@@ -320,12 +308,18 @@ func grantIDs(grants []DatasetGrant) []pgtype.UUID {
 	return ids
 }
 
-func replaceDatasetAccess(
+func (input DatasetAccess) lockRecipients(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	id uuid.UUID,
-	input DatasetAccess,
+	groupCount int,
 ) error {
+	if groupCount != len(input.Groups) {
+		return &auth.ValidationError{
+			Field: "groups", Code: "invalid_groups",
+			Message: "Укажите существующие группы без повторов.",
+		}
+	}
+
 	if input.InvalidEveryone {
 		return &auth.ValidationError{
 			Field:   "everyone",
@@ -350,7 +344,7 @@ func replaceDatasetAccess(
 	if len(input.Users) > 0 {
 		users, err := q.LockDatasetUsers(ctx, grantIDs(input.Users))
 		if err != nil {
-			return fmt.Errorf("lock dataset users: %w", err)
+			return fmt.Errorf("lock grant users: %w", err)
 		}
 
 		if len(users) != len(input.Users) {
@@ -362,6 +356,16 @@ func replaceDatasetAccess(
 		}
 	}
 
+	return nil
+}
+
+func replaceDatasetAccess(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+	input DatasetAccess,
+) error {
+	owner := accessUUID(*input.OwnerID)
 	if err := q.UpdateDatasetOwner(
 		ctx,
 		sqlcgen.UpdateDatasetOwnerParams{ID: accessUUID(id), OwnerID: owner},
@@ -385,6 +389,11 @@ func replaceDatasetAccess(
 			Input:     raw,
 		},
 	)
+
+	return grantWriteError(err)
+}
+
+func grantWriteError(err error) error {
 	if failure, ok := errors.AsType[*pgconn.PgError](err); ok {
 		switch failure.Code {
 		case "22P02", "22P05", "23503", "23505":
@@ -397,7 +406,7 @@ func replaceDatasetAccess(
 	}
 
 	if err != nil {
-		return fmt.Errorf("insert dataset grants: %w", err)
+		return fmt.Errorf("insert grants: %w", err)
 	}
 
 	return nil
