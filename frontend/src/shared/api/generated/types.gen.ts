@@ -468,6 +468,14 @@ export type DatasetDetail = {
 };
 
 /**
+ * Ограничения истории каждого результата кеша или материализации. Текущая версия входит в лимит и сохраняется независимо от возраста. Без настроек история не ограничена.
+ */
+export type DatasetRetention = {
+    max_versions?: number;
+    max_age_seconds?: number;
+};
+
+/**
  * Кеш отдельной комбинации параметров. По умолчанию при сбое обновления выдача блокируется.
  */
 export type DatasetCache = {
@@ -536,6 +544,7 @@ export type DatasetCombinationColumns = {
 };
 
 export type DatasetGraph = {
+    retention?: DatasetRetention;
     /**
      * Имя внешнего подключения PostgreSQL
      */
@@ -582,6 +591,15 @@ export type DatasetQuery = {
     };
 };
 
+export type DatasetResultVersion = {
+    id: number;
+    /**
+     * Исходное время данных до восстановления
+     */
+    created_at: string;
+    current: boolean;
+};
+
 export type DatasetResult = {
     version: ReportVersionNumber;
     table: string;
@@ -600,6 +618,7 @@ export type DatasetDraft = {
     name: string;
     description?: string;
     definition: {
+        retention?: DatasetRetention;
         /**
          * Общее подключение PostgreSQL для кеша или материализации. Требуются read_only=false и согласие на запись. Без поля используется Parquet.
          */
@@ -8336,6 +8355,127 @@ export type QueryDatasetResponses = {
 };
 
 export type QueryDatasetResponse = QueryDatasetResponses[keyof QueryDatasetResponses];
+
+export type ListDatasetResultsData = {
+    body: DatasetQuery;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/results';
+};
+
+export type ListDatasetResultsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListDatasetResultsError = ListDatasetResultsErrors[keyof ListDatasetResultsErrors];
+
+export type ListDatasetResultsResponses = {
+    /**
+     * Доступные версии результата
+     */
+    200: {
+        items: Array<DatasetResultVersion>;
+    };
+};
+
+export type ListDatasetResultsResponse = ListDatasetResultsResponses[keyof ListDatasetResultsResponses];
+
+export type RestoreDatasetResultData = {
+    body: DatasetQuery;
+    path: {
+        id: string;
+        result_id: number;
+    };
+    query?: never;
+    url: '/api/v1/datasets/{id}/results/{result_id}/restore';
+};
+
+export type RestoreDatasetResultErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RestoreDatasetResultError = RestoreDatasetResultErrors[keyof RestoreDatasetResultErrors];
+
+export type RestoreDatasetResultResponses = {
+    /**
+     * Результат восстановлен
+     */
+    204: void;
+};
+
+export type RestoreDatasetResultResponse = RestoreDatasetResultResponses[keyof RestoreDatasetResultResponses];
 
 export type RefreshDatasetData = {
     body?: never;

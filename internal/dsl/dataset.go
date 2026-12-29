@@ -17,6 +17,7 @@ import (
 
 // Dataset задаёт граф набора и таблицы, доступные его потребителям.
 type Dataset struct {
+	Retention         *DatasetRetention       `json:"retention,omitempty"`
 	StorageConnection string                  `json:"storage_connection,omitempty"`
 	SchemaVersion     int                     `json:"schema_version"`
 	Materialization   *DatasetMaterialization `json:"materialization,omitempty"`
@@ -25,6 +26,12 @@ type Dataset struct {
 	Nodes             []Node                  `json:"nodes"`
 	Outputs           []DatasetOutput         `json:"outputs"`
 	XUI               jsontext.Value          `json:"x-ui,omitempty"`
+}
+
+// DatasetRetention ограничивает историю каждого сохранённого результата.
+type DatasetRetention struct {
+	MaxVersions   int `json:"max_versions,omitzero"`
+	MaxAgeSeconds int `json:"max_age_seconds,omitzero"`
 }
 
 // DatasetCache задаёт срок хранения и политику выдачи при сбое обновления.
@@ -42,7 +49,8 @@ type DatasetOutput struct {
 }
 
 const (
-	columnsKey = "columns"
+	columnsKey       = "columns"
+	maxAgeSecondsKey = "max_age_seconds"
 	// DatasetSource обозначает опубликованную таблицу набора в графе отчёта или набора.
 	DatasetSource = component.DatasetSource
 	// DatasetLastSuccess разрешает выдачу последнего успеха при сбое обновления.
@@ -61,7 +69,7 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 		"node":   schema{typeKey: stringType, patternKey: NodeIDPattern},
 		tableKey: schema{typeKey: stringType, minLengthKey: 1},
 	}, "node", tableKey)
-	seconds := schema{
+	positiveInt := schema{
 		typeKey:    integerType,
 		minimumKey: 1,
 		maximumKey: math.MaxInt32,
@@ -70,13 +78,21 @@ var datasetSchema = sync.OnceValue(func() *jsonschema.Schema {
 		typeKey: stringType,
 		enumKey: []string{"block", DatasetLastSuccess},
 	}
+	retention := objectSchema(schema{
+		"max_versions":   positiveInt,
+		maxAgeSecondsKey: positiveInt,
+	})
+
+	retention["minProperties"] = 1
+
 	root := objectSchema(schema{
+		"retention":          retention,
 		"storage_connection": resourceNameSchema(),
-		"materialization":    materializationSchema(seconds, policy),
+		"materialization":    materializationSchema(positiveInt, policy),
 		"cache": objectSchema(schema{
-			"ttl_seconds":     seconds,
-			"on_error":        policy,
-			"max_age_seconds": seconds,
+			"ttl_seconds":    positiveInt,
+			"on_error":       policy,
+			maxAgeSecondsKey: positiveInt,
 		}, "ttl_seconds"),
 		"schema_version": schema{typeKey: integerType, constKey: Version},
 		"parameters": schema{
@@ -180,6 +196,15 @@ func ValidateDataset(
 	}
 
 	g.checkDatasetOutputs(d.Outputs)
+
+	if d.Retention != nil && d.Cache == nil && d.Materialization == nil {
+		g.issues = addIssue(
+			g.issues,
+			"/retention",
+			"invalid_retention",
+			"Выберите кеширование или материализацию.",
+		)
+	}
 
 	if d.StorageConnection != "" {
 		if d.Cache == nil && d.Materialization == nil {

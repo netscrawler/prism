@@ -286,3 +286,40 @@ func TestDatasetStorageColumn(t *testing.T) {
 		require.False(t, result.Valid, name)
 	}
 }
+
+func TestDatasetRetention(t *testing.T) {
+	t.Parallel()
+
+	const (
+		prefix = `{"schema_version":2,"nodes":[` + sourceNode + `],"outputs":[` + ordersOutput + `]`
+		cache  = `,"cache":{"ttl_seconds":1}`
+	)
+
+	for _, tc := range []struct {
+		config string
+		valid  bool
+	}{
+		{cache, true},
+		{cache + `,"retention":{"max_versions":1}`, true},
+		{cache + `,"retention":{"max_age_seconds":60}`, true},
+		{`,"materialization":{"combinations":[{}]},"retention":{"max_versions":2,"max_age_seconds":60}`, true},
+		{`,"retention":{"max_versions":1}`, false},
+		{cache + `,"retention":{}`, false},
+		{cache + `,"retention":{"max_versions":0,"max_age_seconds":1}`, false},
+		{cache + `,"retention":{"max_age_seconds":-1}`, false},
+		{cache + `,"retention":{"max_versions":2147483648}`, false},
+	} {
+		_, result := dsl.ValidateDataset(
+			[]byte(prefix+tc.config+"}"),
+			dsl.ValidationContext{},
+		)
+		require.Equal(
+			t,
+			tc.valid,
+			result.Valid,
+			"%s: %+v",
+			tc.config,
+			result.Fields,
+		)
+	}
+}

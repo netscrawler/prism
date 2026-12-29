@@ -522,6 +522,99 @@ func TestPostgresDatasetRefresh(t *testing.T) {
 	)
 }
 
+func TestPostgresDatasetResultHistory(t *testing.T) {
+	t.Parallel()
+
+	const (
+		body = `{"name":"Sales","definition":{"schema_version":2,
+			"retention":{"max_versions":2},"materialization":{"combinations":[{}]},
+			"nodes":[` + datasetSource + `],
+			"outputs":[{"node":"orders","table":"orders","columns":[{"name":"value","type":"string"}]}]}}`
+		input     = `{"table":"orders","version":1}`
+		operation = "POST /api/v1/datasets/{id}/results"
+	)
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, editor := f.account(t, auth.RoleEditor)
+	conn := f.datasetConnection(t, ownerID)
+	path, tag := f.createDataset(t, owner, body)
+	f.call(t, owner, http.MethodPut, path+"/connections/"+conn, "",
+		httplib.ETag("connection", conn, 1), 204)
+	f.call(t, owner, http.MethodPost, path+"/publish", "", tag, 200)
+
+	history := func(status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		rec := f.call(
+			t,
+			editor,
+			http.MethodPost,
+			path+"/results",
+			input,
+			"",
+			status,
+		)
+		validateOpenAPIResponse(t, operation, rec)
+
+		return rec
+	}
+	restore := func(id int64, status int) {
+		t.Helper()
+
+		target := fmt.Sprintf("%s/results/%d/restore", path, id)
+		rec := f.call(t, editor, http.MethodPost, target, input, "", status)
+
+		if status == http.StatusNoContent {
+			require.Empty(t, rec.Body.String())
+		} else {
+			validateOpenAPIResponse(t, operation+"/{result_id}/restore", rec)
+		}
+	}
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		`insert into dataset_grants(dataset_id,level) select id,'use' from datasets`,
+	)
+	require.NoError(t, err)
+	history(403)
+
+	_, err = f.pool.Exec(t.Context(), `update dataset_grants set level='view'`)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"items":[]}`, history(200).Body.String())
+
+	f.call(t, owner, http.MethodPost, path+"/refresh", "", "", 204)
+
+	var result struct {
+		Items []struct {
+			ID      int64 `json:"id"`
+			Current bool  `json:"current"`
+		} `json:"items"`
+	}
+
+	read := func() {
+		t.Helper()
+		require.NoError(t, json.Unmarshal(history(200).Body.Bytes(), &result))
+	}
+	read()
+	require.Len(t, result.Items, 1)
+
+	first := result.Items[0].ID
+	restore(first, 403)
+
+	_, err = f.pool.Exec(t.Context(), `update dataset_grants set level='edit'`)
+	require.NoError(t, err)
+	restore(first+1, 404)
+	f.call(t, owner, http.MethodPost, path+"/refresh", "", "", 204)
+	restore(first, 204)
+	restore(first, 404)
+	read()
+	require.Len(t, result.Items, 2)
+	require.True(t, result.Items[0].Current)
+	require.False(t, result.Items[1].Current)
+	require.Greater(t, result.Items[0].ID, result.Items[1].ID)
+}
+
 func TestPostgresDatasetQuery(t *testing.T) {
 	t.Parallel()
 

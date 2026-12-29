@@ -10,6 +10,7 @@ import (
 
 	"prism/internal/auth"
 	"prism/internal/collector"
+	"prism/internal/models"
 	"prism/internal/pipeline"
 	"prism/internal/processor/duck"
 
@@ -81,6 +82,26 @@ func testIncrementalAppend(t *testing.T, f datasetQueryFixture) {
 	require.NoError(t, refresh())
 	check("1", false, 2, 7)
 	check("10", false, 12, 16, 22)
+
+	q := DatasetQuery{Table: "sales"}
+	history, err := m.ResultHistory(f.owner, f.root, q)
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+
+	other := DatasetQuery{
+		Table:  "sales",
+		Params: map[string]json.RawMessage{"amount": json.RawMessage("10")},
+	}
+	require.ErrorIs(
+		t,
+		m.RestoreResult(f.owner, f.root, other, history[1].ID),
+		models.ErrNotFound,
+	)
+	require.NoError(t, m.RestoreResult(f.owner, f.root, q, history[1].ID))
+	check("1", false, 2)
+	check("10", false, 12, 16, 22)
+	require.NoError(t, refresh())
+	check("1", false, 2, 9)
 }
 
 func TestPostgresDatasetIncrementalUpsert(t *testing.T) {
@@ -90,7 +111,7 @@ func TestPostgresDatasetIncrementalUpsert(t *testing.T) {
 func testIncrementalUpsert(t *testing.T, f datasetQueryFixture) {
 	t.Helper()
 	f.publish(f.root, 2, fmt.Sprintf(`{
-		"schema_version":2,
+		"schema_version":2,"retention":{"max_versions":3},
 		"materialization":{"combinations":[{}],"incremental":{"sales":{"mode":"upsert","cursor":"total","key":"item"}}},
 		"nodes":[{"id":"nested","component":"src.dataset","properties":{"dataset_id":%q,"table":"orders"}},
 			{"id":"sales","component":"xf.sql","inputs":["nested"],
@@ -110,6 +131,36 @@ func testIncrementalUpsert(t *testing.T, f datasetQueryFixture) {
 		[][]any{{int64(1), int64(6)}, {int64(0), int64(3)}},
 		got.Rows,
 	)
+
+	m := f.manager
+	q := DatasetQuery{Table: "sales"}
+	history, err := m.ResultHistory(f.owner, f.root, q)
+	require.NoError(t, err)
+	require.Len(t, history, 3)
+
+	// Порция уже прочитала позицию 6. Восстановление вытесняет первую версию из истории.
+	done := make(chan error, 1)
+	go func() { done <- m.Refresh(f.owner, f.root) }()
+
+	require.Eventually(
+		t,
+		func() bool { return f.collector.calls.Load() == 4 },
+		5*time.Second,
+		time.Millisecond,
+	)
+	require.NoError(t, m.RestoreResult(f.owner, f.root, q, history[2].ID))
+
+	f.collector.release <- nil
+
+	require.Error(t, <-done)
+
+	f.collector.release <- nil
+
+	require.NoError(t, m.Refresh(f.owner, f.root))
+
+	got, err = m.Query(f.viewer, f.root, q)
+	require.NoError(t, err)
+	require.ElementsMatch(t, [][]any{{int64(1), int64(6)}}, got.Rows)
 }
 
 func TestPostgresDatasetIncrementalOverlap(t *testing.T) {

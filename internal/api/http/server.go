@@ -495,6 +495,7 @@ func registerDatasetRoutes(
 		r.Use(handlers.DecodeDatasetBody(maxBody))
 		r.Use(session...)
 		r.Post(detail+"/query", auth.PermReportsRead, h.Query)
+		r.Post(detail+"/results", auth.PermReportsRead, h.ResultHistory)
 		r.Use(h.AuditDenied)
 		r.Post(list, auth.PermReportsWrite, h.Create)
 		r.Post(detail+"/archive", auth.PermReportsWrite, h.Lifecycle)
@@ -502,6 +503,11 @@ func registerDatasetRoutes(
 		r.Put(detail+"/draft", auth.PermReportsWrite, h.SaveDraft)
 		r.Post(detail+"/publish", auth.PermReportsWrite, h.Publish)
 		r.Post(detail+"/refresh", auth.PermReportsWrite, h.Refresh)
+		r.Post(
+			detail+"/results/{result_id}/restore",
+			auth.PermReportsWrite,
+			h.RestoreResult,
+		)
 		r.Post(detail+"/rollback", auth.PermReportsWrite, h.Publish)
 	})
 	r.Group("", func(r *common.PermRouter) {

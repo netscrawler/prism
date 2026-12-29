@@ -4468,6 +4468,109 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/results:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: listDatasetResults
+      summary: Получить историю результата набора
+      description: >-
+        Требует view на набор, доступа к зависимостям и согласий на подключения.
+        Возвращает версии выбранной таблицы и комбинации параметров по убыванию id.
+        Текущая версия всегда первая. Истёкшие предыдущие версии скрыты.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatasetQuery"
+      responses:
+        "200":
+          description: Доступные версии результата
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DatasetResultVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/results/{result_id}/restore:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: result_id
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+    post:
+      operationId: restoreDatasetResult
+      summary: Восстановить сохранённый результат набора
+      description: >-
+        Для edit и manage при действующем доступе ко всей цепочке и согласиях на подключения.
+        Создаёт новую текущую версию с исходными строками, позицией загрузки и временем данных
+        без обращения к источникам. Недоступный для выбранного результата идентификатор даёт 404.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatasetQuery"
+      responses:
+        "204":
+          description: Результат восстановлен
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/datasets/{id}/refresh:
     parameters:
       - name: id
@@ -8134,6 +8237,16 @@ components:
         not: {required: [graph]}
       else:
         required: [graph]
+    DatasetRetention:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        Ограничения истории каждого результата кеша или материализации. Текущая версия
+        входит в лимит и сохраняется независимо от возраста. Без настроек история не ограничена.
+      properties:
+        max_versions: {type: integer, minimum: 1, maximum: 2147483647}
+        max_age_seconds: {type: integer, minimum: 1, maximum: 2147483647}
     DatasetCache:
       description: Кеш отдельной комбинации параметров. По умолчанию при сбое обновления выдача блокируется.
       oneOf:
@@ -8247,6 +8360,8 @@ components:
       additionalProperties: false
       required: [schema_version, nodes, outputs]
       properties:
+        retention:
+          $ref: "#/components/schemas/DatasetRetention"
         storage_connection: {type: string, description: Имя внешнего подключения PostgreSQL}
         cache:
           $ref: "#/components/schemas/DatasetCache"
@@ -8307,6 +8422,14 @@ components:
         params:
           type: object
           additionalProperties: {type: [string, number, boolean]}
+    DatasetResultVersion:
+      type: object
+      additionalProperties: false
+      required: [id, created_at, current]
+      properties:
+        id: {type: integer, format: int64, minimum: 1}
+        created_at: {type: string, format: date-time, description: Исходное время данных до восстановления}
+        current: {type: boolean}
     DatasetResult:
       type: object
       additionalProperties: false
@@ -8341,7 +8464,14 @@ components:
           additionalProperties: false
           required: [schema_version, nodes, outputs]
           not: {required: [cache, materialization]}
+          if: {required: [retention]}
+          then:
+            anyOf:
+              - required: [cache]
+              - required: [materialization]
           properties:
+            retention:
+              $ref: "#/components/schemas/DatasetRetention"
             storage_connection:
               type: string
               minLength: 1

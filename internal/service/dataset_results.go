@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // RefreshResult сохраняет выбранный выход в хранилище публикации.
@@ -117,6 +118,11 @@ func (m *DatasetManager) incrementalBase(
 		return nil, &row.ID, err
 	}
 
+	data, err := m.readCurrent(ctx, dir, run, &row)
+	if err != nil {
+		return nil, &row.ID, err
+	}
+
 	if row.LastValue != nil {
 		if positionErr := run.setDatasetPosition(
 			row.LastValue,
@@ -125,9 +131,7 @@ func (m *DatasetManager) incrementalBase(
 		}
 	}
 
-	data, err := run.readDatasetResult(ctx, dir, row)
-
-	return data, &row.ID, err
+	return data, &row.ID, nil
 }
 
 func (r datasetRun) setDatasetPosition(raw []byte) error {
@@ -200,19 +204,17 @@ func (m *DatasetManager) saveResult(
 		return removeDatasetFile(path, err)
 	}
 
+	var expired []pgtype.UUID
+
 	inserted := false
 
-	err = m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-		// Номер версии выделяется под блокировкой до фиксации транзакции.
-		if _, lockErr := q.LockDataset(
-			ctx,
-			record.DatasetID,
-		); lockErr != nil {
-			return lockErr
-		}
-
+	err = m.resultTx(ctx, record.DatasetID, func(q *sqlcgen.Queries) error {
 		if checkErr := check(ctx, q); checkErr != nil {
 			return checkErr
+		}
+
+		if baseErr := verifyDatasetBase(ctx, q, record); baseErr != nil {
+			return baseErr
 		}
 
 		// До завершения записи удерживаем блокировки согласий и назначения подключения.
@@ -225,12 +227,34 @@ func (m *DatasetManager) saveResult(
 			record.Checksum = sum
 		}
 
-		insertErr := q.InsertDatasetResult(ctx, record)
+		if insertErr := q.InsertDatasetResult(ctx, record); insertErr != nil {
+			return insertErr
+		}
 
-		inserted = insertErr == nil
+		if retention := run.root.Definition.Retention; retention != nil {
+			var pruneErr error
 
-		return insertErr
+			expired, pruneErr = q.PruneDatasetResults(
+				ctx,
+				sqlcgen.PruneDatasetResultsParams{
+					PlanKey:     record.PlanKey,
+					MaxAge:      int64(retention.MaxAgeSeconds),
+					MaxVersions: int64(retention.MaxVersions),
+				},
+			)
+			if pruneErr != nil {
+				return pruneErr
+			}
+		}
+
+		inserted = true
+
+		return nil
 	})
+
+	if err == nil && len(expired) > 0 {
+		m.removeExpired(ctx, dir, run, expired)
+	}
 
 	// После успешного INSERT исход COMMIT при потере связи неизвестен.
 	pgErr, _ := errors.AsType[*pgconn.PgError](err)
@@ -280,12 +304,36 @@ func (m *DatasetManager) StoredResult(
 		return DatasetResult{}, queryError(err)
 	}
 
-	data, err := run.readDatasetResult(ctx, dir, row)
+	data, err := m.readCurrent(ctx, dir, run, &row)
 	if err != nil {
 		return DatasetResult{}, err
 	}
 
 	return m.deliverDataset(ctx, run, datasetValue{data: data})
+}
+
+// Очистка может удалить объект между выбором метаданных и открытием.
+// Повторяем чтение только при смене версии, вместе с её позицией и возрастом.
+func (m *DatasetManager) readCurrent(
+	ctx context.Context,
+	dir string,
+	run datasetRun,
+	row *sqlcgen.DatasetResult,
+) (*table.Table, error) {
+	for {
+		data, err := run.readDatasetResult(ctx, dir, *row)
+		if err == nil || run.root.Definition.Retention == nil ||
+			ctx.Err() != nil {
+			return data, err
+		}
+
+		next, lookupErr := m.q.CurrentDatasetResult(ctx, row.PlanKey)
+		if lookupErr != nil || next.ID == row.ID {
+			return nil, err
+		}
+
+		*row = next
+	}
 }
 
 func (r datasetRun) readDatasetResult(
@@ -336,12 +384,15 @@ func (m *DatasetManager) cachedDataset(
 		return datasetValue{}, err
 	}
 
-	created := row.CreatedAt.Time
+	ttl := time.Duration(cache.TTLSeconds) * time.Second
 	if row.CreatedAt.Valid &&
-		time.Since(created) < time.Duration(cache.TTLSeconds)*time.Second {
-		data, readErr := run.readDatasetResult(ctx, m.resultDir, row)
+		time.Since(row.CreatedAt.Time) < ttl {
+		id := row.ID
+		data, readErr := m.readCurrent(ctx, m.resultDir, run, &row)
 
-		return datasetValue{data: data}, readErr
+		if id == row.ID || time.Since(row.CreatedAt.Time) < ttl {
+			return datasetValue{data: data}, readErr
+		}
 	}
 
 	value, err := m.computeDataset(
@@ -365,7 +416,9 @@ func (m *DatasetManager) cachedDataset(
 		return value, nil
 	}
 
-	until := created.Add(time.Duration(cache.MaxAgeSeconds) * time.Second)
+	maxAge := time.Duration(cache.MaxAgeSeconds) * time.Second
+	until := row.CreatedAt.Time.Add(maxAge)
+
 	if cache.OnError != dsl.DatasetLastSuccess || !row.CreatedAt.Valid ||
 		!time.Now().Before(until) {
 		return datasetValue{}, err
@@ -378,9 +431,12 @@ func (m *DatasetManager) cachedDataset(
 	)
 	defer cancel()
 
-	data, readErr := run.readDatasetResult(readCtx, m.resultDir, row)
+	data, readErr := m.readCurrent(readCtx, m.resultDir, run, &row)
 
-	return datasetValue{data: data, staleUntil: until}, readErr
+	return datasetValue{
+		data:       data,
+		staleUntil: row.CreatedAt.Time.Add(maxAge),
+	}, readErr
 }
 
 func resultChecksum(path string) ([]byte, error) {

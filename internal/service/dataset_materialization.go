@@ -328,26 +328,40 @@ func (m *DatasetManager) materialized(
 		return datasetValue{}, queryError(err)
 	}
 
-	var value datasetValue
+	id := row.ID
+	policy := run.root.Definition.Materialization
 
-	if row.RefreshFailed {
-		policy := run.root.Definition.Materialization
-
-		value.staleUntil = row.CreatedAt.Time.Add(
-			time.Duration(policy.MaxAgeSeconds) * time.Second,
-		)
-
-		if policy.OnError != dsl.DatasetLastSuccess ||
-			!time.Now().Before(value.staleUntil) {
-			return datasetValue{}, models.ErrNotFound
-		}
+	until, err := materializedDeadline(policy, row)
+	if err != nil {
+		return datasetValue{}, err
 	}
 
-	value.data, err = run.readDatasetResult(
-		ctx,
-		m.resultDir,
-		row,
-	)
+	data, err := m.readCurrent(ctx, m.resultDir, run, &row)
+	if err != nil {
+		return datasetValue{}, err
+	}
 
-	return value, err
+	if id != row.ID {
+		until, err = materializedDeadline(policy, row)
+	}
+
+	return datasetValue{data: data, staleUntil: until}, err
+}
+
+func materializedDeadline(
+	policy *dsl.DatasetMaterialization,
+	row sqlcgen.DatasetResult,
+) (time.Time, error) {
+	if !row.RefreshFailed {
+		return time.Time{}, nil
+	}
+
+	until := row.CreatedAt.Time.Add(
+		time.Duration(policy.MaxAgeSeconds) * time.Second,
+	)
+	if policy.OnError != dsl.DatasetLastSuccess || !time.Now().Before(until) {
+		return time.Time{}, models.ErrNotFound
+	}
+
+	return until, nil
 }

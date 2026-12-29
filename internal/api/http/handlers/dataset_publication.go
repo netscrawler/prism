@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"path"
+	"strconv"
 
 	"prism/internal/api/http/common"
 	"prism/internal/pkg/httplib"
@@ -57,7 +58,7 @@ func DecodeDatasetBody(maxBody int64) httplib.Middleware {
 
 				ctx = context.WithValue(ctx, datasetBodyKey{}, (*int)(nil))
 
-			case "dataset.query":
+			case "dataset.query", "dataset.results", "dataset.restore":
 				body := decodeReportActionBody[service.DatasetQuery](
 					w,
 					r,
@@ -130,17 +131,86 @@ func (h *DatasetsHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Query возвращает выбранную таблицу опубликованной версии.
-func (h *DatasetsHandler) Query(w http.ResponseWriter, r *http.Request) {
+func datasetQuery(
+	w http.ResponseWriter, r *http.Request,
+) (uuid.UUID, *service.DatasetQuery) {
 	id, ok := common.PathUUID(w, r, common.PathID)
 	if !ok {
-		return
+		return uuid.Nil, nil
 	}
 
 	input, ok := r.Context().Value(datasetBodyKey{}).(*service.DatasetQuery)
 	if !ok {
 		httplib.ErrInternal.WriteCtx(w, r)
 
+		return uuid.Nil, nil
+	}
+
+	return id, input
+}
+
+// ResultHistory возвращает версии выбранной таблицы и комбинации параметров.
+func (h *DatasetsHandler) ResultHistory(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	id, input := datasetQuery(w, r)
+	if input == nil {
+		return
+	}
+
+	items, err := h.manager.ResultHistory(r.Context(), id, *input)
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(
+		w,
+		r,
+		h.log,
+		http.StatusOK,
+		httplib.JSON{"items": items},
+		"write dataset results",
+	)
+}
+
+// RestoreResult восстанавливает данные и позицию загрузки выбранной версии.
+func (h *DatasetsHandler) RestoreResult(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	id, input := datasetQuery(w, r)
+	if input == nil {
+		return
+	}
+
+	resultID, err := strconv.ParseInt(r.PathValue(common.PathResultID), 10, 64)
+	if err != nil || resultID < 1 {
+		httplib.ErrNotFound.WriteCtx(w, r)
+
+		return
+	}
+
+	if err := h.manager.RestoreResult(
+		r.Context(),
+		id,
+		*input,
+		resultID,
+	); err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Query возвращает выбранную таблицу опубликованной версии.
+func (h *DatasetsHandler) Query(w http.ResponseWriter, r *http.Request) {
+	id, input := datasetQuery(w, r)
+	if input == nil {
 		return
 	}
 

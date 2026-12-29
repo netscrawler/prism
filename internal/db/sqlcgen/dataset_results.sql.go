@@ -79,8 +79,8 @@ func (q *Queries) FailDatasetRefresh(ctx context.Context, arg FailDatasetRefresh
 }
 
 const insertDatasetResult = `-- name: InsertDatasetResult :exec
-insert into dataset_results(dataset_id, version, table_name, plan_key, file_id, checksum, last_value, base_id)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into dataset_results(dataset_id, version, table_name, plan_key, file_id, checksum, last_value, base_id, created_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9::timestamptz, clock_timestamp()))
 `
 
 type InsertDatasetResultParams struct {
@@ -92,6 +92,7 @@ type InsertDatasetResultParams struct {
 	Checksum  []byte
 	LastValue []byte
 	BaseID    *int64
+	CreatedAt pgtype.Timestamptz
 }
 
 func (q *Queries) InsertDatasetResult(ctx context.Context, arg InsertDatasetResultParams) error {
@@ -104,6 +105,105 @@ func (q *Queries) InsertDatasetResult(ctx context.Context, arg InsertDatasetResu
 		arg.Checksum,
 		arg.LastValue,
 		arg.BaseID,
+		arg.CreatedAt,
 	)
 	return err
+}
+
+const lockDatasetResults = `-- name: LockDatasetResults :one
+update datasets set revision=revision where id=$1 returning revision
+`
+
+// При REPEATABLE READ одного FOR UPDATE недостаточно: ожидающий писатель
+// должен откатиться, если его снимок не видит предыдущую запись.
+func (q *Queries) LockDatasetResults(ctx context.Context, id pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, lockDatasetResults, id)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
+}
+
+const pruneDatasetResults = `-- name: PruneDatasetResults :many
+with history as (
+    select r.id, r.created_at, row_number() over(order by r.id desc) as position
+    from dataset_results r where r.plan_key=$3
+)
+delete from dataset_results d using history h
+where d.id=h.id and h.position>1 and (
+    ($1::bigint>0 and h.position>$1)
+    or ($2::bigint>0 and h.created_at<=statement_timestamp()-$2*interval '1 second')
+) returning d.file_id
+`
+
+type PruneDatasetResultsParams struct {
+	MaxVersions int64
+	MaxAge      int64
+	PlanKey     string
+}
+
+func (q *Queries) PruneDatasetResults(ctx context.Context, arg PruneDatasetResultsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, pruneDatasetResults, arg.MaxVersions, arg.MaxAge, arg.PlanKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var file_id pgtype.UUID
+		if err := rows.Scan(&file_id); err != nil {
+			return nil, err
+		}
+		items = append(items, file_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const retainedDatasetResults = `-- name: RetainedDatasetResults :many
+select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed, last_value, base_id from dataset_results r
+where r.plan_key=$1
+  and ($2::bigint is null or r.id=$2)
+  and ($3::bigint=0 or r.created_at>statement_timestamp()-$3*interval '1 second'
+       or r.id=(select max(d.id) from dataset_results d where d.plan_key=$1))
+order by r.id desc
+`
+
+type RetainedDatasetResultsParams struct {
+	PlanKey  string
+	ResultID *int64
+	MaxAge   int64
+}
+
+func (q *Queries) RetainedDatasetResults(ctx context.Context, arg RetainedDatasetResultsParams) ([]DatasetResult, error) {
+	rows, err := q.db.Query(ctx, retainedDatasetResults, arg.PlanKey, arg.ResultID, arg.MaxAge)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DatasetResult
+	for rows.Next() {
+		var i DatasetResult
+		if err := rows.Scan(
+			&i.ID,
+			&i.DatasetID,
+			&i.Version,
+			&i.TableName,
+			&i.PlanKey,
+			&i.FileID,
+			&i.Checksum,
+			&i.CreatedAt,
+			&i.RefreshFailed,
+			&i.LastValue,
+			&i.BaseID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

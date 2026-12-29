@@ -50,6 +50,12 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/datasets/{id}/query": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/datasets/{id}/results": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
+	"POST /api/v1/datasets/{id}/results/{result_id}/restore": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"POST /api/v1/datasets/{id}/refresh": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
