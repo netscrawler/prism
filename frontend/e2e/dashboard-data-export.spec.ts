@@ -67,6 +67,7 @@ test('XLSX учитывает фильтры, порядок выбора и п�
   const open = page.getByRole('button', { name: 'Скачать', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Скачать данные' });
   await expect(page.getByText('cities · Самара')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'По расписанию' })).toHaveCount(0);
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await accountAction(page, theme);
     await open.press('Enter');
@@ -243,6 +244,9 @@ test('По ссылке со статической панелью доступ�
   await page.goto('/shared/dashboards/' + token);
   await page.getByRole('button', { name: 'Скачать', exact: true }).click();
   await expect(page.getByText('Скачать CSV')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'По расписанию', includeHidden: true }),
+  ).toHaveCount(0);
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(page.getByText('Нет доступных панелей.')).toBeVisible();
   await expect(page.getByText('Скачать HTML')).toBeDisabled();
@@ -251,4 +255,112 @@ test('По ссылке со статической панелью доступ�
   const file = page.waitForEvent('download');
   await page.getByText('Скачать HTML').click();
   expect((await file).suggestedFilename()).toBe('Поступления.html');
+});
+
+test('Доставка сохраняет период и фильтры, показывает настройку и останавливается', async ({
+  page,
+}) => {
+  await session(page);
+  const api = '**/api/v1' + path;
+  await page.route(api + '/view', (r) =>
+    r.fulfill({
+      json: {
+        ...layout,
+        filters: [...layout.filters, { id: 'period', type: 'period', scope: 'dashboard' }],
+      },
+    }),
+  );
+  const actions = { use: true };
+  const person = '00000000-0000-4000-8000-000000000003';
+  await page.route('**/api/v1/crons?*', (r) =>
+    r.fulfill({
+      json: { total: 1, items: [{ id, name: 'Утром по будням', actions, enabled: true }] },
+    }),
+  );
+  await page.route('**/api/v1/recipients?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [{ id: person, name: 'Бухгалтерия', actions, type: 'email', available: true }],
+      },
+    }),
+  );
+  const values = { city: ['Самара'], period: ['2026-12-01', '2026-12-28'] };
+  const dialog = page.getByRole('dialog', { name: 'Доставка по расписанию' });
+  let saved: unknown = null;
+  let attempt = 0;
+  await page.route(api + '/delivery', async (r) => {
+    if (r.request().method() === 'GET') {
+      await expect(dialog.getByText('Загружаем настройку…')).toBeVisible();
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(saved) });
+    }
+    if (r.request().method() === 'PUT') {
+      if (!attempt++)
+        return r.fulfill({
+          status: 422,
+          json: { fields: [{ field: 'recipient_id', code: 'invalid_recipient' }] },
+        });
+      saved = r.request().postDataJSON();
+    } else if (r.request().method() === 'DELETE') saved = null;
+    return r.fulfill({ status: 204 });
+  });
+  await page.goto(path + '?' + new URLSearchParams({ filters: JSON.stringify(values) }));
+  const open = page.getByRole('button', { name: 'По расписанию', exact: true });
+  await open.press('Enter');
+  await expect(dialog.getByLabel('Что отправлять')).toBeFocused();
+  await expect(dialog.getByText('Доставка не настроена.')).toBeVisible();
+  const submit = dialog.getByText('Сохранить доставку');
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel('Расписание').selectOption(id);
+  await dialog.getByLabel('Получатель').selectOption(person);
+  await dialog.getByLabel('Формат').selectOption('html');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('без автоматического удаления');
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  expect(saved).toMatchObject({
+    cron_id: id,
+    recipient_id: person,
+    snapshot: { version: 3, format: 'html', values },
+  });
+  await page.goto(path);
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    await open.press('Enter');
+    await expect(dialog.getByText(/Сохранено · HTML/)).toContainText(
+      'Самара · period — 2026-12-01, 2026-12-28',
+    );
+    await expect(dialog.getByText('Текущие параметры · Без фильтров')).toBeVisible();
+    await expect(dialog.getByLabel('Расписание')).toHaveValue(id);
+    await expect(dialog.getByLabel('Получатель')).toHaveValue(person);
+    await expect(dialog.getByLabel('Формат')).toHaveValue('html');
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByLabel('Расписание')).toBeFocused();
+    for (const width of [1920, 1280, 768, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      expect(await dialog.evaluate((el) => el.scrollWidth === el.clientWidth)).toBe(true);
+      if (process.env.PRISM_SCREENSHOTS)
+        await page.screenshot({ path: '/tmp/04030' + theme + width + '.png' });
+    }
+    if (theme === 'Тёмная') {
+      await page.keyboard.press('Escape');
+      await expect(open).toBeFocused();
+    }
+  }
+  await dialog.getByLabel('Что отправлять').selectOption('panel');
+  await dialog.getByRole('radio', { name: /Заказы/ }).check();
+  await dialog.getByText('Заменить настройку').click();
+  await expect(dialog).toBeHidden();
+  expect(saved).toMatchObject({
+    snapshot: { format: 'png', panels: [{ id: 'orders' }], values: {} },
+  });
+  await open.press('Enter');
+  await expect(dialog.getByText(/Сохранено · PNG · orders/)).toBeVisible();
+  await dialog.getByText('Остановить').click();
+  const confirm = page.getByRole('dialog', { name: 'Остановить доставку?' });
+  await expect(confirm.getByText('Отмена')).toBeFocused();
+  await confirm.getByRole('button', { name: 'Остановить доставку' }).click();
+  await expect(dialog).toBeHidden();
+  expect(saved).toBeNull();
 });

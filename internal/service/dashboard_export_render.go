@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
 	"prism/internal/dsl"
 	"prism/internal/export/layout"
 	"prism/internal/export/render/csv"
@@ -81,13 +82,34 @@ func checkedSnapshot(
 	result *DashboardResult,
 	err error,
 	expires map[string]time.Time,
+	check func(*sqlcgen.Queries) error,
 ) (*DashboardResult, error) {
+	if err != nil {
+		return nil, err
+	}
+
+	if expired := checkSnapshotExpiry(expires); expired != nil {
+		return nil, expired
+	}
+
+	result.recheck = func(q *sqlcgen.Queries) error {
+		if err := check(q); err != nil {
+			return err
+		}
+
+		return checkSnapshotExpiry(expires)
+	}
+
+	return result, nil
+}
+
+func checkSnapshotExpiry(expires map[string]time.Time) error {
 	now := time.Now()
 	for _, until := range expires {
 		if !now.Before(until) {
-			return nil, invalidExport()
+			return invalidExport()
 		}
 	}
 
-	return result, err
+	return nil
 }

@@ -14,6 +14,10 @@ import (
 
 // RunDatasetSchedules обрабатывает минуты со старта владельца очереди.
 func (m *DatasetManager) RunDatasetSchedules(ctx context.Context) {
+	runMinutes(ctx, m.runDatasetTick)
+}
+
+func runMinutes(ctx context.Context, run func(context.Context, time.Time)) {
 	tick := time.Now().Truncate(time.Minute)
 	for ctx.Err() == nil {
 		tick = tick.Add(time.Minute)
@@ -22,7 +26,7 @@ func (m *DatasetManager) RunDatasetSchedules(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Until(tick)):
-			m.runDatasetTick(ctx, tick)
+			run(ctx, tick)
 		}
 	}
 }

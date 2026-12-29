@@ -29,8 +29,8 @@ type DashboardExportRequest struct {
 	Theme   string                     `json:"theme,omitempty"`
 	Device  string                     `json:"device,omitempty"`
 	Tabs    []string                   `json:"tabs,omitempty"`
-	Panels  []DashboardExportPanel     `json:"panels"`
-	Values  map[string]json.RawMessage `json:"values"`
+	Panels  []DashboardExportPanel     `json:"panels,omitempty"`
+	Values  map[string]json.RawMessage `json:"values,omitempty"`
 }
 
 func canExportDashboard(level string) bool {
@@ -76,6 +76,20 @@ func (m *DashboardManager) exportDashboard(
 	input DashboardExportRequest,
 	link *dashboardLink,
 ) ([]byte, error) {
+	result, err := m.prepareExport(ctx, id, input, link)
+	if err != nil {
+		return nil, err
+	}
+
+	return result.file, nil
+}
+
+func (m *DashboardManager) prepareExport(
+	ctx context.Context,
+	id uuid.UUID,
+	input DashboardExportRequest,
+	link *dashboardLink,
+) (*DashboardResult, error) {
 	if err := input.validate(); err != nil {
 		return nil, err
 	}
@@ -85,12 +99,7 @@ func (m *DashboardManager) exportDashboard(
 		query.Panels = append(query.Panels, panel.ID)
 	}
 
-	result, err := m.executeDashboard(ctx, id, query, false, link)
-	if err != nil {
-		return nil, err
-	}
-
-	return result.file, nil
+	return m.executeDashboard(ctx, id, query, false, link)
 }
 
 func (in *DashboardExportRequest) snapshot() bool {

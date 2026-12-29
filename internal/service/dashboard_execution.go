@@ -61,6 +61,7 @@ func (m *DashboardManager) Execute(
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
 	file           []byte
+	recheck        func(*sqlcgen.Queries) error
 	ExportPanels   []string                           `json:"export_panels,omitempty"`
 	AllowExport    bool                               `json:"allow_export,omitzero"`
 	Titles         map[string]string                  `json:"titles,omitempty"`
@@ -292,7 +293,7 @@ func (m *DashboardManager) executeDashboard(
 
 	var allowExport bool
 
-	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
+	recheck := func(q *sqlcgen.Queries) error {
 		row, err := read(q, false)
 		if err != nil {
 			return err
@@ -330,16 +331,16 @@ func (m *DashboardManager) executeDashboard(
 		}
 
 		return checkDashboardInputs(ctx, q, graphs)
-	})
-	if err != nil {
+	}
+	if err := m.datasets.datasetTx(ctx, recheck); err != nil {
 		return nil, err
 	}
 
 	if isSnapshot {
-		return checkedSnapshot(result, filterErr, expires)
+		return checkedSnapshot(result, filterErr, expires, recheck)
 	}
 
-	result, err = finishDashboard(
+	result, err := finishDashboard(
 		selectPanels,
 		results,
 		expires,

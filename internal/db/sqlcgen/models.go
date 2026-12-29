@@ -265,6 +265,17 @@ type Dashboard struct {
 	Archived    bool
 }
 
+type DashboardDelivery struct {
+	DashboardID pgtype.UUID
+	AccountID   pgtype.UUID
+	CronID      pgtype.UUID
+	RecipientID pgtype.UUID
+	Snapshot    []byte
+	Revision    pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
+	LastTick    pgtype.Timestamptz
+}
+
 type DashboardGrant struct {
 	DashboardID pgtype.UUID
 	AccountID   pgtype.UUID

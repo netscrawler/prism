@@ -71,6 +71,15 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/dashboards/{id}/view": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"GET /api/v1/dashboards/{id}/delivery": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"PUT /api/v1/dashboards/{id}/delivery": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/dashboards/{id}/delivery": {
+		auth.RoleAdmin: true, auth.RoleEditor: true,
+	},
 	"POST /api/v1/dashboards/{id}/links": {
 		auth.RoleAdmin:  true,
 		auth.RoleEditor: true,
@@ -751,6 +760,7 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 	case "GET /api/v1/public/report/{token}":
 		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
 	case "DELETE /api/v1/dashboards/{id}/links/{link_id}",
+		"DELETE /api/v1/dashboards/{id}/delivery",
 		"POST /api/v1/auth/login",
 		"POST /api/v1/dashboards/{id}/archive",
 		"POST /api/v1/dashboards/{id}/publish",

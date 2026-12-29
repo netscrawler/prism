@@ -462,6 +462,13 @@ func (m *DashboardManager) Archive(
 				return err
 			}
 
+			if err := q.ClearDashboardDeliveries(
+				ctx,
+				accessUUID(id),
+			); err != nil {
+				return err
+			}
+
 			return q.ArchiveDashboard(ctx, accessUUID(id))
 		},
 	)

@@ -38,6 +38,14 @@ var httpModule = fx.Module(
 	"http",
 	fx.Provide(
 		apihandlers.NewRunsHandler,
+		func(db *postgres.DB, log *slog.Logger, datasets *reportsvc.DatasetManager, chromium *browser.Pool) *reportsvc.DashboardManager {
+			return reportsvc.NewDashboardManager(
+				db.GetConn(),
+				log,
+				datasets,
+				chromium,
+			)
+		},
 		newWebDeps,
 		newHTTPServer,
 		newMetricsServer,
@@ -68,7 +76,7 @@ func newWebDeps(
 	location *time.Location,
 	forum *tgbot.TopicBot,
 	datasets *reportsvc.DatasetManager,
-	chromium *browser.Pool,
+	dashboards *reportsvc.DashboardManager,
 ) (apihttp.WebDeps, *auth.Sessions, *auth.LDAPSync, error) {
 	trusted, err := auth.ParseTrusted(cfg.Web.TrustedProxies)
 	if err != nil {
@@ -174,7 +182,7 @@ func newWebDeps(
 			reportsvc.NewScriptManager(pool, log), maxBody, log,
 		),
 		Dashboards: apihandlers.NewDashboardsHandler(
-			reportsvc.NewDashboardManager(pool, log, datasets, chromium),
+			dashboards,
 			log,
 		),
 		Datasets: apihandlers.NewDatasetsHandler(datasets, log),

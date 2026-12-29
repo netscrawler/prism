@@ -64,6 +64,7 @@ sql:
       - "migrations/init.sql/059_dashboard_publications.sql"
       - "migrations/init.sql/060_library_panels.sql"
       - "migrations/init.sql/061_dashboard_links.sql"
+      - "migrations/init.sql/062_dashboard_deliveries.sql"
     gen:
       go:
         package: "sqlcgen"

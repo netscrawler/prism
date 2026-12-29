@@ -310,7 +310,7 @@ func (s *Store) Get(
 			return err
 		}
 
-		usage, err = findUsage(ctx, q, kind, entity.rowID)
+		usage, err = findUsage(ctx, q, kind, entity)
 		if err != nil {
 			return err
 		}
@@ -617,7 +617,7 @@ func (s *Store) mutate(
 			return err
 		}
 
-		usage, err = findUsage(ctx, q, kind, before.rowID)
+		usage, err = findUsage(ctx, q, kind, before)
 		if err != nil {
 			return err
 		}
@@ -644,8 +644,9 @@ func findUsage(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	kind Kind,
-	id int32,
+	entity storedEntity,
 ) (Usage, error) {
+	id := entity.rowID
 	usage := Usage{Reports: []Report{}}
 
 	switch kind {
@@ -752,6 +753,16 @@ func findUsage(
 
 	default:
 		return Usage{}, fmt.Errorf("unknown shared entity kind %q", kind)
+	}
+
+	// Личные настройки рассылок не раскрываем даже администратору справочника.
+	if !usage.Incomplete && (kind == Cron || kind == Recipient) {
+		used, err := q.DashboardDeliveryUses(ctx, publicID(entity.ID))
+		if err != nil {
+			return Usage{}, err
+		}
+
+		usage.Incomplete = used
 	}
 
 	return usage, nil

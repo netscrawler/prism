@@ -45,11 +45,25 @@ func NewDashboardsHandler(
 }
 
 type (
-	dashboardLinkKey    struct{}
-	dashboardDraftKey   struct{}
-	dashboardFiltersKey struct{}
-	dashboardExportKey  struct{}
+	dashboardLinkKey     struct{}
+	dashboardDeliveryKey struct{}
+	dashboardDraftKey    struct{}
+	dashboardFiltersKey  struct{}
+	dashboardExportKey   struct{}
 )
+
+func dashboardBody[T any](
+	w http.ResponseWriter,
+	r *http.Request,
+	maxBody int64,
+	key any,
+	next http.Handler,
+) {
+	if input := decodeReportActionBody[T](w, r, maxBody); input != nil {
+		ctx := context.WithValue(r.Context(), key, input)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	}
+}
 
 // DecodeDashboardBody проверяет тело до проверки сессии.
 func DecodeDashboardBody(maxBody int64) httplib.Middleware {
@@ -57,18 +71,29 @@ func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch path.Base(r.Pattern) {
 			case "export":
-				input := decodeReportActionBody[service.DashboardExportRequest](
+				dashboardBody[service.DashboardExportRequest](
 					w,
 					r,
 					maxBody,
+					dashboardExportKey{},
+					next,
 				)
-				if input != nil {
-					ctx := context.WithValue(
-						r.Context(),
-						dashboardExportKey{},
-						input,
+
+				return
+
+			case "delivery":
+				if r.Method == http.MethodDelete {
+					if requireEmptyBody(w, r, maxBody) {
+						next.ServeHTTP(w, r)
+					}
+				} else {
+					dashboardBody[service.DashboardDelivery](
+						w,
+						r,
+						maxBody,
+						dashboardDeliveryKey{},
+						next,
 					)
-					next.ServeHTTP(w, r.WithContext(ctx))
 				}
 
 				return
@@ -107,19 +132,13 @@ func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 				return
 
 			case "links":
-				input := decodeReportActionBody[service.DashboardLinkCreate](
+				dashboardBody[service.DashboardLinkCreate](
 					w,
 					r,
 					maxBody,
+					dashboardLinkKey{},
+					next,
 				)
-				if input != nil {
-					ctx := context.WithValue(
-						r.Context(),
-						dashboardLinkKey{},
-						input,
-					)
-					next.ServeHTTP(w, r.WithContext(ctx))
-				}
 
 				return
 

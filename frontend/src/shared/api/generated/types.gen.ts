@@ -1061,6 +1061,14 @@ export type DashboardFilterField = {
     depends_on?: Array<DashboardIdentifier>;
 };
 
+export type DashboardDelivery = {
+    cron_id: string;
+    recipient_id: string;
+    snapshot: DashboardExport & {
+        format?: 'png' | 'pdf' | 'html';
+    };
+};
+
 /**
  * Для полного снимка не передавайте panels и tabs. Тема и устройство применимы только к снимкам.
  */
@@ -9656,6 +9664,167 @@ export type ViewDashboardResponses = {
 };
 
 export type ViewDashboardResponse = ViewDashboardResponses[keyof ViewDashboardResponses];
+
+export type DeleteDashboardDeliveryData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/delivery';
+};
+
+export type DeleteDashboardDeliveryErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type DeleteDashboardDeliveryError = DeleteDashboardDeliveryErrors[keyof DeleteDashboardDeliveryErrors];
+
+export type DeleteDashboardDeliveryResponses = {
+    /**
+     * Доставка остановлена
+     */
+    204: void;
+};
+
+export type DeleteDashboardDeliveryResponse = DeleteDashboardDeliveryResponses[keyof DeleteDashboardDeliveryResponses];
+
+export type GetDashboardDeliveryData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/delivery';
+};
+
+export type GetDashboardDeliveryErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDashboardDeliveryError = GetDashboardDeliveryErrors[keyof GetDashboardDeliveryErrors];
+
+export type GetDashboardDeliveryResponses = {
+    /**
+     * Сохранённая настройка или null, если доставка не настроена
+     */
+    200: DashboardDelivery | null;
+};
+
+export type GetDashboardDeliveryResponse = GetDashboardDeliveryResponses[keyof GetDashboardDeliveryResponses];
+
+export type SetDashboardDeliveryData = {
+    body: DashboardDelivery;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/delivery';
+};
+
+export type SetDashboardDeliveryErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SetDashboardDeliveryError = SetDashboardDeliveryErrors[keyof SetDashboardDeliveryErrors];
+
+export type SetDashboardDeliveryResponses = {
+    /**
+     * Настройка сохранена
+     */
+    204: void;
+};
+
+export type SetDashboardDeliveryResponse = SetDashboardDeliveryResponses[keyof SetDashboardDeliveryResponses];
 
 export type ExportDashboardData = {
     body: DashboardExport;

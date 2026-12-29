@@ -14,6 +14,7 @@ import { PublicAccess } from '../api/useDashboardRequest';
 import { panelTitle, type Instance } from '../model/repeat';
 import type { Device } from '../model/grid';
 import type { Values } from '../model/filters';
+import { Delivery, DeliveryButton } from './Delivery';
 import css from './Viewer.module.css';
 
 const formats = {
@@ -47,6 +48,7 @@ export function DownloadData({
 }) {
   const access = useContext(PublicAccess);
   const theme = useComputedColorScheme('dark');
+  const [scheduled, setScheduled] = useState(false);
   const [scope, setScope] = useState<Scope>('data');
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<string[]>();
@@ -65,7 +67,7 @@ export function DownloadData({
   const data = keys.filter((key) => allowed.has(instances.get(key)?.id ?? key));
   const panels = keys.filter(visible);
   const availableTabs = tabs.filter((tab) => keysOf(tab.items).some(visible)).map((tab) => tab.id);
-  if (!data.length && !panels.length && !open) return null;
+  if (access && !data.length && !panels.length && !open) return null;
   const choices: Record<Scope, string[]> = { data, panel: panels, tabs: availableTabs, all: [] };
   const options = choices[scope];
   const chosen = selected?.filter((key) => options.includes(key)) ?? [];
@@ -80,7 +82,7 @@ export function DownloadData({
     setSelected(list.length === 1 ? list : []);
   }
 
-  async function save(format: DashboardExport['format']) {
+  function requestBody(format: DashboardExport['format']) {
     const body: DashboardExport = { version: result.version, format, values };
     if (scope !== 'data') {
       body.theme = theme;
@@ -93,6 +95,11 @@ export function DownloadData({
         return instance ? { id: instance.id, repeat: instance.repeat } : { id: key };
       });
     }
+    return body;
+  }
+
+  async function save(format: DashboardExport['format']) {
+    const body = requestBody(format);
     const request = new AbortController();
     setPending(request);
     setFailure('');
@@ -124,15 +131,30 @@ export function DownloadData({
 
   return (
     <>
-      <button onClick={() => choose(data.length ? 'data' : 'all')}>
-        <Download size={15} aria-hidden />
-        Скачать
-      </button>
+      {(!!data.length || !!panels.length) && (
+        <button
+          onClick={() => {
+            setScheduled(false);
+            choose(data.length ? 'data' : 'all');
+          }}
+        >
+          <Download size={15} aria-hidden />
+          Скачать
+        </button>
+      )}
+      {!access && (
+        <DeliveryButton
+          open={() => {
+            setScheduled(true);
+            choose('all');
+          }}
+        />
+      )}
       {selected && (
         <dialog
           ref={dialog}
           className={css.detail}
-          aria-label="Скачать данные и снимок"
+          aria-label={scheduled ? 'Доставка по расписанию' : 'Скачать данные и снимок'}
           onClose={() => {
             setSelected(undefined);
             pending?.abort();
@@ -140,13 +162,15 @@ export function DownloadData({
           }}
         >
           <label className={css.controls}>
-            Что скачать
+            {scheduled ? 'Что отправлять' : 'Что скачать'}
             <select
               value={scope}
               disabled={!!pending}
               onChange={(e) => choose(e.target.value as Scope)}
             >
-              {(!!data.length || scope === 'data') && <option value="data">Данные панелей</option>}
+              {!scheduled && (!!data.length || scope === 'data') && (
+                <option value="data">Данные панелей</option>
+              )}
               <option value="all">Снимок всего дашборда</option>
               <option value="panel">Снимок панели</option>
               {(!!availableTabs.length || scope === 'tabs') && (
@@ -194,20 +218,34 @@ export function DownloadData({
           {scope === 'data' && chosen.length === 100 && (
             <p role="status">Выбрано 100 панелей. Это максимум для одного файла.</p>
           )}
-          {failure && <p role="alert">{failure}</p>}
-          {pending && <p role="status">Готовим файл…</p>}
-          <div className={css.controls}>
-            <button onClick={() => dialog.current?.close()}>Отмена</button>
-            {formats[scope].map((format) => (
-              <button
-                key={format}
-                disabled={!!pending || !ready || (format === 'csv' && chosen.length !== 1)}
-                onClick={() => void save(format)}
-              >
-                Скачать {format.toUpperCase()}
-              </button>
-            ))}
-          </div>
+          {scheduled && scope !== 'data' ? (
+            <Delivery
+              id={id}
+              formats={formats[scope]}
+              snapshot={requestBody(formats[scope][0])}
+              ready={ready}
+              pending={!!pending}
+              setPending={setPending}
+              close={() => dialog.current?.close()}
+            />
+          ) : (
+            <>
+              {failure && <p role="alert">{failure}</p>}
+              {pending && <p role="status">Готовим файл…</p>}
+              <div className={css.controls}>
+                <button onClick={() => dialog.current?.close()}>Отмена</button>
+                {formats[scope].map((format) => (
+                  <button
+                    key={format}
+                    disabled={!!pending || !ready || (format === 'csv' && chosen.length !== 1)}
+                    onClick={() => void save(format)}
+                  >
+                    Скачать {format.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </dialog>
       )}
     </>

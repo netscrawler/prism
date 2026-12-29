@@ -10,6 +10,7 @@ import (
 	"prism/internal/cleanup"
 	"prism/internal/config"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/delivery"
 	"prism/internal/metrics"
 	"prism/internal/orchestrator"
 	"prism/internal/postgres"
@@ -56,6 +57,8 @@ var Module = fx.Options(
 		db *postgres.DB,
 		cleanups *cleanup.Scheduler,
 		datasets *service.DatasetManager,
+		dashboards *service.DashboardManager,
+		dispatcher *delivery.Dispatcher,
 		cfg *config.Config,
 		notifications *alert.Processor,
 		bots botServices,
@@ -109,6 +112,9 @@ var Module = fx.Options(
 						workers.Go(func() { deleter.Run(ctx) })
 						workers.Go(func() { cleanups.Run(ctx) })
 						workers.Go(func() { datasets.RunDatasetSchedules(ctx) })
+						workers.Go(
+							func() { dashboards.RunDeliveries(ctx, dispatcher) },
+						)
 						scheduler.Run(ctx)
 						workers.Wait()
 					},
