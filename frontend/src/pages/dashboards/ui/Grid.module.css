@@ -1,0 +1,150 @@
+.row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: 66px;
+  gap: 10px;
+  margin-top: 10px;
+}
+.cell {
+  min-width: 0;
+  min-height: 0;
+}
+.cell > article {
+  height: 100%;
+  overflow: auto;
+}
+@media (max-width: 767px) {
+  .row {
+    display: block;
+  }
+  .cell > article {
+    margin-top: 10px;
+    height: auto;
+  }
+}
+.editor {
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.editor :is(input:not([type='checkbox']), select) {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  background: var(--bg2);
+  color: var(--fg);
+  padding-inline: 8px;
+  min-height: 30px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+}
+.tools,
+.properties {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  background: var(--bg1);
+  padding: 10px;
+}
+.tools button,
+.pages button,
+.handle {
+  justify-content: flex-start;
+  background: transparent;
+  border: 0;
+  color: var(--fg);
+  max-width: 100%;
+  white-space: normal;
+}
+.tools button:hover,
+.pages button:hover,
+.handle:hover {
+  background: var(--bg2);
+}
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.pages button {
+  border-radius: 0;
+  min-height: 36px;
+  border-bottom: 2px solid transparent;
+}
+.pages button[aria-pressed='true'] {
+  border-color: var(--orange);
+}
+.card {
+  position: relative;
+  background: var(--bg1);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+:global(html[data-mantine-color-scheme='light']) .card {
+  background: var(--raised);
+}
+.card[data-selected] {
+  outline: 2px solid var(--orange);
+  z-index: 1;
+}
+.handle {
+  width: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.handle:active {
+  cursor: grabbing;
+}
+.editor p {
+  color: var(--second);
+  padding: 8px;
+}
+.editor [role='alert'] {
+  color: var(--bad);
+}
+.properties label,
+.size {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.size {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.group {
+  margin-top: 10px;
+}
+.group h3 {
+  margin-right: auto;
+}
+@media (max-width: 1050px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+  .tools {
+    grid-column: 1/-1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .tools input {
+    max-width: 145px;
+  }
+}
+@media (max-width: 767px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor :is(button, input:not([type='checkbox']), select, .group label) {
+    min-height: 44px;
+  }
+  .handle {
+    cursor: pointer;
+    touch-action: auto;
+  }
+}

@@ -14,6 +14,7 @@ import (
 
 	"prism/internal/auth"
 	"prism/internal/collector"
+	"prism/internal/dsl"
 	"prism/internal/export/table"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
@@ -213,6 +214,71 @@ func TestPostgresDashboardExecution(t *testing.T) {
 		require.NotContains(t, result.Error, "SECRET")
 		require.Nil(t, result.Data)
 	}
+}
+
+func TestPostgresDashboardLayout(t *testing.T) {
+	t.Parallel()
+
+	const body = `{"name":"Sales","definition":{"schema_version":2,
+ "panels":[{"id":"a","layout":{"x":0,"y":0,"w":12,"h":3}},{"id":"b"}],
+ "items":[{"panel":"a"},{"panel":"b"}]}}`
+
+	f := newScriptHTTPFixture(t)
+	_, owner := f.account(t, auth.RoleEditor)
+	_, url := f.dashboardViewer(t, owner, body)
+	draft := f.call(t, owner, http.MethodGet, url+"/draft", "", "", 200)
+	validateOpenAPIResponse(t, "GET "+dashboardList+"/{id}/draft", draft)
+
+	saved := f.call(
+		t,
+		owner,
+		http.MethodPut,
+		url+"/draft",
+		strings.Replace(
+			body,
+			`"h":3`,
+			`"h":6`,
+			1,
+		),
+		draft.Header().Get(httplib.HeaderETag),
+		204,
+	)
+
+	view := f.call(
+		t,
+		owner,
+		http.MethodPost,
+		url+"/view",
+		`{"panels":[]}`,
+		"",
+		200,
+	)
+	validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}/view", view)
+
+	var published, preview service.DashboardResult
+
+	require.NoError(t, json.Unmarshal(view.Body.Bytes(), &published))
+	require.Empty(t, published.Panels)
+	require.Equal(
+		t,
+		map[string]dsl.DashboardLayout{"a": {W: 12, H: 3}},
+		published.Layout,
+	)
+
+	rec := f.call(t, owner, http.MethodPost, url+"/preview", "{}", "", 200)
+	validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}/preview", rec)
+	require.NotEmpty(t, rec.Header().Get(httplib.HeaderETag))
+	require.Equal(
+		t,
+		saved.Header().Get(httplib.HeaderETag),
+		rec.Header().Get(httplib.HeaderETag),
+	)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &preview))
+	require.Equal(
+		t,
+		map[string]dsl.DashboardLayout{"a": {W: 12, H: 6}},
+		preview.Layout,
+	)
 }
 
 func TestPostgresDashboardRefresh(t *testing.T) {

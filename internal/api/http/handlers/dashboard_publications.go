@@ -49,6 +49,10 @@ func (h *DashboardsHandler) Execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if result.DraftRevision != 0 {
+		setDashboardETag(w, id, result.DraftRevision)
+	}
+
 	w.Header().Set(httplib.ContentType, "application/json")
 
 	if _, err := w.Write(body); err != nil {

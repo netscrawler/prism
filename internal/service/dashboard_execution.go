@@ -57,6 +57,8 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
+	DraftRevision  int64                           `json:"-"`
+	Layout         map[string]dsl.DashboardLayout  `json:"layout,omitempty"`
 	Version        int64                           `json:"version,omitzero"`
 	Name           string                          `json:"name"`
 	Items          []dsl.DashboardItem             `json:"items"`
@@ -281,11 +283,28 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	result.Name, result.Items, result.Tabs = name, doc.Items, doc.Tabs
-	if !preview {
+	result.Layout = dashboardLayout(doc.Panels)
+
+	if preview {
+		result.DraftRevision = revision
+	} else {
 		result.Version = revision
 	}
 
 	return result, nil
+}
+
+func dashboardLayout(
+	panels []dsl.DashboardPanel,
+) map[string]dsl.DashboardLayout {
+	layout := make(map[string]dsl.DashboardLayout)
+	for _, panel := range panels {
+		if panel.Layout != nil {
+			layout[panel.ID] = *panel.Layout
+		}
+	}
+
+	return layout
 }
 
 func selectedDashboardPanels(

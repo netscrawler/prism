@@ -1,0 +1,267 @@
+import { expect, test, type Page } from '@playwright/test';
+import { accountAction } from './account-menu';
+import { id, session } from './lua-fixture';
+
+const path = '/dashboards/' + id;
+const api = '**/api/v1' + path;
+const card = { id, name: 'Продажи', description: '', level: 'edit' };
+const saved = 'Черновик сохранён';
+async function editor(page: Page) {
+  await session(page);
+  await page.route(api, (r) => r.fulfill({ json: card }));
+  await page.route(api + '/draft', (r) =>
+    r.fulfill({
+      headers: { ETag: '"1"' },
+      json: { name: card.name, definition: { schema_version: 2, panels: [] } },
+    }),
+  );
+}
+
+test('создание, ввод во время записи и конфликт без перезаписи', async ({ page }) => {
+  await editor(page);
+  await page.route('**/api/v1/dashboards?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/dashboards', (r) => {
+    expect(r.request().postDataJSON()).toEqual({
+      name: card.name,
+      definition: { schema_version: 2, panels: [] },
+    });
+    return r.fulfill({ status: 201, json: { id } });
+  });
+  await page.goto('/dashboards');
+  await page.getByText('Создать дашборд').click();
+  const name = page.getByLabel('Название дашборда');
+  await name.fill(card.name);
+  await page.getByRole('button', { name: 'Создать', exact: true }).click();
+  await expect(page).toHaveURL(path + '?edit=1');
+  await expect(page.getByText(saved)).toBeVisible();
+  const writes: string[] = [];
+  await page.route(api + '/draft', async (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
+    writes.push(r.request().postDataJSON().name);
+    expect(r.request().headers()['if-match']).toBe('"' + writes.length + '"');
+    if (writes.length === 1) {
+      await name.fill('За месяц');
+      await expect(page.getByText(saved)).toHaveCount(0);
+      return r.fulfill({ status: 204, headers: { ETag: '"2"' } });
+    }
+    return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+  });
+  await name.fill('За день');
+  await expect(page.getByText(/изменён другим автором/)).toBeVisible();
+  await expect(name).toHaveValue('За месяц');
+  await name.fill('Моя правка');
+  await page.getByRole('button', { name: 'Перечитать черновик' }).click();
+  await page.getByText('Отмена', { exact: true }).click();
+  await expect(name).toHaveValue('Моя правка');
+  await page.getByRole('button', { name: 'Перечитать черновик' }).click();
+  await page.getByText('Отбросить правки').click();
+  await expect(name).toHaveValue(card.name);
+  expect(writes).toEqual(['За день', 'За месяц']);
+});
+
+test('прямая ссылка без edit не запрашивает черновик', async ({ page }) => {
+  await session(page);
+  await page.route(api, (r) => r.fulfill({ json: { ...card, level: 'export' } }));
+  let requests = 0;
+  await page.route(api + '/draft', (r) => {
+    requests++;
+    return r.abort();
+  });
+  await page.goto(path + '?edit=1');
+  await expect(page.getByText('Нет доступа к редактору.')).toBeVisible();
+  expect(requests).toBe(0);
+});
+
+test('сетка и предпросмотр сохранённого черновика', async ({ page }) => {
+  await editor(page);
+  let rev = 1;
+  const tag = () => '"' + rev + '"';
+  let doc = {
+    name: card.name,
+    definition: {
+      schema_version: 2,
+      panels: [
+        {
+          id: 'sales',
+          source: { scope: 'shared', node: 'orders', table: 'sales' },
+          layout: { x: 0, y: 0, w: 6, h: 4 },
+        },
+      ],
+      items: [{ panel: 'sales' }],
+    },
+  };
+  await page.route(api + '/draft', (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().headers()['if-match']).toBe(tag());
+      doc = r.request().postDataJSON();
+      rev++;
+      return r.fulfill({ status: 204, headers: { ETag: tag() } });
+    }
+    return r.fulfill({ json: doc, headers: { ETag: tag() } });
+  });
+  await page.route(api + '/preview', (r) =>
+    r.fulfill({
+      headers: { ETag: tag() },
+      json: {
+        ...doc.definition,
+        panels: {
+          sales: {
+            visualization: {
+              kind: 'table',
+              columns: ['Регион', 'Продажи'],
+              rows: [['Восток', '123']],
+            },
+          },
+        },
+      },
+    }),
+  );
+  await page.goto(path + '?edit=1');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const handle = button('Переместить sales');
+  await handle.press('Enter');
+  await page.getByLabel('Ширина', { exact: true }).fill('5');
+  await expect(page.getByText(saved)).toBeVisible();
+  expect(doc.definition.panels[0]!.layout.w).toBe(5);
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + 6, box.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 125, box.y + 6, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(() => doc.definition.panels[0]!.layout.x).toBeGreaterThan(0);
+  await button('Добавить вкладку').click();
+  await button('Добавить группу').click();
+  await button('Дашборд').click();
+  await handle.click();
+  await page.getByRole('combobox', { name: 'Размещение' }).selectOption('tab_1/group_1');
+  await expect(page.getByText(saved)).toBeVisible();
+  expect(doc.definition).toMatchObject({
+    items: [],
+    tabs: [{ id: 'tab_1', items: [{ group: { panels: ['sales'] } }] }],
+  });
+  await button('Предпросмотр').click();
+  await expect(page.getByText('Восток').first()).toBeVisible();
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    await expect(handle).toBeVisible();
+    if (process.env.PRISM_SCREENSHOTS)
+      await page.screenshot({ path: '/tmp/editor411' + theme + '.png', fullPage: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.route(api + '/preview', (r) => r.fulfill({ status: 500, json: {} }), { times: 1 });
+  await button('Предпросмотр').click();
+  await expect(page.getByText(/Не удалось получить ответ/)).toBeVisible();
+  await expect(page.getByText('Восток')).toHaveCount(0);
+});
+
+test('устаревшая ошибка валидации не мешает сохранить исправление', async ({ page }) => {
+  await editor(page);
+  await page.goto(path + '?edit=1');
+  const name = page.getByLabel('Название дашборда');
+  await expect(name).toHaveValue(card.name);
+  await page.route(api + '/draft', async (r) => {
+    if (r.request().postDataJSON().name === 'Неверно') {
+      await name.fill('Исправлено');
+      return r.fulfill({ status: 422, json: { error: 'validation_failed' } });
+    }
+    expect(r.request().postDataJSON().name).toBe('Исправлено');
+    return r.fulfill({ status: 204, headers: { ETag: '"2"' } });
+  });
+  await name.fill('Неверно');
+  await expect(name).toHaveValue('Исправлено');
+  await expect(page.getByText(saved)).toBeVisible();
+});
+
+test('перенос после конфликта сохраняет чужое описание и требует отдельной записи', async ({
+  page,
+}) => {
+  await editor(page);
+  await page.goto(path + '?edit=1');
+  const name = page.getByLabel('Название дашборда');
+  await expect(name).toHaveValue(card.name);
+  let writes = 0;
+  let reads = 0;
+  await page.route(api + '/draft', (r) => {
+    if (r.request().method() === 'GET' && ++reads === 1)
+      return r.fulfill({ status: 503, json: {} });
+    if (r.request().method() === 'GET')
+      return r.fulfill({
+        headers: { ETag: '"3"' },
+        json: {
+          name: 'Общее',
+          description: 'Изменено',
+          definition: { schema_version: 2, panels: [] },
+        },
+      });
+    if (++writes === 1) return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+    expect(r.request().headers()['if-match']).toBe('"3"');
+    expect(r.request().postDataJSON()).toMatchObject({ name: 'Моё', description: 'Изменено' });
+    return r.fulfill({ status: 204, headers: { ETag: '"4"' } });
+  });
+  await page.getByRole('button', { name: 'Добавить панель' }).click();
+  await name.fill('Моё');
+  await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Перенести definition.panels' }).check();
+  await expect(page.getByText('Перенести выбранное')).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Перенести definition.items' }).check();
+  await page.getByRole('checkbox', { name: 'Перенести name' }).check();
+  await page.getByText('Перенести выбранное').click();
+  await expect(page.getByLabel('Описание')).toHaveValue('Изменено');
+  expect(writes).toBe(1);
+  await page.getByText('Сохранить перенесённые правки').click();
+  await expect(page.getByText(saved)).toBeVisible();
+  expect(writes).toBe(2);
+});
+
+test('публикация применяет сетку и перестраивает её на телефоне', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(api + '/view', (r) =>
+    r.fulfill({
+      json: {
+        name: 'Продажи',
+        version: 1,
+        items: [{ panel: 'right' }, { panel: 'left' }],
+        tabs: [],
+        panels: { left: {}, right: {} },
+        layout: { left: { x: 0, y: 0, w: 4, h: 3 }, right: { x: 4, y: 0, w: 8, h: 4 } },
+        options: {},
+        option_warnings: {},
+      },
+    }),
+  );
+  await page.goto(path);
+  const cards = page.getByRole('article');
+  await expect(cards).toHaveCount(2);
+  const right = cards.first(),
+    left = cards.last();
+  const box = (await right.boundingBox())!;
+  const other = (await left.boundingBox())!;
+  expect(box.x).toBeGreaterThan(other.x);
+  expect(box.width).toBeGreaterThan(other.width);
+  expect(box.height).toBeGreaterThan(other.height);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect((await left.boundingBox())!.y).toBeGreaterThan((await right.boundingBox())!.y);
+});
+
+test('после CSRF ввод остаётся для ручного повтора, 404 скрывает название и документ', async ({
+  page,
+}) => {
+  await editor(page);
+  await page.goto(path + '?edit=1');
+  const name = page.getByLabel('Название дашборда');
+  await expect(name).toHaveValue(card.name);
+  let writes = 0;
+  await page.route(api + '/draft', (r) => {
+    if (r.request().method() === 'GET') return r.fallback();
+    if (++writes === 1) return r.fulfill({ status: 403, json: { error: 'csrf_failed' } });
+    return r.fulfill({ status: 404, json: {} });
+  });
+  await name.fill('Новая сводка');
+  await expect(page.getByText(/Обновите профиль/).first()).toBeVisible();
+  await expect(name).toHaveValue('Новая сводка');
+  await page.getByRole('main').getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(name).toHaveCount(0);
+  await expect(page.getByText(/Новая сводка/)).toHaveCount(0);
+});

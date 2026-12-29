@@ -19,6 +19,8 @@ import { Failure } from '../../../shared/ui/Failure';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { usePanels } from '../api/usePanels';
 import { validFilters, type Values } from '../model/filters';
+import { gridRows } from '../model/grid';
+import { GridRows } from './GridRows';
 import { Filters } from './Filters';
 import css from './Viewer.module.css';
 
@@ -236,7 +238,7 @@ function Board({
       </article>
     );
   }
-  const grid = { panel, groups, toggleGroup };
+  const grid = { panel, groups, toggleGroup, layout: result.layout };
   return (
     <section ref={ref} className={css.viewer} data-tv={tv || undefined}>
       <ActionBar>
@@ -297,32 +299,42 @@ function Board({
 
 function Grid({
   items,
+  layout,
   panel,
   groups,
   toggleGroup,
 }: {
   items: DashboardItems;
+  layout: ViewDashboardResponse['layout'];
   panel: (key: string) => React.ReactNode;
   groups: Selection['groups'];
   toggleGroup: (id: string, open: boolean) => void;
 }) {
   if (!items.length) return <p role="status">Нет панелей.</p>;
+  function groupBlock(
+    group: NonNullable<DashboardItems[number]['group']>,
+    children: React.ReactNode,
+  ) {
+    return (
+      <details
+        className={css.group}
+        key={'group:' + group.id}
+        open={groups.get(group.id) ?? !group.collapsed}
+        onToggle={(event) => toggleGroup(group.id, event.currentTarget.open)}
+      >
+        <summary>{group.id}</summary>
+        {children}
+      </details>
+    );
+  }
+  if (layout && Object.keys(layout).length)
+    return <GridRows rows={gridRows(items, layout)} panel={panel} group={groupBlock} />;
   return (
     <div className={css.grid}>
       {items.map(({ group, panel: id }) =>
-        group ? (
-          <details
-            className={css.group}
-            key={'group:' + group.id}
-            open={groups.get(group.id) ?? !group.collapsed}
-            onToggle={(event) => toggleGroup(group.id, event.currentTarget.open)}
-          >
-            <summary>{group.id}</summary>
-            <div className={css.grid}>{group.panels.map(panel)}</div>
-          </details>
-        ) : (
-          panel(id!)
-        ),
+        group
+          ? groupBlock(group, <div className={css.grid}>{group.panels.map(panel)}</div>)
+          : panel(id!),
       )}
     </div>
   );

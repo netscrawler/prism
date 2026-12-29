@@ -70,6 +70,7 @@ main:has(> .viewer[data-tv]) {
 }
 
 .group summary {
+  overflow-wrap: anywhere;
   cursor: pointer;
   font-weight: 550;
   padding: 8px 12px;

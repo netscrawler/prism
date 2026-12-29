@@ -24,10 +24,23 @@ type Dashboard struct {
 // DashboardPanel задаёт локальный граф и необязательный источник данных панели.
 type DashboardPanel struct {
 	ID            string                  `json:"id"`
+	Layout        *DashboardLayout        `json:"layout,omitempty"`
 	Nodes         []Node                  `json:"nodes,omitempty"`
 	Source        *DashboardSource        `json:"source,omitempty"`
 	Visualization *DashboardVisualization `json:"visualization,omitempty"`
 }
+
+// DashboardLayout задаёт позицию от нуля и размеры панели в ячейках сетки.
+type DashboardLayout struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w"`
+	H int `json:"h"`
+}
+
+const (
+	dashboardColumns = 12
+)
 
 // DashboardVisualization выбирает таблицу или линию по колонкам источника.
 type DashboardVisualization struct {
@@ -116,6 +129,28 @@ var dashboardSchemas = sync.OnceValues(
 		visualization["else"] = schema{"maxProperties": 1}
 
 		_, panel := compileSchema(objectSchema(schema{
+			"layout": objectSchema(schema{
+				"x": schema{
+					typeKey:    integerType,
+					minimumKey: 0,
+					maximumKey: dashboardColumns - 1,
+				},
+				"y": schema{
+					typeKey:    integerType,
+					minimumKey: 0,
+					maximumKey: 999,
+				},
+				"w": schema{
+					typeKey:    integerType,
+					minimumKey: 1,
+					maximumKey: dashboardColumns,
+				},
+				"h": schema{
+					typeKey:    integerType,
+					minimumKey: 1,
+					maximumKey: 100,
+				},
+			}, "x", "y", "w", "h"),
 			"visualization": visualization,
 			idKey:           id,
 			nodesKey:        nodes,
@@ -169,6 +204,15 @@ func ValidateDashboard(
 
 		if len(localIssues) == 0 {
 			localIssues = panel.graphIssues(&shared, ctx)
+			if box := panel.Layout; box != nil &&
+				box.X+box.W > dashboardColumns {
+				localIssues = addIssue(
+					localIssues,
+					"/layout/w",
+					"invalid_schema",
+					"Панель выходит за границу сетки.",
+				)
+			}
 		}
 
 		for _, issue := range localIssues {

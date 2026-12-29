@@ -15,6 +15,7 @@ func TestDashboardLayout(t *testing.T) {
 
 	for _, raw := range []string{
 		`{"schema_version":2,"panels":[{"id":"a"}],"items":[{"panel":"a"}]}`,
+		`{"schema_version":2,"panels":[{"id":"a","layout":{"x":8,"y":999,"w":4,"h":100}},{"id":"b"}],"items":[{"panel":"a"},{"panel":"b"}]}`,
 		`{"schema_version":2,"panels":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"e"},{"id":"f"}],
   "items":[{"panel":"a"},{"group":{"id":"g","collapsed":true,"panels":["c","b"]}},{"panel":"d"}],
   "tabs":[{"id":"first","items":[{"group":{"id":"h","collapsed":false,"panels":["e"]}},{"panel":"f"}]},{"id":"last"}]}`,
@@ -25,6 +26,32 @@ func TestDashboardLayout(t *testing.T) {
 		encoded, err := json.Marshal(d)
 		require.NoError(t, err)
 		require.JSONEq(t, raw, string(encoded))
+	}
+}
+
+func TestDashboardInvalidGeometry(t *testing.T) {
+	t.Parallel()
+
+	for _, layout := range []string{
+		`{"x":0,"y":0,"w":12}`,
+		`{"x":-1,"y":0,"w":1,"h":1}`,
+		`{"x":0,"y":-1,"w":1,"h":1}`,
+		`{"x":0,"y":1000,"w":1,"h":1}`,
+		`{"x":0,"y":0,"w":0,"h":1}`,
+		`{"x":8,"y":0,"w":5,"h":1}`,
+		`{"x":0,"y":0,"w":12,"h":0}`,
+		`{"x":0,"y":0,"w":12,"h":101}`,
+		`{"x":0,"y":0,"w":12,"h":1.5}`,
+	} {
+		raw := `{"schema_version":2,"panels":[{"id":"a","layout":` + layout + `}],"items":[{"panel":"a"}]}`
+		_, result := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+		require.NotEmpty(t, result.Fields, layout)
+		require.True(
+			t,
+			strings.HasPrefix(result.Fields[0].Path, "/panels/0/layout"),
+			"%+v",
+			result.Fields,
+		)
 	}
 }
 

@@ -1,28 +1,36 @@
+import { levels } from '../model/levels';
 import { lazy, useLayoutEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useBeforeSessionCheck, useListReturn, useSessionState } from '../../../entities/session';
-import { listDashboards, pageParams, readError, type DashboardSummary } from '../../../shared/api';
+import {
+  createDashboard,
+  listDashboards,
+  pageParams,
+  readError,
+  type DashboardSummary,
+} from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { linkTo, usePageError } from '../../../shared/routes';
 import { Failure } from '../../../shared/ui/Failure';
 import { Paging } from '../../../shared/ui/Paging';
 import styles from '../../../shared/ui/Resource.module.css';
 
+const Editor = lazy(async () => ({ default: (await import('./Editor')).Editor }));
 const Viewer = lazy(async () => ({ default: (await import('./Viewer')).Viewer }));
 
-const levels = {
-  view: 'Просмотр',
-  export: 'Экспорт',
-  edit: 'Редактирование',
-  publish: 'Публикация',
-  manage: 'Управление',
-};
-
 export function Dashboards({ id, trail }: { id?: string; trail: HTMLSpanElement | null }) {
+  const location = useLocation();
+  const { state } = useSessionState();
+  const author = state.status === 'authenticated' && state.me.role !== 'viewer';
+  if (id && new URLSearchParams(location.search).get('edit') === '1')
+    return author ? <Editor id={id} trail={trail} /> : <p role="alert">Нет доступа к редактору.</p>;
   if (id) return <Viewer id={id} trail={trail} />;
   return (
     <section className={styles.page}>
-      <h2>Дашборды</h2>
+      <div className={styles.row}>
+        <h2>Дашборды</h2>
+        {author && <Create />}
+      </div>
       <Catalog />
     </section>
   );
@@ -91,11 +99,78 @@ function Catalog() {
                 </Link>
               </td>
               <td>{item.description || '—'}</td>
-              <td>{levels[item.level]}</td>
+              <td>
+                {levels[item.level]}{' '}
+                {['edit', 'publish', 'manage'].includes(item.level) && (
+                  <Link
+                    to={editPath(item.id)}
+                    state={{ dashboardListKey: location.key }}
+                    id={'edit-' + item.id}
+                    onClick={(e) => remember(e.currentTarget.id, null, page)}
+                  >
+                    Редактировать
+                  </Link>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </>
+  );
+}
+
+function editPath(id: string) {
+  return linkTo('/dashboards/:id', { id }) + '?edit=1';
+}
+
+function Create() {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<Error>();
+  if (!open)
+    return (
+      <button className={styles.create} onClick={() => setOpen(true)}>
+        Создать дашборд
+      </button>
+    );
+  return (
+    <form
+      className={styles.filters}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const name = String(new FormData(form).get('name')).trim();
+        setPending(true);
+        setError(undefined);
+        const result = await createDashboard({
+          body: { name, definition: { schema_version: 2, panels: [] } },
+        });
+        if (!form.isConnected) return;
+        setPending(false);
+        if (result.data) void navigate(editPath(result.data.id));
+        else setError(readError(result));
+      }}
+    >
+      <label>
+        Название дашборда
+        <input name="name" required pattern=".*\S.*" disabled={pending} />
+      </label>
+      <button disabled={pending} className={styles.create}>
+        Создать
+      </button>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          setOpen(false);
+          setError(undefined);
+        }}
+      >
+        Отмена
+      </button>
+      {error && <Failure error={error} />}
+    </form>
   );
 }

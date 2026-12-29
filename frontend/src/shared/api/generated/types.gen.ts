@@ -471,6 +471,16 @@ export type DashboardAccessWrite = DashboardAccess & {
 
 export type DashboardIdentifier = string;
 
+/**
+ * Позиция и размер панели в ячейках сетки. Сумма x и w не превышает 12.
+ */
+export type DashboardLayout = {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+};
+
 export type DashboardItems = Array<{
     panel?: DashboardIdentifier;
     group?: {
@@ -498,6 +508,7 @@ export type DashboardDraft = {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            layout?: DashboardLayout;
             /**
              * Без настройки для панели с источником используется таблица.
              */
@@ -554,6 +565,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            layout?: DashboardLayout;
             /**
              * Без настройки для панели с источником используется таблица.
              */
@@ -633,6 +645,12 @@ export type DashboardResult = {
     name: string;
     items: DashboardItems;
     tabs: DashboardTabs;
+    /**
+     * Заданные позиции и размеры по идентификаторам панелей выбранного документа.
+     */
+    layout?: {
+        [key: string]: DashboardLayout;
+    };
     /**
      * Описание фильтров при запросе макета публикации.
      */
