@@ -4,6 +4,9 @@ import { can, useSessionState } from '../../../entities/session';
 import { availableConnections } from '../../../features/connection-form';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { Confirm } from '../../../shared/ui/Confirm';
+import type { ExplorationExecution, ExplorationSqlEntry } from '../../../shared/api';
+import { explorationId, restore } from '../model/library';
+import { History } from './History';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
 import { changeSource, nextId, selection } from '../model/tabs';
@@ -27,6 +30,7 @@ export function Exploration() {
   const me = state.status === 'authenticated' ? state.me : undefined;
   const [account, setAccount] = useState(me?.id);
   if (me && account !== me.id) setAccount(me.id);
+  const [history, setHistory] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const { doc, update, error, saving, retry } = useDraft();
   const session = useExecution(account ?? '');
@@ -62,6 +66,12 @@ export function Exploration() {
     update({ ...doc, display: { ...display, ...patch } });
   const replace = (next: typeof tab) =>
     update({ ...doc, tabs: tabs.map((t) => (t === tab ? next : t)) });
+  const open = (entry: ExplorationExecution | ExplorationSqlEntry) => {
+    const { tab: next, run } = restore(nextId(tabs, 'tab'), entry);
+    update({ ...doc, active_tab: next.id, tabs: [...tabs, next] });
+    setHistory(false);
+    if (run) void session.run(next.id, run);
+  };
   function edit(fields: Partial<typeof input>) {
     session.clear(tab.id);
     replace(changeSource(tab, fields));
@@ -73,6 +83,9 @@ export function Exploration() {
         <button aria-expanded={!collapsed} onClick={() => layout({ collapsed: !collapsed })}>
           <PanelLeft size={15} aria-hidden />
           Источники
+        </button>
+        <button aria-expanded={history} onClick={() => setHistory(!history)}>
+          История
         </button>
         <span role="status">{saving && 'Сохраняем…'}</span>
         {session.active && (
@@ -182,12 +195,16 @@ export function Exploration() {
               SQL
             </button>
           </div>
+          {history && (
+            <History key={`history:${me.id}`} account={me.id} busy={session.busy} repeat={open} />
+          )}
           {sql ? (
             <Sql
-              key={tab.id}
+              key={`sql:${tab.id}`}
               tab={tab}
               account={me.id}
               session={session}
+              open={open}
               edit={edit}
               replace={replace}
             />
@@ -195,7 +212,11 @@ export function Exploration() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                session.run(tab.id, { kind: 'postgres', ...input });
+                session.run(tab.id, {
+                  kind: 'postgres',
+                  ...input,
+                  exploration_id: explorationId(tab),
+                });
               }}
             >
               {fields.map(([field, label]) => (
@@ -220,7 +241,7 @@ export function Exploration() {
             </form>
           )}
           <Result
-            key={tab.id}
+            key={`result:${tab.id}`}
             results={results}
             sql={sql}
             json={tab.state?.json === true}

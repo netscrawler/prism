@@ -28,6 +28,16 @@ type Result struct {
 	DurationMS *int64 `json:"duration_ms,omitempty"`
 }
 
+func publicParams(values map[string]string) map[string]string {
+	params := maps.Clone(values)
+	maps.DeleteFunc(
+		params,
+		func(name, _ string) bool { return sensitiveParam.MatchString(name) },
+	)
+
+	return params
+}
+
 // Execute загружает результат в личную DuckDB и записывает итог независимо от срока жизни сессии.
 func (m *Sessions) Execute(
 	ctx context.Context,
@@ -42,21 +52,16 @@ func (m *Sessions) Execute(
 	}
 
 	e := Execution{
-		ID:           uuid.New(),
-		TableRequest: req.TableRequest,
-		SQL:          req.SQL,
-		StartedAt:    time.Now(),
-		RowLimit:     limits.Rows,
+		ID:            uuid.New(),
+		TableRequest:  req.TableRequest,
+		ExplorationID: req.ExplorationID,
+		SQL:           req.SQL,
+		StartedAt:     time.Now(),
+		RowLimit:      limits.Rows,
 	}
 
 	if len(req.Params) > 0 {
-		params := maps.Clone(req.Params)
-		maps.DeleteFunc(
-			params,
-			func(name, _ string) bool { return sensitiveParam.MatchString(name) },
-		)
-
-		e.Params, err = json.Marshal(params)
+		e.Params, err = json.Marshal(publicParams(req.Params))
 		if err != nil {
 			return nil, err
 		}

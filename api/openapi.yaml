@@ -1738,6 +1738,66 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/exploration-sql-library:
+    get:
+      operationId: listExplorationSqlLibrary
+      summary: Получить личные запросы и фрагменты SQL
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Записи от новых к старым
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExplorationSqlEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      operationId: saveExplorationSql
+      summary: Сохранить личный запрос или фрагмент SQL без выполнения
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExplorationSqlEntry"
+      responses:
+        "201":
+          description: Сохранённая запись без чувствительных значений параметров
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExplorationSqlEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/exploration-history:
     get:
       operationId: listExplorationHistory
@@ -1748,7 +1808,7 @@ paths:
       parameters:
         - name: q
           in: query
-          description: Подстрока в имени подключения, схемы или таблицы без учёта регистра
+          description: Подстрока в тексте SQL, имени подключения, схемы или таблицы без учёта регистра
           schema:
             type: string
             maxLength: 200
@@ -13650,12 +13710,27 @@ components:
         id: {type: string, format: uuid}
         level:
           $ref: "#/components/schemas/ExplorationLevel"
+    ExplorationSqlEntry:
+      type: object
+      additionalProperties: false
+      required: [name, type, sql]
+      description: Для фрагмента допустимы только имя, тип и текст. Для запроса обязателен диалект, для PostgreSQL также имя подключения.
+      properties:
+        name: {type: string, minLength: 1}
+        type: {type: string, enum: [query, snippet]}
+        sql: {type: string, minLength: 1}
+        kind: {type: string, enum: [postgres, duckdb]}
+        connection: {type: string, minLength: 1}
+        params:
+          type: object
+          additionalProperties: {type: string}
     ExplorationExecution:
       type: object
       additionalProperties: false
       required: [id, kind, connection, schema, table, row_limit, started_at, duration_ms, status, rows, bytes, error_code, available]
       properties:
         id: {type: string, format: uuid}
+        exploration_id: {type: string, format: uuid}
         kind: {type: string, enum: [postgres, duckdb]}
         sql: {type: string}
         params:

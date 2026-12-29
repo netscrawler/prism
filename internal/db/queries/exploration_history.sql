@@ -4,8 +4,8 @@ select id from accounts where id=$1 for no key update;
 -- name: RecordExploration :exec
 insert into exploration_history (
     id, owner_id, started_at, duration_ms, kind, connection_name, schema_name,
-    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params
-) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16);
+    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params, exploration_id
+) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17);
 
 -- name: SaveExplorationResult :exec
 insert into exploration_results(execution_id, source_ids, expires_at, data)
@@ -28,6 +28,7 @@ select h.*, (r.execution_id is not null and can_read_exploration_sources(r.sourc
 from exploration_history h
 left join exploration_results r on r.execution_id=h.id and r.expires_at>now()
 where h.owner_id=sqlc.arg(owner_id) and (
+    strpos(lower(h.sql_text),lower(sqlc.arg(q)::text))>0 or
     strpos(lower(h.connection_name),lower(sqlc.arg(q)::text))>0 or
     strpos(lower(h.schema_name),lower(sqlc.arg(q)::text))>0 or
     strpos(lower(h.table_name),lower(sqlc.arg(q)::text))>0)

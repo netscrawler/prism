@@ -67,8 +67,8 @@ func (q *Queries) LockExplorationOwner(ctx context.Context, id pgtype.UUID) erro
 const recordExploration = `-- name: RecordExploration :exec
 insert into exploration_history (
     id, owner_id, started_at, duration_ms, kind, connection_name, schema_name,
-    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params
-) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params, exploration_id
+) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 `
 
 type RecordExplorationParams struct {
@@ -88,6 +88,7 @@ type RecordExplorationParams struct {
 	FinishedAt     pgtype.Timestamptz
 	SqlText        string
 	Params         []byte
+	ExplorationID  pgtype.UUID
 }
 
 func (q *Queries) RecordExploration(ctx context.Context, arg RecordExplorationParams) error {
@@ -108,6 +109,7 @@ func (q *Queries) RecordExploration(ctx context.Context, arg RecordExplorationPa
 		arg.FinishedAt,
 		arg.SqlText,
 		arg.Params,
+		arg.ExplorationID,
 	)
 	return err
 }
@@ -135,10 +137,11 @@ func (q *Queries) SaveExplorationResult(ctx context.Context, arg SaveExploration
 }
 
 const searchExplorationHistory = `-- name: SearchExplorationHistory :many
-select h.id, h.owner_id, h.started_at, h.finished_at, h.duration_ms, h.kind, h.connection_name, h.schema_name, h.table_name, h.row_limit, h.status, h.error_code, h.row_count, h.bytes, h.sql_text, h.params, (r.execution_id is not null and can_read_exploration_sources(r.source_ids,h.owner_id))::boolean as available
+select h.id, h.owner_id, h.started_at, h.finished_at, h.duration_ms, h.kind, h.connection_name, h.schema_name, h.table_name, h.row_limit, h.status, h.error_code, h.row_count, h.bytes, h.sql_text, h.params, h.exploration_id, (r.execution_id is not null and can_read_exploration_sources(r.source_ids,h.owner_id))::boolean as available
 from exploration_history h
 left join exploration_results r on r.execution_id=h.id and r.expires_at>now()
 where h.owner_id=$1 and (
+    strpos(lower(h.sql_text),lower($2::text))>0 or
     strpos(lower(h.connection_name),lower($2::text))>0 or
     strpos(lower(h.schema_name),lower($2::text))>0 or
     strpos(lower(h.table_name),lower($2::text))>0)
@@ -168,6 +171,7 @@ type SearchExplorationHistoryRow struct {
 	Bytes          int64
 	SqlText        string
 	Params         []byte
+	ExplorationID  pgtype.UUID
 	Available      bool
 }
 
@@ -197,6 +201,7 @@ func (q *Queries) SearchExplorationHistory(ctx context.Context, arg SearchExplor
 			&i.Bytes,
 			&i.SqlText,
 			&i.Params,
+			&i.ExplorationID,
 			&i.Available,
 		); err != nil {
 			return nil, err

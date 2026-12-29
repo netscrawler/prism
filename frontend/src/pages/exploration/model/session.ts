@@ -28,7 +28,11 @@ function elapsed(started?: number) {
 
 const expired = 'Сессия истекла. Запустите чтение ещё раз.';
 
-export function createExecution(account: string, notify: () => void, resetCatalog?: () => void) {
+export function createExecution(
+  account: string,
+  notify: () => void,
+  reset?: (scope: 'catalog' | 'history') => void,
+) {
   const key = 'prism.exploration.' + account;
   const requests = new Map<string, AbortController>();
   let id: string | undefined;
@@ -170,7 +174,7 @@ export function createExecution(account: string, notify: () => void, resetCatalo
         if (!result.response?.ok) {
           if (!signal.aborted && [403, 404].includes(result.response?.status ?? 0)) {
             tables = [];
-            resetCatalog?.();
+            reset?.('catalog');
           }
           // Сервер возвращает 404 и при отзыве доступа к подключению.
           if (result.response?.status === 404 && !signal.aborted) {
@@ -196,6 +200,7 @@ export function createExecution(account: string, notify: () => void, resetCatalo
         });
     } finally {
       if (!signal.aborted) requests.delete(tab);
+      reset?.('history');
     }
   }
 
@@ -218,8 +223,8 @@ export function useExecution(account: string) {
   const client = useQueryClient();
   const model = useMemo(
     () =>
-      createExecution(account, notify, () => {
-        void client.resetQueries({ queryKey: ['exploration', account, 'catalog'] });
+      createExecution(account, notify, (scope) => {
+        void client.resetQueries({ queryKey: ['exploration', account, scope] });
       }),
     [account, client],
   );

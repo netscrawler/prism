@@ -287,17 +287,29 @@ func TestPostgresExplorationExecution(t *testing.T) {
 
 	const sqlBody = `{"kind":"postgres","connection":"analytics","sql":"select @x::text as msg, generate_series(1,5) as n","params":{"x":"ok","accessToken":"private"}}`
 
+	namedSQL := fmt.Sprintf(`{"exploration_id":%q,%s`, named.ID, sqlBody[1:])
+
 	grant("view")
 	call(
 		user,
 		http.MethodPost,
 		sqlURL,
-		fmt.Sprintf(`{"exploration_id":%q,%s`, named.ID, sqlBody[1:]),
+		namedSQL,
 		http.StatusNotFound,
 	)
 	call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
 	grant("execute")
 	call(user, http.MethodPost, url, namedBody, http.StatusOK)
+	require.Equal(t, &named.ID, list("")[0].ExplorationID)
+	call(user, http.MethodPost, sqlURL, namedSQL, http.StatusOK)
+
+	matches := list("?q=GENERATE_series")
+	require.Len(t, matches, 1)
+	require.Equal(t, &named.ID, matches[0].ExplorationID)
+	grant("view")
+	call(user, http.MethodPost, sqlURL, namedSQL, http.StatusNotFound)
+	call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
+	grant("execute")
 
 	draft := call(user, http.MethodGet, draftURL, "", http.StatusOK)
 
@@ -443,4 +455,70 @@ func TestPostgresExplorationExecution(t *testing.T) {
 
 	require.NoError(t, json.Unmarshal(restored.Body.Bytes(), &snapshotDoc))
 	require.JSONEq(t, namedWorkspace, string(snapshotDoc.Document))
+}
+
+func TestPostgresExplorationSQLLibrary(t *testing.T) {
+	t.Parallel()
+
+	const (
+		library = "/api/v1/exploration-sql-library"
+		query   = `{"type":"query","name":"Заказы","kind":"postgres","connection":"sales","sql":"select @x, @token","params":{"x":"ok"}}`
+		duck    = `{"type":"query","name":"Итог","kind":"duckdb","sql":"select 1"}`
+		snippet = `{"type":"snippet","name":"Фильтр","sql":" where x = "}`
+	)
+
+	pool := testpostgres.NewPool(t, testMigrations)
+	fixture := webRunFixture{pool: pool, sessions: auth.NewSessions(pool)}
+	_, token := fixture.account(t, auth.RoleViewer)
+	_, other := fixture.account(t, auth.RoleAdmin)
+	user := authClient{bearer: token}
+	call := newAuthCall(t, pool)
+	call(authClient{}, http.MethodGet, library, "", http.StatusUnauthorized)
+	call(user, http.MethodGet, library+"?owner=id", "", http.StatusBadRequest)
+
+	for _, invalid := range []string{
+		`{}`,
+		strings.Replace(snippet, "Фильтр", " ", 1),
+		strings.Replace(snippet, " where x = ", "", 1),
+		strings.Replace(snippet, "snippet", "other", 1),
+		strings.Replace(snippet, "{", `{"params":{},`, 1),
+		strings.Replace(duck, "{", `{"owner":"x",`, 1),
+		strings.Replace(duck, "{", `{"connection":"sales",`, 1),
+		strings.Replace(duck, "duckdb", "postgres", 1),
+		strings.Replace(query, `"ok"`, "null", 1),
+		strings.Replace(query, `"x":"ok"`, `"bad key":"ok"`, 1),
+	} {
+		call(user, http.MethodPost, library, invalid, http.StatusBadRequest)
+	}
+
+	for _, entry := range []string{query, duck, snippet} {
+		body := strings.Replace(
+			entry,
+			`"x":"ok"`,
+			`"x":"ok","token":"private"`,
+			1,
+		)
+		response := call(
+			user,
+			http.MethodPost,
+			library,
+			body,
+			http.StatusCreated,
+		)
+		validateOpenAPIResponse(t, "POST "+library, response)
+		require.JSONEq(t, entry, response.Body.String())
+	}
+
+	list := call(user, http.MethodGet, library, "", http.StatusOK)
+	validateOpenAPIResponse(t, "GET "+library, list)
+	require.JSONEq(t, "["+snippet+","+duck+","+query+"]", list.Body.String())
+
+	foreign := call(
+		authClient{bearer: other},
+		http.MethodGet,
+		library,
+		"",
+		http.StatusOK,
+	)
+	require.JSONEq(t, "[]", foreign.Body.String())
 }

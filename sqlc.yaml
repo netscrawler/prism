@@ -70,6 +70,7 @@ sql:
       - "migrations/init.sql/065_exploration_history.sql"
       - "migrations/init.sql/066_exploration_storage.sql"
       - "migrations/init.sql/067_exploration_sql.sql"
+      - "migrations/init.sql/068_exploration_sql_library.sql"
     gen:
       go:
         package: "sqlcgen"

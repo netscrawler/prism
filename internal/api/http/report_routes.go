@@ -150,6 +150,15 @@ func registerResourceRoutes(
 		deps.ExplorationSessions,
 	)
 
+	const library = "/exploration-sql-library"
+
+	r.Get(library, auth.PermReportsRead, deps.Explorations.SQLLibrary)
+	r.Post(
+		library,
+		auth.PermReportsRead,
+		deps.Explorations.SaveSQL(maxBodyBytes),
+	)
+
 	const history = "/exploration-history"
 
 	r.Get(history, auth.PermReportsRead, deps.ExplorationHistory)

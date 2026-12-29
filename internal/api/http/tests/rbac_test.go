@@ -46,6 +46,8 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/explorations/{exploration_id}/versions/{version}": explorationRoles,
 	"GET /api/v1/explorations/{exploration_id}/access":             explorationRoles,
 	"PUT /api/v1/explorations/{exploration_id}/access":             explorationRoles,
+	"GET /api/v1/exploration-sql-library":                          explorationRoles,
+	"POST /api/v1/exploration-sql-library":                         explorationRoles,
 	"GET /api/v1/exploration-history":                              explorationRoles,
 	"GET /api/v1/exploration-history/{execution_id}/result":        explorationRoles,
 	"POST /api/v1/exploration-sessions":                            explorationRoles,

@@ -6,6 +6,8 @@ import (
 
 	"prism/internal/connection"
 	"prism/internal/processor/duck"
+
+	"github.com/google/uuid"
 )
 
 var ErrInvalidSQL = duck.ErrInvalidSQL
@@ -13,8 +15,9 @@ var ErrInvalidSQL = duck.ErrInvalidSQL
 type SQLRequest struct {
 	TableRequest
 
-	SQL    string
-	Params map[string]string
+	ExplorationID *uuid.UUID
+	SQL           string
+	Params        map[string]string
 }
 
 var paramName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)

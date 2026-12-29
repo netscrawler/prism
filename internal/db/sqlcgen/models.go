@@ -546,6 +546,7 @@ type ExplorationHistory struct {
 	Bytes          int64
 	SqlText        string
 	Params         []byte
+	ExplorationID  pgtype.UUID
 }
 
 type ExplorationLimit struct {
@@ -565,6 +566,12 @@ type ExplorationResult struct {
 	SourceIds   []pgtype.UUID
 	ExpiresAt   pgtype.Timestamptz
 	Data        []byte
+}
+
+type ExplorationSqlLibrary struct {
+	ID      int64
+	OwnerID pgtype.UUID
+	Entry   []byte
 }
 
 type ExplorationVersion struct {

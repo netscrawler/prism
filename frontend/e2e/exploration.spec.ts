@@ -411,3 +411,158 @@ test('SQL, выделение, параметры и серия запросов
   await expect(page.getByText('Выполнение отменено.')).toBeVisible();
   await (await waiting).abort();
 });
+
+function holdRequest(page: Page, path: string) {
+  return new Promise<Route>((resolve) => {
+    void page.route(path, resolve, { times: 1 });
+  });
+}
+
+test('Личная библиотека SQL и повтор без снимка', async ({ page }) => {
+  await session(page, 'viewer');
+  const library: unknown[] = [];
+  const sent: unknown[] = [];
+  let saved = 'null';
+  await page.route(draft, (route) => {
+    if (route.request().method() === 'PUT') saved = route.request().postData()!;
+    return route.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route('**/api/v1/exploration-sql-library', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: library });
+    const entry = route.request().postDataJSON();
+    library.push(entry);
+    return route.fulfill({ status: 201, json: entry });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id + '/sql', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 404, json: { error: 'not_found' } });
+  });
+  const sql = 'select @amount::int';
+  const query = { kind: 'postgres', connection: 'sales', sql, params: { amount: '42' } };
+  const item = {
+    ...query,
+    id,
+    exploration_id: id,
+    schema: '',
+    table: '',
+    row_limit: 100,
+    started_at: '2026-12-29T11:00:00Z',
+    duration_ms: 19,
+    rows: 1,
+    bytes: 64,
+    status: 'success',
+    error_code: '',
+    available: false,
+  };
+  const history = '**/api/v1/exploration-history*';
+  await page.route(history, (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q');
+    if (q === 'token') return route.fulfill({ json: [{ ...item, sql: 'select @token, @amount' }] });
+    return route.fulfill({ json: q === 'amount' ? [item] : [] });
+  });
+  const pending = holdRequest(page, history);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = page.getByRole('textbox', { name: 'SQL-запрос', exact: true });
+  const name = page.getByLabel('Название', { exact: true });
+  await page.goto('/exploration');
+  await button('SQL').click();
+  await button('Чтение таблицы').click();
+  await button('SQL').click();
+  await page.getByLabel('Место выполнения').selectOption('duckdb');
+  await field.fill('select $n, $token');
+  await page.getByLabel('$n', { exact: true }).fill('7');
+  await page.getByLabel('$token').fill('private-test-value');
+  await field.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(7, 9));
+  await button('Библиотека SQL').click();
+  await expect(page.getByText('Библиотека пуста.')).toBeVisible();
+  await name.fill('Параметр');
+  await button('Сохранить фрагмент').click();
+  await expect(button('Вставить')).toBeVisible();
+  await name.fill('Сводка');
+  await button('Сохранить запрос').click();
+  await expect(button('Открыть')).toBeVisible();
+  expect(library).toEqual([
+    { name: 'Параметр', type: 'snippet', sql: '$n' },
+    { name: 'Сводка', type: 'query', kind: 'duckdb', sql: 'select $n, $token', params: { n: '7' } },
+  ]);
+  await checkThemes(page, '6610lib');
+  await field.fill('select 1 + 2');
+  await field.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(7, 8));
+  await button('Вставить').click();
+  await expect(field).toHaveValue('select $n + 2');
+  await button('Библиотека SQL').click();
+  await button('Открыть').click();
+  await expect(field).toHaveValue('select $n, $token');
+  await expect(page.getByLabel('$n', { exact: true })).toHaveValue('7');
+  await expect(page.getByLabel('$token')).toHaveValue('');
+  expect(sent).toHaveLength(0);
+  await button('История').click();
+  await expect(page.getByText('Загружаем историю…')).toBeVisible();
+  await (await pending).fulfill({ json: [] });
+  await expect(page.getByText('Нет выполнений.')).toBeVisible();
+  const search = page.getByLabel('Поиск в истории');
+  await search.fill('amount');
+  await expect(button('Повторить запуск')).toBeVisible();
+  await search.press('Tab');
+  await expect(button('Повторить запуск')).toBeFocused();
+  await checkThemes(page, '6610');
+  await button('Повторить запуск').click();
+  await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
+  expect(sent).toEqual([{ ...query, exploration_id: id }]);
+  await button('История').click();
+  await search.fill('token');
+  await expect(page.getByText('select @token, @amount')).toBeVisible();
+  await button('Повторить запуск').click();
+  await expect(field).toHaveValue('select @token, @amount');
+  expect(sent).toHaveLength(1);
+  await page.getByLabel('@token').fill('new-test-value');
+  await button('Выполнить').click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      ...query,
+      exploration_id: id,
+      sql: 'select @token, @amount',
+      params: { amount: '42', token: 'new-test-value' },
+    });
+  await expect.poll(() => saved).toContain('select @token, @amount');
+  expect(saved).not.toContain('test-value');
+});
+
+test('Запоздалый ответ библиотеки не попадает в другую учётную запись', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  const path = '**/api/v1/exploration-sql-library';
+  await page.route(path, (r) => r.fulfill({ json: [] }));
+  const pending = holdRequest(page, path);
+  const open = async () => {
+    await page.getByRole('button', { name: 'SQL', exact: true }).click();
+    await page.getByRole('button', { name: 'Библиотека SQL' }).click();
+  };
+  const profile = page.waitForResponse('**/api/v1/auth/me');
+  await page.goto('/exploration');
+  await open();
+  const first = await pending;
+  const me = await (await profile).json();
+  await page.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({
+      json: {
+        ...me,
+        id: '00000000-0000-4000-8000-000000000003',
+        login: 'other',
+        csrf_token: 'other',
+      },
+    }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: 'Чтение таблицы' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await open();
+  await expect(page.getByText('Библиотека пуста.')).toBeVisible();
+  await first.fulfill({ json: [{ type: 'snippet', name: 'Чужой запрос', sql: 'select 42' }] });
+  await expect(page.getByText('Чужой запрос')).toHaveCount(0);
+});

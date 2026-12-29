@@ -24,6 +24,7 @@ type Props = {
   sql?: {
     dialect: 'postgres' | 'duckdb';
     format: (text: string) => string;
+    library?: (selection: () => string, insert: (text: string) => void) => ReactNode;
     run?: (text: string) => void;
     cancel?: () => void;
   };
@@ -283,11 +284,14 @@ function Editor({
   const message =
     (!compact ? error?.message : undefined) ??
     (diagnostic && `Строка ${diagnostic.line}: ${diagnostic.message}`);
+  function selectedText() {
+    const field = input.current!;
+    return field.value.slice(field.selectionStart, field.selectionEnd);
+  }
   function runSQL() {
     const field = input.current!;
-    const selected = field.value.slice(field.selectionStart, field.selectionEnd);
     if (sql?.run) {
-      sql.run(selected || field.value);
+      sql.run(selectedText() || field.value);
       field.closest('dialog')?.close();
     }
   }
@@ -478,6 +482,7 @@ function Editor({
         {completion.list}
       </div>
       {compact && bar}
+      {compact && sql?.library?.(selectedText, insert)}
       {!compact && !!hints.length && (
         <div role="group" aria-label="Подсказки" className={styles.hints}>
           {[...new Set(hints)].map((hint) => (

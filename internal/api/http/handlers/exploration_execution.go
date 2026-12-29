@@ -57,8 +57,9 @@ func ExecuteExploration(
 
 			req.Kind, req.SQL = input.Kind, input.SQL
 			raw = input.ExplorationID
-			valid = (input.Connection == nil || (input.Connection.Kind() == '"' && json.Unmarshal(input.Connection, &req.Connection) == nil && req.Connection != "")) &&
-				decodeSQLParams(input.Params, &req) &&
+			req.Params, valid = decodeSQLParams(input.Params)
+			valid = valid &&
+				(input.Connection == nil || (input.Connection.Kind() == '"' && json.Unmarshal(input.Connection, &req.Connection) == nil && req.Connection != "")) &&
 				req.ValidSQL()
 		} else {
 			input, decoded := decodeExploration[struct {
@@ -88,6 +89,8 @@ func ExecuteExploration(
 
 				return
 			}
+
+			req.ExplorationID = &item
 
 			if err := storage.CheckExecute(
 				r.Context(),
@@ -136,25 +139,25 @@ func ExecuteExploration(
 	}
 }
 
-func decodeSQLParams(raw jsontext.Value, req *exploration.SQLRequest) bool {
+func decodeSQLParams(raw jsontext.Value) (map[string]string, bool) {
 	if raw == nil {
-		return true
+		return nil, true
 	}
 
 	var params map[string]*string
 
 	if raw.Kind() != '{' || json.Unmarshal(raw, &params) != nil {
-		return false
+		return nil, false
 	}
 
-	req.Params = make(map[string]string, len(params))
+	values := make(map[string]string, len(params))
 	for k, v := range params {
 		if v == nil {
-			return false
+			return nil, false
 		}
 
-		req.Params[k] = *v
+		values[k] = *v
 	}
 
-	return true
+	return values, true
 }

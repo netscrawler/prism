@@ -1,0 +1,89 @@
+import { useState } from 'react';
+import { useDebouncedValue } from '@mantine/hooks';
+import { listExplorationHistory, readError, type ExplorationExecution } from '../../../shared/api';
+import { useSourceQuery } from '../../../shared/api/useSourceQuery';
+import css from './Exploration.module.css';
+
+const status = {
+  success: 'Выполнено',
+  failed: 'Ошибка',
+  canceled: 'Отменено',
+  timeout: 'Время истекло',
+};
+const errors = {
+  '': '',
+  execution_failed: 'Не удалось выполнить запрос',
+  not_found: 'Источник недоступен',
+  limit: 'Превышен лимит',
+  canceled: '',
+  timeout: '',
+};
+
+export function History({
+  account,
+  busy,
+  repeat,
+}: {
+  account: string;
+  busy: boolean;
+  repeat: (entry: ExplorationExecution) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [q] = useDebouncedValue(search, 250);
+  const history = useSourceQuery(
+    ['exploration', account, 'history', q],
+    q === search,
+    async (signal) => {
+      const result = await listExplorationHistory({ query: { q: q || undefined }, signal });
+      if (!result.data) throw readError(result);
+      return result.data;
+    },
+  );
+  return (
+    <section aria-label="История" className={css.history}>
+      <label>
+        Поиск в истории
+        <input
+          value={search}
+          maxLength={200}
+          placeholder="SQL, подключение, схема или таблица"
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </label>
+      {q !== search || history.isFetching ? (
+        <p role="status">Загружаем историю…</p>
+      ) : history.error ? (
+        <p role="alert">
+          Не удалось загрузить историю. <button onClick={() => history.refetch()}>Повторить</button>
+        </p>
+      ) : !history.data?.length ? (
+        <p>Нет выполнений.</p>
+      ) : (
+        <ul className={css.entries}>
+          {history.data.map((item) => (
+            <li key={item.id}>
+              <div>
+                <strong>{item.connection || 'DuckDB'}</strong> ·{' '}
+                {new Date(item.started_at).toLocaleString('ru-RU')} · {status[item.status]}{' '}
+                {errors[item.error_code]}
+                <code>{item.sql || item.schema + '.' + item.table}</code>
+                {item.params &&
+                  Object.entries(item.params).map(([name, value]) => (
+                    <code key={name}>
+                      {name} = {value}
+                    </code>
+                  ))}
+                <small>
+                  {item.duration_ms} мс · Строки {item.rows} · Объём {item.bytes} Б
+                </small>
+              </div>
+              <button disabled={busy} onClick={() => repeat(item)}>
+                Повторить запуск
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

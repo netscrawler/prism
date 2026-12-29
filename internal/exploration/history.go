@@ -25,9 +25,10 @@ type History struct {
 type Execution struct {
 	TableRequest
 
-	finishedAt time.Time
-	SQL        string          `json:"sql,omitempty"`
-	Params     json.RawMessage `json:"params,omitempty"`
+	finishedAt    time.Time
+	ExplorationID *uuid.UUID      `json:"exploration_id,omitempty"`
+	SQL           string          `json:"sql,omitempty"`
+	Params        json.RawMessage `json:"params,omitempty"`
 
 	ID         uuid.UUID `json:"id"`
 	StartedAt  time.Time `json:"started_at"`
@@ -63,6 +64,10 @@ func (h History) Save(
 		SqlText:        e.SQL,
 		Params:         e.Params,
 	}
+	if e.ExplorationID != nil {
+		params.ExplorationID = pgID(*e.ExplorationID)
+	}
+
 	if e.Status != "success" {
 		return sqlcgen.New(h.Pool).RecordExploration(ctx, params)
 	}
@@ -102,7 +107,7 @@ func (h History) Save(
 	})
 }
 
-// Search возвращает последние 100 совпадений по подключению, схеме или таблице.
+// Search возвращает последние 100 совпадений по SQL, подключению, схеме или таблице.
 func (h History) Search(
 	ctx context.Context,
 	owner uuid.UUID,
@@ -132,6 +137,9 @@ func (h History) Search(
 			Status:     r.Status,
 			ErrorCode:  r.ErrorCode,
 			Available:  r.Available,
+		}
+		if r.ExplorationID.Valid {
+			entries[i].ExplorationID = new(uuid.UUID(r.ExplorationID.Bytes))
 		}
 	}
 

@@ -140,3 +140,16 @@ it('не отправляет следующие операторы после �
   expect(results?.[1]?.error).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(3);
 });
+
+it('обновляет историю после чтения и после ошибки серии SQL', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(Response.json({}, { status: 400 }));
+  const reset = vi.fn();
+  const model = createExecution('a', vi.fn(), reset);
+  await model.run('t1', source);
+  expect(reset).toHaveBeenCalledWith('history');
+  await model.run('t2', [{ kind: 'duckdb', sql: 'select nope' }]);
+  expect(reset.mock.calls).toEqual([['history'], ['history']]);
+});

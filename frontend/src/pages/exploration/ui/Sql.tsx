@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useDebouncedValue } from '@mantine/hooks';
 import { Code } from '../../../shared/ui/code-editor/Code';
-import type { ExplorationDsl } from '../../../shared/api';
+import type { ExplorationDsl, ExplorationSqlEntry } from '../../../shared/api';
 import { useCatalog } from '../api/useCatalog';
 import { nextId, selection } from '../model/tabs';
 import { splitSQL, formatSQL, suggestSQL, type Dialect } from '../model/sql';
 import type { useExecution } from '../model/session';
+import { explorationId, sensitive } from '../model/library';
+import { Library } from './Library';
 import css from './Exploration.module.css';
-
-const sensitive = /password|passwd|secret|token|api_?key|authorization|credential|private_?key/i;
 
 type Tab = ExplorationDsl['tabs'][number];
 
@@ -18,11 +18,13 @@ export function Sql({
   session,
   replace,
   edit,
+  open,
 }: {
   tab: Tab;
   account: string;
   session: ReturnType<typeof useExecution>;
   replace: (tab: Tab) => void;
+  open: (entry: ExplorationSqlEntry) => void;
   edit: (fields: { connection: string }) => void;
 }) {
   const steps = tab.steps ?? [];
@@ -76,6 +78,7 @@ export function Sql({
     void session.run(
       tab.id,
       batch.map(({ sql, names }) => ({
+        exploration_id: explorationId(tab),
         kind: dialect,
         connection: postgres ? connection : undefined,
         sql,
@@ -119,6 +122,24 @@ export function Sql({
         sql={{
           dialect,
           format: formatSQL,
+          library: (selected, insert) => (
+            <Library
+              account={account}
+              selected={selected}
+              insert={insert}
+              open={open}
+              query={{
+                kind: dialect,
+                sql: text,
+                connection: postgres ? connection : undefined,
+                params: Object.fromEntries(
+                  [...names]
+                    .filter((name) => !sensitive.test(name))
+                    .map((name) => [name, value(name)]),
+                ),
+              }}
+            />
+          ),
           run:
             session.busy || loading || !statements.length || (postgres && !connection.trim())
               ? undefined
@@ -152,7 +173,9 @@ export function Sql({
                       })
                 }
               />
-              {sensitive.test(name) && <small>Не сохраняется в черновике</small>}
+              {sensitive.test(name) && (
+                <small>Введите перед запуском. Значение не сохраняется.</small>
+              )}
             </label>
           ))}
         </div>

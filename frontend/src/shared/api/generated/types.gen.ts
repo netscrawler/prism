@@ -2525,8 +2525,23 @@ export type ExplorationGrant = {
     level: ExplorationLevel;
 };
 
+/**
+ * Для фрагмента допустимы только имя, тип и текст. Для запроса обязателен диалект, для PostgreSQL также имя подключения.
+ */
+export type ExplorationSqlEntry = {
+    name: string;
+    type: 'query' | 'snippet';
+    sql: string;
+    kind?: 'postgres' | 'duckdb';
+    connection?: string;
+    params?: {
+        [key: string]: string;
+    };
+};
+
 export type ExplorationExecution = {
     id: string;
+    exploration_id?: string;
     kind: 'postgres' | 'duckdb';
     sql?: string;
     params?: {
@@ -5150,12 +5165,102 @@ export type EndExplorationSessionResponses = {
 
 export type EndExplorationSessionResponse = EndExplorationSessionResponses[keyof EndExplorationSessionResponses];
 
+export type ListExplorationSqlLibraryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/exploration-sql-library';
+};
+
+export type ListExplorationSqlLibraryErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListExplorationSqlLibraryError = ListExplorationSqlLibraryErrors[keyof ListExplorationSqlLibraryErrors];
+
+export type ListExplorationSqlLibraryResponses = {
+    /**
+     * Записи от новых к старым
+     */
+    200: Array<ExplorationSqlEntry>;
+};
+
+export type ListExplorationSqlLibraryResponse = ListExplorationSqlLibraryResponses[keyof ListExplorationSqlLibraryResponses];
+
+export type SaveExplorationSqlData = {
+    body: ExplorationSqlEntry;
+    path?: never;
+    query?: never;
+    url: '/api/v1/exploration-sql-library';
+};
+
+export type SaveExplorationSqlErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type SaveExplorationSqlError = SaveExplorationSqlErrors[keyof SaveExplorationSqlErrors];
+
+export type SaveExplorationSqlResponses = {
+    /**
+     * Сохранённая запись без чувствительных значений параметров
+     */
+    201: ExplorationSqlEntry;
+};
+
+export type SaveExplorationSqlResponse = SaveExplorationSqlResponses[keyof SaveExplorationSqlResponses];
+
 export type ListExplorationHistoryData = {
     body?: never;
     path?: never;
     query?: {
         /**
-         * Подстрока в имени подключения, схемы или таблицы без учёта регистра
+         * Подстрока в тексте SQL, имени подключения, схемы или таблицы без учёта регистра
          */
         q?: string;
     };
