@@ -287,6 +287,128 @@ func TestPostgresExplorationSharing(t *testing.T) {
 	call(reader, http.MethodPost, url+"/copy", "", http.StatusNotFound)
 }
 
+func TestPostgresExplorationCollaboration(t *testing.T) {
+	t.Parallel()
+
+	pool := testpostgres.NewPool(t, testMigrations)
+	fixture := webRunFixture{pool: pool, sessions: auth.NewSessions(pool)}
+	ownerID, token := fixture.account(t, auth.RoleViewer)
+	readerID, bearer := fixture.account(t, auth.RoleViewer)
+	owner, reader := authClient{bearer: token}, authClient{bearer: bearer}
+	call := newAuthCall(t, pool)
+	created := call(
+		owner,
+		http.MethodPost,
+		explorationsURL,
+		namedWorkspace,
+		http.StatusCreated,
+	)
+	url := created.Header().Get(httplib.Location)
+	comments := url + "/versions/1/comments"
+
+	const (
+		pattern = explorationPath + "/versions/{version}/comments"
+		input   = `{"tab_id":"sales","text":"Review totals"}`
+	)
+
+	empty := call(reader, http.MethodGet, explorationsURL, "", http.StatusOK)
+	require.JSONEq(t, `{"items":[],"total":0}`, empty.Body.String())
+	call(
+		reader,
+		http.MethodGet,
+		explorationsURL+"?offset=2147483648",
+		"",
+		http.StatusBadRequest,
+	)
+	call(reader, http.MethodGet, comments, "", http.StatusNotFound)
+	call(
+		owner,
+		http.MethodGet,
+		url+"/versions/0/comments",
+		"",
+		http.StatusBadRequest,
+	)
+	call(owner, http.MethodGet, comments+"?limit=0", "", http.StatusBadRequest)
+	call(
+		owner,
+		http.MethodPost,
+		comments+"?q=test",
+		input,
+		http.StatusBadRequest,
+	)
+	call(
+		owner,
+		http.MethodPost,
+		comments,
+		`{"tab_id":"sales","step_id":"missing","text":"check"}`,
+		http.StatusUnprocessableEntity,
+	)
+	call(
+		owner,
+		http.MethodPost,
+		comments,
+		`{"tab_id":"sales","text":" "}`,
+		http.StatusUnprocessableEntity,
+	)
+
+	owner.etag = created.Header().Get(httplib.HeaderETag)
+
+	grants := fmt.Sprintf(
+		`{"users":[{"id":%q,"level":"view"}],"groups":[]}`,
+		readerID,
+	)
+	share := call(owner, http.MethodPut, url+"/access", grants, http.StatusOK)
+
+	list := call(
+		reader,
+		http.MethodGet,
+		explorationsURL+"?limit=1",
+		"",
+		http.StatusOK,
+	)
+	validateOpenAPIResponse(t, "GET "+explorationsURL, list)
+	require.JSONEq(t, fmt.Sprintf(
+		`{"items":[{"id":%q,"owner_id":%q,"level":"view","name":"Sales","version":1}],"total":1}`,
+		strings.TrimPrefix(url, explorationsURL+"/"),
+		ownerID,
+	), list.Body.String())
+
+	call(reader, http.MethodPost, comments, input, http.StatusNotFound)
+
+	added := call(owner, http.MethodPost, comments, input, http.StatusCreated)
+	validateOpenAPIResponse(t, "POST "+pattern, added)
+	require.Contains(t, added.Body.String(), ownerID.String())
+
+	got := call(reader, http.MethodGet, comments, "", http.StatusOK)
+	validateOpenAPIResponse(t, "GET "+pattern, got)
+	require.JSONEq(
+		t,
+		`{"items":[`+added.Body.String()+`],"total":1}`,
+		got.Body.String(),
+	)
+
+	owner.etag = share.Header().Get(httplib.HeaderETag)
+	call(
+		owner,
+		http.MethodPut,
+		url+"/access",
+		`{"users":[],"groups":[]}`,
+		http.StatusOK,
+	)
+	call(reader, http.MethodGet, comments, "", http.StatusNotFound)
+	require.JSONEq(
+		t,
+		empty.Body.String(),
+		call(
+			reader,
+			http.MethodGet,
+			explorationsURL,
+			"",
+			http.StatusOK,
+		).Body.String(),
+	)
+}
+
 func TestPostgresExplorationGroupRemoval(t *testing.T) {
 	t.Parallel()
 

@@ -50,6 +50,7 @@ export function createExecution(
   account: string,
   notify: () => void,
   reset?: (scope: 'catalog' | 'history') => void,
+  exploration?: string,
 ) {
   const key = 'prism.exploration.' + account;
   const requests = new Map<string, AbortController>();
@@ -202,7 +203,9 @@ export function createExecution(
     }
     try {
       for (const step of Array.isArray(input) ? input : [input]) {
-        const body = 'sql' in step ? sqlRequest(step, done.at(-1)?.data?.name) : step;
+        const requestStep = exploration ? { ...step, exploration_id: exploration } : step;
+        const body =
+          'sql' in requestStep ? sqlRequest(requestStep, done.at(-1)?.data?.name) : requestStep;
         let sourceId: string | undefined;
         if (body.kind === 'dataset') sourceId = 'dataset:' + body.dataset_id.toLowerCase();
         else if (body.kind === 'run') sourceId = 'run:' + body.run_id.toLowerCase();
@@ -283,6 +286,10 @@ export function createExecution(
           if (result.response?.status === 404 && !signal.aborted) {
             const check = await resumeExplorationSession({ path, signal });
             if (!signal.aborted && check.response?.status === 404) return forget(expired);
+            if (exploration && check.data)
+              throw new Error(
+                'Исследование или источник недоступны. Проверьте право выполнения и собственные права на источник.',
+              );
           }
           throw readError(result);
         }
@@ -323,15 +330,20 @@ export function createExecution(
   };
 }
 
-export function useExecution(account: string) {
+export function useExecution(account: string, exploration?: string) {
   const [, notify] = useReducer((v: number) => v + 1, 0);
   const client = useQueryClient();
   const model = useMemo(
     () =>
-      createExecution(account, notify, (scope) => {
-        void client.resetQueries({ queryKey: ['exploration', account, scope] });
-      }),
-    [account, client],
+      createExecution(
+        account,
+        notify,
+        (scope) => {
+          void client.resetQueries({ queryKey: ['exploration', account, scope] });
+        },
+        exploration,
+      ),
+    [account, client, exploration],
   );
   useEffect(() => (account ? model.start() : undefined), [model, account]);
   const { run, clear, cancel, end, unavailable } = model;

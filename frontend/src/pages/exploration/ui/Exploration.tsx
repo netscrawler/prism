@@ -1,7 +1,7 @@
 import { Database, PanelLeft, Play, Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useLocation } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { panelActionKey } from '../../../features/dashboard-filters';
 import { can, useSessionState } from '../../../entities/session';
 import { availableConnections, kindNames } from '../../../features/connection-form';
@@ -18,7 +18,8 @@ import {
 import { Builder, type BuilderHistory } from './Builder';
 import { Pipeline, type PipelineHistory } from './Pipeline';
 import { History } from './History';
-import { useDraft } from '../model/draft';
+import { Documents } from './Documents';
+import { useWorkspace } from '../model/draft';
 import { useExecution } from '../model/session';
 import {
   applications,
@@ -57,21 +58,58 @@ function size(value: unknown, fallback: number, min: number, max: number) {
 }
 
 export function Exploration() {
-  const { state, version } = useSessionState();
+  const { state } = useSessionState();
   const me = state.status === 'authenticated' ? state.me : undefined;
   const [account, setAccount] = useState(me?.id);
   if (me && account !== me.id) setAccount(me.id);
+  const [params] = useSearchParams();
+  const id = params.get('id');
+  const revision = params.has('version') ? Number(params.get('version')) : undefined;
+  if (
+    (id !== null && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) ||
+    (revision !== undefined && (!id || !Number.isSafeInteger(revision) || revision < 1))
+  )
+    return (
+      <p role="alert">
+        Некорректная ссылка. <Link to="/exploration">К черновику</Link>
+      </p>
+    );
+  return (
+    <Workspace
+      key={JSON.stringify([me?.id ?? account, id, revision])}
+      id={id}
+      revision={revision}
+      account={me?.id ?? account ?? ''}
+    />
+  );
+}
+
+function Workspace({
+  id,
+  revision,
+  account,
+}: {
+  id: string | null;
+  revision?: number;
+  account: string;
+}) {
+  const { state, version } = useSessionState();
+  const me = state.status === 'authenticated' ? state.me : undefined;
   const [pipelines, setPipelines] = useState(new Map<string, PipelineHistory>());
   const [builders, setBuilders] = useState(new Map<string, BuilderHistory>());
   const [history, setHistory] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const { doc, update, error, saving, retry } = useDraft();
-  const session = useExecution(account ?? '');
+  const workspace = useWorkspace(id, revision);
+  const { doc, update, error, saving, retry, base } = workspace;
+  const changingAccess = workspace.panel === 'Доступ' && base?.saved?.owner_id !== account;
+  const viewOnly = id !== null && (!base || base.saved?.level === 'view' || revision !== undefined);
+  const execution = useExecution(viewOnly ? '' : account, id ?? undefined);
+  const session = viewOnly ? { ...execution, busy: true } : execution;
   const client = useQueryClient();
   const panelKey = useLocation().state?.panelKey;
   const [opening, setOpening] = useState<{ settings: object; source: PanelRequest }>();
   useEffect(() => {
-    if (!doc || !me || session.busy || typeof panelKey !== 'string') return;
+    if (id || !doc || !me || session.busy || typeof panelKey !== 'string') return;
     const queryKey = panelActionKey(version, me.id, panelKey);
     const source = client.getQueryData<PanelRequest>(queryKey);
     if (!source) return;
@@ -81,7 +119,7 @@ export function Exploration() {
     setOpening({ settings, source });
     update({ ...doc, tabs: [...doc.tabs, tab], active_tab: tab.id });
     void session.run(tab.id, source);
-  }, [doc, me, version, session.busy, session.run, panelKey, client, update]);
+  }, [id, doc, me, version, session.busy, session.run, panelKey, client, update]);
   const collapsed = doc?.display?.collapsed === true;
   const selected = doc?.tabs.find((item) => item.id === doc.active_tab) ?? doc?.tabs[0];
   const kind =
@@ -103,7 +141,8 @@ export function Exploration() {
   if (!me) return null;
   const warning = error && (
     <p role="alert">
-      {error} <button onClick={retry}>Повторить</button>
+      {error} {id && <Link to="/exploration">К черновику</Link>}{' '}
+      <button onClick={retry}>Повторить</button>
     </p>
   );
   if (!doc || !selected) return warning || <p role="status">Загружаем исследование…</p>;
@@ -164,7 +203,7 @@ export function Exploration() {
   };
   return (
     <section className={css.page} aria-label="Исследование">
-      <div className={css.bar}>
+      <div className={css.bar} inert={changingAccess}>
         <button aria-expanded={!collapsed} onClick={() => layout({ collapsed: !collapsed })}>
           <PanelLeft size={15} aria-hidden />
           Источники
@@ -179,9 +218,15 @@ export function Exploration() {
           </button>
         )}
       </div>
+      <Documents workspace={workspace} account={account} historical={revision !== undefined} />
       {warning}
       {session.message && <p role="status">{session.message}</p>}
-      <div className={css.tabs} role="group" aria-label="Вкладки исследования">
+      <div
+        className={css.tabs}
+        inert={changingAccess}
+        role="group"
+        aria-label="Вкладки исследования"
+      >
         {tabs.map((item, i) => (
           <button
             key={item.id}
@@ -223,7 +268,7 @@ export function Exploration() {
           </button>
         )}
       </div>
-      <div className={css.workspace}>
+      <div className={css.workspace} inert={changingAccess}>
         {!collapsed && (
           <aside className={css.catalog} style={{ width }}>
             <h2>
@@ -436,8 +481,10 @@ export function Exploration() {
             session.end();
           }}
         >
-          Временные таблицы, файлы и результаты всех вкладок будут удалены. Настройки исследования
-          останутся в черновике.
+          Временные таблицы, файлы и результаты всех вкладок будут удалены.{' '}
+          {id
+            ? 'Сохранённые версии останутся доступны.'
+            : 'Настройки исследования останутся в черновике.'}
         </Confirm>
       )}
     </section>

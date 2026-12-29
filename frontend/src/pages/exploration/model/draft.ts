@@ -1,7 +1,13 @@
 import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import {
+  createExploration,
+  updateExploration,
   getExplorationDraft,
+  getExploration,
+  getExplorationVersion,
+  readError,
+  type ExplorationDocument,
   updateExplorationDraft,
   type ExplorationDsl,
 } from '../../../shared/api';
@@ -10,7 +16,7 @@ import { preserveNumber } from './numbers';
 
 function revision(response: Response) {
   const etag = response.headers.get('ETag');
-  if (!etag) throw new Error('Не удалось определить ревизию черновика.');
+  if (!etag) throw new Error('Не удалось определить ревизию документа.');
   return etag;
 }
 
@@ -34,25 +40,70 @@ export async function saveDraft(doc: ExplorationDsl, etag: string) {
   return revision(response);
 }
 
-export function useDraft() {
+type Base = { doc: ExplorationDsl; etag: string; saved?: ExplorationDocument };
+
+async function load(
+  id: string | null,
+  version: number | undefined,
+  signal: AbortSignal,
+): Promise<Base> {
+  if (id === null) return loadDraft(signal);
+  const options = { signal, parseAs: 'stream' as const };
+  const result =
+    version === undefined
+      ? await getExploration({ ...options, path: { exploration_id: id } })
+      : await getExplorationVersion({ ...options, path: { exploration_id: id, version } });
+  if (!result.response?.ok) throw readError(result);
+  return namedBase(result.response, version !== undefined);
+}
+
+async function namedBase(response: Response, historical = false) {
+  const saved: ExplorationDocument = JSON.parse(await response.text(), preserveNumber);
+  return { saved, doc: saved.document, etag: historical ? '' : revision(response) };
+}
+
+export async function saveNamed(base: Base, doc: ExplorationDsl) {
+  const { saved, etag } = base;
+  const body = { ...doc, name: doc.name! };
+  const result = saved
+    ? await updateExploration({
+        path: { exploration_id: saved.id },
+        body,
+        headers: { 'If-Match': etag },
+        parseAs: 'stream',
+      })
+    : await createExploration({ body, parseAs: 'stream' });
+  if (result.response?.status === 409)
+    throw new Error(
+      'Исследование изменено. Ваши правки остались на странице. Сравните их с текущей версией в другой вкладке.',
+    );
+  if (!result.response?.ok) throw readError(result);
+  return namedBase(result.response);
+}
+
+export function useWorkspace(id: string | null, version?: number) {
   const { state } = useSessionState();
   const [, setResource] = useContext(UnsavedResourceContext);
-  const [base, setBase] = useState<Awaited<ReturnType<typeof loadDraft>>>();
+  const [base, setBase] = useState<Base>();
   const [doc, update] = useState<ExplorationDsl>();
   const [error, setError] = useState<string>();
   const [writing, setWriting] = useState(false);
   const dirty = doc !== base?.doc;
+  const editable =
+    version === undefined && (base?.saved?.level === 'edit' || base?.saved?.level === 'manage');
+  const [formDirty, setFormDirty] = useState(false);
+  const protect = formDirty || (dirty && (id === null || editable));
   const active = state.status === 'authenticated';
   useLayoutEffect(() => {
-    if (!dirty) return;
+    if (!protect) return;
     setResource('исследования');
     return () => setResource('');
-  }, [dirty, setResource]);
+  }, [protect, setResource]);
 
   useEffect(() => {
     if (!active || error || base) return;
     const controller = new AbortController();
-    loadDraft(controller.signal).then(
+    load(id, version, controller.signal).then(
       (result) => {
         if (controller.signal.aborted) return;
         setBase(result);
@@ -63,10 +114,10 @@ export function useDraft() {
       },
     );
     return () => controller.abort();
-  }, [active, error, base]);
+  }, [active, error, base, id, version]);
 
   useLayoutEffect(() => {
-    if (!active || error || writing || !dirty || !doc || !base) return;
+    if (id !== null || !active || error || writing || !dirty || !doc || !base) return;
     const timer = setTimeout(() => {
       setWriting(true);
       saveDraft(doc, base.etag)
@@ -77,7 +128,31 @@ export function useDraft() {
         .finally(() => setWriting(false));
     }, 250);
     return () => clearTimeout(timer);
-  }, [active, error, writing, dirty, doc, base]);
+  }, [id, active, error, writing, dirty, doc, base]);
 
-  return { doc, update, saving: dirty && !error, error, retry: () => setError(undefined) };
+  const [panel, setPanel] = useState('');
+  function accessChanged(etag: string, account: string) {
+    if (base?.saved?.owner_id === account) return setBase({ ...base, etag });
+    // Управляющий мог снять собственное назначение. Заново проверяем доступ к документу.
+    setPanel('');
+    setBase(undefined);
+    update(undefined);
+  }
+
+  return {
+    panel,
+    setPanel,
+    accessChanged,
+    doc,
+    update,
+    base,
+    setBase,
+    formDirty,
+    setFormDirty,
+    editable,
+    dirty,
+    saving: id === null && dirty && !error,
+    error,
+    retry: () => setError(undefined),
+  };
 }

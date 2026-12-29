@@ -402,6 +402,8 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	call(user, http.MethodPost, sqlURL, sqlBody, http.StatusNotFound)
 	call(user, http.MethodGet, derived, "", http.StatusNotFound)
 
+	call(user, http.MethodPost, sqlURL, namedSQL, http.StatusNotFound)
+
 	denied := call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
 	validateOpenAPIResponse(t, operation, denied)
 

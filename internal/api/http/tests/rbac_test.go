@@ -38,6 +38,7 @@ var explorationRoles = map[string]bool{
 var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/exploration-draft":                                explorationRoles,
 	"PUT /api/v1/exploration-draft":                                explorationRoles,
+	"GET /api/v1/explorations":                                     explorationRoles,
 	"POST /api/v1/explorations":                                    explorationRoles,
 	"GET /api/v1/explorations/{exploration_id}":                    explorationRoles,
 	"PUT /api/v1/explorations/{exploration_id}":                    explorationRoles,
@@ -57,6 +58,9 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/exploration-sessions/{session_id}/execute":       explorationRoles,
 	"POST /api/v1/exploration-sessions/{session_id}/files":         explorationRoles,
 	"DELETE /api/v1/exploration-sessions/{session_id}":             explorationRoles,
+
+	"GET /api/v1/explorations/{exploration_id}/versions/{version}/comments":  explorationRoles,
+	"POST /api/v1/explorations/{exploration_id}/versions/{version}/comments": explorationRoles,
 
 	"GET /api/v1/audit/filter-options":          {auth.RoleAdmin: true},
 	"GET /api/v1/audit":                         {auth.RoleAdmin: true},

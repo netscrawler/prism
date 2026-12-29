@@ -50,7 +50,7 @@ func TestPostgresExplorationStorage(t *testing.T) {
 	)
 
 	doc := json.RawMessage(
-		`{"schema_version":2,"name":"Sales","notes":"private\u0000text","tabs":[{"id":"a","parameters":[{"id":"n","value":9007199254740993}]}]}`,
+		`{"schema_version":2,"name":"Sales","notes":"private\u0000text","tabs":[{"id":"a","steps":[{"id":"q","mode":"sql","execution":"source"}],"parameters":[{"id":"n","value":9007199254740993}]}]}`,
 	)
 	race := func(save func() error) {
 		t.Helper()
@@ -117,12 +117,51 @@ func TestPostgresExplorationStorage(t *testing.T) {
 	rev, err = s.SetAccess(ctx, owner, id, 2, grants)
 	require.NoError(t, err)
 	require.ErrorIs(t, s.CheckExecute(other, reader, id), pgx.ErrNoRows)
+
+	comment := CommentInput{TabID: "a", StepID: "q", Text: "private"}
+
+	_, err = s.AddComment(other, reader, id, 1, comment)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
 	exec(
 		`insert into account_groups(account_id,group_id) values ($1,$2)`,
 		reader,
 		group,
 	)
 	require.NoError(t, s.CheckExecute(other, reader, id))
+
+	catalog, err := s.List(other, reader, 50, 0)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[]Summary{
+			{ID: id, OwnerID: owner, Version: 2, Name: "Sales", Level: "edit"},
+		},
+		catalog.Items,
+	)
+	require.Equal(t, int64(1), catalog.Total)
+
+	for _, bad := range []CommentInput{
+		{TabID: "a", StepID: "missing", Text: "text"},
+		{TabID: "missing", Text: "text"},
+		{TabID: "a", Text: "  "},
+		{TabID: "a", Text: "a\x00b"},
+		{TabID: "a", Text: strings.Repeat("ж", 4001)},
+	} {
+		_, err = s.AddComment(other, reader, id, 1, bad)
+		require.ErrorIs(t, err, ErrInvalidDocument)
+	}
+
+	step, err := s.AddComment(other, reader, id, 1, comment)
+	require.NoError(t, err)
+	require.Equal(t, &reader, step.AuthorID)
+	require.Equal(t, comment, step.CommentInput)
+	require.False(t, step.CreatedAt.IsZero())
+
+	comment.StepID = ""
+
+	result, err := s.AddComment(ctx, owner, id, 1, comment)
+	require.NoError(t, err)
+	require.Equal(t, &owner, result.AuthorID)
 
 	saved, err := s.Save(other, reader, id, rev, doc)
 	require.NoError(t, err)
@@ -138,6 +177,17 @@ func TestPostgresExplorationStorage(t *testing.T) {
 	require.Equal(t, &reader, versions.Items[0].AuthorID)
 	require.Regexp(t, `[.]\d{3}Z$`, versions.Items[0].CreatedAt)
 	exec(`delete from account_groups where group_id=$1`, group)
+
+	comments, err := s.Comments(other, reader, id, 1, 1, 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), comments.Total)
+	require.Len(t, comments.Items, 1)
+	require.Equal(t, result.ID, comments.Items[0].ID)
+	require.Empty(t, comments.Items[0].StepID)
+
+	comments, err = s.Comments(other, reader, id, 2, 50, 0)
+	require.NoError(t, err)
+	require.Empty(t, comments.Items)
 
 	_, err = s.Save(other, reader, id, saved.Revision, doc)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
@@ -188,6 +238,10 @@ func TestPostgresExplorationStorage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, doc, clone.Document)
 
+	comments, err = s.Comments(other, reader, clone.ID, 1, 50, 0)
+	require.NoError(t, err)
+	require.Empty(t, comments.Items)
+
 	_, err = s.Save(
 		other,
 		reader,
@@ -212,6 +266,14 @@ func TestPostgresExplorationStorage(t *testing.T) {
 
 	_, err = s.Read(other, reader, id, 1)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
+
+	_, err = s.Comments(other, reader, id, 1, 50, 0)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+
+	catalog, err = s.List(other, reader, 50, 0)
+	require.NoError(t, err)
+	require.Len(t, catalog.Items, 1)
+	require.Equal(t, clone.ID, catalog.Items[0].ID)
 
 	var leaked bool
 

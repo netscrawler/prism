@@ -516,6 +516,17 @@ type Exploration struct {
 	Version  int64
 }
 
+type ExplorationComment struct {
+	ID            pgtype.UUID
+	ExplorationID pgtype.UUID
+	Version       int64
+	TabID         string
+	StepID        string
+	Text          string
+	AuthorID      pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
+}
+
 type ExplorationDraft struct {
 	AccountID pgtype.UUID
 	Revision  int64

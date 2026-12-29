@@ -235,3 +235,27 @@
 .history .bar {
   margin-block: 8px;
 }
+.metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+}
+.metadata label {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  font-size: 12px;
+  color: var(--second);
+}
+.metadata textarea,
+.metadata input {
+  width: 100%;
+  min-width: 0;
+}
+.bar .save {
+  background: var(--cta);
+  color: var(--ink);
+}
+.bar strong {
+  min-width: 0;
+}

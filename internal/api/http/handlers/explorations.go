@@ -104,6 +104,13 @@ func DecodeExplorationBody(maxBody int64) httplib.Middleware {
 
 				return
 
+			case "comments":
+				body, ok = decodeExploration[exploration.CommentInput](
+					w,
+					r,
+					maxBody,
+				)
+
 			case "access":
 				body, ok = decodeExploration[exploration.Grants](w, r, maxBody)
 			default:
@@ -193,6 +200,17 @@ func (h *ExplorationsHandler) Draft(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, r, h.log, http.StatusOK, doc, "write exploration draft")
 }
 
+func explorationVersion(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	version, err := strconv.ParseInt(r.PathValue(common.PathVersion), 10, 64)
+	if err != nil || version <= 0 {
+		httplib.ErrBadRequest.WriteCtx(w, r)
+
+		return 0, false
+	}
+
+	return version, true
+}
+
 func (h *ExplorationsHandler) Read(w http.ResponseWriter, r *http.Request) {
 	actor, id, ok := explorationRequest(w, r)
 	if !ok {
@@ -201,13 +219,9 @@ func (h *ExplorationsHandler) Read(w http.ResponseWriter, r *http.Request) {
 
 	var version int64
 
-	if raw := r.PathValue(common.PathVersion); raw != "" {
-		var err error
-
-		version, err = strconv.ParseInt(raw, 10, 64)
-		if err != nil || version <= 0 {
-			httplib.ErrBadRequest.WriteCtx(w, r)
-
+	if r.PathValue(common.PathVersion) != "" {
+		version, ok = explorationVersion(w, r)
+		if !ok {
 			return
 		}
 	}
@@ -310,6 +324,42 @@ func (h *ExplorationsHandler) respondDocument(
 	respondJSON(w, r, h.log, status, doc, "write exploration")
 }
 
+func explorationPage(
+	w http.ResponseWriter,
+	r *http.Request,
+) (limit, offset int32, ok bool) {
+	page, failure := datasetPage(r)
+	if failure != nil || page.Offset > math.MaxInt32 || r.ContentLength != 0 {
+		httplib.ErrBadRequest.WriteCtx(w, r)
+
+		return 0, 0, false
+	}
+
+	//nolint:gosec // ParsePage ограничивает limit диапазоном 1–200, offset проверен выше.
+	return int32(page.Limit), int32(page.Offset), true
+}
+
+func (h *ExplorationsHandler) List(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principal(w, r)
+	if !ok {
+		return
+	}
+
+	limit, offset, ok := explorationPage(w, r)
+	if !ok {
+		return
+	}
+
+	items, err := h.store.List(r.Context(), actor.AccountID, limit, offset)
+	if err != nil {
+		explorationError(err).WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(w, r, h.log, http.StatusOK, items, "write exploration list")
+}
+
 func (h *ExplorationsHandler) Versions(w http.ResponseWriter, r *http.Request) {
 	actor, ok := principal(w, r)
 	if !ok {
@@ -321,20 +371,17 @@ func (h *ExplorationsHandler) Versions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, failure := datasetPage(r)
-	if failure != nil || page.Offset > math.MaxInt32 || r.ContentLength != 0 {
-		httplib.ErrBadRequest.WriteCtx(w, r)
-
+	limit, offset, ok := explorationPage(w, r)
+	if !ok {
 		return
 	}
 
-	//nolint:gosec // ParsePage ограничивает limit диапазоном 1–200, offset проверен выше.
 	versions, err := h.store.Versions(
 		r.Context(),
 		actor.AccountID,
 		id,
-		int32(page.Limit),
-		int32(page.Offset),
+		limit,
+		offset,
 	)
 	if err != nil {
 		explorationError(err).WriteCtx(w, r)
@@ -350,6 +397,77 @@ func (h *ExplorationsHandler) Versions(w http.ResponseWriter, r *http.Request) {
 		versions,
 		"write exploration versions",
 	)
+}
+
+func (h *ExplorationsHandler) Comments(w http.ResponseWriter, r *http.Request) {
+	actor, ok := principal(w, r)
+	if !ok {
+		return
+	}
+
+	id, ok := common.PathUUID(w, r, explorationID)
+	if !ok {
+		return
+	}
+
+	version, ok := explorationVersion(w, r)
+	if !ok {
+		return
+	}
+
+	if r.Method == http.MethodPost {
+		input, valid := r.Context().Value(explorationBodyKey{}).(exploration.CommentInput)
+		if !valid || r.URL.RawQuery != "" {
+			httplib.ErrBadRequest.WriteCtx(w, r)
+
+			return
+		}
+
+		comment, err := h.store.AddComment(
+			r.Context(),
+			actor.AccountID,
+			id,
+			version,
+			input,
+		)
+		if err != nil {
+			explorationError(err).WriteCtx(w, r)
+
+			return
+		}
+
+		respondJSON(
+			w,
+			r,
+			h.log,
+			http.StatusCreated,
+			comment,
+			"write exploration comment",
+		)
+
+		return
+	}
+
+	limit, offset, ok := explorationPage(w, r)
+	if !ok {
+		return
+	}
+
+	items, err := h.store.Comments(
+		r.Context(),
+		actor.AccountID,
+		id,
+		version,
+		limit,
+		offset,
+	)
+	if err != nil {
+		explorationError(err).WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(w, r, h.log, http.StatusOK, items, "write exploration comments")
 }
 
 func (h *ExplorationsHandler) Access(w http.ResponseWriter, r *http.Request) {

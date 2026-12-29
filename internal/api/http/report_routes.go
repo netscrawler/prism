@@ -100,17 +100,20 @@ func registerExplorationRoutes(
 	h := deps.Explorations
 
 	const (
-		draft = "/exploration-draft"
-		item  = "/explorations/{exploration_id}"
+		draft    = "/exploration-draft"
+		item     = "/explorations/{exploration_id}"
+		comments = item + "/versions/{version}/comments"
 	)
 
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(session...)
 		r.Get(draft, auth.PermReportsRead, h.Draft)
+		r.Get("/explorations", auth.PermReportsRead, h.List)
 		r.Get(item, auth.PermReportsRead, h.Read)
 		r.Get(item+"/versions", auth.PermReportsRead, h.Versions)
 		r.Get(item+"/versions/{version}", auth.PermReportsRead, h.Read)
 		r.Get(item+"/access", auth.PermReportsRead, h.Access)
+		r.Get(comments, auth.PermReportsRead, h.Comments)
 	})
 	r.Group("", func(r *common.PermRouter) {
 		r.Use(handlers.DecodeExplorationBody(maxBody))
@@ -119,6 +122,7 @@ func registerExplorationRoutes(
 		r.Post("/explorations", auth.PermReportsRead, h.Save)
 		r.Put(item, auth.PermReportsRead, h.Save)
 		r.Post(item+"/copy", auth.PermReportsRead, h.Copy)
+		r.Post(comments, auth.PermReportsRead, h.Comments)
 		r.Put(item+"/access", auth.PermReportsRead, h.Access)
 	})
 }

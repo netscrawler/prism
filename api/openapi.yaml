@@ -2139,6 +2139,44 @@ paths:
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/explorations:
+    get:
+      operationId: listExplorations
+      summary: Список личных и общих исследований с правом просмотра
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: offset
+          in: query
+          description: Смещение
+          schema: {type: integer, format: int32, minimum: 0, maximum: 2147483647, default: 0}
+      responses:
+        "200":
+          description: Страница доступных исследований без содержимого документа
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    maxItems: 200
+                    items:
+                      $ref: "#/components/schemas/ExplorationSummary"
+                  total: {type: integer, format: int64, minimum: 0}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
     post:
       operationId: createExploration
       summary: Создать личное исследование с первой версией
@@ -2332,6 +2370,96 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/explorations/{exploration_id}/versions/{version}/comments:
+    get:
+      operationId: listExplorationComments
+      summary: Открыть обсуждение версии с правом просмотра
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ExplorationID"
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+        - $ref: "#/components/parameters/Limit"
+        - name: offset
+          in: query
+          description: Смещение
+          schema: {type: integer, format: int32, minimum: 0, maximum: 2147483647, default: 0}
+      responses:
+        "200":
+          description: Страница комментариев к шагам и результатам вкладок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    maxItems: 200
+                    items:
+                      $ref: "#/components/schemas/ExplorationComment"
+                  total: {type: integer, format: int64, minimum: 0}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      operationId: createExplorationComment
+      summary: Добавить комментарий к версии с правом правки
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ExplorationID"
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExplorationCommentInput"
+      responses:
+        "201":
+          description: Комментарий добавлен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExplorationComment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         "500":
           $ref: "#/components/responses/Internal"
         "503":
@@ -13891,6 +14019,37 @@ components:
           $ref: "#/components/schemas/ExplorationLevel"
         document:
           $ref: "#/components/schemas/NamedExplorationDSL"
+    ExplorationSummary:
+      type: object
+      additionalProperties: false
+      required: [id, owner_id, name, version, level]
+      properties:
+        id: {type: string, format: uuid}
+        owner_id: {type: string, format: uuid}
+        name: {type: string}
+        version: {type: integer, format: int64, minimum: 1}
+        level:
+          $ref: "#/components/schemas/ExplorationLevel"
+    ExplorationCommentInput:
+      type: object
+      additionalProperties: false
+      required: [tab_id, text]
+      description: Если step_id пропущен, равен null или пустой строке, комментарий относится к результату вкладки. Сам результат не передаётся.
+      properties:
+        tab_id: *explorationLocalID
+        step_id: {type: [string, "null"], pattern: '^[a-z0-9_]{0,64}$'}
+        text: &explorationCommentText {type: string, minLength: 1, maxLength: 4000, pattern: '\S'}
+    ExplorationComment:
+      type: object
+      additionalProperties: false
+      required: [id, tab_id, text, author_id, created_at]
+      properties:
+        tab_id: *explorationLocalID
+        step_id: *explorationLocalID
+        text: *explorationCommentText
+        id: {type: string, format: uuid}
+        author_id: {type: [string, "null"], format: uuid}
+        created_at: {type: string, format: date-time}
     ExplorationVersion:
       type: object
       additionalProperties: false

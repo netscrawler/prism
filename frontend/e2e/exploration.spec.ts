@@ -2057,3 +2057,244 @@ test('Детализация обращений без SQL до записи и 
   await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
   await expect(page.getByText(/Продажи|INC-45/)).toHaveCount(0);
 });
+
+test('Общее исследование, ссылка, копия и собственные права на запуск', async ({
+  page,
+  context,
+}) => {
+  await session(page, 'viewer');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const other = '00000000-0000-4000-8000-000000000003';
+  const api = '**/api/v1/explorations';
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const item = { id: other, owner_id: other, version: 2, level: 'view', name: 'Заказы' };
+  const document = {
+    schema_version: 2,
+    name: item.name,
+    tabs: [
+      {
+        id: 'tab1',
+        sources: [
+          {
+            id: 'pg',
+            kind: 'postgres',
+            settings: { connection: 'sales', schema: 'public', table: 'orders' },
+          },
+        ],
+      },
+    ],
+  };
+  const headers = { ETag: '"2"' };
+  let reads = 0,
+    drafts = 0;
+  await page.route(draft, (r) => {
+    drafts++;
+    return r.fulfill({ headers, json: null });
+  });
+  let empty = true;
+  await page.route(api + '?*', (r) =>
+    r.fulfill({ json: empty ? { items: [], total: 0 } : { items: [item], total: 1 } }),
+  );
+  await page.route(api + '/' + other, (r) => r.fulfill({ headers, json: { ...item, document } }));
+  await page.route(api + '/' + other + '/copy', (r) =>
+    r.fulfill({ status: 201, headers, json: { ...item, id, document } }),
+  );
+  await page.route(api + '/' + id, (r) =>
+    r.fulfill({ headers, json: { id, owner_id: id, version: 1, level: 'manage', document } }),
+  );
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    reads++;
+    expect(r.request().postDataJSON().exploration_id).toBe(other);
+    return r.fulfill({ status: 404, json: { error: 'not_found' } });
+  });
+  await page.goto('/exploration');
+  await button('Каталог исследований').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Пока нет сохранённых исследований.')).toBeVisible();
+  empty = false;
+  await button('Каталог исследований').click();
+  await button('Каталог исследований').click();
+  await page.getByRole('link', { name: item.name }).click();
+  await expect(button('Выполнить')).toBeDisabled();
+  await expect(button('Доступ')).toHaveCount(0);
+  await expect(button('Сохранить версию')).toHaveCount(0);
+  await button('Скопировать ссылку').click();
+  await expect(page.getByText(/Ссылка скопирована/)).toBeVisible();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toBe(page.url());
+  await button('Создать копию').click();
+  await expect(button('Доступ')).toBeVisible();
+  item.level = 'execute';
+  await page.goto(url);
+  await expect(button('Выполнить')).toBeEnabled();
+  expect(reads).toBe(0);
+  await button('Выполнить').click();
+  await expect(
+    page.getByRole('region', { name: 'Результат' }).getByText(/собственные права на источник/),
+  ).toBeVisible();
+  expect(reads).toBe(1);
+  expect(drafts).toBe(1);
+});
+
+test('Сохранение, доступ, комментарии, версии и конфликт исследования', async ({ page }) => {
+  await session(page, 'viewer');
+  const api = '**/api/v1/explorations';
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const initial = {
+    schema_version: 2,
+    tabs: [
+      {
+        id: 'a',
+        steps: [{ id: 'q', mode: 'sql', execution: 'duckdb', query: { sql: 'select 1' } }],
+      },
+    ],
+  };
+  let saved = {
+    id,
+    owner_id: id,
+    version: 1,
+    level: 'manage',
+    document: { ...initial, name: 'Заказы' },
+  };
+  let revision = 1;
+  const headers = () => ({ ETag: '"' + revision + '"' });
+  await page.route(draft, (r) =>
+    r.fulfill({ headers: headers(), json: r.request().postDataJSON() ?? initial }),
+  );
+  await page.route(api, (r) => {
+    expect(r.request().postDataJSON()).toEqual(saved.document);
+    return r.fulfill({ status: 201, headers: headers(), json: saved });
+  });
+  const doc = api + '/' + id;
+  await page.route(doc, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().headers()['if-match']).toBe(headers().ETag);
+      if (saved.version === 2)
+        return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+      revision++;
+      saved = { ...saved, version: 2, document: r.request().postDataJSON() };
+    }
+    return r.fulfill({ headers: headers(), json: saved });
+  });
+  let grants = { users: [], groups: [] };
+  await page.route(doc + '/access', (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().headers()['if-match']).toBe(headers().ETag);
+      grants = r.request().postDataJSON();
+      revision++;
+    }
+    return r.fulfill({ headers: headers(), json: grants });
+  });
+  const comments: unknown[] = [];
+  await page.route(doc + '/versions/2/comments*', (r) => {
+    if (r.request().method() === 'POST') {
+      const comment = {
+        ...r.request().postDataJSON(),
+        id: String(comments.length),
+        author_id: id,
+        created_at: new Date().toISOString(),
+      };
+      comments.push(comment);
+      return r.fulfill({ status: 201, json: comment });
+    }
+    return r.fulfill({ json: { items: comments, total: comments.length } });
+  });
+  await page.route(doc + '/versions?*', (r) =>
+    r.fulfill({
+      json: {
+        items: [{ version: 1, author_id: id, created_at: new Date().toISOString() }],
+        total: 1,
+      },
+    }),
+  );
+  await page.route(doc + '/versions/1', (r) =>
+    r.fulfill({ json: { ...saved, version: 1, document: { ...initial, name: 'Первая' } } }),
+  );
+  await page.goto('/exploration');
+  await button('Сохранить как…').click();
+  await page.getByLabel('Название исследования').fill('Заказы');
+  await button('Сохранить исследование').click();
+  await button('Доступ').click();
+  await button('Добавить группу').click();
+  await expect(button('Версии')).toBeDisabled();
+  await page.getByLabel('UUID группы 1').fill(id);
+  await page.getByRole('combobox', { name: 'Права группы 1' }).selectOption('execute');
+  await button('Сохранить права').click();
+  await expect.poll(() => grants.groups).toEqual([{ id, level: 'execute' }]);
+  await expect(button('Сохранить права')).toHaveCount(0);
+  await button('Описание и заметки').click();
+  await page.getByRole('textbox', { name: 'Заметки', exact: true }).fill('Проверить срок');
+  await button('Сохранить версию').click();
+  await expect(page.getByText('Сохранена версия 2')).toBeVisible();
+  expect(saved.document).toEqual({ ...initial, name: 'Заказы', notes: 'Проверить срок' });
+  await button('Обсуждение').click();
+  for (const [step, text] of [
+    ['q', 'Шаг проверен'],
+    ['', 'Итог проверен'],
+  ] as const) {
+    await page.getByLabel('К чему относится').selectOption(step);
+    await page.getByRole('textbox', { name: 'Комментарий' }).fill(text);
+    await button('Отправить комментарий').click();
+    await expect(page.getByText(text, { exact: true })).toBeVisible();
+  }
+  expect(comments).toMatchObject([{ tab_id: 'a', step_id: 'q' }, { tab_id: 'a' }]);
+  await checkThemes(page, '6625');
+  await button('Версии').click();
+  await page.getByRole('link', { name: 'Версия 1' }).click();
+  await expect(page.getByText('Первая', { exact: true })).toBeVisible();
+  await expect(button('Сохранить версию')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Текущая версия' }).click();
+  await button('Описание и заметки').click();
+  const notes = page.getByRole('textbox', { name: 'Заметки', exact: true });
+  await notes.fill('Не потерять');
+  await button('Сохранить версию').click();
+  await expect(page.getByText(/Исследование изменено/)).toBeVisible();
+  await expect(notes).toHaveValue('Не потерять');
+});
+
+test('Управляющий снимает собственное назначение, остаётся просмотр группы', async ({ page }) => {
+  await session(page, 'viewer');
+  const other = '00000000-0000-4000-8000-000000000003';
+  const api = '**/api/v1/explorations/' + other;
+  let level = 'manage';
+  let document = { schema_version: 2, name: 'Сроки', tabs: [{ id: 'a' }] };
+  let version = 1;
+  const headers = { ETag: '"1"' };
+  await page.route(api, (r) => {
+    if (r.request().method() === 'PUT') {
+      version++;
+      document = r.request().postDataJSON();
+      headers.ETag = '"2"';
+    }
+    return r.fulfill({ headers, json: { id: other, owner_id: other, level, version, document } });
+  });
+  await page.route(api + '/access', (r) => {
+    if (r.request().method() === 'PUT') {
+      level = 'view';
+      headers.ETag = '"3"';
+      return r.fulfill({ headers, json: r.request().postDataJSON() });
+    }
+    return r.fulfill({
+      headers,
+      json: { users: [{ id, level }], groups: [{ id: other, level: 'view' }] },
+    });
+  });
+  await page.goto('/exploration?id=' + other);
+  const rights = page.getByRole('button', { name: 'Доступ', exact: true });
+  await page.getByRole('button', { name: 'Описание и заметки' }).click();
+  await page.getByRole('textbox', { name: 'Заметки' }).fill('Проверить');
+  await expect(rights).toBeDisabled();
+  await page.getByRole('button', { name: 'Сохранить версию' }).click();
+  await rights.click();
+  await expect(page.getByRole('group', { name: 'Вкладки исследования' })).toHaveJSProperty(
+    'inert',
+    true,
+  );
+  await page.getByRole('button', { name: 'Снять права пользователя 1' }).click();
+  await page.getByRole('button', { name: 'Сохранить права' }).click();
+  await expect(page.getByText('Версия 2 · Просмотр')).toBeVisible();
+  await expect(rights).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Сохранить версию' })).toHaveCount(0);
+});

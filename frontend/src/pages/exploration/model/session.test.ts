@@ -354,3 +354,19 @@ it('при отказе в повторе Jira убирает исходную �
   expect([...model.getState().results.keys()]).toEqual(['repeat']);
   expect(model.getState().results.get('repeat')?.[0]?.error).toContain('недоступен');
 });
+
+it('для повторов и всей цепочки SQL использует открытое исследование вместо ID из истории', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }, { status: 201 }))
+    .mockImplementation(async () => new Response(raw));
+  const session = createExecution('a', vi.fn(), undefined, id);
+  await session.run('tab1', { ...source, exploration_id: 'old' }, true);
+  await session.run('tab1', [
+    { kind: 'duckdb', sql: 'select 1' },
+    { kind: 'duckdb', sql: 'select 2' },
+  ]);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  for (const [req] of fetch.mock.calls.slice(1))
+    expect(await (req as Request).json()).toMatchObject({ exploration_id: id });
+});

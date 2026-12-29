@@ -2516,6 +2516,32 @@ export type ExplorationDocument = {
     document: NamedExplorationDsl;
 };
 
+export type ExplorationSummary = {
+    id: string;
+    owner_id: string;
+    name: string;
+    version: number;
+    level: ExplorationLevel;
+};
+
+/**
+ * Если step_id пропущен, равен null или пустой строке, комментарий относится к результату вкладки. Сам результат не передаётся.
+ */
+export type ExplorationCommentInput = {
+    tab_id: string;
+    step_id?: string | null;
+    text: string;
+};
+
+export type ExplorationComment = {
+    tab_id: string;
+    step_id?: string;
+    text: string;
+    id: string;
+    author_id: string | null;
+    created_at: string;
+};
+
 export type ExplorationVersion = {
     version: number;
     author_id: string | null;
@@ -5712,6 +5738,59 @@ export type UpdateExplorationDraftResponses = {
 
 export type UpdateExplorationDraftResponse = UpdateExplorationDraftResponses[keyof UpdateExplorationDraftResponses];
 
+export type ListExplorationsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/explorations';
+};
+
+export type ListExplorationsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListExplorationsError = ListExplorationsErrors[keyof ListExplorationsErrors];
+
+export type ListExplorationsResponses = {
+    /**
+     * Страница доступных исследований без содержимого документа
+     */
+    200: {
+        items: Array<ExplorationSummary>;
+        total: number;
+    };
+};
+
+export type ListExplorationsResponse = ListExplorationsResponses[keyof ListExplorationsResponses];
+
 export type CreateExplorationData = {
     body: NamedExplorationDsl;
     path?: never;
@@ -6053,6 +6132,132 @@ export type GetExplorationVersionResponses = {
 };
 
 export type GetExplorationVersionResponse = GetExplorationVersionResponses[keyof GetExplorationVersionResponses];
+
+export type ListExplorationCommentsData = {
+    body?: never;
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+        version: number;
+    };
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/explorations/{exploration_id}/versions/{version}/comments';
+};
+
+export type ListExplorationCommentsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListExplorationCommentsError = ListExplorationCommentsErrors[keyof ListExplorationCommentsErrors];
+
+export type ListExplorationCommentsResponses = {
+    /**
+     * Страница комментариев к шагам и результатам вкладок
+     */
+    200: {
+        items: Array<ExplorationComment>;
+        total: number;
+    };
+};
+
+export type ListExplorationCommentsResponse = ListExplorationCommentsResponses[keyof ListExplorationCommentsResponses];
+
+export type CreateExplorationCommentData = {
+    body: ExplorationCommentInput;
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+        version: number;
+    };
+    query?: never;
+    url: '/api/v1/explorations/{exploration_id}/versions/{version}/comments';
+};
+
+export type CreateExplorationCommentErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CreateExplorationCommentError = CreateExplorationCommentErrors[keyof CreateExplorationCommentErrors];
+
+export type CreateExplorationCommentResponses = {
+    /**
+     * Комментарий добавлен
+     */
+    201: ExplorationComment;
+};
+
+export type CreateExplorationCommentResponse = CreateExplorationCommentResponses[keyof CreateExplorationCommentResponses];
 
 export type GetExplorationAccessData = {
     body?: never;
