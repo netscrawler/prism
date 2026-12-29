@@ -634,6 +634,7 @@ func TestPostgresScriptSessionCSRF(t *testing.T) {
 }
 
 type scriptHTTPFixture struct {
+	dashboards    *service.DashboardManager
 	csrfBySession map[string]string
 	pool          *pgxpool.Pool
 	sessions      *auth.Sessions
@@ -643,7 +644,21 @@ type scriptHTTPFixture struct {
 func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 	t.Helper()
 
-	const maxBody = 1024
+	return newScriptHTTPFixtureWithSources(
+		t,
+		1024,
+		map[string]collector.SourceFetcher{
+			"src.postgres": previewSource{value: "second", extra: "third"},
+		},
+	)
+}
+
+func newScriptHTTPFixtureWithSources(
+	t *testing.T,
+	maxBody int64,
+	fetchers map[string]collector.SourceFetcher,
+) scriptHTTPFixture {
+	t.Helper()
 
 	pool := testpostgres.NewPool(t, testMigrations)
 	log := slog.New(slog.DiscardHandler)
@@ -657,9 +672,7 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 
 	runner, err := pipeline.New(
 		pipeline.Config{Workdir: t.TempDir(), Log: log},
-		map[string]collector.SourceFetcher{
-			"src.postgres": previewSource{value: "second", extra: "third"},
-		},
+		fetchers,
 	)
 	require.NoError(t, err)
 
@@ -669,21 +682,19 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 		nil,
 		log,
 	)
-	deps.Dashboards = handlers.NewDashboardsHandler(
-		service.NewDashboardManager(pool, log),
+
+	datasets := service.NewDatasetManager(
+		pool,
 		log,
+		runner,
+		store.RunSnapshots{Connections: sources, Location: time.UTC},
+		time.Minute,
+		t.TempDir(),
 	)
-	deps.Datasets = handlers.NewDatasetsHandler(
-		service.NewDatasetManager(
-			pool,
-			log,
-			runner,
-			store.RunSnapshots{Connections: sources, Location: time.UTC},
-			time.Minute,
-			t.TempDir(),
-		),
-		log,
-	)
+	dashboards := service.NewDashboardManager(pool, log, datasets)
+
+	deps.Dashboards = handlers.NewDashboardsHandler(dashboards, log)
+	deps.Datasets = handlers.NewDatasetsHandler(datasets, log)
 	deps.Scripts = handlers.NewScriptsHandler(
 		service.NewScriptManager(pool, log),
 		maxBody,
@@ -699,9 +710,10 @@ func newScriptHTTPFixture(t *testing.T) scriptHTTPFixture {
 	)
 
 	return scriptHTTPFixture{
-		pool:     pool,
-		sessions: deps.Sessions,
-		mux:      server.Router().Mux(),
+		dashboards: dashboards,
+		pool:       pool,
+		sessions:   deps.Sessions,
+		mux:        server.Router().Mux(),
 	}
 }
 

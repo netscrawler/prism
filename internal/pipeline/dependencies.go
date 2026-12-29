@@ -11,6 +11,7 @@ import (
 	"prism/internal/component"
 	"prism/internal/connection"
 	"prism/internal/dsl"
+	"prism/internal/models"
 )
 
 // ScriptLoader загружает текст библиотечного скрипта по имени.
@@ -55,7 +56,7 @@ func (s *Snapshot) LoadPreviewDependencies(
 		ctx,
 		provider,
 		scripts,
-		&runTarget{node: nodeID},
+		&runTarget{nodes: []string{nodeID}},
 	)
 
 	return err
@@ -125,6 +126,12 @@ func (s *Snapshot) loadDependencies(
 
 		case node.node.Component == componentLua:
 			if err := loadScript(ctx, node, scripts, texts); err != nil {
+				// Отсутствие скрипта обработает сам узел, сохранив независимые ветви.
+				if target != nil && target.dashboard &&
+					errors.Is(err, models.ErrNotFound) {
+					continue
+				}
+
 				return nil, err
 			}
 		}
@@ -226,7 +233,7 @@ func (s *Snapshot) ReportDatasets(preview string) ([]dsl.Node, error) {
 	var target *runTarget
 
 	if preview != "" {
-		target = &runTarget{node: preview}
+		target = &runTarget{nodes: []string{preview}}
 	}
 
 	nodes, err := s.planDependencies(target)
@@ -252,7 +259,7 @@ func (s *Snapshot) planDependencies(target *runTarget) ([]graphNode, error) {
 			return nil, errors.New("parameter has no options source")
 		}
 
-		target = &runTarget{node: source.Node}
+		target = &runTarget{nodes: []string{source.Node}}
 	}
 
 	nodes, _, err := plan(s.DSL.Nodes, target, s.ViewNode)

@@ -1,0 +1,332 @@
+package tests
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"path"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"prism/internal/auth"
+	"prism/internal/collector"
+	"prism/internal/export/table"
+	"prism/internal/pkg/httplib"
+	"prism/internal/service"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+type dashboardSources struct {
+	postgres, jira, local atomic.Int32
+	failShared            atomic.Bool
+	started, release      chan struct{}
+}
+
+func (s *dashboardSources) FetchSource(
+	ctx context.Context,
+	req collector.SourceRequest,
+) (*table.Table, error) {
+	if req.CardUUID != "" {
+		s.jira.Add(1)
+
+		return nil, errors.New("SECRET: Jira unavailable")
+	}
+
+	if strings.Contains(req.Query, "select 3") {
+		s.local.Add(1)
+
+		return dashboardRow(3), nil
+	}
+
+	if s.postgres.Add(1) == 1 && s.started != nil {
+		close(s.started)
+
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+
+	if s.failShared.Load() {
+		return nil, errors.New("SECRET: Sales unavailable")
+	}
+
+	if strings.Contains(req.Query, "select 2") {
+		return dashboardRow(2), nil
+	}
+
+	return dashboardRow(1), nil
+}
+
+func dashboardRow(id int64) *table.Table {
+	return &table.Table{
+		Columns: []table.Column{{Name: "id", Type: table.Integer}},
+		Rows:    [][]any{{id}},
+	}
+}
+
+func (f scriptHTTPFixture) dashboardViewer(
+	t *testing.T,
+	owner, body string,
+) (context.Context, string) {
+	t.Helper()
+
+	viewer, _ := f.account(t, auth.RoleViewer)
+	url := f.call(t, owner, http.MethodPost, dashboardList, body, "", 201).
+		Header().
+		Get(httplib.Location)
+	_, err := f.pool.Exec(
+		t.Context(),
+		`insert into dashboard_grants(dashboard_id,account_id,level) values ($1,$2,'view')`,
+		path.Base(url),
+		viewer,
+	)
+	require.NoError(t, err)
+
+	return auth.WithPrincipal(
+		t.Context(),
+		auth.Principal{AccountID: viewer, Role: auth.RoleViewer},
+	), url
+}
+
+func TestPostgresDashboardExecution(t *testing.T) {
+	t.Parallel()
+
+	sources := &dashboardSources{}
+	f := newScriptHTTPFixtureWithSources(
+		t,
+		4096,
+		map[string]collector.SourceFetcher{
+			"src.postgres": sources,
+			"src.jira":     sources,
+		},
+	)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	pg := f.datasetConnection(t, ownerID)
+	jira := uuid.NewString()
+	_, err := f.pool.Exec(
+		t.Context(),
+		`insert into connections(id,name,kind,properties,updated_by_id,updated_by_login,revision)
+ values($1,'issues','jira','{}',$2,'owner',1)`,
+		jira,
+		ownerID,
+	)
+	require.NoError(t, err)
+
+	panels := [13]string{
+		`{"id":"static"}`,
+		`{"id":"local","nodes":[{"id":"orders","component":"src.postgres","connection":"pg","properties":{"query":"select 3 as id"}},
+ {"id":"sales","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select id + 20 as total from orders"}}],
+ "source":{"scope":"local","node":"sales","table":"sales"}}`,
+		`{"id":"jira","nodes":[{"id":"orders","component":"src.jira","connection":"issues","properties":{"card_uuid":"project=SECRET"}}],
+ "source":{"scope":"local","node":"orders","table":"orders"}}`,
+	}
+	items := [13]string{
+		`{"panel":"static"}`,
+		`{"panel":"jira"}`,
+		`{"panel":"local"}`,
+	}
+
+	for i := range 10 {
+		panels[i+3] = fmt.Sprintf(
+			`{"id":"p%d","source":{"scope":"shared","node":"sales","table":"sales"}}`,
+			i,
+		)
+		items[i+3] = fmt.Sprintf(`{"panel":"p%d"}`, i)
+	}
+
+	ctx, url := f.dashboardViewer(
+		t,
+		owner,
+		fmt.Sprintf(`{"name":"Sales","definition":{"schema_version":2,
+ "nodes":[%s,{"id":"sales","component":"xf.sql","inputs":["orders"],"properties":{"sql":"select id + 10 as total from orders"}}],
+ "panels":[%s],"items":[%s]}}`, datasetSource, strings.Join(panels[:], ","), strings.Join(items[:], ",")),
+	)
+	id := uuid.MustParse(path.Base(url))
+	denied, err := f.dashboards.Execute(ctx, id)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	require.Nil(t, denied)
+	require.Zero(t, sources.local.Load())
+	require.Zero(t, sources.postgres.Load())
+	require.Zero(t, sources.jira.Load())
+
+	for _, conn := range []string{pg, jira} {
+		f.call(
+			t,
+			owner,
+			http.MethodPut,
+			url+"/connections/"+conn,
+			"",
+			httplib.ETag("connection", conn, 1),
+			204,
+		)
+	}
+
+	got, err := f.dashboards.Execute(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, got, len(panels))
+	require.EqualValues(t, 1, sources.postgres.Load())
+	require.EqualValues(t, 1, sources.jira.Load())
+	require.EqualValues(t, 1, sources.local.Load())
+	require.Zero(t, got["static"])
+	require.NotNil(t, got["local"].Data)
+	require.Equal(t, [][]any{{int64(23)}}, got["local"].Data.Rows)
+	require.NotEmpty(t, got["jira"].Error)
+	require.NotContains(t, got["jira"].Error, "SECRET")
+	require.Nil(t, got["jira"].Data)
+
+	for i := range 10 {
+		result := got[fmt.Sprintf("p%d", i)]
+		require.Empty(t, result.Error)
+		require.Same(t, got["p0"].Data, result.Data)
+	}
+
+	require.NotNil(t, got["p0"].Data)
+	require.Equal(t, [][]any{{int64(11)}}, got["p0"].Data.Rows)
+
+	sources.failShared.Store(true)
+
+	got, err = f.dashboards.Execute(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, got["local"].Data)
+	require.Equal(t, [][]any{{int64(23)}}, got["local"].Data.Rows)
+
+	for i := range 10 {
+		result := got[fmt.Sprintf("p%d", i)]
+		require.NotEmpty(t, result.Error)
+		require.NotContains(t, result.Error, "SECRET")
+		require.Nil(t, result.Data)
+	}
+}
+
+func TestPostgresDashboardExecutionDatasets(t *testing.T) {
+	t.Parallel()
+
+	sources := &dashboardSources{}
+	f := newScriptHTTPFixtureWithSources(
+		t,
+		1024,
+		map[string]collector.SourceFetcher{"src.postgres": sources},
+	)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	conn := f.datasetConnection(t, ownerID)
+	ds, tag := f.publishedDataset(t, owner, conn)
+	v2 := strings.Replace(initialDataset, "select 1", "select 2", 1)
+	saved := f.call(t, owner, http.MethodPut, ds+"/draft", v2, tag, 204)
+	pub := f.call(
+		t,
+		owner,
+		http.MethodPost,
+		ds+"/publish",
+		"",
+		saved.Header().Get(httplib.HeaderETag),
+		200,
+	)
+	ctx, url := f.dashboardViewer(
+		t,
+		owner,
+		fmt.Sprintf(`{"name":"Sales","definition":{"schema_version":2,
+ "nodes":[{"id":"orders","component":"src.dataset","properties":{"dataset_id":%[1]q,"table":"orders"}}],
+ "panels":[{"id":"latest","source":{"scope":"shared","node":"orders","table":"orders"}},
+ {"id":"pinned","source":{"scope":"local","node":"orders","table":"orders"},"nodes":[
+ {"id":"orders","component":"src.dataset","properties":{"dataset_id":%[1]q,"table":"orders","version":1}}]}],
+ "items":[{"panel":"latest"},{"panel":"pinned"}]}}`, path.Base(ds)),
+	)
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		url+"/datasets/"+path.Base(ds),
+		"",
+		pub.Header().Get(httplib.HeaderETag),
+		204,
+	)
+
+	id := uuid.MustParse(path.Base(url))
+	got, err := f.dashboards.Execute(ctx, id)
+	require.NoError(t, err)
+
+	for panel, want := range map[string]int64{"latest": 2, "pinned": 1} {
+		require.Empty(t, got[panel].Error)
+		require.NotNil(t, got[panel].Data)
+		require.Equal(t, [][]any{{want}}, got[panel].Data.Rows)
+	}
+
+	f.call(t, owner, http.MethodDelete, ds+"/connections/"+conn, "", "", 204)
+
+	before := sources.postgres.Load()
+	denied, err := f.dashboards.Execute(ctx, id)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	require.Nil(t, denied)
+	require.Equal(t, before, sources.postgres.Load())
+}
+
+func TestPostgresDashboardExecutionRevoked(t *testing.T) {
+	t.Parallel()
+
+	sources := &dashboardSources{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	f := newScriptHTTPFixtureWithSources(
+		t,
+		1024,
+		map[string]collector.SourceFetcher{"src.postgres": sources},
+	)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	conn := f.datasetConnection(t, ownerID)
+	ctx, url := f.dashboardViewer(
+		t,
+		owner,
+		`{"name":"Sales","definition":{"schema_version":2,"nodes":[`+datasetSource+`],
+ "panels":[{"id":"a","source":{"scope":"shared","node":"orders","table":"orders"}}],"items":[{"panel":"a"}]}}`,
+	)
+	grant := url + "/connections/" + conn
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		grant,
+		"",
+		httplib.ETag("connection", conn, 1),
+		204,
+	)
+
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	id := uuid.MustParse(path.Base(url))
+	done := make(chan struct{})
+
+	var (
+		got map[string]service.DashboardPanelResult
+		err error
+	)
+
+	go func() {
+		defer close(done)
+
+		got, err = f.dashboards.Execute(ctx, id)
+	}()
+
+	select {
+	case <-sources.started:
+	case <-done:
+		t.Fatalf("execution stopped before source request: %v, %v", got, err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+
+	f.call(t, owner, http.MethodDelete, grant, "", "", 204)
+	close(sources.release)
+	<-done
+	require.NoError(t, ctx.Err())
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	require.Nil(t, got)
+}

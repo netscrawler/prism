@@ -107,11 +107,7 @@ func (m *DatasetManager) planDataset(
 	id uuid.UUID,
 	query DatasetQuery,
 ) (datasetRun, error) {
-	run := datasetRun{
-		graphs:  make(map[*dataset.Plan]pipeline.Snapshot),
-		storage: make(map[*dataset.Plan]datasetConnection),
-		needed:  make(map[*dataset.Plan][]string),
-	}
+	var run datasetRun
 
 	err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
 		resolve := store.AuthorizedDatasetResolver(
@@ -131,14 +127,22 @@ func (m *DatasetManager) planDataset(
 			return err
 		}
 
-		run.publications = datasetPublications(root)
-
-		run.root = root
+		run = newDatasetRun(root)
 
 		return run.prepare(ctx, q, m.snapshots, root)
 	})
 
 	return run, err
+}
+
+func newDatasetRun(root *dataset.Plan) datasetRun {
+	return datasetRun{
+		root:         root,
+		publications: datasetPublications(root),
+		graphs:       make(map[*dataset.Plan]pipeline.Snapshot),
+		storage:      make(map[*dataset.Plan]datasetConnection),
+		needed:       make(map[*dataset.Plan][]string),
+	}
 }
 
 func queryError(err error) error {
@@ -492,20 +496,32 @@ func (r datasetRun) checkSources(
 	}
 
 	for _, entry := range r.connections() {
-		stamp, stampErr := q.GetConnectionStamp(
-			ctx,
-			sqlcgen.GetConnectionStampParams{
-				Kind: string(entry.Kind),
-				Name: entry.Name,
-			},
-		)
-		if stampErr != nil {
-			return stampErr
+		if err := checkConnectionStamp(ctx, q, entry.Entry); err != nil {
+			return err
 		}
+	}
 
-		if stamp.ID != entry.ID || stamp.Revision != entry.Revision {
-			return models.ErrNotFound
-		}
+	return nil
+}
+
+func checkConnectionStamp(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	entry connection.Entry,
+) error {
+	stamp, stampErr := q.GetConnectionStamp(
+		ctx,
+		sqlcgen.GetConnectionStampParams{
+			Kind: string(entry.Kind),
+			Name: entry.Name,
+		},
+	)
+	if stampErr != nil {
+		return stampErr
+	}
+
+	if stamp.ID != entry.ID || stamp.Revision != entry.Revision {
+		return models.ErrNotFound
 	}
 
 	return nil

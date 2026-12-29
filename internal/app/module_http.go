@@ -172,7 +172,7 @@ func newWebDeps(
 			reportsvc.NewScriptManager(pool, log), maxBody, log,
 		),
 		Dashboards: apihandlers.NewDashboardsHandler(
-			reportsvc.NewDashboardManager(pool, log),
+			reportsvc.NewDashboardManager(pool, log, datasets),
 			log,
 		),
 		Datasets: apihandlers.NewDatasetsHandler(datasets, log),

@@ -101,11 +101,13 @@ func replaceDashboardSources(
 	return q.PruneDashboardSources(ctx, keep)
 }
 
-func dashboardSourceGraphs(
+func dashboardDocument(
 	ctx context.Context,
 	q *sqlcgen.Queries,
 	id uuid.UUID,
-) ([][]dsl.Node, error) {
+) (dsl.Dashboard, int64, error) {
+	var doc dsl.Dashboard
+
 	raw, err := q.DashboardSourceGraph(
 		ctx,
 		sqlcgen.DashboardSourceGraphParams{
@@ -114,25 +116,24 @@ func dashboardSourceGraphs(
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, models.ErrNotFound
+		return doc, 0, models.ErrNotFound
 	}
 
 	if err != nil {
-		return nil, err
+		return doc, 0, err
 	}
 
 	// После ожидания блокировки заново читаем назначения.
-	if _, err := readDashboard(ctx, q, id, false); err != nil {
-		return nil, err
+	row, err := readDashboard(ctx, q, id, false)
+	if err != nil {
+		return doc, 0, err
 	}
-
-	var doc dsl.Dashboard
 
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, err
+		return doc, 0, err
 	}
 
-	return dashboardGraphs(doc), nil
+	return doc, row.Revision, nil
 }
 
 func dashboardSourceRevision(
@@ -247,13 +248,13 @@ func (m *DashboardManager) SetSource(
 		event,
 		func(q *sqlcgen.Queries) error {
 			var (
-				graphs [][]dsl.Node
-				err    error
+				doc dsl.Dashboard
+				err error
 			)
 
 			// Владелец источника может отозвать согласие даже у скрытого дашборда.
 			if revision != 0 {
-				graphs, err = dashboardSourceGraphs(ctx, q, id)
+				doc, _, err = dashboardDocument(ctx, q, id)
 				if err != nil {
 					return err
 				}
@@ -285,7 +286,7 @@ func (m *DashboardManager) SetSource(
 				return &models.VersionConflictError{Current: current}
 			}
 
-			return approveDashboardSource(ctx, q, graphs, pair)
+			return approveDashboardSource(ctx, q, dashboardGraphs(doc), pair)
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -363,24 +364,33 @@ func (m *DashboardManager) CheckSources(
 	id uuid.UUID,
 ) error {
 	return db.ExecTx(ctx, m.pool, func(q *sqlcgen.Queries) error {
-		graphs, err := dashboardSourceGraphs(ctx, q, id)
+		doc, _, err := dashboardDocument(ctx, q, id)
 		if err != nil {
 			return err
 		}
 
-		for _, nodes := range graphs {
-			err := checkDashboardGraph(ctx, q, id, nodes)
-			if errors.Is(err, connection.ErrNotFound) ||
-				errors.Is(err, dataset.ErrIncompatible) ||
-				errors.Is(err, pgx.ErrNoRows) {
-				return auth.ErrPermissionDenied
-			}
+		return checkDashboardSources(ctx, q, id, doc)
+	})
+}
 
-			if err != nil {
-				return err
-			}
+func checkDashboardSources(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	id uuid.UUID,
+	doc dsl.Dashboard,
+) error {
+	for _, nodes := range dashboardGraphs(doc) {
+		err := checkDashboardGraph(ctx, q, id, nodes)
+		if errors.Is(err, connection.ErrNotFound) ||
+			errors.Is(err, dataset.ErrIncompatible) ||
+			errors.Is(err, pgx.ErrNoRows) {
+			return auth.ErrPermissionDenied
 		}
 
-		return nil
-	})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

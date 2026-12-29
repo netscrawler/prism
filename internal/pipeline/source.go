@@ -93,7 +93,7 @@ func sourceExecutor(
 			)
 		}
 
-		if r.preview || r.dataset {
+		if r.preview || r.dataOnly {
 			// A source can return request credentials, including in its column names.
 			redactSource(output, req)
 		}

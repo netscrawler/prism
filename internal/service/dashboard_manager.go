@@ -26,17 +26,24 @@ const (
 
 // DashboardManager управляет самостоятельными дашбордами кабинета.
 type DashboardManager struct {
-	pool *pgxpool.Pool
-	q    *sqlcgen.Queries
-	log  *slog.Logger
+	datasets *DatasetManager
+	pool     *pgxpool.Pool
+	q        *sqlcgen.Queries
+	log      *slog.Logger
 }
 
 // NewDashboardManager создаёт сервис каталога дашбордов.
 func NewDashboardManager(
 	pool *pgxpool.Pool,
 	log *slog.Logger,
+	datasets *DatasetManager,
 ) *DashboardManager {
-	return &DashboardManager{pool: pool, q: sqlcgen.New(pool), log: log}
+	return &DashboardManager{
+		pool:     pool,
+		q:        sqlcgen.New(pool),
+		log:      log,
+		datasets: datasets,
+	}
 }
 
 // DashboardItem содержит только открытые читателю метаданные.

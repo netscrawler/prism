@@ -356,9 +356,15 @@ func New(
 }
 
 type runTarget struct {
-	node    string
-	dataset bool
-	inputs  map[string]*table.Table
+	nodes       []string
+	dashboard   bool
+	nodeTimeout time.Duration
+	dataset     bool
+	inputs      map[string]*table.Table
+}
+
+func (target *runTarget) dataOnly() bool {
+	return target != nil && (target.dataset || target.dashboard)
 }
 
 type execution struct {
@@ -375,7 +381,8 @@ type execution struct {
 	scripts      map[string]string
 	secrets      map[string]collector.SourceSecret
 	preview      bool
-	dataset      bool
+	dashboard    *runTarget
+	dataOnly     bool
 	sampleInputs map[string][]byte
 }
 
@@ -395,7 +402,7 @@ func (r *Runner) Unstarted(ctx context.Context, snap Snapshot) *Result {
 		if source := snap.DSL.ParameterOptions(
 			snap.OptionsParam,
 		); source != nil {
-			target = &runTarget{node: source.Node}
+			target = &runTarget{nodes: []string{source.Node}}
 		}
 	}
 
@@ -435,7 +442,7 @@ func (r *Runner) run(
 			return nil, errors.New("parameter has no options source")
 		}
 
-		target = &runTarget{node: optionsSource.Node}
+		target = &runTarget{nodes: []string{optionsSource.Node}}
 	}
 
 	nodes, result, err := plan(snap.DSL.Nodes, target, snap.ViewNode)
@@ -503,7 +510,7 @@ func (r *Runner) run(
 		values["period_to"] = snap.Period.To
 	}
 
-	dataset := target != nil && target.dataset
+	dataOnly := target.dataOnly()
 	run := execution{
 		datasetActor: snap.DatasetActor,
 		decls:        snap.DSL.Parameters,
@@ -519,16 +526,20 @@ func (r *Runner) run(
 		paramRow: parameterTable(snap),
 		scripts:  snap.Scripts,
 		secrets:  snap.Secrets,
-		preview:  target != nil && !dataset && snap.OptionsParam == "",
-		dataset:  dataset,
+		preview:  target != nil && !dataOnly && snap.OptionsParam == "",
+		dataOnly: dataOnly,
+	}
+
+	if target != nil && target.dashboard {
+		run.dashboard = target
 	}
 
 	if run.preview {
 		run.sampleInputs = snap.SampleInputs
 	}
 
-	if dataset {
-		if bindErr := bindDatasetInputs(nodes, target.inputs); bindErr != nil {
+	if dataOnly {
+		if bindErr := target.bindDatasetInputs(nodes); bindErr != nil {
 			return result, bindErr
 		}
 	}
@@ -541,7 +552,7 @@ func (r *Runner) run(
 		return result, processErr
 	}
 
-	if dataset {
+	if dataOnly {
 		return result, nil
 	}
 
@@ -586,8 +597,7 @@ func plan(
 	indexes := make(map[string]int, len(nodes))
 	planned := make([]graphNode, len(nodes))
 
-	dataset := target != nil && target.dataset
-	checks := (target == nil || dataset) && viewNode == ""
+	checks := (target == nil || target.dataOnly()) && viewNode == ""
 
 	var needed []int
 
@@ -631,12 +641,14 @@ func plan(
 	}
 
 	if target != nil {
-		index, ok := indexes[target.node]
-		if !ok {
-			return nil, nil, errors.New("graph has no preview target")
-		}
+		for _, id := range target.nodes {
+			index, ok := indexes[id]
+			if !ok {
+				return nil, nil, errors.New("graph has no preview target")
+			}
 
-		needed = append(needed, index)
+			needed = append(needed, index)
+		}
 	}
 
 	for i := range planned {

@@ -1,0 +1,152 @@
+package service
+
+import (
+	"testing"
+	"time"
+
+	"prism/internal/dsl"
+	"prism/internal/export/table"
+	"prism/internal/pipeline"
+	"prism/internal/store"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestDashboardPanelResults(t *testing.T) {
+	t.Parallel()
+
+	data := &table.Table{Rows: [][]any{{1}}}
+	nodes := map[string]*pipeline.NodeResult{
+		"total": {Tables: map[string]*table.Table{"sales": data}},
+		"jira":  {Status: pipeline.Failed, Warning: "secret"},
+	}
+	src := dsl.DashboardSource{Node: "total", Table: "sales"}
+	now := time.Now()
+
+	require.Same(
+		t,
+		data,
+		dashboardPanelResult(nodes, src, time.Time{}).Data,
+	)
+	require.Equal(
+		t,
+		DashboardPanelResult{Data: data, Warning: pipeline.DatasetStaleWarning},
+		dashboardPanelResult(nodes, src, now.Add(time.Minute)),
+	)
+
+	for _, r := range []DashboardPanelResult{
+		dashboardPanelResult(nodes, dsl.DashboardSource{Node: "jira", Table: "sales"}, time.Time{}),
+		dashboardPanelResult(nodes, dsl.DashboardSource{Node: "total", Table: "other"}, time.Time{}),
+		dashboardPanelResult(nil, src, time.Time{}),
+	} {
+		require.Nil(t, r.Data)
+		require.NotEmpty(t, r.Error)
+		require.NotContains(t, r.Error, "secret")
+		require.Empty(t, r.Warning)
+	}
+}
+
+func TestDashboardDeadline(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	nodes := []dsl.Node{
+		{ID: "total", Inputs: []string{"join"}},
+		{ID: "join", Inputs: []string{"a", "b"}},
+		{ID: "separate"},
+	}
+	deadlines := map[string]time.Time{"a": now.Add(time.Minute), "b": now}
+	require.Equal(t, now, dashboardDeadline(nodes, "total", deadlines))
+	require.Zero(t, dashboardDeadline(nodes, "separate", deadlines))
+}
+
+func TestPrepareDashboardGraphs(t *testing.T) {
+	t.Parallel()
+
+	doc := dsl.Dashboard{
+		Nodes: []dsl.Node{{ID: "sales", Component: "xf.sql"}},
+		Panels: []dsl.DashboardPanel{
+			{ID: "heading"},
+			{
+				ID:     "first",
+				Source: &dsl.DashboardSource{Scope: "shared", Node: "sales"},
+			},
+			{
+				ID:     "second",
+				Source: &dsl.DashboardSource{Scope: "shared", Node: "sales"},
+			},
+			{
+				ID:     "missing",
+				Source: &dsl.DashboardSource{Scope: "local", Node: "sales"},
+				Nodes: []dsl.Node{
+					{
+						ID:         "sales",
+						Component:  "src.postgres",
+						Properties: []byte(`{"connection":"missing"}`),
+					},
+				},
+			},
+		},
+	}
+	results := make(map[string]DashboardPanelResult)
+	graphs := prepareDashboardGraphs(
+		t.Context(),
+		nil,
+		store.RunSnapshots{},
+		doc,
+		results,
+	)
+	require.Len(t, graphs, 1)
+	require.Len(t, graphs[0].panels, 2)
+	require.Equal(
+		t,
+		map[string]DashboardPanelResult{
+			"heading": {},
+			"missing": {Error: dashboardPanelError},
+		},
+		results,
+	)
+}
+
+func TestPostgresDashboardDatasetTimeout(t *testing.T) {
+	t.Parallel()
+
+	f := newDatasetQueryFixture(t)
+	m := f.manager
+
+	m.timeout = time.Second
+
+	run, err := m.planDataset(f.viewer, f.child, DatasetQuery{Table: "orders"})
+	require.NoError(t, err)
+
+	// Коллектор набора не получает сигнал завершения и ждёт до тайм-аута.
+	graph := dashboardGraph{
+		datasets: map[string]datasetRun{"slow": run},
+		panels: []dsl.DashboardPanel{
+			{
+				ID:     "a",
+				Source: &dsl.DashboardSource{Node: "slow", Table: "slow"},
+			},
+			{
+				ID:     "b",
+				Source: &dsl.DashboardSource{Node: "fast", Table: "fast"},
+			},
+		},
+		targets: []string{"slow", "fast"},
+	}
+
+	graph.snap.DSL.Nodes = []dsl.Node{
+		{ID: "slow", Component: dsl.DatasetSource},
+		{
+			ID:         "fast",
+			Component:  "xf.sql",
+			Properties: []byte(`{"sql":"select 1 as id"}`),
+		},
+	}
+
+	results := make(map[string]DashboardPanelResult)
+	graph.execute(t.Context(), m, results, make(map[string]time.Time))
+	require.EqualValues(t, 1, f.collector.calls.Load())
+	require.Equal(t, dashboardPanelError, results["a"].Error)
+	require.NotNil(t, results["b"].Data)
+}

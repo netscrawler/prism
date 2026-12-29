@@ -1,0 +1,337 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"prism/internal/dataset"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/dsl"
+	"prism/internal/export/table"
+	"prism/internal/models"
+	"prism/internal/pipeline"
+	"prism/internal/store"
+
+	"github.com/google/uuid"
+)
+
+const (
+	dashboardPanelError = "Не удалось получить данные панели."
+)
+
+// DashboardPanelResult содержит только выбранную таблицу и безопасное сообщение панели.
+type DashboardPanelResult struct {
+	Data    *table.Table
+	Error   string
+	Warning string
+}
+
+type dashboardGraph struct {
+	panels   []dsl.DashboardPanel
+	targets  []string
+	snap     pipeline.Snapshot
+	datasets map[string]datasetRun
+}
+
+// Execute получает таблицы сохранённого дашборда без передачи графов зрителю.
+func (m *DashboardManager) Execute(
+	ctx context.Context,
+	id uuid.UUID,
+) (map[string]DashboardPanelResult, error) {
+	var (
+		doc      dsl.Dashboard
+		revision int64
+		graphs   []dashboardGraph
+	)
+
+	results := make(map[string]DashboardPanelResult)
+
+	planErr := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
+		var err error
+
+		doc, revision, err = dashboardDocument(ctx, q, id)
+		if err != nil {
+			return err
+		}
+
+		if err := checkDashboardSources(ctx, q, id, doc); err != nil {
+			return err
+		}
+
+		graphs = prepareDashboardGraphs(
+			ctx,
+			q,
+			m.datasets.snapshots,
+			doc,
+			results,
+		)
+
+		return nil
+	})
+	if planErr != nil {
+		return nil, planErr
+	}
+
+	expires := make(map[string]time.Time)
+	for i := range graphs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		graphs[i].execute(ctx, m.datasets, results, expires)
+	}
+
+	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
+		row, err := readDashboard(ctx, q, id, false)
+		if err != nil {
+			return err
+		}
+
+		if row.Revision != revision {
+			return &models.VersionConflictError{Current: row.Revision}
+		}
+
+		if err := checkDashboardSources(ctx, q, id, doc); err != nil {
+			return err
+		}
+
+		for _, graph := range graphs {
+			for _, entry := range graph.snap.Connections {
+				if err := checkConnectionStamp(ctx, q, entry); err != nil {
+					return err
+				}
+			}
+
+			for _, run := range graph.datasets {
+				if err := run.checkSources(ctx, q); err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	for panel, until := range expires {
+		if !now.Before(until) {
+			results[panel] = DashboardPanelResult{Error: dashboardPanelError}
+		}
+	}
+
+	return results, nil
+}
+
+func prepareDashboardGraphs(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	snapshots store.RunSnapshots,
+	doc dsl.Dashboard,
+	results map[string]DashboardPanelResult,
+) []dashboardGraph {
+	var (
+		shared []dsl.DashboardPanel
+		graphs []dashboardGraph
+	)
+
+	prepare := func(nodes []dsl.Node, panels []dsl.DashboardPanel) {
+		g := dashboardGraph{panels: panels}
+
+		g.snap.DSL.Nodes = nodes
+
+		// Права уже проверены для всего документа. Ошибка подготовки остаётся в этом графе.
+		if err := g.prepare(ctx, q, snapshots); err != nil {
+			for _, panel := range panels {
+				results[panel.ID] = DashboardPanelResult{
+					Error: dashboardPanelError,
+				}
+			}
+
+			return
+		}
+
+		graphs = append(graphs, g)
+	}
+
+	for _, panel := range doc.Panels {
+		switch {
+		case panel.Source == nil:
+			results[panel.ID] = DashboardPanelResult{}
+		case panel.Source.Scope == "shared":
+			shared = append(shared, panel)
+		default:
+			prepare(panel.Nodes, []dsl.DashboardPanel{panel})
+		}
+	}
+
+	if len(shared) > 0 {
+		prepare(doc.Nodes, shared)
+	}
+
+	return graphs
+}
+
+func (g *dashboardGraph) prepare(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	s store.RunSnapshots,
+) error {
+	g.snap.RunID = uuid.New()
+	g.snap.Location = s.Location
+
+	for _, panel := range g.panels {
+		g.targets = append(g.targets, panel.Source.Node)
+	}
+
+	needed, err := s.LoadDashboard(ctx, q, &g.snap, g.targets)
+	if err != nil {
+		return err
+	}
+
+	g.datasets = make(map[string]datasetRun, len(needed))
+	for _, node := range g.snap.DSL.Nodes {
+		if !slices.Contains(needed, node.ID) {
+			continue
+		}
+
+		var source dataset.Source
+
+		if err := json.Unmarshal(node.Properties, &source); err != nil {
+			return err
+		}
+
+		root, err := dataset.Resolve(
+			source,
+			store.ApprovedDatasetResolver(ctx, q),
+		)
+		if err != nil {
+			return err
+		}
+
+		run := newDatasetRun(root)
+		if err := run.prepare(ctx, q, s, root); err != nil {
+			// Отсутствующий вход набора остановит только зависимые узлы.
+			continue
+		}
+
+		g.datasets[node.ID] = run
+	}
+
+	return nil
+}
+
+func (g *dashboardGraph) execute(
+	ctx context.Context,
+	m *DatasetManager,
+	results map[string]DashboardPanelResult,
+	expires map[string]time.Time,
+) {
+	inputs := make(map[string]*table.Table, len(g.datasets))
+	deadlines := make(map[string]time.Time)
+
+	for id, run := range g.datasets {
+		if ctx.Err() != nil {
+			break
+		}
+
+		value, err := awaitDataset(ctx, m.startDataset(run))
+		if err != nil {
+			continue
+		}
+
+		inputs[id] = value.data
+		if !value.staleUntil.IsZero() {
+			deadlines[id] = value.staleUntil
+		}
+	}
+
+	result, err := m.runner.RunDashboardGraph(
+		ctx,
+		g.snap,
+		g.targets,
+		inputs,
+		m.timeout,
+	)
+
+	var nodes map[string]*pipeline.NodeResult
+
+	if err == nil {
+		nodes = result.Nodes
+	}
+
+	for _, panel := range g.panels {
+		var until time.Time
+
+		if len(deadlines) > 0 {
+			until = dashboardDeadline(
+				g.snap.DSL.Nodes,
+				panel.Source.Node,
+				deadlines,
+			)
+			if !until.IsZero() {
+				expires[panel.ID] = until
+			}
+		}
+
+		results[panel.ID] = dashboardPanelResult(
+			nodes,
+			*panel.Source,
+			until,
+		)
+	}
+}
+
+// Предупреждение и срок действия наследуют только зависимые панели.
+func dashboardDeadline(
+	nodes []dsl.Node,
+	id string,
+	deadlines map[string]time.Time,
+) time.Time {
+	if until, ok := deadlines[id]; ok {
+		return until
+	}
+
+	var until time.Time
+
+	for _, node := range nodes {
+		if node.ID != id {
+			continue
+		}
+
+		for _, parent := range node.Inputs {
+			d := dashboardDeadline(nodes, parent, deadlines)
+			if !d.IsZero() && (until.IsZero() || d.Before(until)) {
+				until = d
+			}
+		}
+
+		break
+	}
+
+	deadlines[id] = until
+
+	return until
+}
+
+func dashboardPanelResult(
+	nodes map[string]*pipeline.NodeResult,
+	source dsl.DashboardSource,
+	until time.Time,
+) DashboardPanelResult {
+	node := nodes[source.Node]
+	if node == nil || node.Tables[source.Table] == nil {
+		return DashboardPanelResult{Error: dashboardPanelError}
+	}
+
+	result := DashboardPanelResult{Data: node.Tables[source.Table]}
+	if !until.IsZero() {
+		result.Warning = pipeline.DatasetStaleWarning
+	}
+
+	return result
+}

@@ -27,7 +27,7 @@ func (s *Snapshot) LoadDatasetDependencies(
 		ctx,
 		provider,
 		scripts,
-		&runTarget{node: out.Node, dataset: true},
+		&runTarget{nodes: []string{out.Node}, dataset: true},
 	)
 }
 
@@ -41,7 +41,7 @@ func (r *Runner) RunDataset(
 	result, err := r.run(
 		ctx,
 		snap,
-		&runTarget{node: out.Node, dataset: true, inputs: inputs},
+		&runTarget{nodes: []string{out.Node}, dataset: true, inputs: inputs},
 	)
 	if err != nil {
 		return nil, err
@@ -55,18 +55,22 @@ func (r *Runner) RunDataset(
 	return data, nil
 }
 
-func bindDatasetInputs(
-	nodes []graphNode,
-	inputs map[string]*table.Table,
-) error {
+func (target *runTarget) bindDatasetInputs(nodes []graphNode) error {
 	for _, node := range nodes {
 		if node.node.Component != dsl.DatasetSource ||
 			node.result.Status == Pruned {
 			continue
 		}
 
-		data := inputs[node.node.ID]
+		data := target.inputs[node.node.ID]
 		if data == nil {
+			if target.dashboard {
+				node.result.Status = Failed
+				node.telemetry.State = string(Failed)
+
+				continue
+			}
+
 			return sourceError(
 				node.node.ID,
 				"Нет данных вложенного набора.",

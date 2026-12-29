@@ -75,6 +75,10 @@ func (r *execution) inputs(i int) (map[string]inputTable, error) {
 
 	for _, input := range node.inputs {
 		producer := r.nodes[input]
+		if producer.result.Status == Failed {
+			return nil, errors.New("graph input failed")
+		}
+
 		for _, name := range slices.Sorted(maps.Keys(producer.result.Tables)) {
 			data := producer.result.Tables[name]
 			key := name
@@ -161,10 +165,25 @@ func (r *execution) prepareSinks(
 	return tables, nil
 }
 
-func (r *execution) execute(
-	ctx context.Context,
-	i int,
-) (err error) {
+func (r *execution) execute(ctx context.Context, i int) error {
+	if r.dashboard == nil {
+		return r.executeNode(ctx, i)
+	}
+
+	// Медленный источник не должен исчерпать время независимых ветвей.
+	nodeCtx, cancel := context.WithTimeout(ctx, r.dashboard.nodeTimeout)
+	defer cancel()
+
+	err := r.executeNode(nodeCtx, i)
+	// Проверки блокируют весь граф. Остальные ошибки дашборда видны по состоянию узла.
+	if err != nil && r.nodes[i].kind != component.Check {
+		return ctx.Err()
+	}
+
+	return err
+}
+
+func (r *execution) executeNode(ctx context.Context, i int) (err error) {
 	node := r.nodes[i]
 	started := time.Now()
 
