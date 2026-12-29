@@ -293,3 +293,53 @@ func dataCellValue(value any, loc *time.Location) any {
 		return value
 	}
 }
+
+// DataSheet задаёт имя и данные отдельного листа книги.
+type DataSheet struct {
+	Name string
+	Data *table.Table
+}
+
+// RenderData записывает только выбранные таблицы в порядке их передачи.
+func RenderData(
+	ctx context.Context,
+	sheets []DataSheet,
+	loc *time.Location,
+) (data []byte, err error) {
+	book := excelize.NewFile()
+	defer func() { err = errors.Join(err, book.Close()) }()
+
+	loc = format.ReportLocation(loc)
+
+	styles := make(map[string]int)
+
+	for i, source := range sheets {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+
+		sheet, sheetErr := addSheet(book, source.Name, dataSheet, i)
+		if sheetErr != nil {
+			return nil, sheetErr
+		}
+
+		if writeErr := writeDataSheet(
+			ctx,
+			book,
+			sheet,
+			*source.Data,
+			styles,
+			loc,
+			nil,
+		); writeErr != nil {
+			return nil, writeErr
+		}
+	}
+
+	output, err := book.WriteToBuffer()
+	if err != nil {
+		return nil, err
+	}
+
+	return output.Bytes(), nil
+}

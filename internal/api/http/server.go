@@ -505,6 +505,7 @@ func registerDashboardRoutes(
 		r.Use(handlers.DecodeDashboardBody(maxBody))
 		r.Use(session...)
 		r.Post(detail+"/view", auth.PermReportsRead, h.Execute)
+		r.Post(detail+"/export", auth.PermReportsRead, h.Export)
 		r.Put(conn, auth.PermConnectionsManage, h.SetSource)
 		r.Delete(conn, auth.PermConnectionsManage, h.SetSource)
 		r.Put(dataset, auth.PermReportsWrite, h.SetSource)
@@ -727,6 +728,10 @@ func registerPublicRoutes(
 		r.Post(
 			"/dashboards/{token}/view",
 			webDeps.Dashboards.PublicView(maxBody),
+		)
+		r.Post(
+			"/dashboards/{token}/export",
+			webDeps.Dashboards.PublicExport(maxBody),
 		)
 		r.Get(
 			"/report/{token}",

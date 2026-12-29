@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	dashboardPanelError = "Не удалось получить данные панели."
+	dashboardPanelsField = "panels"
+	dashboardPanelError  = "Не удалось получить данные панели."
 )
 
 // DashboardPanelResult содержит статику, таблицу, её представление и безопасные сообщения панели.
@@ -59,6 +60,8 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
+	file           []byte
+	ExportPanels   []string                           `json:"export_panels,omitempty"`
 	AllowExport    bool                               `json:"allow_export,omitzero"`
 	Titles         map[string]string                  `json:"titles,omitempty"`
 	Repeat         map[string]string                  `json:"repeat,omitempty"`
@@ -101,6 +104,7 @@ type DashboardRepeat struct {
 
 // DashboardQuery задаёт фильтры и панели просмотра. Только при пустом списке можно запросить варианты вместо макета.
 type DashboardQuery struct {
+	export      *DashboardExportRequest
 	Repeat      *DashboardRepeat           `json:"repeat,omitempty"`
 	Values      map[string]json.RawMessage `json:"values"`
 	Panels      []string                   `json:"panels"`
@@ -151,6 +155,29 @@ func (m *DashboardManager) Preview(
 	return result, audit.WriteStandalone(ctx, m.pool, m.log, event, err)
 }
 
+func (p *dashboardPolicy) apply(
+	link *dashboardLink,
+	revision int64,
+	doc *dsl.Dashboard,
+	query *DashboardQuery,
+) error {
+	if link != nil && revision != link.Version {
+		return models.ErrNotFound
+	}
+
+	if query.export != nil && revision != query.export.Version {
+		return ErrViewRevisionChanged
+	}
+
+	if link == nil {
+		return nil
+	}
+
+	p.DashboardLinkInput = link.DashboardLinkInput
+
+	return p.restrict(doc, query)
+}
+
 func (m *DashboardManager) executeDashboard(
 	ctx context.Context,
 	id uuid.UUID,
@@ -172,7 +199,12 @@ func (m *DashboardManager) executeDashboard(
 			return sqlcgen.GetDashboardRow{}, link.check(ctx, q)
 		}
 
-		return readDashboard(ctx, q, id, draft)
+		row, err := readDashboard(ctx, q, id, draft)
+		if err == nil && query.export != nil && !canExportDashboard(row.Level) {
+			return row, auth.ErrPermissionDenied
+		}
+
+		return row, err
 	}
 
 	planErr := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
@@ -192,18 +224,13 @@ func (m *DashboardManager) executeDashboard(
 			return err
 		}
 
-		if link != nil {
-			if revision != link.Version {
-				return models.ErrNotFound
-			}
-
-			policy.DashboardLinkInput = link.DashboardLinkInput
-			if restrictionErr := policy.restrict(
-				&doc,
-				&query,
-			); restrictionErr != nil {
-				return restrictionErr
-			}
+		if policyErr := policy.apply(
+			link,
+			revision,
+			&doc,
+			&query,
+		); policyErr != nil {
+			return policyErr
 		}
 
 		if sourceErr := checkDashboardSources(
@@ -240,23 +267,19 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	selectPanels := func() (*DashboardResult, error) {
-		if query.layoutOnly() {
-			return &DashboardResult{
-				Filters: dashboardFilterFields(doc.Variables),
-			}, nil
-		}
-
-		return dashboardSelection(
+		return query.selectPanels(
 			ctx,
 			m.datasets.snapshots.Location,
 			doc,
-			query,
 			results,
 		)
 	}
 	result, filterErr := selectPanels()
 
-	var name string
+	var (
+		name        string
+		allowExport bool
+	)
 
 	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := read(q, false)
@@ -264,7 +287,10 @@ func (m *DashboardManager) executeDashboard(
 			return err
 		}
 
+		allowExport = canExportDashboard(row.Level)
+
 		current := row.Revision
+
 		if preview {
 			name = row.Name
 
@@ -309,12 +335,18 @@ func (m *DashboardManager) executeDashboard(
 		return nil, err
 	}
 
+	if query.export != nil {
+		return result, nil
+	}
+
 	result.Name, result.Items, result.Tabs = name, doc.Items, doc.Tabs
-	result.setLayout(doc.Panels)
+	result.AllowExport = allowExport && !preview
 
 	if link != nil {
 		policy.sanitize(result)
 	}
+
+	result.setLayout(doc.Panels)
 
 	if preview {
 		result.DraftRevision = revision
@@ -354,6 +386,10 @@ func (r *DashboardResult) setLayout(panels []dsl.DashboardPanel) {
 	r.Responsive = make(map[string]dsl.DashboardResponsive)
 
 	for _, panel := range panels {
+		if r.AllowExport && panel.Source != nil {
+			r.ExportPanels = append(r.ExportPanels, panel.ID)
+		}
+
 		if panel.Title != "" {
 			r.Titles[panel.ID] = panel.Title
 		}
@@ -391,7 +427,7 @@ func selectedDashboardPanels(
 
 	if len(selected) != len(want) {
 		return nil, &auth.ValidationError{
-			Field:   "panels",
+			Field:   dashboardPanelsField,
 			Code:    "invalid_panel",
 			Message: "Неизвестная панель дашборда.",
 		}
@@ -429,6 +465,37 @@ func finishDashboard(
 	}
 
 	return result, filterErr
+}
+
+func (q DashboardQuery) selectPanels(
+	ctx context.Context,
+	loc *time.Location,
+	doc dsl.Dashboard,
+	results map[string]DashboardPanelResult,
+) (*DashboardResult, error) {
+	if q.layoutOnly() {
+		return &DashboardResult{
+			Filters: dashboardFilterFields(doc.Variables),
+		}, nil
+	}
+
+	if q.export != nil {
+		sheets, err := dashboardSheets(ctx, loc, doc, q, results)
+		if err != nil {
+			return nil, err
+		}
+
+		file, err := renderDashboardExport(
+			ctx,
+			q.export.Format,
+			sheets,
+			loc,
+		)
+
+		return &DashboardResult{file: file}, err
+	}
+
+	return dashboardSelection(ctx, loc, doc, q, results)
 }
 
 func dashboardSelection(
@@ -526,7 +593,7 @@ func prepareDashboardGraphs(
 	if query.OptionsOnly &&
 		(query.Panels == nil || len(query.Panels) != 0) {
 		return nil, &auth.ValidationError{
-			Field:   "panels",
+			Field:   dashboardPanelsField,
 			Code:    "invalid_panel",
 			Message: "Для загрузки вариантов передайте пустой список панелей.",
 		}

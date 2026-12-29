@@ -43,6 +43,7 @@
   font-weight: 600;
 }
 .checks label {
+  flex-wrap: nowrap;
   min-height: 30px;
 }
 .checks:disabled > label {

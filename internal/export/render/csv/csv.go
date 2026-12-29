@@ -5,10 +5,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"errors"
+	"fmt"
 	"strconv"
+	"strings"
+	"time"
 
 	"prism/internal/export/document"
+	"prism/internal/export/format"
 	"prism/internal/export/layout"
+	"prism/internal/export/table"
 )
 
 // File содержит имя и данные одного табличного блока.
@@ -85,7 +91,65 @@ func uniqueName(base string, names map[string]int) string {
 
 func renderTable(
 	ctx context.Context,
-	table *document.TableView,
+	view *document.TableView,
+) ([]byte, error) {
+	record := make([]string, len(view.Columns))
+	for i, column := range view.Columns {
+		record[i] = column.Title
+	}
+
+	return writeRows(
+		ctx,
+		record,
+		view.AllCells,
+		func(cell document.Cell) string {
+			return cell.Text
+		},
+	)
+}
+
+// RenderData выгружает исходные значения без округления по формату отчёта.
+func RenderData(
+	ctx context.Context,
+	source *table.Table,
+	loc *time.Location,
+) ([]byte, error) {
+	loc = format.ReportLocation(loc)
+
+	record := make([]string, len(source.Columns))
+
+	for i, column := range source.Columns {
+		record[i] = safeText(column.Name)
+	}
+
+	return writeRows(ctx, record, source.Rows, func(value any) string {
+		switch raw := value.(type) {
+		case nil:
+			return ""
+		case string:
+			return safeText(raw)
+		case time.Time:
+			return raw.In(loc).Format(time.RFC3339Nano)
+		default:
+			return fmt.Sprint(raw)
+		}
+	})
+}
+
+func safeText(value string) string {
+	text := strings.TrimSpace(value)
+	if text != "" && strings.IndexByte("=+-@", text[0]) >= 0 {
+		return "'" + value
+	}
+
+	return value
+}
+
+func writeRows[T any](
+	ctx context.Context,
+	record []string,
+	rows [][]T,
+	text func(T) string,
 ) ([]byte, error) {
 	var data bytes.Buffer
 
@@ -95,22 +159,23 @@ func renderTable(
 
 	writer.Comma = ';'
 
-	record := make([]string, len(table.Columns))
-	for i, column := range table.Columns {
-		record[i] = column.Title
-	}
-
 	if err := writer.Write(record); err != nil {
 		return nil, err
 	}
 
-	for _, row := range table.AllCells {
+	for _, row := range rows {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 
-		for i, cell := range row {
-			record[i] = cell.Text
+		if len(row) != len(record) {
+			return nil, errors.New(
+				"csv source row does not match the column count",
+			)
+		}
+
+		for i, value := range row {
+			record[i] = text(value)
 		}
 
 		if len(record) == 1 && record[0] == "" {

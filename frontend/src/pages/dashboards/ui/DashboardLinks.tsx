@@ -248,7 +248,7 @@ function Create({
       <div className={css.checks}>
         <label>
           <input type="checkbox" name="export" />
-          Разрешить экспорт
+          <span>Разрешить экспорт всех столбцов, включая скрытые на графике</span>
         </label>
         <label>
           <input type="checkbox" name="drilldown" />

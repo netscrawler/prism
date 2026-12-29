@@ -60,19 +60,19 @@ func sheetNameExists(names []string, name string) bool {
 	return false
 }
 
-func addReportSheet(
+func addSheet(
 	book *excelize.File,
-	title string,
+	title, fallback string,
 	index int,
 ) (string, error) {
 	used := book.GetSheetList()
 	if index == 0 {
-		sheet := uniqueSheetName(title, reportSheet, used[1:])
+		sheet := uniqueSheetName(title, fallback, used[1:])
 
 		return sheet, book.SetSheetName(used[0], sheet)
 	}
 
-	sheet := uniqueSheetName(title, reportSheet, used)
+	sheet := uniqueSheetName(title, fallback, used)
 	_, err := book.NewSheet(sheet)
 
 	return sheet, err

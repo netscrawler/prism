@@ -48,6 +48,7 @@ type (
 	dashboardLinkKey    struct{}
 	dashboardDraftKey   struct{}
 	dashboardFiltersKey struct{}
+	dashboardExportKey  struct{}
 )
 
 // DecodeDashboardBody проверяет тело до проверки сессии.
@@ -55,6 +56,23 @@ func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch path.Base(r.Pattern) {
+			case "export":
+				input := decodeReportActionBody[service.DashboardExportRequest](
+					w,
+					r,
+					maxBody,
+				)
+				if input != nil {
+					ctx := context.WithValue(
+						r.Context(),
+						dashboardExportKey{},
+						input,
+					)
+					next.ServeHTTP(w, r.WithContext(ctx))
+				}
+
+				return
+
 			case dashboardPreviewPath, "view":
 				var input *service.DashboardQuery
 
@@ -205,6 +223,10 @@ func (h *DashboardsHandler) fail(
 ) {
 	if failure, ok := httperrors.FromDomain(err); ok {
 		failure.WriteCtx(w, r)
+	} else if errors.Is(err, service.ErrViewRevisionChanged) {
+		httplib.NewHTTPError(http.StatusConflict, "version_conflict", "dashboard publication changed").
+			WriteCtx(w, r)
+
 	} else if conflict, ok := errors.AsType[*models.VersionConflictError](err); ok {
 		if conflict.Current == 0 {
 			// При занятой библиотечной панели ревизия дашборда неизвестна.

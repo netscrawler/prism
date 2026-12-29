@@ -65,6 +65,9 @@ var routeRoles = map[string]map[string]bool{
 	"GET /api/v1/dashboards/{id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/dashboards/{id}/export": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"POST /api/v1/dashboards/{id}/view": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
@@ -649,11 +652,12 @@ func TestRoutes_RoleMatrix(t *testing.T) {
 	}
 
 	publicStatus := map[string]int{
-		"POST /api/v1/public/dashboards/{token}/view": http.StatusNotFound,
-		"GET /api/v1/openapi.yaml":                    http.StatusOK,
-		"GET /api/v1/public/report/{token}":           http.StatusNotFound,
-		"POST /api/v1/auth/login":                     http.StatusBadRequest,
-		"POST /api/v1/auth/logout":                    http.StatusNoContent,
+		"POST /api/v1/public/dashboards/{token}/export": http.StatusNotFound,
+		"POST /api/v1/public/dashboards/{token}/view":   http.StatusNotFound,
+		"GET /api/v1/openapi.yaml":                      http.StatusOK,
+		"GET /api/v1/public/report/{token}":             http.StatusNotFound,
+		"POST /api/v1/auth/login":                       http.StatusBadRequest,
+		"POST /api/v1/auth/logout":                      http.StatusNoContent,
 	}
 	personas := []struct {
 		name  string

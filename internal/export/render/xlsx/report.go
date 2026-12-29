@@ -68,7 +68,7 @@ func writeReportSheets(
 			return nil, err
 		}
 
-		sheet, err := addReportSheet(book, tab.Title, i)
+		sheet, err := addSheet(book, tab.Title, reportSheet, i)
 		if err != nil {
 			return nil, fmt.Errorf("create xlsx report sheet: %w", err)
 		}

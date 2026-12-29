@@ -27,6 +27,7 @@ import { usePanels } from '../api/usePanels';
 import { changeFilter, validFilters, type Values } from '../model/filters';
 import { gridRows, type Device } from '../model/grid';
 import { GridRows } from './GridRows';
+import { DownloadData } from './DownloadData';
 import { Filters } from './Filters';
 import css from './Viewer.module.css';
 
@@ -401,6 +402,15 @@ export function Board({
       )}
       <ActionBar>
         {!tv && back}
+        {!tv && result.allow_export && !!result.export_panels?.length && (
+          <DownloadData
+            id={id}
+            result={result}
+            values={values}
+            items={[...items, ...tabs.flatMap((tab) => tab.items ?? [])]}
+            instances={instances}
+          />
+        )}
         {!tv && (
           <button
             onClick={() => {

@@ -4762,6 +4762,52 @@ paths:
           $ref: "#/components/responses/UnprocessableEntity"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/public/dashboards/{token}/export:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      operationId: exportPublicDashboard
+      summary: Скачать данные панелей по публичной ссылке
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DashboardExport"
+              unevaluatedProperties: false
+              properties:
+                password: {type: string, writeOnly: true}
+      responses:
+        "200":
+          description: Данные панели в CSV или книга XLSX с выбранными панелями
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/v1/dashboards/{id}/view:
     parameters:
       - name: id
@@ -4815,6 +4861,55 @@ paths:
                     properties:
                       version:
                         $ref: "#/components/schemas/DashboardResult/properties/version"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/export:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: exportDashboard
+      summary: Скачать данные панелей с правом export
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/DashboardExport"
+              unevaluatedProperties: false
+      responses:
+        "200":
+          description: Данные панели в CSV или книга XLSX с выбранными панелями
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -10436,12 +10531,45 @@ components:
           uniqueItems: true
           items:
             $ref: "#/components/schemas/DashboardIdentifier"
+    DashboardExport:
+      type: object
+      required: [version, format, panels]
+      properties:
+        version: {type: integer, format: int64, minimum: 1}
+        format: {type: string, enum: [csv, xlsx]}
+        values:
+          $ref: "#/components/schemas/DashboardFilters/properties/values"
+        panels:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          description: Для CSV выбрать одну панель, для XLSX указать панели в порядке листов.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id]
+            properties:
+              id:
+                $ref: "#/components/schemas/DashboardIdentifier"
+              repeat:
+                type: object
+                additionalProperties: false
+                required: [id, value]
+                properties:
+                  id:
+                    $ref: "#/components/schemas/DashboardIdentifier"
+                  value: {type: string}
     DashboardResult:
       type: object
       additionalProperties: false
       required: [name, items, tabs, panels, options, option_warnings]
       properties:
-        allow_export: {type: boolean, description: Разрешение на экспорт по публичной ссылке}
+        allow_export: {type: boolean, description: Разрешение на экспорт в текущем просмотре}
+        export_panels:
+          type: array
+          description: Идентификаторы доступных для экспорта панелей с данными.
+          items: {type: string}
         version: {type: integer, format: int64, minimum: 1, description: Номер публикации. Отсутствует в предпросмотре.}
         name: {type: string, minLength: 1}
         items:
