@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -149,4 +150,55 @@ func TestPostgresDashboardDatasetTimeout(t *testing.T) {
 	require.EqualValues(t, 1, f.collector.calls.Load())
 	require.Equal(t, dashboardPanelError, results["a"].Error)
 	require.NotNil(t, results["b"].Data)
+}
+
+func TestDashboardOptionExpiry(t *testing.T) {
+	t.Parallel()
+
+	data := &table.Table{
+		Columns: []table.Column{{Name: "city"}},
+		Rows:    [][]any{{"Omsk"}},
+	}
+	key := optionTarget("city")
+	raw := map[string]DashboardPanelResult{
+		key: {Data: data, Warning: pipeline.DatasetStaleWarning},
+		"a": {Data: data},
+		"b": {Data: data},
+	}
+	doc := dsl.Dashboard{
+		Panels: []dsl.DashboardPanel{{ID: "a"}, {ID: "b"}},
+		Variables: []dsl.DashboardVariable{
+			{
+				ID:           "city",
+				Scope:        "panel",
+				Target:       "a",
+				Type:         "single",
+				Column:       "city",
+				Source:       &dsl.DashboardSource{},
+				OptionColumn: "city",
+			},
+		},
+	}
+	got, err := dashboardSelection(doc, nil, raw)
+	require.NoError(t, err)
+	require.Equal(t, pipeline.DatasetStaleWarning, got.OptionWarnings["city"])
+
+	values := map[string]json.RawMessage{"city": []byte(`"Perm"`)}
+
+	got, err = dashboardSelection(doc, values, raw)
+	require.Error(t, err)
+
+	got, err = finishDashboard(
+		doc,
+		values,
+		raw,
+		map[string]time.Time{key: time.Now()},
+		got,
+		err,
+	)
+	require.NoError(t, err)
+	require.Empty(t, got.Options)
+	require.Empty(t, got.OptionWarnings)
+	require.Equal(t, dashboardPanelError, got.Panels["a"].Error)
+	require.Same(t, data, got.Panels["b"].Data)
 }

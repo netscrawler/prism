@@ -285,7 +285,9 @@ func TestPostgresDashboardExecutionRevoked(t *testing.T) {
 		t,
 		owner,
 		`{"name":"Sales","definition":{"schema_version":2,"nodes":[`+datasetSource+`],
- "panels":[{"id":"a","source":{"scope":"shared","node":"orders","table":"orders"}}],"items":[{"panel":"a"}]}}`,
+ "panels":[{"id":"a","source":{"scope":"shared","node":"orders","table":"orders"}}],"items":[{"panel":"a"}],
+ "variables":[{"id":"city","type":"single","scope":"dashboard","column":"id",
+ "source":{"scope":"shared","node":"orders","table":"orders"},"option_column":"id"}]}}`,
 	)
 	grant := url + "/connections/" + conn
 	f.call(
@@ -305,14 +307,14 @@ func TestPostgresDashboardExecutionRevoked(t *testing.T) {
 	done := make(chan struct{})
 
 	var (
-		got map[string]service.DashboardPanelResult
+		got *service.DashboardResult
 		err error
 	)
 
 	go func() {
 		defer close(done)
 
-		got, err = f.dashboards.Execute(ctx, id)
+		got, err = f.dashboards.ExecuteFiltered(ctx, id, nil)
 	}()
 
 	select {

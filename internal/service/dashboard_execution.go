@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"time"
 
@@ -40,6 +41,27 @@ func (m *DashboardManager) Execute(
 	ctx context.Context,
 	id uuid.UUID,
 ) (map[string]DashboardPanelResult, error) {
+	result, err := m.ExecuteFiltered(ctx, id, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return result.Panels, nil
+}
+
+// DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
+type DashboardResult struct {
+	Panels         map[string]DashboardPanelResult
+	Options        map[string][]string
+	OptionWarnings map[string]string
+}
+
+// ExecuteFiltered применяет выбор зрителя к таблицам сохранённого дашборда.
+func (m *DashboardManager) ExecuteFiltered(
+	ctx context.Context,
+	id uuid.UUID,
+	values map[string]json.RawMessage,
+) (*DashboardResult, error) {
 	var (
 		doc      dsl.Dashboard
 		revision int64
@@ -83,6 +105,8 @@ func (m *DashboardManager) Execute(
 		graphs[i].execute(ctx, m.datasets, results, expires)
 	}
 
+	result, filterErr := dashboardSelection(doc, values, results)
+
 	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := readDashboard(ctx, q, id, false)
 		if err != nil {
@@ -117,15 +141,78 @@ func (m *DashboardManager) Execute(
 		return nil, err
 	}
 
-	now := time.Now()
-	for panel, until := range expires {
-		if !now.Before(until) {
-			results[panel] = DashboardPanelResult{Error: dashboardPanelError}
+	return finishDashboard(doc, values, results, expires, result, filterErr)
+}
+
+// Повторяем только отбор, если во время расчёта или проверки прав истёк last_success.
+func finishDashboard(
+	doc dsl.Dashboard,
+	values map[string]json.RawMessage,
+	results map[string]DashboardPanelResult,
+	expires map[string]time.Time,
+	result *DashboardResult,
+	filterErr error,
+) (*DashboardResult, error) {
+	for len(expires) > 0 {
+		now := time.Now()
+		changed := false
+
+		for key, until := range expires {
+			if !now.Before(until) {
+				results[key] = DashboardPanelResult{Error: dashboardPanelError}
+				delete(expires, key)
+
+				changed = true
+			}
+		}
+
+		if !changed {
+			break
+		}
+
+		result, filterErr = dashboardSelection(doc, values, results)
+	}
+
+	return result, filterErr
+}
+
+func dashboardSelection(
+	doc dsl.Dashboard,
+	values map[string]json.RawMessage,
+	results map[string]DashboardPanelResult,
+) (*DashboardResult, error) {
+	panels := maps.Clone(results)
+	sources := make(map[string]DashboardPanelResult)
+	warnings := make(map[string]string)
+
+	for _, v := range doc.Variables {
+		if v.Source != nil {
+			key := optionTarget(v.ID)
+
+			sources[v.ID] = results[key]
+
+			if warning := results[key].Warning; warning != "" {
+				warnings[v.ID] = warning
+			}
+
+			delete(panels, key)
 		}
 	}
 
-	return results, nil
+	options, err := filterDashboard(doc, values, panels, sources)
+	if err != nil {
+		return nil, err
+	}
+
+	return &DashboardResult{
+		Panels:         panels,
+		Options:        options,
+		OptionWarnings: warnings,
+	}, nil
 }
+
+// Префикс вне NodeIDPattern отделяет цели списков от одноимённых панелей.
+func optionTarget(id string) string { return "@" + id }
 
 func prepareDashboardGraphs(
 	ctx context.Context,
@@ -166,6 +253,15 @@ func prepareDashboardGraphs(
 			shared = append(shared, panel)
 		default:
 			prepare(panel.Nodes, []dsl.DashboardPanel{panel})
+		}
+	}
+
+	for _, v := range doc.Variables {
+		if v.Source != nil {
+			shared = append(
+				shared,
+				dsl.DashboardPanel{ID: optionTarget(v.ID), Source: v.Source},
+			)
 		}
 	}
 

@@ -1,0 +1,103 @@
+package tests
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path"
+	"testing"
+
+	"prism/internal/auth"
+	"prism/internal/collector"
+	"prism/internal/pkg/httplib"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPostgresDashboardVariables(t *testing.T) {
+	t.Parallel()
+
+	sources := &dashboardSources{}
+	f := newScriptHTTPFixtureWithSources(
+		t,
+		4096,
+		map[string]collector.SourceFetcher{"src.postgres": sources},
+	)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	conn := f.datasetConnection(t, ownerID)
+	ds, tag := f.publishedDataset(t, owner, conn)
+	ctx, url := f.dashboardViewer(
+		t,
+		owner,
+		fmt.Sprintf(`{"name":"Sales","definition":{"schema_version":2,
+ "nodes":[%s,{"id":"stores","component":"src.dataset","properties":{"dataset_id":%q,"table":"orders"}}],
+ "panels":[{"id":"city","source":{"scope":"shared","node":"orders","table":"orders"}},
+ {"id":"all","source":{"scope":"shared","node":"orders","table":"orders"}}],
+ "items":[{"panel":"city"},{"panel":"all"}],
+ "variables":[
+ {"id":"store","type":"single","scope":"dashboard","column":"id","depends_on":{"city":"id"},
+ "source":{"scope":"shared","node":"stores","table":"stores"},"option_column":"id"},
+ {"id":"city","type":"single","scope":"dashboard","column":"id","depends_on":{"country":"id"},
+ "source":{"scope":"shared","node":"orders","table":"orders"},"option_column":"id"},
+ {"id":"country","type":"single","scope":"dashboard","column":"id","exclude":["all"],"options":["1","2"]}]}}`, datasetSource, path.Base(ds)),
+	)
+	id := uuid.MustParse(path.Base(url))
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		url+"/connections/"+conn,
+		"",
+		httplib.ETag("connection", conn, 1),
+		204,
+	)
+
+	denied, err := f.dashboards.ExecuteFiltered(ctx, id, nil)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	require.Nil(t, denied)
+	require.Zero(t, sources.postgres.Load())
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		url+"/datasets/"+path.Base(ds),
+		"",
+		tag,
+		204,
+	)
+
+	values := map[string]json.RawMessage{
+		"country": []byte(`"1"`),
+		"city":    []byte(`"1"`),
+	}
+	got, err := f.dashboards.ExecuteFiltered(ctx, id, values)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, sources.postgres.Load())
+	require.Equal(
+		t,
+		map[string][]string{
+			"country": {"1", "2"},
+			"city":    {"1"},
+			"store":   {"1"},
+		},
+		got.Options,
+	)
+	require.Len(t, got.Panels, 2)
+	require.Len(t, got.Panels["city"].Data.Rows, 1)
+
+	values["country"] = []byte(`"2"`)
+	delete(values, "city")
+
+	got, err = f.dashboards.ExecuteFiltered(ctx, id, values)
+	require.NoError(t, err)
+	require.Empty(t, got.Options["city"])
+	require.Empty(t, got.Panels["city"].Data.Rows)
+	require.Len(t, got.Panels["all"].Data.Rows, 1)
+
+	f.call(t, owner, http.MethodDelete, ds+"/connections/"+conn, "", "", 204)
+
+	denied, err = f.dashboards.ExecuteFiltered(ctx, id, nil)
+	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+	require.Nil(t, denied)
+}

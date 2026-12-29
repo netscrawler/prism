@@ -13,11 +13,12 @@ import (
 
 // Dashboard описывает самостоятельный дашборд с общим графом данных.
 type Dashboard struct {
-	SchemaVersion int              `json:"schema_version"`
-	Nodes         []Node           `json:"nodes,omitempty"`
-	Panels        []DashboardPanel `json:"panels"`
-	Items         []DashboardItem  `json:"items,omitempty"`
-	Tabs          []DashboardTab   `json:"tabs,omitempty"`
+	SchemaVersion int                 `json:"schema_version"`
+	Nodes         []Node              `json:"nodes,omitempty"`
+	Panels        []DashboardPanel    `json:"panels"`
+	Items         []DashboardItem     `json:"items,omitempty"`
+	Tabs          []DashboardTab      `json:"tabs,omitempty"`
+	Variables     []DashboardVariable `json:"variables,omitempty"`
 }
 
 // DashboardPanel задаёт локальный граф и необязательный источник данных панели.
@@ -61,7 +62,7 @@ var dashboardSchemas = sync.OnceValues(
 			"collapsed": schema{typeKey: booleanType},
 			"panels":    schema{typeKey: arrayType, itemsKey: id},
 		}, idKey, "panels")
-		item := objectSchema(schema{"panel": id, "group": group})
+		item := objectSchema(schema{panelKey: id, groupKey: group})
 
 		item["minProperties"] = 1
 		item["maxProperties"] = 1
@@ -75,17 +76,21 @@ var dashboardSchemas = sync.OnceValues(
 			"panels":         schema{typeKey: arrayType},
 			itemsKey:         items,
 			"tabs":           schema{typeKey: arrayType, itemsKey: tab},
+			"variables": schema{
+				typeKey:  arrayType,
+				itemsKey: dashboardVariableSchema(id),
+			},
 		}, schemaVersionKey, "panels"))
 
 		// Отдельная схема сохраняет проверку глубины выражений и диагностику узлов от /nodes.
 		source := objectSchema(schema{
-			"scope": schema{
+			scopeKey: schema{
 				typeKey: stringType,
 				enumKey: []string{"shared", "local"},
 			},
 			nodeKey:  id,
 			tableKey: schema{typeKey: stringType, minLengthKey: 1},
-		}, "scope", nodeKey, tableKey)
+		}, scopeKey, nodeKey, tableKey)
 		_, panel := compileSchema(objectSchema(schema{
 			idKey:    id,
 			nodesKey: nodes,
@@ -148,6 +153,8 @@ func ValidateDashboard(
 	}
 
 	issues = append(issues, d.layoutIssues()...)
+	issues = append(issues, d.variableIssues(&shared)...)
+
 	if len(issues) > 0 {
 		return Dashboard{}, NewValidationResult(issues)
 	}
@@ -269,12 +276,12 @@ func (d Dashboard) layoutIssues() []FieldError {
 		for i, item := range items {
 			path := parent.AppendToken(itemsKey).AppendToken(strconv.Itoa(i))
 			if item.Group == nil {
-				place(item.Panel, path.AppendToken("panel"))
+				place(item.Panel, path.AppendToken(panelKey))
 
 				continue
 			}
 
-			path = path.AppendToken("group")
+			path = path.AppendToken(groupKey)
 			register(groups, item.Group.ID, path)
 
 			for j, id := range item.Group.Panels {
