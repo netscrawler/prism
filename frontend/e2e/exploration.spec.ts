@@ -184,6 +184,93 @@ test('Загрузка, пустая таблица и отказ при пов�
   await expect(page.getByRole('table')).toHaveCount(0);
 });
 
+test('Ячейки, связанные заказы и сводка диапазона без повторного чтения', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  let reads = 0;
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    reads++;
+    return r.fulfill({
+      json: {
+        name: 'orders',
+        columns: [
+          { name: 'Заказ', type: 'integer' },
+          { name: 'Клиент', type: 'string' },
+          { name: 'Цена', type: 'number' },
+          { name: 'Город', type: 'string' },
+        ],
+        rows: [
+          ['9007199254740993', 'Алина', 2, 'Пермь'],
+          [102, 'Алиса', 6, null],
+          ...Array.from({ length: 48 }, (_, i) => [103 + i, 'Иван', 10, 'Омск']),
+          [151, 'Алина', 20, 'Тула'],
+        ],
+      },
+    });
+  });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const table = page.getByRole('table', { name: 'orders' });
+  const cell = (name: string) => table.getByRole('button', { name, exact: true });
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await button('Выполнить').click();
+  await cell('9007199254740993').press('Enter');
+  await button('Копировать').click();
+  await expect.poll(clipboard).toBe('9007199254740993');
+  await button('Карточка записи').click();
+  const card = page.getByRole('dialog');
+  await expect(card).toContainText('Пермь');
+  await card.getByLabel('Поле связи').selectOption({ label: 'Клиент' });
+  const linked = card.getByRole('table', { name: 'Связанные записи' });
+  await expect(linked).toContainText('Тула');
+  await expect(linked).not.toContainText('Пермь');
+  await card.getByLabel('Поле связи').selectOption({ label: 'Заказ' });
+  await expect(card).toContainText('Связанных записей нет.');
+  await page.keyboard.press('Escape');
+  await cell('Алина').click();
+  await button('Оставить').click();
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(cell('Тула')).toBeVisible();
+  await button('Отменить фильтр').click();
+  await expect(cell('Алиса')).toBeVisible();
+  await button('Повторить фильтр').click();
+  await cell('Тула').click();
+  await button('Исключить').click();
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await button('Отменить фильтр').click();
+  await button('Отменить фильтр').click();
+  await cell('Алиса').click();
+  await button('Найти похожие').click();
+  await page.getByLabel('Фрагмент').fill('Али');
+  await button('Применить').click();
+  await expect(table.locator('tbody tr')).toHaveCount(3);
+  await button('На весь экран').click();
+  await expect(table.locator('tbody tr')).toHaveCount(3);
+  await cell('2').press('Enter');
+  await button('Карточка записи').click();
+  await page.keyboard.press('Escape');
+  await expect(button('Выйти из полноэкранного режима')).toBeVisible();
+  await cell('2').press('Shift+ArrowDown');
+  await expect(cell('6')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await cell('2').click();
+  await button('Диапазон').click();
+  await cell('NULL').click();
+  await expect(page.getByText('Сумма 8 · Среднее 4 · Минимум 2 · Максимум 6')).toBeVisible();
+  await button('Копировать').click();
+  await expect.poll(clipboard).toBe('2\tПермь\n6\tNULL');
+  await checkThemes(page, 'cells');
+  expect((await cell('2').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await button('Копировать').click();
+  await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
+  expect(reads).toBe(1);
+});
+
 test('Навигатор редактора, SELECT и отзыв доступа', async ({ page }) => {
   await session(page);
   const name = 'Заказы."архив"';
@@ -379,8 +466,11 @@ test('SQL, выделение, параметры и серия запросов
   await field.fill('select * from "result_1"; select $value::varchar');
   await button('Выполнить').click();
   await expect(page.getByRole('cell', { name: '3' })).toBeVisible();
+  await page.getByRole('cell', { name: '3' }).getByRole('button').click();
+  await expect(button('Карточка записи')).toBeVisible();
   await button('Запрос 1').click();
   await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
+  await expect(button('Карточка записи')).toHaveCount(0);
   await expect(page.locator('[data-language=duckdb] [data-token=keyword]').first()).toBeVisible();
   await field.focus();
   await expect(field).toBeFocused();

@@ -57,6 +57,7 @@ dialog.panel {
 }
 
 .scroll {
+  min-height: 110px;
   overflow: auto;
   flex: 1;
   outline-offset: -2px;
@@ -125,4 +126,93 @@ pre.scroll {
 .bar code {
   overflow-wrap: anywhere;
   color: var(--second);
+}
+
+.scroll td:has(.cell) {
+  padding: 0;
+}
+.cell {
+  width: 100%;
+  min-width: 44px;
+  min-height: 36px;
+  padding-inline: 12px;
+  display: block;
+  border: 0;
+  border-radius: 0;
+  text-align: inherit;
+  font: inherit;
+  background: transparent;
+  outline-offset: -2px;
+}
+.cell[aria-pressed='true'],
+.tools button[aria-pressed='true'] {
+  background: var(--bg3);
+  box-shadow: inset 0 0 0 2px var(--orange);
+}
+.cell:focus-visible {
+  outline-color: var(--fg);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.tools button,
+.tools input,
+.tools select,
+.card select {
+  max-width: 100%;
+  min-width: 0;
+}
+.tools select,
+.card select {
+  color: var(--fg);
+  background: var(--bg2);
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  min-height: 30px;
+}
+.card {
+  width: min(600px, 95vw);
+  background: var(--raised);
+  color: var(--fg);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.card::backdrop {
+  background: #0008;
+}
+.card .tools {
+  border: 0;
+  justify-content: space-between;
+  padding: 0;
+}
+.card dl div {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  border-bottom: 1px solid var(--rule);
+  padding-block: 6px;
+  white-space: pre-wrap;
+}
+.card dt {
+  color: var(--second);
+}
+.card dd {
+  margin: 0;
+}
+.card .scroll {
+  margin-top: 8px;
+  max-height: 40vh;
+}
+@media (max-width: 767px) {
+  .tools select,
+  .card select {
+    min-height: 44px;
+  }
 }

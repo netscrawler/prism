@@ -1,7 +1,6 @@
 import { CircleAlert, LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { pageParams, type ExecuteExplorationResponse } from '../../../shared/api';
-import { Paging } from '../../../shared/ui/Paging';
+import { Rows } from './Rows';
 import css from './Result.module.css';
 
 import type { ExecutionResult } from '../model/session';
@@ -14,57 +13,6 @@ type Props = {
   height: number;
   onHeight: (height: number) => void;
 };
-
-function Rows({
-  data: { columns, rows, name },
-  page,
-  setPage,
-}: {
-  data: ExecuteExplorationResponse;
-  page: number;
-  setPage: (page: number) => void;
-}) {
-  const { limit } = pageParams();
-  const alignment = columns.map(({ type }) =>
-    ['number', 'integer', 'duration'].includes(type) ? css.number : undefined,
-  );
-  return (
-    <>
-      {!rows.length && <p role="status">В таблице нет строк.</p>}
-      <div
-        key={page}
-        className={css.scroll}
-        tabIndex={0}
-        role="region"
-        aria-label="Строки результата"
-      >
-        <table aria-label={name}>
-          <thead>
-            <tr>
-              {columns.map(({ name }, i) => (
-                <th key={i} scope="col" className={alignment[i]}>
-                  {name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.slice((page - 1) * limit, page * limit).map((row, i) => (
-              <tr key={i}>
-                {row.map((value, j) => (
-                  <td key={j} className={alignment[j]}>
-                    {value === null ? <em>NULL</em> : String(value)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {rows.length > limit && <Paging page={page} total={rows.length} setPage={setPage} />}
-    </>
-  );
-}
 
 function showResult(dialog: HTMLDialogElement | null) {
   dialog?.showModal();
@@ -119,7 +67,7 @@ export function Result({ results, sql, json, onView, height, onHeight }: Props) 
             {result?.raw}
           </pre>
         ) : (
-          <Rows data={data} page={page} setPage={setPage} />
+          <Rows key={results?.indexOf(result!)} data={data} page={page} setPage={setPage} />
         )}
       </>
     );
@@ -155,7 +103,9 @@ export function Result({ results, sql, json, onView, height, onHeight }: Props) 
           ref={showResult}
           className={css.panel}
           aria-label="Результат"
-          onClose={() => setFull(false)}
+          onClose={(event) => {
+            if (event.target === event.currentTarget) setFull(false);
+          }}
         >
           <div className={css.bar}>
             {views}
