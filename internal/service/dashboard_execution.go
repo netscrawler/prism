@@ -29,11 +29,12 @@ const (
 
 // DashboardPanelResult содержит статику, таблицу, её представление и безопасные сообщения панели.
 type DashboardPanelResult struct {
-	Static        *dsl.DashboardStatic `json:"static,omitempty"`
-	Visualization *html.Visualization  `json:"visualization,omitempty"`
-	Data          *table.Table         `json:"data,omitempty"`
-	Error         string               `json:"error,omitempty"`
-	Warning       string               `json:"warning,omitempty"`
+	Actions       []dsl.DashboardAction `json:"actions,omitempty"`
+	Static        *dsl.DashboardStatic  `json:"static,omitempty"`
+	Visualization *html.Visualization   `json:"visualization,omitempty"`
+	Data          *table.Table          `json:"data,omitempty"`
+	Error         string                `json:"error,omitempty"`
+	Warning       string                `json:"warning,omitempty"`
 }
 
 type dashboardGraph struct {
@@ -435,6 +436,8 @@ func dashboardSelection(
 				view.Min, view.Max = &minimum, &maximum
 			}
 		}
+
+		result.Actions = panel.Actions
 
 		result.Visualization, err = html.RenderVisualization(
 			ctx,

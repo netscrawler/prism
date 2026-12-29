@@ -808,3 +808,47 @@ test('Специализированные панели сохраняют то�
   await page.getByLabel('Сервис', { exact: true }).fill('name');
   await expect.poll(settings).toEqual({ kind: 'service_status', x: 'name', value: 'msg' });
 });
+
+test('Действия по клику на столбец, график и серию сохраняются в черновике', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'bar',
+    series: [{ label: 'Продажи', as: 'bar', points: [{ x: 'Май', position: 0, y: 75 }] }],
+  });
+  const actions = () => definition().panels[0]!.actions;
+  const add = page.getByRole('button', { name: 'Добавить действие', exact: true });
+  await add.press('Enter');
+  await page.getByLabel('Столбец таблицы').fill('Регион');
+  await expect.poll(actions).toEqual([{ column: 'Регион', kind: 'details' }]);
+  await page.getByLabel('Действие 1', { exact: true }).selectOption('url');
+  await page.getByLabel('Адрес ссылки').fill('https://example.org/');
+  await expect
+    .poll(actions)
+    .toEqual([{ column: 'Регион', kind: 'url', url: 'https://example.org/' }]);
+  await page.getByRole('button', { name: 'Удалить действие 1' }).click();
+  await expect.poll(actions).toBeUndefined();
+
+  await page.getByLabel('Визуализация', { exact: true }).selectOption('bar');
+  await page.getByLabel('Ось X').fill('month');
+  await page.getByLabel('Колонка серии 1').fill('Продажи');
+  await add.click();
+  await add.click();
+  await page.getByLabel('Действие 2', { exact: true }).selectOption('report');
+  await page.getByLabel('ID отчёта').fill(id);
+  await page.getByLabel('Имя параметра').fill('month');
+  await page.getByRole('button', { name: 'Добавить параметр' }).click();
+  await page.getByLabel('Имя параметра').last().fill('month');
+  await expect(page.getByText('Это имя параметра уже используется.')).toBeVisible();
+  await page.getByLabel('Имя параметра').last().fill('total');
+  await page.getByLabel('Поле точки').last().selectOption('y');
+  await expect
+    .poll(actions)
+    .toEqual([
+      { kind: 'details' },
+      { kind: 'report', series: 'Продажи', target: id, params: { month: 'x', total: 'y' } },
+    ]);
+  await page.reload();
+  await expect(page.getByLabel('Действие 2', { exact: true })).toHaveValue('report');
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Серии графика' })).toBeVisible();
+  await editorScreenshots(page, '04025');
+});

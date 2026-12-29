@@ -77,7 +77,10 @@ export function Data({
                 update({ ...doc, definition: { ...definition, panels } });
               }}
             >
-              <option disabled={!!panel.library && !!panel.visualization} value="">
+              <option
+                disabled={!!panel.actions?.length || (!!panel.library && !!panel.visualization)}
+                value=""
+              >
                 Без источника и визуализации
               </option>
               {source && current < 0 && (
@@ -92,6 +95,9 @@ export function Data({
               ))}
             </select>
           </label>
+        )}
+        {!!panel?.actions?.length && (
+          <p>Чтобы убрать источник, удалите действия панели в макете.</p>
         )}
       </div>
       {invalid && <p role="alert">{invalid.message}</p>}

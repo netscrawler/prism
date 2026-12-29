@@ -3,7 +3,13 @@ import { ChevronRight, CircleAlert, LoaderCircle, PauseCircle } from 'lucide-rea
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { AccessSummary, ReportActions, readReport, selectOutput } from '../../../entities/report';
+import {
+  AccessSummary,
+  ReportActions,
+  reportActionKey,
+  readReport,
+  selectOutput,
+} from '../../../entities/report';
 import { runDate } from '../../../entities/run';
 import { displayedPeriod, type ParameterDraft } from '../../../features/report-parameters';
 import { can, useSession, useSessionState } from '../../../entities/session';
@@ -93,7 +99,7 @@ export function Report({
   const live = dashboard && canReceive ? data?.liveTtl : undefined;
   const actionKey = useId();
   const { data: transfer } = useQuery<Transfer>({
-    queryKey: ['report-parameters', version, id, 'action', location?.actionKey],
+    queryKey: reportActionKey(version, id, location?.actionKey),
     queryFn: skipToken,
   });
   const opened = isFetchedAfterMount && data && !error && !denied && !unavailable;
@@ -136,7 +142,7 @@ export function Report({
         Object.entries(params).map(([name, value]) => [name, String(value ?? '')]),
       ),
     };
-    queries.setQueryData(['report-parameters', version, target, 'action', actionKey], seed);
+    queries.setQueryData(reportActionKey(version, target, actionKey), seed);
     void navigate(path, {
       replace: filter,
       state: { actionKey, fromCatalog: filter && location?.fromCatalog },

@@ -191,3 +191,10 @@
   display: grid;
   gap: 4px;
 }
+.action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--rule);
+}

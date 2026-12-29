@@ -9753,6 +9753,28 @@ components:
         created_by: {type: string, format: uuid}
         panel:
           $ref: "#/components/schemas/LibraryPanelContent"
+    DashboardAction:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      description: >
+        Одно действие на график, серию или столбец. Серия имеет приоритет над графиком.
+        Для таблицы обязателен column, для графика без series действие общее.
+        Для tab требуется target с ID вкладки, для dashboard и report нужны UUID target и params,
+        для filter нужна одна пара params, для url нужен адрес. Остальные настройки недопустимы.
+      properties:
+        kind: {type: string, enum: [filter, details, tab, dashboard, report, url, explore]}
+        series: {type: string, minLength: 1, description: Имя поля серии}
+        column: {type: string, minLength: 1, description: Заголовок столбца}
+        target: {type: string, minLength: 1}
+        params:
+          type: object
+          description: Имя параметра цели → заголовок столбца строки либо x или y точки.
+          minProperties: 1
+          propertyNames:
+            $ref: "#/components/schemas/DashboardIdentifier"
+          additionalProperties: {type: string, minLength: 1}
+        url: {type: string, format: uri, description: Абсолютный адрес HTTP(S) без учётных данных}
     DashboardDraft:
       type: object
       additionalProperties: false
@@ -9782,6 +9804,10 @@ components:
                 properties:
                   id:
                     $ref: "#/components/schemas/DashboardIdentifier"
+                  actions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DashboardAction"
                   title: {type: string}
                   library:
                     type: object
@@ -10247,6 +10273,10 @@ components:
             type: object
             additionalProperties: false
             properties:
+              actions:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DashboardAction"
               static:
                 $ref: "#/components/schemas/DashboardStatic"
               visualization:

@@ -4,6 +4,38 @@ import { expect, it } from 'vitest';
 import type { DashboardVisualization } from '../api';
 import { Visualization } from './Visualization';
 
+it('доступны только настроенные ячейки с однозначными заголовками', () => {
+  const render = (columns: string[]) =>
+    renderToStaticMarkup(
+      <Visualization
+        view={{ kind: 'pivot', columns, rows: [['Москва', '3']] }}
+        actions={[{ kind: 'details', column: 'Город' }]}
+        onAction={() => {}}
+      />,
+    );
+  expect(render(['Город', 'Итого'])).toMatch(/<button[^>]*>Москва<\/button>.*>3<\/td>/);
+  expect(render(['Город', 'Город'])).not.toContain('<button');
+});
+
+it('в таблице графика доступны значения настроенной серии, включая ноль', () => {
+  const html = renderToStaticMarkup(
+    <MantineProvider>
+      <Visualization
+        view={{
+          kind: 'bar',
+          series: [
+            { label: 'План', as: 'bar', points: [{ x: 'Вт', position: 0, y: 1 }] },
+            { label: 'Факт', as: 'bar', points: [{ x: 'Вт', position: 0, y: 0 }] },
+          ],
+        }}
+        actions={[{ kind: 'details', series: 'Факт' }]}
+        onAction={() => {}}
+      />
+    </MantineProvider>,
+  );
+  expect(html).toMatch(/>Вт<\/td>.*>1<\/td>.*<button[^>]*>0<\/button>/);
+});
+
 it('выводит текст ячеек и ограничение таблицы без разметки из данных', () => {
   const html = renderToStaticMarkup(
     <Visualization

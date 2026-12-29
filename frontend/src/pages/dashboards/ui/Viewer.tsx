@@ -4,16 +4,19 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronRight, Maximize, Minimize, RefreshCw, Tv } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import {
   readError,
   viewDashboard,
   type DashboardItems,
+  type DashboardAction,
   type ViewDashboardResponse,
 } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
-import { usePageError } from '../../../shared/routes';
+import { reportActionKey } from '../../../entities/report';
+import { exploration, externalLink, filterValues, mappedValues } from '../model/click';
+import { linkTo, usePageError } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Failure } from '../../../shared/ui/Failure';
 import { StaticPanel } from '../../../shared/ui/StaticPanel';
@@ -21,7 +24,7 @@ import { Visualization } from '../../../shared/ui/Visualization';
 import { useOptions } from '../api/useOptions';
 import { expand, hasRepeat, panelTitle } from '../model/repeat';
 import { usePanels } from '../api/usePanels';
-import { validFilters, type Values } from '../model/filters';
+import { changeFilter, validFilters, type Values } from '../model/filters';
 import { gridRows, type Device } from '../model/grid';
 import { GridRows } from './GridRows';
 import { Filters } from './Filters';
@@ -79,6 +82,12 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
         )}
       </>
     );
+  if (state?.dashboardParams) {
+    const next = filterValues(data.filters ?? [], state.dashboardParams);
+    return (
+      <Navigate replace to={'?' + new URLSearchParams({ filters: JSON.stringify(next ?? null) })} />
+    );
+  }
   if (!validFilters(data.filters ?? [], values) || rejected === values)
     return (
       <>
@@ -157,8 +166,8 @@ function Board({
     result.filters ?? [],
     values,
     restart,
-    repeated,
-    intervals.get(''),
+    true,
+    repeated ? intervals.get('') : undefined,
   );
   const list =
     options.ready && !options.isPlaceholderData && options.data?.version === result.version
@@ -228,6 +237,78 @@ function Board({
   function toggleGroup(id: string, open: boolean) {
     setGroups((prev) => (prev.get(id) === open ? prev : new Map(prev).set(id, open)));
   }
+  const navigate = useNavigate();
+  const [detail, setDetail] = useState<{ title: string; fields?: Values; message?: string }>();
+  function activate(
+    key: string,
+    action: DashboardAction,
+    row: Record<string, string | number | null>,
+  ) {
+    const { target, kind } = action;
+    const title = heading(key);
+    const failed = () =>
+      setDetail({ title, message: 'Действие недоступно. Проверьте поля и параметры перехода.' });
+    switch (kind) {
+      case 'details':
+        return setDetail({ title, fields: row });
+      case 'explore': {
+        const instance = instances.get(key);
+        const source = exploration(
+          id,
+          result.version,
+          instance?.id ?? key,
+          values,
+          instance?.repeat,
+        );
+        return setDetail({
+          title,
+          message: 'Исследование пока недоступно.',
+          fields: {
+            Панель: source.panel_id,
+            Версия: source.version,
+            Фильтры: JSON.stringify(source.filters),
+            ...(source.repeat && { Повтор: source.repeat.value }),
+          },
+        });
+      }
+      case 'tab':
+        if (!target || !tabs.some((tab) => tab.id === target)) return failed();
+        return setTab(target);
+      case 'url': {
+        const url = externalLink(action.url ?? '');
+        if (!url) return failed();
+        window.open(url, '_blank', 'noopener,noreferrer');
+        return;
+      }
+    }
+    const params = mappedValues(action.params ?? {}, row);
+    if (!params) return failed();
+    if (kind === 'filter') {
+      const fields = result.filters ?? [];
+      const next = filterValues(fields, params);
+      const [name] = Object.keys(params);
+      if (!next || !name) return failed();
+      if (
+        options.choices.some((field) => field.id === name) &&
+        (!list || !Object.hasOwn(list, name) || !list[name]?.includes(params[name]!))
+      )
+        return failed();
+      return apply(changeFilter(fields, values, name, next[name]));
+    }
+    if (!target) return failed();
+    if (kind === 'dashboard')
+      return void navigate(linkTo('/dashboards/:id', { id: target }), {
+        state: { dashboardParams: params },
+      });
+    if (kind === 'report') {
+      const actionKey = crypto.randomUUID();
+      client.setQueryData(reportActionKey(version, target, actionKey), {
+        filter: false,
+        values: params,
+      });
+      void navigate(linkTo('/reports/:id', { id: target }), { state: { actionKey } });
+    }
+  }
   const tvButton = useRef<HTMLButtonElement>(null);
   function exitTv() {
     setTv(false);
@@ -263,7 +344,12 @@ function Board({
         {result?.static ? (
           <StaticPanel view={result.static} />
         ) : result?.visualization ? (
-          <Visualization view={result.visualization} data={result.data} />
+          <Visualization
+            view={result.visualization}
+            data={result.data}
+            actions={result.actions}
+            onAction={(action, row) => activate(key, action, row)}
+          />
         ) : result ? (
           <p role="status">Нет данных</p>
         ) : (
@@ -286,6 +372,32 @@ function Board({
   };
   return (
     <section ref={ref} className={css.viewer} data-tv={tv || undefined}>
+      {detail && (
+        <dialog
+          className={css.detail}
+          aria-label={detail.title}
+          ref={(element) => {
+            element?.showModal();
+          }}
+          onClose={() => setDetail(undefined)}
+        >
+          <h3>{detail.title}</h3>
+          {detail.message && <p role="status">{detail.message}</p>}
+          {detail.fields && (
+            <dl>
+              {Object.entries(detail.fields).map(([field, value]) => (
+                <div key={field}>
+                  <dt>{field}</dt>
+                  <dd>{String(value ?? '—')}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <form method="dialog">
+            <button>Закрыть</button>
+          </form>
+        </dialog>
+      )}
       <ActionBar>
         {!tv && back}
         {!tv && (

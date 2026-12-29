@@ -31,6 +31,7 @@ type DashboardLibraryLink struct {
 
 // DashboardPanel задаёт локальный граф и необязательный источник данных панели.
 type DashboardPanel struct {
+	Actions       []DashboardAction       `json:"actions,omitempty"`
 	Title         string                  `json:"title,omitempty"`
 	Library       *DashboardLibraryLink   `json:"library,omitempty"`
 	ID            string                  `json:"id"`
@@ -63,6 +64,7 @@ type DashboardLayout struct {
 
 const (
 	dashboardColumns = 12
+	conditionalTable = "conditional_table"
 	localScope       = "local"
 	titleKey         = "title"
 	sourceKey        = "source"
@@ -224,6 +226,10 @@ var dashboardSchemas = sync.OnceValue(
 			sourceKey:       source,
 		}))
 		_, panel := compileSchema(objectSchema(schema{
+			"actions": schema{
+				typeKey:  arrayType,
+				itemsKey: dashboardActionSchema(id),
+			},
 			titleKey: title,
 			"library": objectSchema(schema{
 				idKey: schema{
@@ -262,7 +268,7 @@ func dashboardVisualizationSchema() schema {
 	column := schema{typeKey: stringType, minLengthKey: 1}
 	number := schema{typeKey: numberType}
 	thresholdKinds := []string{
-		"stat", "kpi", "gauge", "bar_gauge", "sparkline", "conditional_table",
+		"stat", "kpi", "gauge", "bar_gauge", "sparkline", conditionalTable,
 	}
 	kinds := append(
 		[]string{
@@ -372,7 +378,7 @@ func (v *DashboardVisualization) checkThresholds(
 		issues = addIssue(issues, path, "invalid_schema", message)
 	}
 
-	if v.Kind == "conditional_table" && v.Warning == nil && v.Critical == nil {
+	if v.Kind == conditionalTable && v.Warning == nil && v.Critical == nil {
 		invalid(
 			"warning",
 			"Задайте порог предупреждения или критический порог.",
@@ -505,6 +511,7 @@ func ValidateDashboard(
 		if len(localIssues) == 0 {
 			localIssues = panel.graphIssues(&shared, ctx)
 			localIssues = panel.Visualization.checkThresholds(localIssues)
+			localIssues = panel.checkActions(d, localIssues)
 			localIssues = panel.Layout.checkWidth(localIssues, "/layout/w")
 
 			for device, settings := range panel.Responsive {

@@ -1,8 +1,8 @@
 import { useComputedColorScheme, VisuallyHidden } from '@mantine/core';
 import { Clock, Server } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
-import type { DashboardResult, DashboardVisualization } from '../api';
+import type { DashboardAction, DashboardResult, DashboardVisualization } from '../api';
 import { distribution, type DistributionView } from './distribution';
 import { GeoPanel, geoTitles } from './GeoPanel';
 import { alerts, format, Indicator } from './Indicator';
@@ -12,9 +12,11 @@ import styles from './Visualization.module.css';
 type Props = {
   view: DashboardVisualization;
   data?: DashboardResult['panels'][string]['data'];
+  actions?: DashboardAction[];
+  onAction?: (action: DashboardAction, row: Record<string, string | number | null>) => void;
 };
 
-export function Visualization({ view, data }: Props) {
+export function Visualization({ view, data, actions, onAction }: Props) {
   if ('intervals' in view)
     return view.intervals.length ? <TimePanel view={view} /> : <p role="status">Нет данных</p>;
   if ('samples' in view) {
@@ -36,7 +38,11 @@ export function Visualization({ view, data }: Props) {
   }
   if ('points' in view || 'series' in view) {
     const points = 'points' in view ? view.points : view.series[0]?.points;
-    return points?.length ? <Chart view={view} /> : <p role="status">Нет данных</p>;
+    return points?.length ? (
+      <Chart view={view} actions={actions} onAction={onAction} />
+    ) : (
+      <p role="status">Нет данных</p>
+    );
   }
   if (!('rows' in view)) return <Indicator view={view} />;
   if (!view.rows.length) return <p role="status">Нет данных</p>;
@@ -75,6 +81,21 @@ export function Visualization({ view, data }: Props) {
       </>
     );
   }
+  const selectedRow = (i: number) => {
+    return Object.fromEntries(
+      view.columns.map((name, j) => {
+        const text = view.rows[i]![j]!;
+        if (view.kind === 'pivot')
+          return [name, j === 0 ? text : text === '—' ? null : text.replace(',', '.')];
+        if (!data) return [name, text];
+        const raw = data.rows[i]?.[j];
+        if (raw == null) return [name, null];
+        return [name, data.columns[j]?.type === 'date' ? String(raw).slice(0, 10) : String(raw)];
+      }),
+    );
+  };
+  const ambiguous = !!actions?.length && new Set(view.columns).size !== view.columns.length;
+  const bindings = view.columns.map((name) => actions?.find((a) => a.column === name));
   const numeric =
     view.kind === 'pivot'
       ? view.columns.map((_, i) => i > 0)
@@ -87,7 +108,18 @@ export function Visualization({ view, data }: Props) {
           {view.critical !== undefined && <li>Критический порог от {format(view.critical)}</li>}
         </ul>
       )}
-      <Values columns={view.columns} rows={view.rows} numeric={numeric} table={view} />
+      {ambiguous && <p role="alert">Действия недоступны. Названия столбцов повторяются.</p>}
+      <Values
+        columns={view.columns}
+        rows={view.rows}
+        numeric={numeric}
+        table={view}
+        activate={(i, j) => {
+          const action = bindings[j];
+          if (!action || !onAction || ambiguous) return;
+          return () => onAction(action, selectedRow(i));
+        }}
+      />
       {'limit_note' in view && view.limit_note && <p>{view.limit_note}</p>}
     </>
   );
@@ -98,7 +130,9 @@ function Values({
   rows,
   numeric,
   table,
+  activate,
 }: {
+  activate?: (row: number, column: number) => (() => void) | undefined;
   table?: Extract<DashboardVisualization, { rows: unknown }>;
   columns: string[];
   rows: (number | string)[][];
@@ -121,10 +155,18 @@ function Values({
           {rows.map((row, i) => (
             <tr key={i}>
               {row.map((cell, j) => {
+                const click = activate?.(i, j);
+                const value = click ? (
+                  <button type="button" onClick={click}>
+                    {String(cell).trim() ? cell : 'Пусто'}
+                  </button>
+                ) : (
+                  cell
+                );
                 if (pivot && j === 0)
                   return (
                     <th key={j} scope="row">
-                      {cell}
+                      {value}
                     </th>
                   );
                 const status =
@@ -145,7 +187,7 @@ function Values({
                         {alert.text}
                       </span>
                     )}
-                    {cell}
+                    {value}
                   </td>
                 );
               })}
@@ -183,7 +225,12 @@ const palette = ['--good', '--warn', '--sky', '--bad', '--aqua', '--orange'];
 function usePlot(
   view: ChartView | DistributionView,
   options: (color: (name: string) => string) => object,
+  select?: (series: number, index: number) => void,
 ) {
+  const click = useEffectEvent(
+    ({ seriesIndex, dataIndex }: { seriesIndex: number; dataIndex: number }) =>
+      select?.(seriesIndex, dataIndex),
+  );
   const ref = useRef<HTMLDivElement>(null);
   const colorScheme = useComputedColorScheme('dark');
   useEffect(() => {
@@ -191,6 +238,7 @@ function usePlot(
     if (!element) return;
     // Vite собирает UMD как CommonJS, dev-сервер загружает его напрямую.
     const chart = (window.echarts ?? echarts).init(element);
+    chart.on('click', click);
     // Mantine меняет атрибут темы после эффектов дочерних элементов.
     const frame = requestAnimationFrame(() => {
       const style = getComputedStyle(element);
@@ -257,7 +305,11 @@ function Distribution({ view }: { view: DistributionView }) {
   );
 }
 
-function Chart({ view }: { view: ChartView }) {
+function Chart({
+  view,
+  actions,
+  onAction,
+}: Pick<Props, 'actions' | 'onAction'> & { view: ChartView }) {
   const series = 'series' in view ? view.series : [{ ...view, as: 'line' as const }];
   const points = series[0]!.points;
   const slices =
@@ -265,6 +317,20 @@ function Chart({ view }: { view: ChartView }) {
       ? points.filter(({ y }) => y !== null && y > 0)
       : undefined;
   const labels = series.map(({ label }) => label);
+  const fallback = actions?.find((action) => !action.series && !action.column);
+  const bindings = labels.map(
+    (label) => actions?.find((action) => action.series === label) ?? fallback,
+  );
+  function activate(i: number, point?: (typeof points)[number]) {
+    const action = bindings[i];
+    if (!action || !onAction || !point) return;
+    return () => {
+      let x = point.x;
+      if (date_only) x = x.replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, '$3-$2-$1');
+      else if (time_zone) x = new Date(point.position).toISOString();
+      onAction(action, { series: labels[i]!, x, y: point.y });
+    };
+  }
   const title = labels.join(', ');
   const legend = slices ? slices.map(({ x }) => ({ label: x, as: 'pie' as const })) : series;
   const { time_zone, time_offset_seconds, date_only } = view;
@@ -276,7 +342,7 @@ function Chart({ view }: { view: ChartView }) {
       : `hsl(${(index * 137.5) % 360}, 65%, ${colorScheme === 'dark' ? 65 : 37}%)`;
   }
 
-  const { ref, colorScheme } = usePlot(view, (color) => {
+  function options(color: (name: string) => string) {
     if (slices) {
       return {
         series: [
@@ -326,6 +392,10 @@ function Chart({ view }: { view: ChartView }) {
         color: paint(i, color),
       })),
     };
+  }
+
+  const { ref, colorScheme } = usePlot(view, options, (i, index) => {
+    activate(i, (slices ?? series[i]?.points)?.[index])?.();
   });
 
   return (
@@ -357,6 +427,7 @@ function Chart({ view }: { view: ChartView }) {
         <summary>Значения графика «{title}»</summary>
         <Values
           columns={['Точка', ...labels]}
+          activate={(i, j) => activate(j - 1, series[j - 1]?.points[i])}
           rows={points.map(({ x }, i) => [
             x,
             ...series.map((row) => String(row.points[i]?.y ?? '—')),

@@ -70,7 +70,11 @@ export function Variables({ definition, change }: Props) {
   const used =
     !duplicate &&
     (variables.some((item) => Object.hasOwn(item.depends_on ?? {}, v.id)) ||
-      panels.some((panel) => panel.repeat === v.id) ||
+      panels.some(
+        (panel) =>
+          panel.repeat === v.id ||
+          panel.actions?.some((a) => a.kind === 'filter' && Object.hasOwn(a.params ?? {}, v.id)),
+      ) ||
       groups.some((group) => group.repeat === v.id));
   const affected = {
     dashboard: ids,

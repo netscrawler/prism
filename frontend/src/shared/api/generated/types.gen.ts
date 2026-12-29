@@ -656,6 +656,33 @@ export type LibraryVersion = {
     panel: LibraryPanelContent;
 };
 
+/**
+ * Одно действие на график, серию или столбец. Серия имеет приоритет над графиком. Для таблицы обязателен column, для графика без series действие общее. Для tab требуется target с ID вкладки, для dashboard и report нужны UUID target и params, для filter нужна одна пара params, для url нужен адрес. Остальные настройки недопустимы.
+ *
+ */
+export type DashboardAction = {
+    kind: 'filter' | 'details' | 'tab' | 'dashboard' | 'report' | 'url' | 'explore';
+    /**
+     * Имя поля серии
+     */
+    series?: string;
+    /**
+     * Заголовок столбца
+     */
+    column?: string;
+    target?: string;
+    /**
+     * Имя параметра цели → заголовок столбца строки либо x или y точки.
+     */
+    params?: {
+        [key in DashboardIdentifier]?: string;
+    };
+    /**
+     * Абсолютный адрес HTTP(S) без учётных данных
+     */
+    url?: string;
+};
+
 export type DashboardDraft = {
     name: string;
     description?: string;
@@ -664,6 +691,7 @@ export type DashboardDraft = {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            actions?: Array<DashboardAction>;
             title?: string;
             library?: {
                 id: string;
@@ -793,6 +821,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
         nodes?: DashboardNodes;
         panels: Array<{
             id: DashboardIdentifier;
+            actions?: Array<DashboardAction>;
             title?: string;
             library?: {
                 id: string;
@@ -1070,6 +1099,7 @@ export type DashboardResult = {
     filters?: Array<DashboardFilterField>;
     panels: {
         [key: string]: {
+            actions?: Array<DashboardAction>;
             static?: DashboardStatic;
             visualization?: DashboardVisualization;
             data?: {

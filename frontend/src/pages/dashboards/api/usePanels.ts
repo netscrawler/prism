@@ -9,6 +9,29 @@ import {
 import type { Instance } from '../model/repeat';
 import type { Values } from '../model/filters';
 
+// В строках данных сохраняем целые идентификаторы до преобразования в Number.
+function panelResponse(text: unknown): DashboardResult | undefined {
+  if (typeof text !== 'string') return;
+  try {
+    if (!text.includes('"actions"')) return JSON.parse(text);
+    return JSON.parse(
+      text,
+      function (this: unknown, _key: string, value: unknown, context?: { source?: string }) {
+        if (
+          typeof value === 'number' &&
+          Number.isInteger(value) &&
+          !Number.isSafeInteger(value) &&
+          Array.isArray(this)
+        )
+          return context?.source ?? null;
+        return value;
+      },
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 type Panel = {
   result?: DashboardResult['panels'][string];
   received?: Date;
@@ -106,11 +129,13 @@ export function usePanels(
     update(ids, (item) => ({ ...item, loading: pending }));
     const response = await viewDashboard({
       path: { id },
+      parseAs: 'text',
       body: { panels: ids.map((key) => instances.get(key)?.id ?? key), values, repeat },
       signal: request.signal,
     });
     if (request.signal.aborted) return;
-    const failure = response.data ? undefined : readError(response);
+    const data = panelResponse(response.data);
+    const failure = data ? undefined : readError(response);
     const rejectedCopy =
       repeat &&
       failure?.status === 422 &&
@@ -125,7 +150,7 @@ export function usePanels(
       restart(reload ? undefined : failure);
       return;
     }
-    if (response.data && response.data.version !== version) {
+    if (data && data.version !== version) {
       request.abort();
       restart();
       return;
@@ -136,7 +161,7 @@ export function usePanels(
     update(
       ids,
       (last, key) => {
-        const result = response.data?.panels[instances.get(key)?.id ?? key];
+        const result = data?.panels[instances.get(key)?.id ?? key];
         const error = failure?.message ?? result?.error;
         return error || !result
           ? { ...last, checked, loading: undefined, error: error ?? 'Нет ответа для панели.' }

@@ -999,6 +999,32 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	checkView(viewer, "/view", regions)
 	publish()
 	checkView(viewer, "/view", status)
+
+	body = strings.Replace(
+		body,
+		`"source":`,
+		`"actions":[{"kind":"details","column":"country"}],"source":`,
+		1,
+	)
+
+	save(`"kind":"table"`)
+
+	checkActions := func(token, suffix string, expected []dsl.DashboardAction) {
+		t.Helper()
+
+		rec := f.call(t, token, http.MethodPost, url+suffix, "{}", "", 200)
+		validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}"+suffix, rec)
+
+		var result service.DashboardResult
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		require.Equal(t, expected, result.Panels["sales"].Actions)
+	}
+	actions := []dsl.DashboardAction{{Kind: "details", Column: "country"}}
+	checkActions(owner, "/preview", actions)
+	checkActions(viewer, "/view", nil)
+	publish()
+	checkActions(viewer, "/view", actions)
 }
 
 func TestPostgresDashboardStatic(t *testing.T) {

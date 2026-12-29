@@ -1,3 +1,4 @@
+import { readerRights } from './report-rights';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
@@ -842,4 +843,206 @@ test('Специализированные панели переносят дл�
     await expect(panel(id)).toContainText(token);
     expect(await panel(id).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
+});
+
+test('Действия графика и серии доступны на клавиатуре и на секторе после нулевого', async ({
+  page,
+}) => {
+  const points = [
+    { x: 'Май', position: 0, y: 0 },
+    { x: 'Июнь', position: 1, y: 45 },
+  ];
+  const orders = {
+    visualization: {
+      kind: 'combo',
+      series: [
+        { label: 'План', as: 'line', points },
+        { label: 'Факт', as: 'bar', points },
+      ],
+    },
+    actions: [
+      { kind: 'tab', target: 'month' },
+      { series: 'Факт', kind: 'details' },
+    ],
+  };
+  const summary = {
+    visualization: { kind: 'pie', label: 'Сумма', points },
+    actions: [{ kind: 'details' }],
+  };
+  await page.route(api, (r) =>
+    r.fulfill({ json: { ...result, panels: { ...result.panels, orders, summary } } }),
+  );
+  await page.goto(path);
+  const pie = page.locator('[data-panel="summary"] canvas');
+  await expect(pie).toBeVisible();
+  const dialog = page.getByRole('dialog');
+  await expect(async () => {
+    await pie.click({ timeout: 1000 });
+    await expect(dialog).toContainText('Июнь', { timeout: 500 });
+  }).toPass({ timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.locator('[data-panel="orders"] summary').press('Enter');
+  const buttons = page.getByRole('button', { name: '45', exact: true });
+  await checkThemes(page, buttons.last(), '04025');
+  await buttons.last().press('Enter');
+  await expect(dialog).toContainText('Факт');
+  await expect(dialog).toContainText('Июнь');
+  await dialog.getByRole('button').press('Enter');
+  await expect(buttons.last()).toBeFocused();
+  await buttons.first().click();
+  await expect(page.getByRole('tab', { name: 'month', selected: true })).toBeVisible();
+});
+
+test('Действия ячейки передают только выбранные параметры фильтру, дашборду и отчёту', async ({
+  page,
+}) => {
+  const target = '00000000-0000-4000-8000-000000000003';
+  const columns = ['Регион', 'Количество', 'Код', 'Сайт', 'Ошибка', 'Данные'];
+  const orders = {
+    visualization: {
+      kind: 'table',
+      columns,
+      rows: [['Юг', '1 234,50', '9 007 199 254 740 990', 'Справка', 'Нет поля', 'Исследовать']],
+    },
+    data: {
+      columns: columns.map((name, i) => ({
+        name,
+        type: i === 1 ? 'number' : i === 2 ? 'integer' : 'string',
+      })),
+      rows: [['Юг', 1234.5, 'exactInteger', 'Справка', 'Нет поля', 'Исследовать']],
+    },
+    actions: [
+      { column: 'Регион', kind: 'filter', params: { region: 'Регион' } },
+      { column: 'Количество', kind: 'dashboard', target, params: { n: 'Количество' } },
+      { column: 'Код', kind: 'report', target, params: { code: 'Код' } },
+      { column: 'Сайт', kind: 'url', url: 'https://example.org/' },
+      { column: 'Ошибка', kind: 'filter', params: { region: 'Город' } },
+      { column: 'Данные', kind: 'explore' },
+    ],
+  };
+  const board = { ...result, items: [{ panel: 'orders' }], tabs: [], panels: { orders } };
+  await page.route(api, (r) =>
+    r.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ...board,
+        filters: ['region', 'year'].map((id) => ({ id, type: 'text', scope: 'dashboard' })),
+      }).replace('"exactInteger"', '9007199254740993'),
+    }),
+  );
+  await page.route('**/api/v1/dashboards/' + target + '/view', (r) =>
+    r.fulfill({ json: { ...board, filters: [{ id: 'n', type: 'number', scope: 'dashboard' }] } }),
+  );
+  await page.route('**/api/v1/reports/' + target, (r) =>
+    r.fulfill({
+      json: {
+        id: target,
+        revision: 2,
+        name: 'sales',
+        title: 'Продажи',
+        active: true,
+        ...readerRights,
+        uses_period: false,
+        live_enabled: true,
+        cache_ttl_minutes: 10,
+        parameters: [
+          { name: 'code', title: 'Код', type: 'integer', required: true, has_options: false },
+        ],
+        outputs: [{ node_id: 'sales', title: 'Сводка', formats: ['html'], dashboard: true }],
+      },
+    }),
+  );
+  await page.addInitScript(() => {
+    window.open = (...args) => {
+      document.title = JSON.stringify(args);
+      return null;
+    };
+  });
+  await page.goto(path + '?' + new URLSearchParams({ filters: JSON.stringify({ year: '2026' }) }));
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const filters = () => JSON.parse(new URL(page.url()).searchParams.get('filters')!);
+  await click('Нет поля');
+  await expect(page.getByRole('dialog')).toContainText('Действие недоступно');
+  await click('Закрыть');
+  await click('Исследовать');
+  await expect(page.getByRole('dialog')).toContainText('orders');
+  await click('Закрыть');
+  await click('Справка');
+  await expect(page).toHaveTitle(
+    JSON.stringify(['https://example.org/', '_blank', 'noopener,noreferrer']),
+  );
+  await click('Юг');
+  await expect.poll(filters).toEqual({ region: 'Юг', year: '2026' });
+  await click('1 234,50');
+  await expect(page).toHaveURL(new RegExp(target + '[?]filters'));
+  expect(filters()).toEqual({ n: 1234.5 });
+  await page.goBack();
+  await click('9 007 199 254 740 990');
+  await expect(page).toHaveURL('/reports/' + target);
+  await expect(page.getByLabel('Код', { exact: false }).first()).toHaveValue('9007199254740993');
+});
+
+test('Отсутствующий вариант не меняет фильтры, сводная передаёт точную сумму', async ({ page }) => {
+  const orders = {
+    visualization: { kind: 'pivot', columns: ['Регион', 'Итого'], rows: [['Юг', '12,5']] },
+    actions: [
+      { kind: 'filter', column: 'Регион', params: { region: 'Регион' } },
+      { kind: 'filter', column: 'Итого', params: { amount: 'Итого' } },
+    ],
+  };
+  await page.route(api, (r) =>
+    r.fulfill({
+      json: {
+        ...result,
+        items: [{ panel: 'orders' }],
+        tabs: [],
+        panels: { orders },
+        filters: [
+          { id: 'region', type: 'single', scope: 'dashboard' },
+          { id: 'amount', type: 'range', scope: 'dashboard' },
+        ],
+        options: { region: ['Север'] },
+      },
+    }),
+  );
+  await page.goto(path);
+  await expect(page.getByRole('option', { name: 'Север' })).toBeAttached();
+  await page.getByRole('button', { name: 'Юг' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Действие недоступно');
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(path);
+  await page.getByRole('button', { name: '12,5' }).click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get('filters'))
+    .toBe('{"amount":[12.5,12.5]}');
+});
+
+test('Календарная точка передаёт день в часовом поясе графика', async ({ page }) => {
+  const orders = {
+    visualization: {
+      kind: 'line',
+      label: 'План',
+      date_only: true,
+      time_zone: 'Europe/Moscow',
+      points: [{ x: '02.01.2026', position: Date.parse('2026-01-01T23:30:00Z'), y: 23 }],
+    },
+    actions: [{ kind: 'filter', params: { day: 'x' } }],
+  };
+  await page.route(api, (r) =>
+    r.fulfill({
+      json: {
+        ...result,
+        items: [{ panel: 'orders' }],
+        tabs: [],
+        panels: { orders },
+        filters: [{ id: 'day', type: 'period', scope: 'dashboard' }],
+      },
+    }),
+  );
+  await page.goto(path);
+  await page.locator('[data-panel="orders"] summary').press('Enter');
+  await page.getByRole('button', { name: '23', exact: true }).click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get('filters'))
+    .toBe('{"day":["2026-01-02","2026-01-02"]}');
 });

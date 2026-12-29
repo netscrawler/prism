@@ -32,6 +32,15 @@
 .scroll tr:hover {
   background: var(--bg2);
 }
+.scroll button {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--sky);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .pivot tbody th {
   background: transparent;
 }

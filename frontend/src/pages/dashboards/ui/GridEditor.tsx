@@ -18,6 +18,7 @@ import {
   type Panel,
 } from '../model/grid';
 import { Library, type LibraryState } from './Library';
+import { PanelActions } from './PanelActions';
 import { StaticSettings } from './StaticSettings';
 import { Settings } from './Settings';
 import { GridRows } from './GridRows';
@@ -285,7 +286,10 @@ export function GridEditor({
           ))}
           {page.id &&
             !items.length &&
-            !variables.some((v) => v.scope === 'tab' && v.target === page.id) && (
+            !variables.some((v) => v.scope === 'tab' && v.target === page.id) &&
+            !panels.some((p) =>
+              p.actions?.some((a) => a.kind === 'tab' && a.target === page.id),
+            ) && (
               <button
                 onClick={() => {
                   change({ ...definition, tabs: tabs.filter((t) => t.id !== page.id) });
@@ -435,6 +439,15 @@ export function GridEditor({
               <Settings
                 panel={panel}
                 set={(visualization) => updatePanel(panel, { visualization })}
+              />
+            )}
+            {panel.source && (
+              <PanelActions
+                panel={panel}
+                definition={definition}
+                set={(actions) =>
+                  updatePanel(panel, { actions: actions.length ? actions : undefined })
+                }
               />
             )}
             {variables.some(
