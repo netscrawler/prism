@@ -12,11 +12,12 @@ import { explorationId, restore, panelSettings, type PanelRequest } from '../mod
 import { History } from './History';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
-import { changeSource, changeTable, nextId, selection } from '../model/tabs';
+import { changeSource, changeTable, isApplication, nextId, selection } from '../model/tabs';
 import { Navigator } from './Navigator';
 import { Sql } from './Sql';
+import { Application } from './Application';
 import { Dashboard } from './Dashboard';
-import { Dataset, Run } from './PrismTable';
+import { Dataset, Run, type Props as TableProps } from './PrismTable';
 import { Result } from './Result';
 import css from './Exploration.module.css';
 
@@ -25,6 +26,9 @@ const sources = [
   ['dataset', 'Набор данных'],
   ['run', 'Запуск отчёта'],
   ['dashboard', 'Панель дашборда'],
+  ['jira', 'Jira'],
+  ['metabase', 'Metabase'],
+  ['appmetrica', 'AppMetrica'],
 ] as const;
 
 const fields = [
@@ -64,21 +68,20 @@ export function Exploration() {
   const collapsed = doc?.display?.collapsed === true;
   const selected = doc?.tabs.find((item) => item.id === doc.active_tab) ?? doc?.tabs[0];
   const kind =
-    selected?.state?.sql !== true &&
-    (selected?.state?.source === 'dataset' ||
-      selected?.state?.source === 'run' ||
-      selected?.state?.source === 'dashboard')
-      ? selected.state.source
-      : 'postgres';
+    selected?.state?.sql === true
+      ? 'postgres'
+      : (sources.find(([value]) => value === selected?.state?.source)?.[0] ?? 'postgres');
   const TableForm = kind === 'dashboard' ? Dashboard : kind === 'dataset' ? Dataset : Run;
+  const connectionSource = kind === 'postgres' || isApplication(kind);
   const canBrowse = !!me && can(me, 'read_resources');
   const catalog = useSourceQuery(
     ['exploration', account, 'connections'],
-    canBrowse && !collapsed && kind === 'postgres',
+    canBrowse && !collapsed && connectionSource,
     async (signal) =>
-      (await availableConnections(me?.role === 'admin', signal))
-        .filter((c) => c.kind === 'postgres')
-        .map((c) => c.name),
+      (await availableConnections(me?.role === 'admin', signal)).map(({ name, kind }) => ({
+        name,
+        kind,
+      })),
   );
   if (!me) return null;
   const warning = error && (
@@ -95,9 +98,14 @@ export function Exploration() {
   const sql = tab.state?.sql === true;
   const loading = results?.at(-1)?.loading;
   const names = new Set([
-    ...tabs.map((t) => selection(t).connection).filter(Boolean),
-    ...(catalog.data ?? []),
+    ...(kind === 'postgres' ? tabs.map((t) => selection(t).connection).filter(Boolean) : []),
+    ...(catalog.data ?? []).filter((c) => c.kind === kind).map((c) => c.name),
   ]);
+  const connection = kind === 'postgres' ? input.connection : settings?.connection;
+  function change(settings?: Record<string, unknown>) {
+    session.clear(tab.id);
+    if (settings && kind !== 'postgres') replace(changeTable(tab, kind, settings));
+  }
   const width = size(display?.width, 240, 180, 440);
   const layout = (patch: Record<string, unknown>) =>
     update({ ...doc, display: { ...display, ...patch } });
@@ -114,6 +122,13 @@ export function Exploration() {
     replace(changeSource(tab, fields));
   }
 
+  const form: TableProps = {
+    settings: settings ?? {},
+    busy: session.busy || !!loading,
+    change,
+    unavailable: session.unavailable,
+    submit: (body) => session.run(tab.id, { ...body, exploration_id: explorationId(tab) }),
+  };
   return (
     <section className={css.page} aria-label="Исследование">
       <div className={css.bar}>
@@ -200,7 +215,7 @@ export function Exploration() {
                 {name}
               </button>
             ))}
-            {kind === 'postgres' && (
+            {connectionSource && (
               <>
                 <h3>Подключения</h3>
                 {catalog.isFetching && <p role="status">Загружаем подключения…</p>}
@@ -216,13 +231,17 @@ export function Exploration() {
                 {Array.from(names, (name) => (
                   <button
                     key={name}
-                    aria-pressed={name === input.connection}
-                    onClick={() => name !== input.connection && edit({ connection: name })}
+                    aria-pressed={name === connection}
+                    onClick={() => {
+                      if (name === connection) return;
+                      if (kind === 'postgres') edit({ connection: name });
+                      else change({ ...settings, connection: name });
+                    }}
                   >
                     {name}
                   </button>
                 ))}
-                {canBrowse && input.connection.trim() && (
+                {kind === 'postgres' && canBrowse && input.connection.trim() && (
                   <Navigator
                     key={JSON.stringify([me.id, tab.id, input.connection])}
                     account={me.id}
@@ -264,20 +283,13 @@ export function Exploration() {
               edit={edit}
               replace={replace}
             />
+          ) : isApplication(kind) ? (
+            <Application key={JSON.stringify([me.id, tab.id, kind])} kind={kind} {...form} />
           ) : kind !== 'postgres' ? (
             <TableForm
-              unavailable={session.unavailable}
+              {...form}
               key={JSON.stringify([me.id, tab.id, kind])}
-              settings={settings ?? {}}
               initial={opening && opening.settings === settings ? opening.source : undefined}
-              busy={session.busy || !!loading}
-              change={(settings) => {
-                session.clear(tab.id);
-                if (settings) replace(changeTable(tab, kind, settings));
-              }}
-              submit={(body) =>
-                session.run(tab.id, { ...body, exploration_id: explorationId(tab) })
-              }
             />
           ) : (
             <form

@@ -83,22 +83,31 @@ func PostgresSource(
 	}
 
 	// Между проверкой имени и чтением снимка подключение могли заменить.
-	allowed, err = queries.CanUseReportSource(
-		ctx,
-		sqlcgen.CanUseReportSourceParams{
-			ID:    entry.ID,
-			Actor: actor,
-		},
-	)
-	if err != nil {
-		return connection.Entry{}, err
-	}
-
-	if !allowed {
-		return connection.Entry{}, connection.ErrNotFound
+	if checkErr := checkSource(ctx, queries, entry.ID, actor); checkErr != nil {
+		return connection.Entry{}, checkErr
 	}
 
 	return entry, nil
+}
+
+func checkSource(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	id, actor pgtype.UUID,
+) error {
+	allowed, err := queries.CanUseReportSource(
+		ctx,
+		sqlcgen.CanUseReportSourceParams{ID: id, Actor: actor},
+	)
+	if err != nil {
+		return err
+	}
+
+	if !allowed {
+		return connection.ErrNotFound
+	}
+
+	return nil
 }
 
 // read проверяет право владельца сессии на конкретный снимок подключения.
@@ -109,6 +118,10 @@ func (req SQLRequest) read(
 	sources connection.Provider,
 	rows int64,
 ) (*table.Table, pgtype.UUID, error) {
+	if req.Kind != connection.Postgres {
+		return req.readApplication(ctx, owner, queries, sources, rows)
+	}
+
 	if req.SQL == "" && !req.Valid() {
 		return nil, pgtype.UUID{}, connection.ErrNotFound
 	}

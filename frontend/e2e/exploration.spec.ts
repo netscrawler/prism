@@ -843,3 +843,127 @@ test('Панель из каталога и действие второго по
   await expect(button('Мой запрос')).toBeVisible();
   expect(sent).toEqual([selection, selection, selection]);
 });
+
+for (const source of [
+  {
+    name: 'Jira',
+    fields: { JQL: 'project = SLA', Параметры: 'fields=summary,status\nstartAt=10' },
+    table: 'project = SLA',
+    params: { fields: 'summary,status', startAt: '10' },
+  },
+  {
+    name: 'Metabase',
+    fields: { 'UUID карточки': id, Параметры: 'region=Восток' },
+    table: id,
+    params: { region: 'Восток' },
+  },
+  {
+    name: 'AppMetrica',
+    fields: {
+      'ID приложений': '17',
+      Метрики: 'ym:s:users',
+      'Начало периода': '2026-12-01',
+      'Конец периода': '2026-12-25',
+      Параметры: 'dimensions=ym:s:date',
+    },
+    table: 'data',
+    params: {
+      ids: '17',
+      metrics: 'ym:s:users',
+      date1: '2026-12-01',
+      date2: '2026-12-25',
+      dimensions: 'ym:s:date',
+    },
+  },
+]) {
+  test(source.name + ' без SQL и повтор после удаления снимка', async ({ page }) => {
+    await session(page, 'editor');
+    let saved = 'null';
+    await page.route(draft, (r) => {
+      if (r.request().method() === 'PUT') {
+        saved = r.request().postData()!;
+        expect(saved).not.toContain('private-input');
+      }
+      return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+    });
+    await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+    await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+    const { name, table, params } = source;
+    const query = { kind: name.toLowerCase(), connection: 'sales', table, params };
+    const replay = name === 'Metabase' ? { ...query, params: { 'a=b': 'A\nzone=B' } } : query;
+    let expected: typeof replay = query;
+    const items = [
+      { kind: query.kind, name: query.connection },
+      { kind: 'postgres', name: 'warehouse' },
+    ];
+    await page.route('**/api/v1/connections*', (r) =>
+      r.fulfill({ json: { items, total: items.length } }),
+    );
+    const execute = sessions + '/' + id + '/execute';
+    await page.route(execute, (r) => {
+      expect(r.request().postDataJSON()).toEqual(expected);
+      return r.fulfill({ body: raw, contentType: 'application/json' });
+    });
+    await page.route('**/api/v1/exploration-history*', (r) =>
+      r.fulfill({
+        json: [
+          {
+            ...replay,
+            id,
+            schema: '',
+            row_limit: 100,
+            started_at: '2026-12-29T11:00:00Z',
+            duration_ms: 20,
+            rows: 1,
+            bytes: 64,
+            status: 'success',
+            error_code: '',
+            available: false,
+          },
+        ],
+      }),
+    );
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const field = (name: string) => page.getByLabel(name);
+    const cell = page.getByRole('cell', { name: '9007199254740993' });
+    await page.goto('/exploration');
+    await button(name).press('Enter');
+    await button(query.connection).press('Enter');
+    await expect(button('warehouse')).toHaveCount(0);
+    await expect(field('Подключение')).toHaveValue(query.connection);
+    for (const [label, value] of Object.entries(source.fields)) await field(label).fill(value);
+    await field('Параметры').fill('token=private-input');
+    await expect(button('Выполнить')).toBeDisabled();
+    await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+    await field('Параметры').fill(source.fields.Параметры);
+    const pending = holdRequest(page, execute);
+    await field('Параметры').press('Tab');
+    await expect(button('Выполнить')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Читаем таблицу…')).toBeVisible();
+    await (await pending).fulfill({ json: { ...JSON.parse(raw), rows: [] } });
+    await expect(page.getByText('В таблице нет строк.')).toBeVisible();
+    await button('Выполнить').click();
+    await expect(cell).toBeVisible();
+    await checkThemes(page, '6613' + name);
+    await button('На весь экран').click();
+    await page.keyboard.press('Escape');
+    await expect(button('На весь экран')).toBeFocused();
+    await button('История').click();
+    expected = replay;
+    await button('Повторить запуск').press('Enter');
+    await expect(cell).toBeVisible();
+    await page.route(execute, (r) => {
+      expect(r.request().postDataJSON()).toEqual(replay);
+      return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    });
+    await button('Выполнить').click();
+    await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
+    await expect(cell).toHaveCount(0);
+    await button('Вкладка 1').click();
+    await expect(cell).toHaveCount(0);
+
+    for (const [label, value] of Object.entries(source.fields))
+      await expect(field(label)).toHaveValue(value);
+  });
+}

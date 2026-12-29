@@ -77,6 +77,26 @@ func explorationTable(
 
 		return req, header.ExplorationID, req.Valid()
 
+	case connection.Jira, connection.Metabase, connection.AppMetrica:
+		var input struct {
+			tableInput
+
+			Connection string         `json:"connection"`
+			Params     jsontext.Value `json:"params"`
+		}
+
+		if json.Unmarshal(body, &input, strict) != nil {
+			return req, nil, false
+		}
+
+		req.Connection = input.Connection
+
+		params, ok := decodeStringParams(input.Params)
+
+		req.Params = params
+
+		return req, header.ExplorationID, ok && req.ValidApplication()
+
 	case "dataset":
 		var input struct {
 			tableInput

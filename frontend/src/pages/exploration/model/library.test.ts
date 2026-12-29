@@ -126,3 +126,33 @@ it('восстанавливает выбранную панель и повто
   const secret = restore('new', { ...entry, repeat: { id: 'api_key', value: 'private' } });
   expect(JSON.stringify(secret)).not.toContain('private');
 });
+
+it.each<Pick<ExplorationExecution, 'kind' | 'table' | 'params'>>([
+  { kind: 'jira', table: 'project = DEV', params: { fields: 'summary' } },
+  { kind: 'metabase', table: 'aa5aa2db-ab57-45e0-bd76-5eb63676a053', params: { team: 'A=B' } },
+  {
+    kind: 'appmetrica',
+    table: 'data',
+    params: {
+      ids: '12',
+      metrics: 'ym:s:users',
+      date1: '2026-01-01',
+      date2: '2026-01-10',
+      dimensions: 'ym:s:date',
+    },
+  },
+])('повторяет $kind без SQL и возвращает параметры в форму', (input) => {
+  const request = { ...input, connection: 'external', exploration_id: 'project' };
+  const { tab, run } = restore('new', {
+    ...execution,
+    ...request,
+    params: { ...input.params, token: 'private' },
+  });
+  expect(run).toEqual(request);
+  expect(tab.state?.source).toBe(input.kind);
+  expect(tab.sources?.[0]?.settings).toEqual({
+    connection: 'external',
+    table: input.table,
+    params: input.params,
+  });
+});

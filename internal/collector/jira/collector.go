@@ -27,7 +27,12 @@ type Collector struct {
 func New() *Collector {
 	rt := retry.NewRoundTripper(http.DefaultTransport)
 
-	return &Collector{client: &http.Client{Transport: rt}}
+	return NewWithClient(&http.Client{Transport: rt})
+}
+
+// NewWithClient использует переданный HTTP-клиент для чтения по снимку.
+func NewWithClient(client *http.Client) *Collector {
+	return &Collector{client: client}
 }
 
 // FetchSource выполняет JQL по снимку Jira и возвращает таблицу задач.

@@ -4,7 +4,7 @@ import type {
   ExplorationExecution,
   ExplorationSqlEntry,
 } from '../../../shared/api';
-import { changeSource, changeTable } from './tabs';
+import { changeSource, changeTable, type ApplicationKind } from './tabs';
 import { splitSQL } from './sql';
 
 type Tab = ExplorationDsl['tabs'][number];
@@ -33,6 +33,19 @@ export function panelSettings({
 export function explorationId(tab: Tab) {
   const id = tab.state?.explorationId;
   return typeof id === 'string' ? id : undefined;
+}
+
+export function applicationRequest(
+  kind: ApplicationKind,
+  connection: string,
+  table: string,
+  params: Record<string, string>,
+) {
+  if (kind !== 'appmetrica') return { kind, connection, table, params };
+  const { ids, metrics, date1, date2 } = params;
+  if (table !== 'data' || !ids || !metrics || !date1 || !date2)
+    throw new Error('В записи нет параметров отчёта AppMetrica.');
+  return { kind, connection, table, params: { ...params, ids, metrics, date1, date2 } } as const;
 }
 
 export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExecution) {
@@ -91,6 +104,19 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
       run: { kind: entry.kind, ...source, exploration_id },
     };
   }
+  const params = Object.fromEntries(
+    Object.entries(entry.params ?? {}).filter(([key]) => !sensitive.test(key)),
+  );
+  if (entry.kind === 'jira' || entry.kind === 'metabase' || entry.kind === 'appmetrica') {
+    const source = { connection: entry.connection, table: entry.table, params };
+    return {
+      tab: changeTable(tab, entry.kind, source),
+      run: {
+        ...applicationRequest(entry.kind, entry.connection, entry.table, params),
+        exploration_id,
+      },
+    };
+  }
   if (history && !entry.sql) {
     const { connection, schema, table } = entry;
     const source = { connection, schema, table };
@@ -103,9 +129,6 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
   if (!kind || !sql) throw new Error('В записи нет SQL-запроса.');
   const postgres = kind === 'postgres';
   const connection = postgres ? entry.connection : undefined;
-  const params = Object.fromEntries(
-    Object.entries(entry.params ?? {}).filter(([key]) => !sensitive.test(key)),
-  );
   tab.state = { ...tab.state, sql: true, sqlStep: 'sql1', sqlParams: params };
   tab.steps = [{ id: 'sql1', mode: 'sql', execution: postgres ? 'source' : 'duckdb', query: sql }];
   const missing =

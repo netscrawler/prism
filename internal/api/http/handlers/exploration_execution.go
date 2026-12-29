@@ -67,7 +67,7 @@ func ExecuteExploration(
 
 			req.Kind, req.SQL = input.Kind, input.SQL
 			raw = input.ExplorationID
-			req.Params, valid = decodeSQLParams(input.Params)
+			req.Params, valid = decodeStringParams(input.Params)
 			valid = valid &&
 				(input.Connection == nil || (input.Connection.Kind() == '"' && json.Unmarshal(input.Connection, &req.Connection) == nil && req.Connection != "")) &&
 				req.ValidSQL()
@@ -160,7 +160,7 @@ func ExecuteExploration(
 	}
 }
 
-func decodeSQLParams(raw jsontext.Value) (map[string]string, bool) {
+func decodeStringParams(raw jsontext.Value) (map[string]string, bool) {
 	if raw == nil {
 		return nil, true
 	}

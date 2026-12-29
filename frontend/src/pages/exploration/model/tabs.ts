@@ -1,5 +1,11 @@
 import type { ExplorationDsl } from '../../../shared/api';
 
+export type ApplicationKind = 'jira' | 'metabase' | 'appmetrica';
+
+export function isApplication(kind: unknown): kind is ApplicationKind {
+  return kind === 'jira' || kind === 'metabase' || kind === 'appmetrica';
+}
+
 type Tab = ExplorationDsl['tabs'][number];
 
 export function nextId(items: { id: string }[], prefix: string) {
@@ -42,7 +48,7 @@ export function changeSource(tab: Tab, fields: Partial<ReturnType<typeof selecti
 
 export function changeTable(
   tab: Tab,
-  kind: 'dataset' | 'run' | 'dashboard',
+  kind: 'dataset' | 'run' | 'dashboard' | ApplicationKind,
   settings: Record<string, unknown>,
 ): Tab {
   const sources = tab.sources ?? [];

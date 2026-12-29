@@ -26,9 +26,12 @@ type Metabase struct {
 func New() *Metabase {
 	rt := retry.NewRoundTripper(http.DefaultTransport)
 
-	return &Metabase{
-		client: &http.Client{Transport: rt, Timeout: 5 * time.Minute},
-	}
+	return NewWithClient(&http.Client{Transport: rt, Timeout: 5 * time.Minute})
+}
+
+// NewWithClient использует переданный HTTP-клиент для чтения по снимку.
+func NewWithClient(client *http.Client) *Metabase {
+	return &Metabase{client: client}
 }
 
 // FetchSource выполняет карточку по снимку Metabase и сохраняет порядок полей.

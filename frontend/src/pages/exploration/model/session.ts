@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { isApplication } from './tabs';
 import { sensitive } from './library';
 import { readPrecise } from '../../../entities/report';
 import {
@@ -187,14 +188,12 @@ export function createExecution(
     }
     try {
       for (const body of Array.isArray(input) ? input : [input]) {
-        const sourceId =
-          body.kind === 'dataset'
-            ? 'dataset:' + body.dataset_id.toLowerCase()
-            : body.kind === 'run'
-              ? 'run:' + body.run_id.toLowerCase()
-              : body.kind === 'dashboard'
-                ? 'dashboard:' + body.dashboard_id.toLowerCase()
-                : undefined;
+        let sourceId: string | undefined;
+        if (body.kind === 'dataset') sourceId = 'dataset:' + body.dataset_id.toLowerCase();
+        else if (body.kind === 'run') sourceId = 'run:' + body.run_id.toLowerCase();
+        else if (body.kind === 'dashboard')
+          sourceId = 'dashboard:' + body.dashboard_id.toLowerCase();
+        else if (isApplication(body.kind)) sourceId = body.kind + ':' + body.connection;
         // Запрос DuckDB наследует источники, уже загруженные в эту сессию.
         if (sourceId) dependencies.set(tab, new Set([sourceId]));
         if (body.kind === 'duckdb') dependencies.set(tab, new Set(loaded));

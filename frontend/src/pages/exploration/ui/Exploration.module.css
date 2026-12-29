@@ -91,6 +91,7 @@
   font-size: 12px;
 }
 .body input,
+.fields textarea,
 .fields select {
   display: block;
   margin-top: 4px;

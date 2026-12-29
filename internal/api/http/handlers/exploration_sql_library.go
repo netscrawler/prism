@@ -60,7 +60,7 @@ func (h *ExplorationsHandler) SaveSQL(maxBody int64) http.HandlerFunc {
 			SQL:  input.SQL,
 		}
 
-		entry.Params, ok = decodeSQLParams(input.Params)
+		entry.Params, ok = decodeStringParams(input.Params)
 		if !ok || r.URL.RawQuery != "" ||
 			(input.Kind != nil && (json.Unmarshal(input.Kind, &entry.Kind) != nil || entry.Kind == "")) ||
 			(input.Connection != nil && (json.Unmarshal(input.Connection, &entry.Connection) != nil || entry.Connection == "")) {

@@ -86,7 +86,7 @@ export function History({
                       item.table,
                       item.repeat?.value,
                     ]
-                      .filter((v) => v !== undefined)
+                      .filter((v) => v !== undefined && v !== '')
                       .join(' · ')}
                 </code>
                 {Object.entries(item.dataset_params ?? item.filters ?? item.params ?? {}).map(

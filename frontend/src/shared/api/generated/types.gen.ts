@@ -2554,7 +2554,7 @@ export type ExplorationSqlEntry = {
 export type ExplorationExecution = {
     id: string;
     exploration_id?: string;
-    kind: 'postgres' | 'duckdb' | 'dataset' | 'run' | 'dashboard';
+    kind: 'postgres' | 'duckdb' | 'dataset' | 'run' | 'dashboard' | 'jira' | 'metabase' | 'appmetrica';
     dashboard_id?: string;
     panel_id?: DashboardIdentifier;
     filters?: {
@@ -4997,6 +4997,55 @@ export type ExecuteExplorationData = {
         connection: string;
         schema: string;
         table: string;
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'jira';
+        connection: string;
+        /**
+         * JQL
+         */
+        table: string;
+        /**
+         * Параметры поиска без jql.
+         */
+        params?: {
+            [key: string]: string;
+        };
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'metabase';
+        connection: string;
+        /**
+         * UUID публичной карточки
+         */
+        table: string;
+        /**
+         * Фильтры карточки.
+         */
+        params?: {
+            [key: string]: string;
+        };
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'appmetrica';
+        connection: string;
+        table: 'data';
+        params: {
+            ids: string;
+            metrics: string;
+            date1: string;
+            date2: string;
+            [key: string]: string | string | string | string;
+        };
     } | {
         /**
          * Требуется право выполнения исследования и собственное право на источник.

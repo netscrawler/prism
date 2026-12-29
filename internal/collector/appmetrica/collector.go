@@ -48,6 +48,11 @@ func NewWithProvider(
 	}
 }
 
+// NewWithClient использует переданный HTTP-клиент для чтения по снимку.
+func NewWithClient(client *http.Client) *Collector {
+	return &Collector{client: client, log: slog.Default()}
+}
+
 // FetchSource получает отчёт с токеном из принятого снимка AppMetrica.
 func (c *Collector) FetchSource(
 	ctx context.Context,

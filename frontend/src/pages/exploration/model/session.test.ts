@@ -315,3 +315,19 @@ it('после возобновления сессии отзыв панели �
   model.unavailable('dashboard', id);
   expect(model.getState().results.size).toBe(0);
 });
+
+it('при отказе в повторе Jira убирает исходную и производную таблицы', async () => {
+  const input = { kind: 'jira' as const, connection: 'tracker', table: 'project = DEV' };
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(Response.json({ id }));
+  const model = createExecution('a', vi.fn());
+  await model.run('first', input);
+  await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
+  await model.run('repeat', input, true);
+  expect([...model.getState().results.keys()]).toEqual(['repeat']);
+  expect(model.getState().results.get('repeat')?.[0]?.error).toContain('недоступен');
+});
