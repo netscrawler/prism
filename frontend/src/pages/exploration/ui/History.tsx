@@ -20,6 +20,14 @@ const errors = {
   timeout: '',
 };
 
+function sourceName(item: ExplorationExecution) {
+  if (item.kind === 'file') return item.table === 'tsv' ? 'Вставка из Excel' : 'Файл';
+  if (item.kind === 'dataset') return 'Набор данных';
+  if (item.kind === 'run') return 'Запуск отчёта';
+  if (item.kind === 'dashboard') return 'Панель дашборда';
+  return item.connection || 'DuckDB';
+}
+
 export function History({
   account,
   busy,
@@ -68,16 +76,8 @@ export function History({
           {history.data.map((item) => (
             <li key={item.id}>
               <div>
-                <strong>
-                  {item.kind === 'dataset'
-                    ? 'Набор данных'
-                    : item.kind === 'run'
-                      ? 'Запуск отчёта'
-                      : item.kind === 'dashboard'
-                        ? 'Панель дашборда'
-                        : item.connection || 'DuckDB'}
-                </strong>{' '}
-                · {new Date(item.started_at).toLocaleString('ru-RU')} · {status[item.status]}{' '}
+                <strong>{sourceName(item)}</strong> ·{' '}
+                {new Date(item.started_at).toLocaleString('ru-RU')} · {status[item.status]}{' '}
                 {errors[item.error_code]}
                 <code>
                   {item.sql ||

@@ -34,10 +34,11 @@ import (
 
 // authClient хранит данные для запроса по сессии или API-токену.
 type authClient struct {
-	cookie *http.Cookie
-	csrf   string
-	bearer string
-	etag   string
+	contentType string
+	cookie      *http.Cookie
+	csrf        string
+	bearer      string
+	etag        string
 }
 
 // newAuthCall отправляет запросы клиентов через общий HTTP-маршрутизатор с тестовой БД.
@@ -160,6 +161,11 @@ func newAuthCallWithServices(
 			strings.NewReader(body),
 		)
 		req.Header.Set(httplib.ContentType, "application/json")
+
+		if c.contentType != "" {
+			req.Header.Set(httplib.ContentType, c.contentType)
+		}
+
 		req.Header.Set(httplib.Origin, authTestOrigin)
 
 		if c.cookie != nil {

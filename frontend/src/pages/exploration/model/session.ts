@@ -9,6 +9,8 @@ import {
   executeExploration,
   executeExplorationSql,
   getDatasetSource,
+  importExplorationFile,
+  type ImportExplorationFileData,
   viewDashboard,
   type ExecuteExplorationSqlData,
   readError,
@@ -16,6 +18,8 @@ import {
   type ExecuteExplorationData,
   type ExecuteExplorationResponse,
 } from '../../../shared/api';
+
+export type FileRequest = { kind: 'file'; file: Blob } & ImportExplorationFileData['query'];
 
 export type ExecutionResult = {
   loading?: boolean;
@@ -171,7 +175,7 @@ export function createExecution(
 
   async function run(
     tab: string,
-    input: ExecuteExplorationData['body'] | ExecuteExplorationSqlData['body'][],
+    input: FileRequest | ExecuteExplorationData['body'] | ExecuteExplorationSqlData['body'][],
     repeat = false,
   ) {
     if (!account || operation) return;
@@ -193,7 +197,8 @@ export function createExecution(
         else if (body.kind === 'run') sourceId = 'run:' + body.run_id.toLowerCase();
         else if (body.kind === 'dashboard')
           sourceId = 'dashboard:' + body.dashboard_id.toLowerCase();
-        else if (isApplication(body.kind)) sourceId = body.kind + ':' + body.connection;
+        else if (body.kind !== 'file' && isApplication(body.kind))
+          sourceId = body.kind + ':' + body.connection;
         // Запрос DuckDB наследует источники, уже загруженные в эту сессию.
         if (sourceId) dependencies.set(tab, new Set([sourceId]));
         if (body.kind === 'duckdb') dependencies.set(tab, new Set(loaded));
@@ -244,10 +249,24 @@ export function createExecution(
         const path = { session_id: id };
         const options = { path, signal, parseAs: 'stream' as const };
         const result =
-          'sql' in body
-            ? await executeExplorationSql({ ...options, body })
-            : await executeExploration({ ...options, body });
+          body.kind === 'file'
+            ? await importExplorationFile({
+                ...options,
+                body: body.file,
+                query: { format: body.format, exploration_id: body.exploration_id },
+              })
+            : 'sql' in body
+              ? await executeExplorationSql({ ...options, body })
+              : await executeExploration({ ...options, body });
         if (!result.response?.ok) {
+          if (body.kind === 'file') {
+            if (result.response?.status === 413)
+              throw new Error('Таблица превышает допустимый размер файла.');
+            if (result.response?.status === 400)
+              throw new Error(
+                'Не удалось прочитать таблицу. Проверьте формат и заголовки столбцов.',
+              );
+          }
           checkAccess(result.response?.status);
           // Сервер возвращает 404 и при отзыве доступа к подключению.
           if (result.response?.status === 404 && !signal.aborted) {

@@ -20,6 +20,7 @@ import {
   nextId,
   selection,
 } from '../model/tabs';
+import { FileSource } from './FileSource';
 import { Navigator } from './Navigator';
 import { Sql } from './Sql';
 import { Application } from './Application';
@@ -33,6 +34,7 @@ const sources = [
   ['dataset', 'Набор данных'],
   ['run', 'Запуск отчёта'],
   ['dashboard', 'Панель дашборда'],
+  ['file', 'Файл или вставка'],
   ...applications.map((kind) => [kind, kindNames[kind]] as const),
 ] as const;
 
@@ -287,6 +289,14 @@ export function Exploration() {
               open={open}
               edit={edit}
               replace={replace}
+            />
+          ) : kind === 'file' ? (
+            <FileSource
+              key={JSON.stringify([me.id, tab.id, session.active])}
+              {...form}
+              submit={(body) =>
+                session.run(tab.id, { ...body, exploration_id: explorationId(tab) })
+              }
             />
           ) : isApplication(kind) ? (
             <Application key={JSON.stringify([me.id, tab.id, kind])} kind={kind} {...form} />

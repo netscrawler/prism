@@ -76,11 +76,27 @@ func (m *Sessions) Execute(
 	}
 
 	var (
-		ids     dependencies
-		warning string
+		snapshot []byte
+		ids      dependencies
+		warning  string
 	)
 
 	read := func(ctx context.Context, s *session, rows int64) (*table.Table, dependencies, error) {
+		if req.File != nil {
+			data, err := readFile(ctx, s.dir, req.Table, req.File, limits)
+			if err != nil {
+				return nil, dependencies{}, err
+			}
+
+			// Parquet допускает NaN и Inf. Проверяем ответ до регистрации таблицы.
+			snapshot, err = json.Marshal(data)
+			if err != nil {
+				return nil, dependencies{}, ErrInvalidSQL
+			}
+
+			return data, dependencies{}, nil
+		}
+
 		if req.ReadTable != nil {
 			data, readErr := req.ReadTable(ctx, rows)
 			if readErr != nil {
@@ -146,14 +162,13 @@ func (m *Sessions) Execute(
 	e.finishedAt = time.Now()
 	e.DurationMS = e.finishedAt.Sub(e.StartedAt).Milliseconds()
 
-	var snapshot []byte
+	if execErr == nil && snapshot == nil {
+		snapshot, execErr = json.Marshal(data)
+	}
 
 	if execErr == nil {
-		snapshot, execErr = json.Marshal(data)
-		if execErr == nil {
-			e.Rows = int64(len(data.Rows))
-			e.Bytes = int64(len(snapshot))
-		}
+		e.Rows = int64(len(data.Rows))
+		e.Bytes = int64(len(snapshot))
 	}
 
 	e.Status, e.ErrorCode = executionStatus(execErr)

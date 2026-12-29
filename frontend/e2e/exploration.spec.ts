@@ -1012,3 +1012,96 @@ for (const source of [
       await expect(field(label)).toHaveValue(value);
   });
 }
+
+test('Файл и вставка из Excel, очистка и повтор с новым вводом', async ({ page }) => {
+  await session(page, 'viewer');
+  let saved = 'null';
+  const sent: string[] = [];
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    expect(saved).not.toMatch(/private|9007199254740993/);
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id, (r) => r.fulfill({ status: 204 }));
+  await page.route('**/api/v1/exploration-history*', (r) =>
+    r.fulfill({
+      json: [
+        {
+          id,
+          kind: 'file',
+          table: 'tsv',
+          exploration_id: id,
+          started_at: '2026-12-29T11:00:00Z',
+          rows: 1,
+          bytes: 50,
+          duration_ms: 2,
+          status: 'success',
+          error_code: '',
+          available: true,
+        },
+      ],
+    }),
+  );
+  const path = sessions + '/' + id + '/files?*';
+  await page.route(path, (r) => {
+    const req = r.request();
+    expect(req.headers()['content-type']).toBe('application/octet-stream');
+    const query = new URL(req.url()).search;
+    sent.push(query, req.postDataBuffer()!.toString());
+    if (query === '?format=csv') return r.fulfill({ json: { ...JSON.parse(raw), rows: [] } });
+    return r.fulfill({ body: raw, contentType: 'application/json' });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const upload = button('Загрузить');
+  const input = page.getByLabel('Выберите файл CSV');
+  const paste = page.getByLabel('Вставьте таблицу из Excel');
+  const cell = page.getByRole('cell', { name: '9007199254740993' });
+  await page.goto('/exploration');
+  await button('Файл или вставка').press('Enter');
+  await expect(upload).toBeDisabled();
+  for (const format of ['csv', 'xlsx', 'json', 'parquet']) {
+    const data = 'private-' + format;
+    await input.setInputFiles({
+      name: 'private.' + format.toUpperCase(),
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(data),
+    });
+    await input.press('Tab');
+    await expect(upload).toBeFocused();
+    await upload.press('Enter');
+    if (format === 'csv') await expect(page.getByText('В таблице нет строк.')).toBeVisible();
+    else await expect(cell).toBeVisible();
+    await expect(upload).toBeDisabled();
+    expect(sent.splice(0)).toEqual(['?format=' + format, data]);
+  }
+  await checkThemes(page, '6615file');
+  await page.getByLabel('Способ загрузки').selectOption('tsv');
+  const text = 'Группа\tЗаказ\nprivate\t23';
+  await paste.fill(text);
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  expect(saved).toContain('"format":"tsv"');
+  const pending = holdRequest(page, path);
+  await upload.click();
+  await expect(page.getByText('Читаем таблицу…')).toBeVisible();
+  await (await pending).fulfill({ status: 413, json: { error: 'body_too_large' } });
+  await expect(page.getByText(/превышает допустимый размер/)).toBeVisible();
+  await paste.fill(text);
+  await upload.click();
+  await expect(cell).toBeVisible();
+  expect(sent.splice(0)).toEqual(['?format=tsv', text]);
+  await checkThemes(page, '6615paste');
+  await button('Завершить сессию').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Завершить сессию' }).click();
+  await expect(page.getByText(/Сессия завершена/)).toBeVisible();
+  await expect(paste).toHaveValue('');
+  await button('История').click();
+  await button('Повторить запуск').press('Enter');
+  await expect(paste).toHaveValue('');
+  await expect(upload).toBeDisabled();
+  await expect(cell).toHaveCount(0);
+  await paste.fill(text + '4');
+  await upload.click();
+  await expect(cell).toBeVisible();
+  expect(sent).toEqual(['?format=tsv&exploration_id=' + id, text + '4']);
+});

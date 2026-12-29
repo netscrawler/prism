@@ -61,6 +61,9 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
     title: history ? undefined : entry.name,
     state: { explorationId: exploration_id },
   };
+  if (entry.kind === 'file') {
+    return { tab: changeTable(tab, 'file', { format: entry.table }), run: undefined };
+  }
   if (entry.kind === 'dashboard') {
     const { dashboard_id, version, panel_id, filters, repeat } = entry;
     if (!dashboard_id || !version || !panel_id) throw new Error('В записи нет панели дашборда.');

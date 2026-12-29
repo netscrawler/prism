@@ -3,6 +3,7 @@ package exploration
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"regexp"
 	"strings"
 
@@ -29,6 +30,7 @@ type TableData struct {
 type SQLRequest struct {
 	TableRequest
 
+	File          io.Reader      `json:"-"`
 	Cipher        *secret.Cipher `json:"-"`
 	ReadTable     func(context.Context, int64) (TableData, error)
 	DatasetParams map[string]json.RawMessage

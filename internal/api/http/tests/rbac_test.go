@@ -55,6 +55,7 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/exploration-sessions/{session_id}/resume":        explorationRoles,
 	"POST /api/v1/exploration-sessions/{session_id}/sql":           explorationRoles,
 	"POST /api/v1/exploration-sessions/{session_id}/execute":       explorationRoles,
+	"POST /api/v1/exploration-sessions/{session_id}/files":         explorationRoles,
 	"DELETE /api/v1/exploration-sessions/{session_id}":             explorationRoles,
 
 	"GET /api/v1/audit/filter-options":          {auth.RoleAdmin: true},

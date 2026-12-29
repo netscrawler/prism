@@ -57,7 +57,7 @@ export function changeSource(tab: Tab, fields: Partial<ReturnType<typeof selecti
 
 export function changeTable(
   tab: Tab,
-  kind: 'dataset' | 'run' | 'dashboard' | ApplicationKind,
+  kind: 'dataset' | 'run' | 'dashboard' | 'file' | ApplicationKind,
   settings: Record<string, unknown>,
 ): Tab {
   const sources = tab.sources ?? [];

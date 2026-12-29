@@ -5,7 +5,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
+	"net/url"
 	"path"
 
 	"prism/internal/api/http/common"
@@ -55,7 +57,28 @@ func ExecuteExploration(
 			valid bool
 		)
 
-		if path.Base(r.Pattern) == "sql" {
+		operation := path.Base(r.Pattern)
+		if operation != "files" && r.URL.RawQuery != "" {
+			httplib.ErrBadRequest.WriteCtx(w, r)
+
+			return
+		}
+
+		switch operation {
+		case "files":
+			media, _, err := mime.ParseMediaType(
+				r.Header.Get(httplib.ContentType),
+			)
+			if err != nil || media != "application/octet-stream" {
+				httplib.NewHTTPError(http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/octet-stream").
+					WriteCtx(w, r)
+
+				return
+			}
+
+			req, valid = explorationFile(r)
+
+		case "sql":
 			input, decoded := decodeExploration[struct {
 				Kind          connection.Kind `json:"kind"`
 				Connection    jsontext.Value  `json:"connection"`
@@ -73,7 +96,8 @@ func ExecuteExploration(
 			valid = valid &&
 				(input.Connection == nil || (input.Connection.Kind() == '"' && json.Unmarshal(input.Connection, &req.Connection) == nil && req.Connection != "")) &&
 				req.ValidSQL()
-		} else {
+
+		default:
 			input, decoded := decodeExploration[jsontext.Value](w, r, maxBody)
 			if !decoded {
 				return
@@ -90,7 +114,7 @@ func ExecuteExploration(
 			req.Cipher = cipher
 		}
 
-		if r.URL.RawQuery != "" || !valid {
+		if !valid {
 			httplib.ErrBadRequest.WriteCtx(w, r)
 
 			return
@@ -106,11 +130,13 @@ func ExecuteExploration(
 			}
 
 			req.ExplorationID = &item
+		}
 
+		if req.ExplorationID != nil {
 			if err := storage.CheckExecute(
 				r.Context(),
 				actor.AccountID,
-				item,
+				*req.ExplorationID,
 			); err != nil {
 				explorationError(err).WriteCtx(w, r)
 
@@ -141,6 +167,10 @@ func ExecuteExploration(
 
 		case errors.Is(err, exploration.ErrInvalidSQL), invalidParams:
 			httplib.ErrBadRequest.WriteCtx(w, r)
+		case errors.Is(err, exploration.ErrFileTooLarge):
+			httplib.NewHTTPError(http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds maximum allowed size").
+				WriteCtx(w, r)
+
 		case errors.Is(err, exploration.ErrLimit):
 			httperrors.RateLimited().WriteCtx(w, r)
 		case err != nil:
@@ -184,4 +214,40 @@ func decodeStringParams(raw jsontext.Value) (map[string]string, bool) {
 	}
 
 	return values, true
+}
+
+func explorationFile(r *http.Request) (exploration.SQLRequest, bool) {
+	var req exploration.SQLRequest
+
+	query, err := url.ParseQuery(r.URL.RawQuery)
+
+	if err != nil || len(query["format"]) != 1 {
+		return req, false
+	}
+
+	format := query.Get("format")
+	switch format {
+	case "csv", "xlsx", "json", "parquet", "tsv":
+	default:
+		return req, false
+	}
+
+	if values, ok := query["exploration_id"]; ok {
+		if len(values) != 1 {
+			return req, false
+		}
+
+		id, err := uuid.Parse(values[0])
+		if err != nil {
+			return req, false
+		}
+
+		req.ExplorationID = &id
+
+		query.Del("exploration_id")
+	}
+
+	req.Kind, req.Table, req.File = "file", format, r.Body
+
+	return req, len(query) == 1
 }

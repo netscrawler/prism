@@ -1839,6 +1839,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/v1/exploration-sessions/{session_id}/files:
+    post:
+      operationId: importExplorationFile
+      summary: Загрузить файл или вставку Excel в личную DuckDB
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: format
+          in: query
+          required: true
+          schema: {type: string, enum: [csv, xlsx, json, parquet, tsv]}
+        - name: exploration_id
+          in: query
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        description: Один файл или текст Excel с табуляциями в UTF-8. Размер тела ограничен file_bytes.
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: Локальное имя и данные таблицы в пределах лимита строк
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [name, columns, rows]
+                properties:
+                  name: {type: string, minLength: 1}
+                  columns: *explorationColumns
+                  rows: *explorationRows
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          description: Ошибка выполнения, истечение срока или недоступность LDAP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/v1/exploration-sessions/{session_id}:
     delete:
       operationId: endExplorationSession
@@ -13882,7 +13945,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         exploration_id: {type: string, format: uuid}
-        kind: {type: string, enum: [postgres, duckdb, dataset, run, dashboard, jira, metabase, appmetrica, prometheus, grafana, zabbix, http]}
+        kind: {type: string, enum: [postgres, duckdb, dataset, run, dashboard, jira, metabase, appmetrica, prometheus, grafana, zabbix, http, file]}
         dashboard_id: {type: string, format: uuid}
         panel_id:
           $ref: "#/components/schemas/DashboardIdentifier"
