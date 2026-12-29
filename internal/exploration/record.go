@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"regexp"
 	"time"
 
 	"prism/internal/connection"
@@ -15,45 +17,94 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Execute читает таблицу в личную DuckDB и записывает итог независимо от срока жизни сессии.
+var sensitiveParam = regexp.MustCompile(
+	`(?i)password|passwd|secret|token|api_?key|authorization|credential|private_?key`,
+)
+
+type Result struct {
+	*table.Table
+
+	Name       string `json:"name"`
+	DurationMS *int64 `json:"duration_ms,omitempty"`
+}
+
+// Execute загружает результат в личную DuckDB и записывает итог независимо от срока жизни сессии.
 func (m *Sessions) Execute(
 	ctx context.Context,
 	owner, id uuid.UUID,
-	req TableRequest,
+	req SQLRequest,
 	history History,
 	sources connection.Provider,
-) (string, *table.Table, error) {
+) (*Result, error) {
 	limits, err := m.limits(ctx, owner)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 
 	e := Execution{
 		ID:           uuid.New(),
-		TableRequest: req,
+		TableRequest: req.TableRequest,
+		SQL:          req.SQL,
 		StartedAt:    time.Now(),
 		RowLimit:     limits.Rows,
 	}
 
-	var source pgtype.UUID
+	if len(req.Params) > 0 {
+		params := maps.Clone(req.Params)
+		maps.DeleteFunc(
+			params,
+			func(name, _ string) bool { return sensitiveParam.MatchString(name) },
+		)
 
-	read := func(ctx context.Context, rows int64) (*table.Table, error) {
-		data, sourceID, readErr := req.Read(
+		e.Params, err = json.Marshal(params)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var ids []pgtype.UUID
+
+	read := func(ctx context.Context, s *session, rows int64) (*table.Table, pgtype.UUID, error) {
+		q := sqlcgen.New(history.Pool)
+		if req.Kind == "duckdb" {
+			ids = append([]pgtype.UUID{}, s.sources...)
+
+			allowed, checkErr := q.CanReadExplorationSources(
+				ctx,
+				sqlcgen.CanReadExplorationSourcesParams{
+					SourceIds: ids,
+					OwnerID:   pgtype.UUID{Bytes: owner, Valid: true},
+				},
+			)
+			if checkErr != nil {
+				return nil, pgtype.UUID{}, checkErr
+			}
+
+			if !allowed {
+				return nil, pgtype.UUID{}, connection.ErrNotFound
+			}
+
+			data, localErr := req.local(ctx, s.db, rows)
+
+			return data, pgtype.UUID{}, localErr
+		}
+
+		data, source, readErr := req.read(
 			ctx,
 			owner,
-			sqlcgen.New(history.Pool),
+			q,
 			sources,
 			rows,
 		)
 
-		source = sourceID
+		ids = []pgtype.UUID{source}
 
-		return data, readErr
+		return data, source, readErr
 	}
 	name, data, execErr := m.execute(ctx, owner, id, limits, read)
 
 	if errors.Is(execErr, ErrNotFound) {
-		return "", nil, execErr
+		return nil, execErr
 	}
 
 	e.finishedAt = time.Now()
@@ -82,16 +133,25 @@ func (m *Sessions) Execute(
 		saveCtx,
 		owner,
 		e,
-		source,
+		ids,
 		snapshot,
 		limits,
 	); err != nil {
 		m.log.Error("save exploration history", "execution_id", e.ID)
 
-		return "", nil, err
+		return nil, err
 	}
 
-	return name, data, execErr
+	if execErr != nil {
+		return nil, execErr
+	}
+
+	result := &Result{Table: data, Name: name}
+	if req.SQL != "" {
+		result.DurationMS = &e.DurationMS
+	}
+
+	return result, nil
 }
 
 func executionStatus(err error) (string, string) {

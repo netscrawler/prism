@@ -1,5 +1,6 @@
 import { editor, languages, MarkerSeverity } from 'monaco-editor/esm/vs/editor/editor.api';
 import { language as sql } from 'monaco-editor/esm/vs/basic-languages/sql/sql.js';
+import { language as postgres } from 'monaco-editor/esm/vs/basic-languages/pgsql/pgsql.js';
 import { language as lua } from 'monaco-editor/esm/vs/basic-languages/lua/lua.js';
 
 const cel: languages.IMonarchLanguage = {
@@ -14,7 +15,30 @@ const cel: languages.IMonarchLanguage = {
   },
 };
 
-for (const [id, grammar] of Object.entries({ sql, lua, cel })) {
+const duckdb: languages.IMonarchLanguage = {
+  ...sql,
+  keywords: [
+    ...sql.keywords,
+    'QUALIFY',
+    'UNPIVOT',
+    'PIVOT',
+    'EXCLUDE',
+    'REPLACE',
+    'SAMPLE',
+    'SUMMARIZE',
+  ],
+  builtinFunctions: [
+    ...sql.builtinFunctions,
+    'STRFTIME',
+    'ARG_MAX',
+    'RANGE',
+    'UNNEST',
+    'LIST',
+    'DATE_TRUNC',
+  ],
+};
+
+for (const [id, grammar] of Object.entries({ sql, postgres, duckdb, lua, cel })) {
   languages.register({ id });
   languages.setMonarchTokensProvider(id, grammar);
 }

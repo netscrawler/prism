@@ -2,21 +2,22 @@ package exploration
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
 	"prism/internal/auth"
 	"prism/internal/export/table"
-	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func (m *Sessions) execute(
 	ctx context.Context,
 	owner, id uuid.UUID,
 	limits auth.EffectiveLimits,
-	read func(context.Context, int64) (*table.Table, error),
+	read func(context.Context, *session, int64) (*table.Table, pgtype.UUID, error),
 ) (string, *table.Table, error) {
 	ctx, cancel := context.WithTimeout(
 		ctx,
@@ -33,8 +34,8 @@ func (m *Sessions) execute(
 		owner,
 		id,
 		limits.ParallelQueries,
-		func(db *duck.Session, _ string) error {
-			result, readErr := read(ctx, limits.Rows)
+		func(s *session) error {
+			result, source, readErr := read(ctx, s, limits.Rows)
 			if readErr != nil {
 				return readErr
 			}
@@ -45,7 +46,15 @@ func (m *Sessions) execute(
 
 			data = result
 
-			return db.Register(ctx, name, data)
+			if err := s.db.Register(ctx, name, data); err != nil {
+				return err
+			}
+
+			if source.Valid && !slices.Contains(s.sources, source) {
+				s.sources = append(s.sources, source)
+			}
+
+			return nil
 		},
 	)
 	if err != nil {

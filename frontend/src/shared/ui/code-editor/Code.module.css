@@ -287,3 +287,7 @@
   text-decoration: underline wavy var(--bad);
   text-underline-offset: 3px;
 }
+.bar .run {
+  color: var(--ink);
+  background: var(--cta);
+}

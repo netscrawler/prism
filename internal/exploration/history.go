@@ -2,6 +2,7 @@ package exploration
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"time"
 
@@ -25,6 +26,8 @@ type Execution struct {
 	TableRequest
 
 	finishedAt time.Time
+	SQL        string          `json:"sql,omitempty"`
+	Params     json.RawMessage `json:"params,omitempty"`
 
 	ID         uuid.UUID `json:"id"`
 	StartedAt  time.Time `json:"started_at"`
@@ -40,7 +43,7 @@ type Execution struct {
 // Save записывает итоги и освобождает место за счёт старейших снимков.
 func (h History) Save(
 	ctx context.Context, owner uuid.UUID, e Execution,
-	source pgtype.UUID, data []byte, limits auth.EffectiveLimits,
+	sources []pgtype.UUID, data []byte, limits auth.EffectiveLimits,
 ) error {
 	params := sqlcgen.RecordExplorationParams{
 		ID:             pgtype.UUID{Bytes: e.ID, Valid: true},
@@ -57,6 +60,8 @@ func (h History) Save(
 		ErrorCode:      e.ErrorCode,
 		RowCount:       e.Rows,
 		Bytes:          e.Bytes,
+		SqlText:        e.SQL,
+		Params:         e.Params,
 	}
 	if e.Status != "success" {
 		return sqlcgen.New(h.Pool).RecordExploration(ctx, params)
@@ -79,7 +84,7 @@ func (h History) Save(
 			err := q.SaveExplorationResult(
 				ctx,
 				sqlcgen.SaveExplorationResultParams{
-					ExecutionID: params.ID, SourceID: source, Data: data,
+					ExecutionID: params.ID, SourceIds: sources, Data: data,
 					ExpiresAt: pgtype.Timestamptz{Time: expires, Valid: true},
 				},
 			)
@@ -117,6 +122,8 @@ func (h History) Search(
 			Kind: connection.Kind(r.Kind), Connection: r.ConnectionName,
 			Schema: r.SchemaName, Table: r.TableName,
 			ID:         r.ID.Bytes,
+			SQL:        r.SqlText,
+			Params:     r.Params,
 			StartedAt:  r.StartedAt.Time,
 			DurationMS: r.DurationMs,
 			RowLimit:   r.RowLimit,

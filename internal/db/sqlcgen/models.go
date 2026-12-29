@@ -544,6 +544,8 @@ type ExplorationHistory struct {
 	ErrorCode      string
 	RowCount       int64
 	Bytes          int64
+	SqlText        string
+	Params         []byte
 }
 
 type ExplorationLimit struct {
@@ -560,7 +562,7 @@ type ExplorationLimitOverride struct {
 
 type ExplorationResult struct {
 	ExecutionID pgtype.UUID
-	SourceID    pgtype.UUID
+	SourceIds   []pgtype.UUID
 	ExpiresAt   pgtype.Timestamptz
 	Data        []byte
 }

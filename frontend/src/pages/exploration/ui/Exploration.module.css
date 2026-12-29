@@ -88,7 +88,8 @@
   color: var(--second);
   font-size: 12px;
 }
-.body input {
+.body input,
+.fields select {
   display: block;
   margin-top: 4px;
   width: 100%;
@@ -117,8 +118,28 @@
     display: none;
   }
   .body input,
+  .fields select,
   .body form button,
   .page button {
     min-height: 44px;
   }
+}
+.body > .tabs {
+  margin-bottom: 10px;
+}
+.sql {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.sql p {
+  color: var(--second);
+  font-size: 12px;
+}
+.fields {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }

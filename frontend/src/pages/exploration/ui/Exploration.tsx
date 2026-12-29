@@ -8,6 +8,7 @@ import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
 import { changeSource, nextId, selection } from '../model/tabs';
 import { Navigator } from './Navigator';
+import { Sql } from './Sql';
 import { Result } from './Result';
 import css from './Exploration.module.css';
 
@@ -49,7 +50,9 @@ export function Exploration() {
   const { tabs, display } = doc;
   const tab = tabs.find((item) => item.id === doc.active_tab) ?? tabs[0]!;
   const input = selection(tab);
-  const result = session.results.get(tab.id);
+  const results = session.results.get(tab.id);
+  const sql = tab.state?.sql === true;
+  const loading = results?.at(-1)?.loading;
   const names = new Set([
     ...tabs.map((t) => selection(t).connection).filter(Boolean),
     ...(catalog.data ?? []),
@@ -163,37 +166,63 @@ export function Exploration() {
           </aside>
         )}
         <div className={css.body}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              session.run(tab.id, { kind: 'postgres', ...input });
-            }}
-          >
-            {fields.map(([field, label]) => (
-              <label key={field}>
-                {label}
-                <input
-                  required
-                  value={input[field]}
-                  onChange={(e) => edit({ [field]: e.target.value })}
-                />
-              </label>
-            ))}
+          <div className={css.tabs} role="group" aria-label="Режим ввода">
             <button
-              type="submit"
-              disabled={
-                session.busy ||
-                result?.loading ||
-                Object.values(input).some((value) => !value.trim())
-              }
+              aria-pressed={!sql}
+              disabled={loading}
+              onClick={() => replace({ ...tab, state: { ...tab.state, sql: false } })}
             >
-              <Play size={14} aria-hidden />
-              Выполнить
+              Чтение таблицы
             </button>
-          </form>
+            <button
+              aria-pressed={sql}
+              disabled={loading}
+              onClick={() => replace({ ...tab, state: { ...tab.state, sql: true } })}
+            >
+              SQL
+            </button>
+          </div>
+          {sql ? (
+            <Sql
+              key={tab.id}
+              tab={tab}
+              account={me.id}
+              session={session}
+              edit={edit}
+              replace={replace}
+            />
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                session.run(tab.id, { kind: 'postgres', ...input });
+              }}
+            >
+              {fields.map(([field, label]) => (
+                <label key={field}>
+                  {label}
+                  <input
+                    required
+                    value={input[field]}
+                    onChange={(e) => edit({ [field]: e.target.value })}
+                  />
+                </label>
+              ))}
+              <button
+                type="submit"
+                disabled={
+                  session.busy || loading || Object.values(input).some((value) => !value.trim())
+                }
+              >
+                <Play size={14} aria-hidden />
+                Выполнить
+              </button>
+            </form>
+          )}
           <Result
             key={tab.id}
-            result={result}
+            results={results}
+            sql={sql}
             json={tab.state?.json === true}
             onView={(json) => replace({ ...tab, state: { ...tab.state, json } })}
             height={size(display?.height, 420, 200, 1200)}

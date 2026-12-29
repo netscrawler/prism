@@ -2527,7 +2527,11 @@ export type ExplorationGrant = {
 
 export type ExplorationExecution = {
     id: string;
-    kind: 'postgres';
+    kind: 'postgres' | 'duckdb';
+    sql?: string;
+    params?: {
+        [key: string]: string;
+    };
     connection: string;
     schema: string;
     table: string;
@@ -5014,6 +5018,90 @@ export type ExecuteExplorationResponses = {
 };
 
 export type ExecuteExplorationResponse = ExecuteExplorationResponses[keyof ExecuteExplorationResponses];
+
+export type ExecuteExplorationSqlData = {
+    body: {
+        /**
+         * При указании требуется право выполнения на это исследование и собственное право на подключение. Недоступные объекты дают 404.
+         */
+        exploration_id?: string;
+        kind: 'postgres' | 'duckdb';
+        /**
+         * Только для PostgreSQL и обязательно для него
+         */
+        connection?: string;
+        sql: string;
+        /**
+         * Именованные параметры без префикса @ для PostgreSQL или $ для DuckDB
+         */
+        params?: {
+            [key: string]: string;
+        };
+    };
+    path: {
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/v1/exploration-sessions/{session_id}/sql';
+};
+
+export type ExecuteExplorationSqlErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Слишком много попыток (rate_limited)
+     */
+    429: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * Ошибка выполнения, истечение срока или недоступность LDAP
+     */
+    503: Error;
+};
+
+export type ExecuteExplorationSqlError = ExecuteExplorationSqlErrors[keyof ExecuteExplorationSqlErrors];
+
+export type ExecuteExplorationSqlResponses = {
+    /**
+     * Локальное имя и данные таблицы в пределах лимита строк
+     */
+    200: {
+        name: string;
+        duration_ms: number;
+        columns: Array<{
+            name: string;
+            type: string;
+        }>;
+        rows: Array<Array<string | number | boolean | null>>;
+    };
+};
+
+export type ExecuteExplorationSqlResponse = ExecuteExplorationSqlResponses[keyof ExecuteExplorationSqlResponses];
 
 export type EndExplorationSessionData = {
     body?: never;

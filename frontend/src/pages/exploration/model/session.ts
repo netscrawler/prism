@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useReducer } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { readPrecise } from '../../../entities/report';
 import {
   createExplorationSession,
   endExplorationSession,
   executeExploration,
+  executeExplorationSql,
+  type ExecuteExplorationSqlData,
   readError,
   resumeExplorationSession,
   type ExecuteExplorationData,
@@ -12,20 +15,27 @@ import {
 
 export type ExecutionResult = {
   loading?: boolean;
+  started?: number;
   error?: string;
   data?: ExecuteExplorationResponse;
   raw?: string;
+  duration?: number;
 };
+
+function elapsed(started?: number) {
+  return started === undefined ? undefined : Math.round(performance.now() - started);
+}
 
 const expired = 'Сессия истекла. Запустите чтение ещё раз.';
 
-export function createExecution(account: string, notify: () => void) {
+export function createExecution(account: string, notify: () => void, resetCatalog?: () => void) {
   const key = 'prism.exploration.' + account;
   const requests = new Map<string, AbortController>();
   let id: string | undefined;
   let operation: AbortController | undefined;
   let message: string | undefined;
-  let results = new Map<string, ExecutionResult>();
+  let results = new Map<string, ExecutionResult[]>();
+  let tables: Pick<ExecuteExplorationResponse, 'name' | 'columns'>[] = [];
 
   function clear(tab: string) {
     requests.get(tab)?.abort();
@@ -40,6 +50,7 @@ export function createExecution(account: string, notify: () => void) {
     for (const request of requests.values()) request.abort();
     requests.clear();
     results = new Map();
+    tables = [];
     message = reason;
     try {
       if (localStorage.getItem(key) === id) localStorage.removeItem(key);
@@ -114,42 +125,77 @@ export function createExecution(account: string, notify: () => void) {
     };
   }
 
-  async function run(tab: string, body: ExecuteExplorationData['body']) {
+  function cancel(tab: string) {
+    const current = results.get(tab);
+    const active = current?.at(-1);
+    if (!current || !active?.loading) return;
+    requests.get(tab)?.abort();
+    requests.delete(tab);
+    results = new Map(results).set(tab, [
+      ...current.slice(0, -1),
+      { error: 'Выполнение отменено.', duration: elapsed(active.started) },
+    ]);
+    notify();
+  }
+
+  async function run(
+    tab: string,
+    input: ExecuteExplorationData['body'] | ExecuteExplorationSqlData['body'][],
+  ) {
     if (!account || operation) return;
     clear(tab);
     const request = new AbortController();
     requests.set(tab, request);
     const { signal } = request;
-    results = new Map(results).set(tab, { loading: true });
+    const done: ExecutionResult[] = [];
+    let started: number | undefined;
     message = undefined;
-    notify();
+    function publish(last?: ExecutionResult) {
+      results = new Map(results).set(tab, last ? [...done, last] : done);
+      notify();
+    }
     try {
-      if (!id) await session('create');
-      if (signal.aborted) return;
-      if (!id) return clear(tab);
-      const path = { session_id: id };
-      const result = await executeExploration({ path, body, signal, parseAs: 'stream' });
-      if (!result.response?.ok) {
-        // Сервер возвращает 404 и при отзыве доступа к подключению.
-        if (result.response?.status === 404 && !signal.aborted) {
-          const check = await resumeExplorationSession({ path, signal });
-          if (!signal.aborted && check.response?.status === 404) return forget(expired);
+      for (const body of Array.isArray(input) ? input : [input]) {
+        started = 'sql' in body ? performance.now() : undefined;
+        publish({ loading: true, started });
+        if (!id) await session('create');
+        if (signal.aborted) return;
+        if (!id) return clear(tab);
+        const path = { session_id: id };
+        const options = { path, signal, parseAs: 'stream' as const };
+        const result =
+          'sql' in body
+            ? await executeExplorationSql({ ...options, body })
+            : await executeExploration({ ...options, body });
+        if (!result.response?.ok) {
+          if (!signal.aborted && [403, 404].includes(result.response?.status ?? 0)) {
+            tables = [];
+            resetCatalog?.();
+          }
+          // Сервер возвращает 404 и при отзыве доступа к подключению.
+          if (result.response?.status === 404 && !signal.aborted) {
+            const check = await resumeExplorationSession({ path, signal });
+            if (!signal.aborted && check.response?.status === 404) return forget(expired);
+          }
+          throw readError(result);
         }
-        throw readError(result);
+        const raw = await result.response.text();
+        const data = (await readPrecise(raw)) as ExecuteExplorationResponse & {
+          duration_ms?: number;
+        };
+        if (signal.aborted) return;
+        done.push({ raw, data, duration: data.duration_ms });
+        if (data.name) tables = [...tables, { name: data.name, columns: data.columns }];
       }
-      const raw = await result.response.text();
-      const data = (await readPrecise(raw)) as ExecuteExplorationResponse;
-      if (!signal.aborted) results = new Map(results).set(tab, { data, raw });
+      publish();
     } catch (error) {
       if (!signal.aborted)
-        results = new Map(results).set(tab, {
-          error: error instanceof Error ? error.message : 'Не удалось прочитать таблицу.',
+        publish({
+          duration: elapsed(started),
+          error: error instanceof Error ? error.message : 'Не удалось выполнить запрос.',
         });
     } finally {
-      if (!signal.aborted) {
-        requests.delete(tab);
-        notify();
-      }
+      if (!signal.aborted) requests.delete(tab);
     }
   }
 
@@ -161,15 +207,23 @@ export function createExecution(account: string, notify: () => void) {
     start,
     run,
     clear,
+    cancel,
     end,
-    getState: () => ({ active: !!id, busy: !!operation, message, results }),
+    getState: () => ({ active: !!id, busy: !!operation, message, results, tables }),
   };
 }
 
 export function useExecution(account: string) {
   const [, notify] = useReducer((v: number) => v + 1, 0);
-  const model = useMemo(() => createExecution(account, notify), [account]);
+  const client = useQueryClient();
+  const model = useMemo(
+    () =>
+      createExecution(account, notify, () => {
+        void client.resetQueries({ queryKey: ['exploration', account, 'catalog'] });
+      }),
+    [account, client],
+  );
   useEffect(() => (account ? model.start() : undefined), [model, account]);
-  const { run, clear, end } = model;
-  return { ...model.getState(), run, clear, end };
+  const { run, clear, cancel, end } = model;
+  return { ...model.getState(), run, clear, cancel, end };
 }

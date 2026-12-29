@@ -7,7 +7,8 @@ import css from './Result.module.css';
 import type { ExecutionResult } from '../model/session';
 
 type Props = {
-  result?: ExecutionResult;
+  results?: ExecutionResult[];
+  sql: boolean;
   json: boolean;
   onView: (json: boolean) => void;
   height: number;
@@ -69,7 +70,10 @@ function showResult(dialog: HTMLDialogElement | null) {
   dialog?.showModal();
 }
 
-export function Result({ result, json, onView, height, onHeight }: Props) {
+export function Result({ results, sql, json, onView, height, onHeight }: Props) {
+  const [selected, select] = useState<ExecutionResult>();
+  if (selected && !results?.includes(selected)) select(undefined);
+  const result = selected ?? results?.at(-1);
   const [full, setFull] = useState(false);
   const origin = useRef(0);
   const [page, setPage] = useState(1);
@@ -92,7 +96,7 @@ export function Result({ result, json, onView, height, onHeight }: Props) {
     if (result?.loading)
       return (
         <p role="status">
-          <LoaderCircle size={15} aria-hidden /> Читаем таблицу…
+          <LoaderCircle size={15} aria-hidden /> {sql ? 'Выполняем запрос…' : 'Читаем таблицу…'}
         </p>
       );
     if (result?.error)
@@ -101,6 +105,7 @@ export function Result({ result, json, onView, height, onHeight }: Props) {
           <CircleAlert size={15} aria-hidden /> {result.error}
         </p>
       );
+    if (!data && sql) return <p>Здесь появятся результаты запросов.</p>;
     if (!data) return <p>Укажите подключение, схему и таблицу, затем нажмите «Выполнить».</p>;
     if (json)
       return (
@@ -114,6 +119,23 @@ export function Result({ result, json, onView, height, onHeight }: Props) {
     <section className={css.panel} aria-label="Результат" style={{ height }}>
       <div className={css.bar}>
         {views}
+        {results &&
+          results.length > 1 &&
+          results.map((item, i) => (
+            <button
+              key={i}
+              aria-pressed={item === result}
+              onClick={() => {
+                select(item);
+                setPage(1);
+              }}
+            >
+              Запрос {i + 1}
+              {item.loading ? '…' : item.error ? ' · ошибка' : ''}
+            </button>
+          ))}
+        {result?.duration !== undefined && <span>{result.duration} мс</span>}
+        {data && <code>{data.name}</code>}
         <button disabled={!data} onClick={() => setFull(true)}>
           <Maximize2 size={15} aria-hidden />
           На весь экран

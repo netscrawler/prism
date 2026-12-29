@@ -11,6 +11,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const canReadExplorationSources = `-- name: CanReadExplorationSources :one
+select can_read_exploration_sources($1::uuid[], $2::uuid)::boolean
+`
+
+type CanReadExplorationSourcesParams struct {
+	SourceIds []pgtype.UUID
+	OwnerID   pgtype.UUID
+}
+
+func (q *Queries) CanReadExplorationSources(ctx context.Context, arg CanReadExplorationSourcesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canReadExplorationSources, arg.SourceIds, arg.OwnerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const expireExplorationResults = `-- name: ExpireExplorationResults :exec
 delete from exploration_results where expires_at<=now()
 `
@@ -24,7 +40,7 @@ const getExplorationResult = `-- name: GetExplorationResult :one
 select r.data
 from exploration_results r join exploration_history h on h.id=r.execution_id
 where h.owner_id=$1 and r.execution_id=$2
-    and r.expires_at>now() and (source_permissions(r.source_id,h.owner_id) & 2) <> 0
+    and r.expires_at>now() and can_read_exploration_sources(r.source_ids,h.owner_id)
 `
 
 type GetExplorationResultParams struct {
@@ -51,8 +67,8 @@ func (q *Queries) LockExplorationOwner(ctx context.Context, id pgtype.UUID) erro
 const recordExploration = `-- name: RecordExploration :exec
 insert into exploration_history (
     id, owner_id, started_at, duration_ms, kind, connection_name, schema_name,
-    table_name, row_limit, status, error_code, row_count, bytes, finished_at
-) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params
+) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 `
 
 type RecordExplorationParams struct {
@@ -70,6 +86,8 @@ type RecordExplorationParams struct {
 	RowCount       int64
 	Bytes          int64
 	FinishedAt     pgtype.Timestamptz
+	SqlText        string
+	Params         []byte
 }
 
 func (q *Queries) RecordExploration(ctx context.Context, arg RecordExplorationParams) error {
@@ -88,18 +106,20 @@ func (q *Queries) RecordExploration(ctx context.Context, arg RecordExplorationPa
 		arg.RowCount,
 		arg.Bytes,
 		arg.FinishedAt,
+		arg.SqlText,
+		arg.Params,
 	)
 	return err
 }
 
 const saveExplorationResult = `-- name: SaveExplorationResult :exec
-insert into exploration_results(execution_id, source_id, expires_at, data)
+insert into exploration_results(execution_id, source_ids, expires_at, data)
 values ($1,$2,$3,$4)
 `
 
 type SaveExplorationResultParams struct {
 	ExecutionID pgtype.UUID
-	SourceID    pgtype.UUID
+	SourceIds   []pgtype.UUID
 	ExpiresAt   pgtype.Timestamptz
 	Data        []byte
 }
@@ -107,7 +127,7 @@ type SaveExplorationResultParams struct {
 func (q *Queries) SaveExplorationResult(ctx context.Context, arg SaveExplorationResultParams) error {
 	_, err := q.db.Exec(ctx, saveExplorationResult,
 		arg.ExecutionID,
-		arg.SourceID,
+		arg.SourceIds,
 		arg.ExpiresAt,
 		arg.Data,
 	)
@@ -115,7 +135,7 @@ func (q *Queries) SaveExplorationResult(ctx context.Context, arg SaveExploration
 }
 
 const searchExplorationHistory = `-- name: SearchExplorationHistory :many
-select h.id, h.owner_id, h.started_at, h.finished_at, h.duration_ms, h.kind, h.connection_name, h.schema_name, h.table_name, h.row_limit, h.status, h.error_code, h.row_count, h.bytes, (r.execution_id is not null and (source_permissions(r.source_id,h.owner_id) & 2) <> 0)::boolean as available
+select h.id, h.owner_id, h.started_at, h.finished_at, h.duration_ms, h.kind, h.connection_name, h.schema_name, h.table_name, h.row_limit, h.status, h.error_code, h.row_count, h.bytes, h.sql_text, h.params, (r.execution_id is not null and can_read_exploration_sources(r.source_ids,h.owner_id))::boolean as available
 from exploration_history h
 left join exploration_results r on r.execution_id=h.id and r.expires_at>now()
 where h.owner_id=$1 and (
@@ -146,6 +166,8 @@ type SearchExplorationHistoryRow struct {
 	ErrorCode      string
 	RowCount       int64
 	Bytes          int64
+	SqlText        string
+	Params         []byte
 	Available      bool
 }
 
@@ -173,6 +195,8 @@ func (q *Queries) SearchExplorationHistory(ctx context.Context, arg SearchExplor
 			&i.ErrorCode,
 			&i.RowCount,
 			&i.Bytes,
+			&i.SqlText,
+			&i.Params,
 			&i.Available,
 		); err != nil {
 			return nil, err

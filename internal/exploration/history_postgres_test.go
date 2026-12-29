@@ -57,7 +57,7 @@ func TestPostgresExplorationHistory(t *testing.T) {
 		e.ID = id
 		e.Bytes = int64(len(body))
 
-		return h.Save(ctx, who, e, source, body, limits)
+		return h.Save(ctx, who, e, []pgtype.UUID{source}, body, limits)
 	}
 	first, foreign := uuid.New(), uuid.New()
 	require.NoError(t, save(first, owner, data))
@@ -121,7 +121,10 @@ func TestPostgresExplorationHistory(t *testing.T) {
 	late.ID = uuid.New()
 	late.StartedAt = time.Now().Add(-2 * time.Minute)
 	late.finishedAt = late.StartedAt
-	require.NoError(t, h.Save(ctx, owner, late, source, data, limits))
+	require.NoError(
+		t,
+		h.Save(ctx, owner, late, []pgtype.UUID{source}, data, limits),
+	)
 
 	_, err = h.Result(ctx, owner, late.ID)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
@@ -164,4 +167,73 @@ func TestPostgresExplorationHistory(t *testing.T) {
 	_, err = h.Result(ctx, other, foreign)
 	require.ErrorIs(t, err, pgx.ErrNoRows)
 	require.False(t, search("")[2].Available)
+}
+
+func TestSQLHistorySources(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	h := History{Pool: testpostgres.NewPool(t, "../../migrations/init.sql")}
+	owner := uuid.New()
+	sources := []pgtype.UUID{
+		{Bytes: uuid.New(), Valid: true},
+		{Bytes: uuid.New(), Valid: true},
+	}
+	_, err := h.Pool.Exec(
+		ctx,
+		"insert into accounts(id,login,role,source) values ($1,'admin','admin','local')",
+		owner,
+	)
+	require.NoError(t, err)
+
+	_, err = h.Pool.Exec(
+		ctx,
+		`insert into connections(id,name,kind,properties,updated_by_login)
+ values ($1,'a','postgres','{}','admin'),($2,'b','postgres','{}','admin')`,
+		sources[0],
+		sources[1],
+	)
+	require.NoError(t, err)
+
+	e := Execution{
+		ID:         uuid.New(),
+		Kind:       "duckdb",
+		SQL:        "select $x",
+		Params:     []byte(`{"x":"1"}`),
+		Status:     "success",
+		StartedAt:  time.Now(),
+		finishedAt: time.Now(),
+	}
+	require.NoError(
+		t,
+		h.Save(
+			ctx,
+			owner,
+			e,
+			sources,
+			[]byte("{}"),
+			auth.EffectiveLimits{RetentionSeconds: 60, TempBytes: 1024},
+		),
+	)
+
+	entries, err := h.Search(ctx, owner, "")
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, e.SQL, entries[0].SQL)
+	require.JSONEq(t, string(e.Params), string(entries[0].Params))
+	require.True(t, entries[0].Available)
+
+	_, err = h.Pool.Exec(
+		ctx,
+		"update source_access set retired=true where id=$1",
+		sources[1],
+	)
+	require.NoError(t, err)
+
+	_, err = h.Result(ctx, owner, e.ID)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+
+	entries, err = h.Search(ctx, owner, "")
+	require.NoError(t, err)
+	require.False(t, entries[0].Available)
 }

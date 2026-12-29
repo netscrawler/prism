@@ -122,3 +122,7 @@ pre.scroll {
     min-height: 44px;
   }
 }
+.bar code {
+  overflow-wrap: anywhere;
+  color: var(--second);
+}

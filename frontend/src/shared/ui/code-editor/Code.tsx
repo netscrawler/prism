@@ -1,6 +1,6 @@
 import { useCompletion, type Complete, type LocalCompletion } from './useCompletion';
 import { positionCursor } from './positionCursor';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, Play, Square } from 'lucide-react';
 import {
   type ReactNode,
   useMemo,
@@ -21,6 +21,12 @@ export type CodeExtras = { action: ReactNode; result: ReactNode };
 type Props = {
   complete?: Complete;
   local?: LocalCompletion;
+  sql?: {
+    dialect: 'postgres' | 'duckdb';
+    format: (text: string) => string;
+    run?: (text: string) => void;
+    cancel?: () => void;
+  };
   extras?: CodeExtras;
   trial?: 'draft' | TrialDraft;
   required?: boolean;
@@ -70,11 +76,12 @@ export function Code(props: Props) {
     if (small.current) copySelection(small.current, large.current!);
     return () => element.close();
   }, [open]);
+  const dialect = props.sql?.dialect;
   useEffect(() => {
-    if ((!open && props.language !== 'lua') || tokens) return;
+    if ((!open && props.language !== 'lua' && !dialect) || tokens) return;
     setFailed(false);
     import('./tokens').then(setTokens, () => setFailed(true));
-  }, [open, tokens, props.language]);
+  }, [open, tokens, props.language, dialect]);
   const expandButton = (
     <button
       ref={expand}
@@ -94,7 +101,7 @@ export function Code(props: Props) {
         {label}
         {required ? ' *' : ''}
       </span>
-      {failed && !open && props.language === 'lua' && (
+      {failed && !open && (props.language === 'lua' || props.sql) && (
         <span role="status">Подсветка недоступна. Разверните редактор для повтора.</span>
       )}
       {props.description && <p id={descriptionId}>{props.description}</p>}
@@ -208,6 +215,7 @@ function Editor({
   hints,
   complete,
   local,
+  sql,
   tokens: monaco,
   input,
 }: Props & {
@@ -275,9 +283,55 @@ function Editor({
   const message =
     (!compact ? error?.message : undefined) ??
     (diagnostic && `Строка ${diagnostic.line}: ${diagnostic.message}`);
+  function runSQL() {
+    const field = input.current!;
+    const selected = field.value.slice(field.selectionStart, field.selectionEnd);
+    if (sql?.run) {
+      sql.run(selected || field.value);
+      field.closest('dialog')?.close();
+    }
+  }
+  function formatSQL() {
+    const field = input.current!;
+    const formatted = sql!.format(field.value);
+    if (formatted !== field.value) {
+      field.select();
+      insert(formatted);
+    }
+  }
   const bar = (
     <div className={styles.bar}>
       {children}
+      {sql && (
+        <>
+          <button
+            type="button"
+            disabled={readOnly}
+            title="Shift+Alt+F"
+            aria-keyshortcuts="Shift+Alt+F"
+            onClick={formatSQL}
+          >
+            Форматировать
+          </button>
+          {sql.cancel ? (
+            <button type="button" onClick={sql.cancel} aria-keyshortcuts="Escape" title="Esc">
+              <Square size={14} aria-hidden /> Отменить
+            </button>
+          ) : (
+            <button
+              className={styles.run}
+              type="button"
+              disabled={readOnly || !sql.run}
+              onClick={runSQL}
+              aria-keyshortcuts="Control+Enter Meta+Enter"
+              title="Выполнить выделение или весь запрос (Ctrl+Enter)"
+            >
+              <Play size={14} aria-hidden />
+              Выполнить
+            </button>
+          )}
+        </>
+      )}
       {lua && (
         <button type="button" onClick={format}>
           Форматировать
@@ -310,7 +364,7 @@ function Editor({
   useLayoutEffect(() => {
     setMarker(model && monaco?.markLua(model, issue?.line, issue?.message, column));
   }, [monaco, model, issue, column, value]);
-  const syntax = model?.getLanguageId() ?? language;
+  const syntax = model?.getLanguageId() ?? sql?.dialect ?? language;
   const tokens = useMemo(() => monaco?.tokenize(value, syntax), [monaco, value, syntax]);
   function syncScroll() {
     const field = input.current!;
@@ -349,7 +403,7 @@ function Editor({
           )}
         </div>
       )}
-      <div className={styles.editor} data-language={model?.getLanguageId()}>
+      <div className={styles.editor} data-language={syntax}>
         <pre aria-hidden ref={numbers} className={styles.numbers}>
           {issue
             ? lines.map((_, i) => (
@@ -406,6 +460,15 @@ function Editor({
           readOnly={readOnly}
           value={value}
           {...completion.props}
+          onKeyDown={(e) => {
+            completion.props.onKeyDown?.(e);
+            if (!sql || readOnly || e.defaultPrevented || e.nativeEvent.isComposing) return;
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') runSQL();
+            else if (e.altKey && e.shiftKey && e.code === 'KeyF') formatSQL();
+            else if (e.key === 'Escape' && sql.cancel) sql.cancel();
+            else return;
+            e.preventDefault();
+          }}
           onChange={(e) => {
             completion.changed(e.currentTarget);
             onChange(e.target.value);

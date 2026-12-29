@@ -25,11 +25,17 @@ export function selection(tab: Tab) {
 export function changeSource(tab: Tab, fields: Partial<ReturnType<typeof selection>>): Tab {
   const current = source(tab);
   const sources = tab.sources ?? [];
+  const id = current?.id ?? nextId(sources, 'pg');
   const settings = { ...current?.settings, ...selection(tab), ...fields };
   return {
     ...tab,
     sources: current
       ? sources.map((item) => (item === current ? { ...item, settings } : item))
-      : [...sources, { id: nextId(sources, 'pg'), kind: 'postgres', settings }],
+      : [...sources, { id, kind: 'postgres', settings }],
+    steps: tab.steps?.map((step) =>
+      step.mode === 'sql' && step.id === tab.state?.sqlStep && step.execution === 'source'
+        ? { ...step, sources: [id] }
+        : step,
+    ),
   };
 }

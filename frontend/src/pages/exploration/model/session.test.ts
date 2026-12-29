@@ -29,7 +29,7 @@ it('возвращается в личную сессию без повторн�
   const first = createExecution('a', vi.fn());
   const leave = first.start();
   await first.run('tab1', source);
-  expect(first.getState().results.get('tab1')).toMatchObject({
+  expect(first.getState().results.get('tab1')?.[0]).toMatchObject({
     raw,
     data: { rows: [['9007199254740993'], [null]] },
   });
@@ -62,10 +62,10 @@ it('отличает недоступный источник от истёкше
   const model = createExecution('a', vi.fn());
   await model.run('t1', source);
   await model.run('t2', source);
-  expect(model.getState().results.get('t2')?.error).toBeTruthy();
+  expect(model.getState().results.get('t2')?.[0]?.error).toBeTruthy();
   await model.end();
   expect(model.getState().message).toContain('Не удалось завершить');
-  expect(model.getState().results.get('t1')?.raw).toEqual(raw);
+  expect(model.getState().results.get('t1')?.[0]?.raw).toEqual(raw);
   await model.run('t2', source);
   expect(model.getState().results.size).toBe(0);
   expect(model.getState().active).toBe(false);
@@ -94,4 +94,49 @@ it('игнорирует запоздалое чтение после смены
   expect(model.getState().results.size).toBe(0);
   expect(model.getState().active).toBe(false);
   expect(localStorage.getItem('prism.exploration.a')).toBeFalsy();
+});
+
+it('останавливает серию, сохраняет первый результат и отбрасывает запоздалый ответ', async () => {
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockReturnValueOnce(late);
+  const model = createExecution('a', vi.fn());
+  const series = model.run(
+    't1',
+    [1, 2, 3].map((n) => ({ kind: 'duckdb', sql: 'select ' + n })),
+  );
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  model.cancel('t1');
+  finish(new Response(raw));
+  await series;
+  const results = model.getState().results.get('t1');
+  expect(results?.[0]?.raw).toBe(raw);
+  expect(results?.[1]?.error).toMatch(/отмен/);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(model.getState().tables).toEqual([
+    { name: 'result', columns: [{ name: 'id', type: 'BIGINT' }] },
+  ]);
+});
+
+it('не отправляет следующие операторы после ошибки', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(Response.json({}, { status: 400 }));
+  const model = createExecution('a', vi.fn());
+  await model.run(
+    't1',
+    [1, 2, 3].map((n) => ({ kind: 'duckdb', sql: 'select ' + n })),
+  );
+  const results = model.getState().results.get('t1');
+  expect(results?.[0]?.raw).toBe(raw);
+  expect(results?.[1]?.error).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(3);
 });

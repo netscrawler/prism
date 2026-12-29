@@ -41,13 +41,27 @@ func TestHistoryInterruptedExecution(t *testing.T) {
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 
-		_, _, err = m.Execute(canceled, owner, id, req, h, nil)
+		_, err = m.Execute(
+			canceled,
+			owner,
+			id,
+			SQLRequest{TableRequest: req},
+			h,
+			nil,
+		)
 		require.ErrorIs(t, err, context.Canceled)
 
 		timeout, stop := context.WithTimeout(ctx, 10*time.Millisecond)
 		defer stop()
 
-		_, _, err = m.Execute(timeout, owner, id, req, h, nil)
+		_, err = m.Execute(
+			timeout,
+			owner,
+			id,
+			SQLRequest{TableRequest: req},
+			h,
+			nil,
+		)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 
 		return nil

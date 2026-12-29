@@ -91,15 +91,15 @@ func PostgresSource(
 	return entry, nil
 }
 
-// Read проверяет право владельца сессии на конкретный снимок подключения.
-func (req TableRequest) Read(
+// read проверяет право владельца сессии на конкретный снимок подключения.
+func (req SQLRequest) read(
 	ctx context.Context,
 	owner uuid.UUID,
 	queries *sqlcgen.Queries,
 	sources connection.Provider,
 	rows int64,
 ) (*table.Table, pgtype.UUID, error) {
-	if !req.Valid() {
+	if req.SQL == "" && !req.Valid() {
 		return nil, pgtype.UUID{}, connection.ErrNotFound
 	}
 
@@ -108,13 +108,20 @@ func (req TableRequest) Read(
 		return nil, pgtype.UUID{}, err
 	}
 
-	c := postgres.New()
-	defer c.Close()
+	var data *table.Table
 
-	data, err := c.FetchSource(ctx, collector.SourceRequest{
-		Connection: entry,
-		Query:      req.query(rows),
-	})
+	if req.SQL != "" {
+		data, err = req.postgres(ctx, entry, rows)
+	} else {
+		c := postgres.New()
+		defer c.Close()
+
+		data, err = c.FetchSource(ctx, collector.SourceRequest{
+			Connection: entry,
+			Query:      req.query(rows),
+		})
+	}
+
 	if err != nil {
 		return nil, pgtype.UUID{}, err
 	}

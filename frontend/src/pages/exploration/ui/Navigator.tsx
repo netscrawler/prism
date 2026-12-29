@@ -1,11 +1,7 @@
 import { ChevronRight, RefreshCw, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import {
-  getExplorationCatalog,
-  readError,
-  type GetExplorationCatalogResponse,
-} from '../../../shared/api';
-import { useSourceQuery } from '../../../shared/api/useSourceQuery';
+import type { GetExplorationCatalogResponse } from '../../../shared/api';
+import { useCatalog } from '../api/useCatalog';
 import { bySchema, objectKey, selectSQL, type Relation } from '../model/catalog';
 import type { selection } from '../model/tabs';
 import css from './Navigator.module.css';
@@ -24,15 +20,7 @@ const kinds = {
 
 export function Navigator(props: Props) {
   const { connection } = props.input;
-  const { data, error, isFetching, refetch } = useSourceQuery(
-    ['exploration', props.account, 'catalog', connection],
-    false,
-    async (signal) => {
-      const result = await getExplorationCatalog({ query: { connection }, signal });
-      if (!result.data) throw readError(result);
-      return result.data;
-    },
-  );
+  const { data, error, isFetching, refetch } = useCatalog(props.account, connection, false);
   return (
     <div className={css.navigator}>
       {error && !isFetching && <p role="alert">Не удалось загрузить каталог.</p>}
@@ -233,7 +221,7 @@ function Columns({
             rows={4}
             onFocus={(e) => e.target.select()}
           />
-          <small>Кнопка «Выполнить» читает все колонки.</small>
+          <small>Режим чтения таблицы включает все колонки.</small>
         </label>
       )}
     </div>

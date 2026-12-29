@@ -69,6 +69,7 @@ sql:
       - "migrations/init.sql/064_exploration_limits.sql"
       - "migrations/init.sql/065_exploration_history.sql"
       - "migrations/init.sql/066_exploration_storage.sql"
+      - "migrations/init.sql/067_exploration_sql.sql"
     gen:
       go:
         package: "sqlcgen"

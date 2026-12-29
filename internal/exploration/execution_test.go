@@ -9,6 +9,7 @@ import (
 	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 )
 
@@ -31,10 +32,10 @@ func TestExecuteTable(t *testing.T) {
 		Columns: []table.Column{{Name: "n", Type: table.Integer}},
 		Rows:    [][]any{{int64(1)}, {nil}},
 	}
-	read := func(_ context.Context, rows int64) (*table.Table, error) {
+	read := func(_ context.Context, _ *session, rows int64) (*table.Table, pgtype.UUID, error) {
 		require.Equal(t, int64(2), rows)
 
-		return source, nil
+		return source, pgtype.UUID{}, nil
 	}
 
 	_, _, err = m.execute(ctx, uuid.New(), id, limits, nil)
@@ -55,22 +56,36 @@ func TestExecuteTable(t *testing.T) {
 		}),
 	)
 
-	_, _, err = m.execute(ctx, owner, id, limits,
-		func(context.Context, int64) (*table.Table, error) {
+	_, _, err = m.execute(
+		ctx,
+		owner,
+		id,
+		limits,
+		func(context.Context, *session, int64) (*table.Table, pgtype.UUID, error) {
 			return &table.Table{
 				Columns: source.Columns,
 				Rows:    [][]any{{int64(1)}, {}},
-			}, nil
+			}, pgtype.UUID{Bytes: uuid.New(), Valid: true}, nil
 		},
 	)
 	require.Error(t, err)
 
+	require.NoError(t, m.use(ctx, owner, id, 0, func(s *session) error {
+		require.Empty(t, s.sources)
+
+		return nil
+	}))
+
 	limits.Rows = 1
-	_, _, err = m.execute(ctx, owner, id, limits,
-		func(_ context.Context, rows int64) (*table.Table, error) {
+	_, _, err = m.execute(
+		ctx,
+		owner,
+		id,
+		limits,
+		func(_ context.Context, _ *session, rows int64) (*table.Table, pgtype.UUID, error) {
 			require.Equal(t, int64(1), rows)
 
-			return source, nil
+			return source, pgtype.UUID{}, nil
 		},
 	)
 	require.ErrorIs(t, err, ErrLimit)
@@ -115,10 +130,10 @@ func TestExecuteLimits(t *testing.T) {
 		foreign, err := m.Create(ctx, other)
 		require.NoError(t, err)
 
-		wait := func(ctx context.Context, _ int64) (*table.Table, error) {
+		wait := func(ctx context.Context, _ *session, _ int64) (*table.Table, pgtype.UUID, error) {
 			<-ctx.Done()
 
-			return nil, ctx.Err()
+			return nil, pgtype.UUID{}, ctx.Err()
 		}
 		active, cancel := context.WithCancel(ctx)
 
@@ -136,9 +151,13 @@ func TestExecuteLimits(t *testing.T) {
 		_, _, err = m.execute(ctx, owner, second, limits, nil)
 		require.ErrorIs(t, err, ErrLimit)
 
-		_, _, err = m.execute(ctx, other, foreign, limits,
-			func(context.Context, int64) (*table.Table, error) {
-				return nil, context.Canceled
+		_, _, err = m.execute(
+			ctx,
+			other,
+			foreign,
+			limits,
+			func(context.Context, *session, int64) (*table.Table, pgtype.UUID, error) {
+				return nil, pgtype.UUID{}, context.Canceled
 			},
 		)
 		require.ErrorIs(t, err, context.Canceled)

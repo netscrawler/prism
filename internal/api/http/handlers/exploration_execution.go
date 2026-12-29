@@ -6,12 +6,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path"
 
 	"prism/internal/api/http/common"
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/connection"
 	"prism/internal/exploration"
-	"prism/internal/export/table"
 	"prism/internal/pkg/httplib"
 
 	"github.com/google/uuid"
@@ -37,22 +37,50 @@ func ExecuteExploration(
 			return
 		}
 
-		input, ok := decodeExploration[struct {
-			exploration.TableRequest
+		var (
+			req   exploration.SQLRequest
+			raw   jsontext.Value
+			valid bool
+		)
 
-			ExplorationID jsontext.Value `json:"exploration_id"`
-		}](w, r, maxBody)
-		if !ok {
-			return
+		if path.Base(r.Pattern) == "sql" {
+			input, decoded := decodeExploration[struct {
+				Kind          connection.Kind `json:"kind"`
+				Connection    jsontext.Value  `json:"connection"`
+				SQL           string          `json:"sql"`
+				Params        jsontext.Value  `json:"params"`
+				ExplorationID jsontext.Value  `json:"exploration_id"`
+			}](w, r, maxBody)
+			if !decoded {
+				return
+			}
+
+			req.Kind, req.SQL = input.Kind, input.SQL
+			raw = input.ExplorationID
+			valid = (input.Connection == nil || (input.Connection.Kind() == '"' && json.Unmarshal(input.Connection, &req.Connection) == nil && req.Connection != "")) &&
+				decodeSQLParams(input.Params, &req) &&
+				req.ValidSQL()
+		} else {
+			input, decoded := decodeExploration[struct {
+				exploration.TableRequest
+
+				ExplorationID jsontext.Value `json:"exploration_id"`
+			}](w, r, maxBody)
+			if !decoded {
+				return
+			}
+
+			req.TableRequest = input.TableRequest
+			raw, valid = input.ExplorationID, req.Valid()
 		}
 
-		if r.URL.RawQuery != "" || !input.Valid() {
+		if r.URL.RawQuery != "" || !valid {
 			httplib.ErrBadRequest.WriteCtx(w, r)
 
 			return
 		}
 
-		if raw := input.ExplorationID; raw != nil {
+		if raw != nil {
 			var item uuid.UUID
 
 			if raw.Kind() != '"' || json.Unmarshal(raw, &item) != nil {
@@ -72,11 +100,11 @@ func ExecuteExploration(
 			}
 		}
 
-		name, data, err := sessions.Execute(
+		result, err := sessions.Execute(
 			r.Context(),
 			actor.AccountID,
 			id,
-			input.TableRequest,
+			req,
 			history,
 			sources,
 		)
@@ -84,6 +112,8 @@ func ExecuteExploration(
 		case errors.Is(err, exploration.ErrNotFound),
 			errors.Is(err, connection.ErrNotFound):
 			httplib.ErrNotFound.WriteCtx(w, r)
+		case errors.Is(err, exploration.ErrInvalidSQL):
+			httplib.ErrBadRequest.WriteCtx(w, r)
 		case errors.Is(err, exploration.ErrLimit):
 			httperrors.RateLimited().WriteCtx(w, r)
 		case err != nil:
@@ -94,12 +124,6 @@ func ExecuteExploration(
 			).WriteCtx(w, r)
 
 		default:
-			result := struct {
-				*table.Table
-
-				Name string `json:"name"`
-			}{data, name}
-
 			respondJSON(
 				w,
 				r,
@@ -110,4 +134,27 @@ func ExecuteExploration(
 			)
 		}
 	}
+}
+
+func decodeSQLParams(raw jsontext.Value, req *exploration.SQLRequest) bool {
+	if raw == nil {
+		return true
+	}
+
+	var params map[string]*string
+
+	if raw.Kind() != '{' || json.Unmarshal(raw, &params) != nil {
+		return false
+	}
+
+	req.Params = make(map[string]string, len(params))
+	for k, v := range params {
+		if v == nil {
+			return false
+		}
+
+		req.Params[k] = *v
+	}
+
+	return true
 }

@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
 
 	"prism/internal/collector"
+	"prism/internal/connection"
 	"prism/internal/export/table"
 	"prism/internal/pkg/secret"
 
@@ -21,13 +24,41 @@ func (c *Collector) FetchSource(
 	ctx context.Context,
 	req collector.SourceRequest,
 ) (*table.Table, error) {
-	t, release, err := c.acquireSnapshot(ctx, req.Connection)
+	args := make(pgx.NamedArgs, len(req.Params))
+	for k, v := range req.Params {
+		args[k] = v
+	}
+
+	return c.fetch(ctx, req.Connection, req.Query, []any{args}, false)
+}
+
+// ReadSQL выполняет запрос исследования с готовыми позиционными параметрами.
+func ReadSQL(
+	ctx context.Context,
+	entry connection.Entry,
+	query string,
+	args []any,
+) (*table.Table, error) {
+	c := New()
+	defer c.Close()
+
+	return c.fetch(ctx, entry, query, args, true)
+}
+
+func (c *Collector) fetch(
+	ctx context.Context,
+	entry connection.Entry,
+	query string,
+	args []any,
+	unique bool,
+) (*table.Table, error) {
+	t, release, err := c.acquireSnapshot(ctx, entry)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
 
-	result, err := t.query(ctx, req.Query, req.Params)
+	result, err := t.query(ctx, query, args, unique)
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
 
 	if ok && pgErr.Code == "42601" {
@@ -37,15 +68,59 @@ func (c *Collector) FetchSource(
 	return result, secret.RedactError(err, t.secrets...)
 }
 
-func sourceTable(rows pgx.Rows) (*table.Table, error) {
+// Имена результатов в DuckDB должны различаться без учёта регистра ASCII.
+func distinctFields(
+	fields []pgconn.FieldDescription,
+) []pgconn.FieldDescription {
+	fields = slices.Clone(fields)
+
+	counts := make(map[string]int, len(fields))
+
+	for i, field := range fields {
+		base := table.IdentifierKey(field.Name)
+		key := base
+
+		for counts[key] > 0 {
+			counts[base]++
+
+			fields[i].Name = field.Name + "_" + strconv.Itoa(counts[base])
+			key = table.IdentifierKey(fields[i].Name)
+		}
+
+		counts[key] = 1
+	}
+
+	return fields
+}
+
+func sourceTable(rows pgx.Rows, unique bool) (*table.Table, error) {
 	fields := rows.FieldDescriptions()
+	if unique {
+		fields = distinctFields(fields)
+	}
+
 	order := make([]string, len(fields))
 
 	for i, field := range fields {
 		order[i] = field.Name
 	}
 
-	values, err := pgx.CollectRows(rows, pgx.RowToMap)
+	values, err := pgx.CollectRows(
+		rows,
+		func(row pgx.CollectableRow) (map[string]any, error) {
+			cells, err := row.Values()
+			if err != nil {
+				return nil, err
+			}
+
+			record := make(map[string]any, len(cells))
+			for i, cell := range cells {
+				record[order[i]] = cell
+			}
+
+			return record, nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +190,7 @@ func decodeNumerics(
 func (t *target) query(
 	ctx context.Context,
 	sql string,
-	params map[string]string,
+	args []any, unique bool,
 ) (*table.Table, error) {
 	// Только чтение и никогда Commit: любая запись откатывается (граница безопасности).
 	tx, err := t.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -150,17 +225,12 @@ func (t *target) query(
 		return nil, fmt.Errorf("set statement_timeout: %w", err)
 	}
 
-	args := make(pgx.NamedArgs, len(params))
-	for k, v := range params {
-		args[k] = v
-	}
-
-	rows, err := tx.Query(ctx, sql, args)
+	rows, err := tx.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
 
-	result, err := sourceTable(rows)
+	result, err := sourceTable(rows, unique)
 	if err != nil {
 		return nil, fmt.Errorf("collect rows: %w", err)
 	}

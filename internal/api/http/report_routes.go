@@ -130,6 +130,11 @@ func registerResourceRoutes(
 
 	r.Post(sessions, auth.PermReportsRead, deps.ExplorationSessions)
 	r.Post(
+		sessions+"/{session_id}/sql",
+		auth.PermReportsRead,
+		deps.ExecuteExploration,
+	)
+	r.Post(
 		sessions+"/{session_id}/resume",
 		auth.PermReportsRead,
 		deps.ExplorationSessions,

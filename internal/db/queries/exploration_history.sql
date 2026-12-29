@@ -4,11 +4,11 @@ select id from accounts where id=$1 for no key update;
 -- name: RecordExploration :exec
 insert into exploration_history (
     id, owner_id, started_at, duration_ms, kind, connection_name, schema_name,
-    table_name, row_limit, status, error_code, row_count, bytes, finished_at
-) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14);
+    table_name, row_limit, status, error_code, row_count, bytes, finished_at, sql_text, params
+) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16);
 
 -- name: SaveExplorationResult :exec
-insert into exploration_results(execution_id, source_id, expires_at, data)
+insert into exploration_results(execution_id, source_ids, expires_at, data)
 values ($1,$2,$3,$4);
 
 -- name: TrimExplorationResults :exec
@@ -24,7 +24,7 @@ where ranked.id=r.execution_id and ranked.used>sqlc.arg(budget)::bigint;
 delete from exploration_results where expires_at<=now();
 
 -- name: SearchExplorationHistory :many
-select h.*, (r.execution_id is not null and (source_permissions(r.source_id,h.owner_id) & 2) <> 0)::boolean as available
+select h.*, (r.execution_id is not null and can_read_exploration_sources(r.source_ids,h.owner_id))::boolean as available
 from exploration_history h
 left join exploration_results r on r.execution_id=h.id and r.expires_at>now()
 where h.owner_id=sqlc.arg(owner_id) and (
@@ -38,4 +38,7 @@ limit 100;
 select r.data
 from exploration_results r join exploration_history h on h.id=r.execution_id
 where h.owner_id=sqlc.arg(owner_id) and r.execution_id=sqlc.arg(execution_id)
-    and r.expires_at>now() and (source_permissions(r.source_id,h.owner_id) & 2) <> 0;
+    and r.expires_at>now() and can_read_exploration_sources(r.source_ids,h.owner_id);
+
+-- name: CanReadExplorationSources :one
+select can_read_exploration_sources(sqlc.arg(source_ids)::uuid[], sqlc.arg(owner_id)::uuid)::boolean;

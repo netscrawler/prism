@@ -283,7 +283,18 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	}
 	namedBody := fmt.Sprintf(`{"exploration_id":%q,%s`, named.ID, body[1:])
 
+	sqlURL := path + "/" + session.ID.String() + "/sql"
+
+	const sqlBody = `{"kind":"postgres","connection":"analytics","sql":"select @x::text as msg, generate_series(1,5) as n","params":{"x":"ok","accessToken":"private"}}`
+
 	grant("view")
+	call(
+		user,
+		http.MethodPost,
+		sqlURL,
+		fmt.Sprintf(`{"exploration_id":%q,%s`, named.ID, sqlBody[1:]),
+		http.StatusNotFound,
+	)
 	call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
 	grant("execute")
 	call(user, http.MethodPost, url, namedBody, http.StatusOK)
@@ -305,6 +316,59 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	require.Equal(t, "timeout", timedOut[0].ErrorCode)
 	require.False(t, timedOut[0].Available)
 
+	call(admin, http.MethodPost, sqlURL, sqlBody, http.StatusNotFound)
+
+	for _, badSQL := range []string{
+		`{"kind":"duckdb","sql":"set threads=2"}`,
+		`{"kind":"postgres","sql":"select 1"}`,
+		`{"kind":"duckdb","sql":"select 1","params":{"bad key":"x"}}`,
+		`{"kind":"duckdb","sql":"select $x","params":{"x":null}}`,
+		`{"kind":"duckdb","sql":"select 1","params":null}`,
+		`{"kind":"postgres","connection":"analytics","sql":"EXPLAIN ANALYZE DELETE FROM t"}`,
+	} {
+		call(user, http.MethodPost, sqlURL, badSQL, http.StatusBadRequest)
+	}
+
+	response := call(user, http.MethodPost, sqlURL, sqlBody, http.StatusOK)
+	validateOpenAPIResponse(t, "POST "+path+"/{session_id}/sql", response)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+	require.Len(t, result.Rows, 2)
+
+	local := fmt.Sprintf(
+		`{"kind":"duckdb","sql":"select msg, n + 1 as n from %s order by n"}`,
+		result.Name,
+	)
+
+	response = call(user, http.MethodPost, sqlURL, local, http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+	require.Equal(
+		t,
+		[][]any{{"ok", float64(2)}, {"ok", float64(3)}},
+		result.Rows,
+	)
+
+	latest := list("")
+	require.JSONEq(t, `{"x":"ok"}`, string(latest[1].Params))
+	require.Equal(t, connection.Kind("duckdb"), latest[0].Kind)
+
+	derived := history + "/" + latest[0].ID.String() + "/result"
+	call(user, http.MethodGet, derived, "", http.StatusOK)
+
+	fail := call(
+		user,
+		http.MethodPost,
+		sqlURL,
+		`{"kind":"postgres","connection":"analytics","sql":"select secret_column from private_table","params":{"password":"sensitive"}}`,
+		http.StatusServiceUnavailable,
+	)
+	require.NotContains(t, fail.Body.String(), "private_table")
+	require.JSONEq(t, "{}", string(list("")[0].Params))
+	require.NotContains(
+		t,
+		fail.Body.String(),
+		os.Getenv("PRISM_TEST_DATABASE_URL"),
+	)
+
 	var count int
 
 	require.NoError(
@@ -321,6 +385,10 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	require.NoError(t, err)
 
 	call(user, http.MethodGet, item, "", http.StatusNotFound)
+
+	call(user, http.MethodPost, sqlURL, local, http.StatusNotFound)
+	call(user, http.MethodPost, sqlURL, sqlBody, http.StatusNotFound)
+	call(user, http.MethodGet, derived, "", http.StatusNotFound)
 
 	denied := call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
 	validateOpenAPIResponse(t, operation, denied)

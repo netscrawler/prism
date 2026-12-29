@@ -14,6 +14,7 @@ import (
 	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 var (
@@ -38,6 +39,7 @@ type session struct {
 	expires time.Time
 	timer   *time.Timer
 	busy    chan struct{}
+	sources []pgtype.UUID
 }
 
 // NewSessions задаёт источник лимитов и срок бездействия.
@@ -200,14 +202,20 @@ func (m *Sessions) Use(
 	owner, id uuid.UUID,
 	fn func(*duck.Session, string) error,
 ) error {
-	return m.use(context.Background(), owner, id, 0, fn)
+	return m.use(
+		context.Background(),
+		owner,
+		id,
+		0,
+		func(s *session) error { return fn(s.db, s.dir) },
+	)
 }
 
 func (m *Sessions) use(
 	ctx context.Context,
 	owner, id uuid.UUID,
 	parallel int64,
-	fn func(*duck.Session, string) error,
+	fn func(*session) error,
 ) error {
 	m.mu.Lock()
 
@@ -249,7 +257,7 @@ func (m *Sessions) use(
 		s.busy = nil
 	}()
 
-	return fn(s.db, s.dir)
+	return fn(s)
 }
 
 // Resume продлевает срок жизни личной сессии.

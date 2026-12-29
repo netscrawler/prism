@@ -292,3 +292,122 @@ test('Навигатор редактора, SELECT и отзыв доступа
   await expect(button(name)).toHaveCount(0);
   expect(forbidden).toBe(0);
 });
+
+test('SQL, выделение, параметры и серия запросов в DuckDB', async ({ page }) => {
+  await session(page);
+  let saved = 'null';
+  const sent: { sql: string; params: Record<string, string> }[] = [];
+  await page.route('**/api/v1/connections*', (route) =>
+    route.fulfill({ json: { items: [{ kind: 'postgres', name: 'sales' }], total: 1 } }),
+  );
+  await page.route('**/api/v1/exploration-catalog?connection=sales', (route) =>
+    route.fulfill({
+      json: {
+        database: 'sales',
+        objects: [
+          {
+            schema: 'public',
+            name: 'orders',
+            kind: 'table',
+            columns: [{ name: 'price', type: 'numeric', description: 'Сумма заказа' }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(draft, (route) => {
+    if (route.request().method() === 'PUT') saved = route.request().postData()!;
+    return route.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  const path = sessions + '/' + id + '/sql';
+  await page.route(path, (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    if (body.sql === 'select fail')
+      return route.fulfill({ status: 400, json: { error: 'bad_request' } });
+    return route.fulfill({
+      json: {
+        name: 'result_' + sent.length,
+        duration_ms: 17,
+        columns: [{ name: 'price', type: 'number' }],
+        rows: body.sql === 'select 0' ? [] : [[sent.length]],
+      },
+    });
+  });
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('sales').click();
+  await button('SQL').click();
+  const field = page.getByRole('textbox', { name: 'SQL-запрос', exact: true });
+  await expect(page.getByText('sales', { exact: true }).last()).toBeVisible();
+  await field.fill('select o from orders o');
+  await field.press('Home');
+  for (let i = 0; i < 8; i++) await field.press('ArrowRight');
+  await field.press('.');
+  await expect(page.getByRole('option', { name: 'price · numeric · Сумма заказа' })).toBeVisible();
+  await field.press('Enter');
+  await expect(field).toHaveValue('select o."price" from orders o');
+  await field.fill("select @value::text; select ';'");
+  await page.getByLabel('@value', { exact: true }).fill('Пример');
+  await button('Форматировать').click();
+  await expect(field).toHaveValue("SELECT @value::text; SELECT ';'");
+  await expect(page.locator('[data-language=postgres] [data-token=keyword]').first()).toBeVisible();
+  await field.focus();
+  await field.evaluate((input: HTMLTextAreaElement) => input.setSelectionRange(0, 19));
+  await field.press('Control+Enter');
+  await expect(page.getByText('17 мс')).toBeVisible();
+  expect(sent).toEqual([
+    {
+      kind: 'postgres',
+      connection: 'sales',
+      sql: 'SELECT @value::text',
+      params: { value: 'Пример' },
+    },
+  ]);
+  await page.getByLabel('Место выполнения').selectOption('duckdb');
+  await field.fill('select * from res');
+  await page.getByRole('option', { name: 'result_1' }).click();
+  await expect(field).toHaveValue('select * from "result_1"');
+  await field.fill('select * from "result_1"; select $value::varchar');
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: '3' })).toBeVisible();
+  await button('Запрос 1').click();
+  await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
+  await expect(page.locator('[data-language=duckdb] [data-token=keyword]').first()).toBeVisible();
+  await field.focus();
+  await expect(field).toBeFocused();
+  await checkThemes(page, '669');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  await page.reload();
+  await expect(field).toHaveValue('select * from "result_1"; select $value::varchar');
+  await expect(page.getByLabel('$value', { exact: true })).toHaveValue('Пример');
+  expect(sent).toHaveLength(3);
+  await field.fill('select $api_key::varchar, $value::varchar');
+  const secret = page.getByLabel('$api_key', { exact: false });
+  await expect(secret).toHaveAttribute('type', 'password');
+  await secret.fill('private-test-value');
+  await page.getByLabel('$value', { exact: true }).fill('публичное');
+  await expect.poll(() => saved).toContain('публичное');
+  expect(saved).not.toContain('private-test-value');
+  await button('Выполнить').click();
+  await expect.poll(() => sent.at(-1)?.params.api_key).toBe('private-test-value');
+  await field.fill('select fail');
+  await button('Выполнить').click();
+  await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
+  await field.fill('select 0');
+  await button('Выполнить').click();
+  await expect(page.getByText('В таблице нет строк.')).toBeVisible();
+  let hold!: (route: Route) => void;
+  const waiting = new Promise<Route>((resolve) => {
+    hold = resolve;
+  });
+  await page.route(path, hold, { times: 1 });
+  await button('Выполнить').click();
+  await expect(page.getByText('Выполняем запрос…')).toBeVisible();
+  await button('Отменить').click();
+  await expect(page.getByText('Выполнение отменено.')).toBeVisible();
+  await (await waiting).abort();
+});
