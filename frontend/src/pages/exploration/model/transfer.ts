@@ -56,7 +56,7 @@ function duckQuery(sql: string, previous: string, params: Record<string, string>
   return `WITH input AS (SELECT * FROM ${previous})\nSELECT * FROM (\n${query + sql.slice(end)}\n) AS output`;
 }
 
-export function transferGraph(requests: TransferRequest[]) {
+export function transferGraph(requests: TransferRequest[], target?: 'dashboard') {
   if (!requests.length) throw new Error(temporary);
   const nodes: Node[] = [];
   const parameters: { name: string; type: 'string'; default: string }[] = [];
@@ -97,6 +97,14 @@ export function transferGraph(requests: TransferRequest[]) {
       Object.entries('params' in request ? (request.params ?? {}) : {}).map(([key, value]) => {
         checkText(key);
         checkText(value);
+        if (target === 'dashboard') {
+          // У дашборда нет _params, а строки с = исполняются как CEL.
+          if (kind === 'duckdb' || value.startsWith('='))
+            throw new Error(
+              'Для дашборда уберите параметры DuckDB и значения, начинающиеся с «=».',
+            );
+          return [key, value];
+        }
         const name = 'p' + (parameters.length + 1);
         parameters.push({ name, type: 'string', default: value });
         return [key, kind === 'duckdb' ? name : '=params.' + name];

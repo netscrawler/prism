@@ -247,9 +247,15 @@ pre.scroll {
   width: min(360px, 95vw);
 }
 .card .action {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 10px;
   margin: 12px 0 0;
+}
+.card .action form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
 }
 .card .action :is(input, select) {
   display: block;

@@ -2397,8 +2397,8 @@ test('Экспорт выборки и графика проверяет дос�
   expect(count).toBe(7);
 });
 
-test('Перенос пайплайна в набор и отчёт сохраняет шаги без временных данных', async ({ page }) => {
-  await session(page);
+async function pipelineCharts(page: Page, role = 'editor') {
+  await session(page, role);
   await page.route('**/api/v1/connections*', (r) => r.fulfill({ json: { items: [] } }));
   await page.route(draft, (r) =>
     r.fulfill({ body: r.request().postData() ?? 'null', headers: { ETag: '"1"' } }),
@@ -2421,6 +2421,27 @@ test('Перенос пайплайна в набор и отчёт сохран
       },
     }),
   );
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const open = button('Создать из результата');
+  await page.goto('/exploration');
+  await button('Пайплайн').press('Enter');
+  await button('Добавить шаг').click();
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  const sql = page.getByRole('textbox', { name: 'SQL шага' });
+  await sql.fill('select city, total from orders');
+  await button('Добавить шаг').click();
+  await sql.fill('select city, total + 1 as total from input');
+  await expect(open).toHaveCount(0);
+  await button('Выполнить пайплайн').click();
+  await expect(page.getByRole('cell', { name: '98765' })).toBeVisible();
+  await button('График').click();
+  await page.getByLabel('Вид графика').selectOption('bar');
+  await button('Добавить график').click();
+  await page.getByLabel('Вид графика').selectOption('pie');
+  return { button, open, sql };
+}
+
+test('Перенос пайплайна в набор и отчёт сохраняет шаги без временных данных', async ({ page }) => {
   let release!: () => void;
   const waiting = new Promise<void>((resolve) => {
     release = resolve;
@@ -2446,23 +2467,7 @@ test('Перенос пайплайна в набор и отчёт сохран
       await r.fulfill({ status: 201, json: { id } });
     });
   }
-  const button = (name: string) => page.getByRole('button', { name, exact: true });
-  const open = button('Создать из результата');
-  await page.goto('/exploration');
-  await button('Пайплайн').press('Enter');
-  await button('Добавить шаг').click();
-  await page.getByLabel('Подключение', { exact: true }).fill('sales');
-  const sql = page.getByRole('textbox', { name: 'SQL шага' });
-  await sql.fill('select city, total from orders');
-  await button('Добавить шаг').click();
-  await sql.fill('select city, total + 1 as total from input');
-  await expect(open).toHaveCount(0);
-  await button('Выполнить пайплайн').click();
-  await expect(page.getByRole('cell', { name: '98765' })).toBeVisible();
-  await button('График').click();
-  await page.getByLabel('Вид графика').selectOption('bar');
-  await button('Добавить график').click();
-  await page.getByLabel('Вид графика').selectOption('pie');
+  const { button, open, sql } = await pipelineCharts(page);
   await checkThemes(page, '6627', async () => {
     await open.press('Enter');
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -2495,4 +2500,153 @@ test('Перенос пайплайна в набор и отчёт сохран
   await expect(sql).toHaveValue('select city, total + 1 as total from input');
   await sql.fill('select * from input');
   await expect(open).toHaveCount(0);
+});
+
+test('Дашборды из исследования сохраняют привязки и проверяют ревизию перед записью', async ({
+  page,
+}) => {
+  const api = '**/api/v1/dashboards';
+  const { button, open } = await pipelineCharts(page, 'admin');
+  const dialog = page.getByRole('dialog');
+  const target = dialog.getByLabel('Создать объект');
+  const name = dialog.getByLabel('Название', { exact: true });
+  const submit = button('Создать');
+  const link = dialog.getByRole('link', { name: 'Открыть дашборд' });
+  let panel = '',
+    creates = 0,
+    writes = 0,
+    publishes = 0;
+  await page.route(api, (r) => {
+    const raw = r.request().postData()!;
+    expect(raw).not.toMatch(/private_stage|98765|Омск/);
+    const { nodes, panels } = JSON.parse(raw).definition;
+    expect(nodes).toHaveLength(2);
+    panel = panels[0].id;
+    expect(panels[0].source).toEqual({ scope: 'shared', node: 'step2', table: 'step2' });
+    if (!creates++) {
+      expect(panels).toHaveLength(2);
+      expect(panels[0].visualization).toMatchObject({
+        kind: 'bar',
+        x: 'city',
+        series: [{ field: 'total' }],
+      });
+      expect(panels[1].visualization).toEqual({ kind: 'pie', x: 'city', y: 'total' });
+    } else expect(panels).toHaveLength(1);
+    return r.fulfill({ status: 201, json: { id }, headers: { ETag: '"1"' } });
+  });
+  await page.route(api + '?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 2,
+        items: [
+          { id: 'hidden', name: 'Просмотр', level: 'view' },
+          { id, name: 'Продажи', level: 'edit' },
+        ],
+      },
+    }),
+  );
+  await page.route(api + '/' + id + '/draft', (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({
+        headers: { ETag: '"7"' },
+        body: '{"name":"Продажи","definition":{"schema_version":2,"nodes":[{"properties":{"n":9007199254740993}}],"panels":[{"id":"note","static":{"kind":"divider"}}],"items":[{"panel":"note"}]}}',
+      });
+    expect(r.request().headers()['if-match']).toBe('"7"');
+    expect(r.request().postData()).toContain('9007199254740993');
+    const { panels } = r.request().postDataJSON().definition;
+    expect(panels).toHaveLength(2);
+    expect(panels[1]).toMatchObject({
+      source: { scope: 'local', node: 'step2' },
+      visualization: { kind: 'pie' },
+    });
+    return ++writes === 1
+      ? r.fulfill({ status: 412, json: { error: 'revision_conflict' } })
+      : r.fulfill({ status: 204 });
+  });
+  await page.route('**/api/v1/library-panels', (r) => {
+    const { panel } = r.request().postDataJSON();
+    expect(panel.nodes).toHaveLength(2);
+    expect(panel).toMatchObject({
+      source: { scope: 'local', node: 'step2' },
+      visualization: { kind: 'bar' },
+    });
+    return r.fulfill({ status: 201, json: { id } });
+  });
+  await page.route(api + '/' + id + '/publish', (r) => {
+    expect(r.request().headers()['if-match']).toBe('"1"');
+    return ++publishes === 1
+      ? r.fulfill({ status: 403, json: { error: 'permission_denied' } })
+      : r.fulfill({ status: 204 });
+  });
+  await checkThemes(page, '6628', async () => {
+    await open.press('Enter');
+    await target.selectOption({ label: 'Панель в дашборде' });
+    const board = dialog.getByRole('combobox', { name: 'Дашборд', exact: true });
+    await board.selectOption(id);
+    await expect(board.locator('option:checked')).toHaveText('Продажи · ' + id.slice(0, 8));
+    await expect(board.locator('option[value=hidden]')).toHaveCount(0);
+    await name.fill('Итого');
+  });
+  await open.press('Enter');
+  await target.selectOption({ label: 'Новый дашборд' });
+  await name.fill('Итого');
+  await submit.press('Enter');
+  await expect(link).toHaveAttribute('href', '/dashboards/' + id + '?edit=1');
+  await target.selectOption({ label: 'Панель в дашборде' });
+  await dialog.getByRole('combobox', { name: 'Дашборд', exact: true }).selectOption(id);
+  await dialog.getByLabel('Представление').selectOption('1');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(name).toHaveValue('Итого');
+  await submit.click();
+  await expect(link).toBeVisible();
+  await target.selectOption({ label: 'Панель в библиотеке' });
+  await dialog.getByLabel('Представление').selectOption('0');
+  await submit.click();
+  await expect(dialog.getByText('Панель добавлена в библиотеку.')).toBeVisible();
+  expect(publishes).toBe(0);
+  await target.selectOption({ label: 'Оповещение' });
+  const publish = button('Создать и опубликовать');
+  await publish.click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(link).toBeVisible();
+  const configure = dialog.getByRole('link', { name: 'Настроить оповещение' });
+  await expect(configure).toHaveCount(0);
+  expect(creates).toBe(2);
+  await name.fill('Новое правило');
+  await publish.click();
+  await expect(configure).toHaveAttribute(
+    'href',
+    '/alert-rules/new?dashboard=' + id + '&panel=' + panel,
+  );
+  expect(publishes).toBe(2);
+});
+
+test('Перенос без права на оповещения и с изменившимся списком дашбордов', async ({ page }) => {
+  const { open, button } = await pipelineCharts(page);
+  await page.getByLabel('Вид графика').selectOption('gauge');
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reads = 0;
+  await page.route('**/api/v1/dashboards?*', async (r) => {
+    if (!reads++) {
+      await waiting;
+      return r.fulfill({ json: { total: 500, items: [] } });
+    }
+    return r.fulfill({ json: { total: 0, items: [] } });
+  });
+  await open.press('Enter');
+  const dialog = page.getByRole('dialog');
+  const target = dialog.getByLabel('Создать объект');
+  await expect(target.locator('option[value=alert]')).toHaveCount(0);
+  await target.selectOption({ label: 'Панель в дашборде' });
+  await expect(dialog.getByText('Загружаем дашборды…')).toBeVisible();
+  release();
+  await expect(dialog.getByText(/Шкала на дашборде/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Далее' }).click();
+  await expect.poll(() => reads).toBe(3);
+  await expect(dialog.getByText('Нет доступных для редактирования дашбордов.')).toBeVisible();
+  await expect(button('Создать')).toBeDisabled();
 });

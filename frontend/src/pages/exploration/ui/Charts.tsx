@@ -8,7 +8,7 @@ import css from './Result.module.css';
 type Config = { kind: string; names: string[] };
 type Saved = { items: Config[]; active: number };
 
-function read(value: unknown): Saved | undefined {
+export function read(value: unknown): Saved | undefined {
   if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items))
     return;
   if (
