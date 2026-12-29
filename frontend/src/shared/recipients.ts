@@ -7,6 +7,7 @@ export const alertScopes = {
   reports: 'Выбранные отчёты',
   groups: 'Группы доступа',
   datasets: 'Наборы данных',
+  panel: 'Панель дашборда',
 };
 
 const membershipStates = {

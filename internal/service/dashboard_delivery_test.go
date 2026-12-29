@@ -137,6 +137,14 @@ func TestPostgresDashboardDeliveryChat(t *testing.T) {
 
 	_, err := dashboardDeliveryRecipient(f.owner, m.q, input)
 	require.ErrorIs(t, err, auth.ErrPermissionDenied)
+
+	// Уведомления используют доступ к получателю без отдельного доступа к чату.
+	_, err = dashboardDeliveryRecipient(
+		f.owner,
+		m.q,
+		DashboardDelivery{CronID: input.CronID, RecipientID: input.RecipientID},
+	)
+	require.NoError(t, err)
 	f.exec(
 		"update delivery_access set owner_id=$1 where id=$2",
 		accessActor(f.owner),

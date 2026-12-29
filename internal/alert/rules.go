@@ -2,9 +2,11 @@ package alert
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 
 	"prism/internal/audit"
 	"prism/internal/auth"
@@ -26,8 +28,19 @@ var ErrRuleNameConflict = errors.New("alert rule name is already in use")
 type (
 	// Scope определяет объекты, к которым применяется правило.
 	Scope struct {
-		Kind string      `json:"kind"`
-		IDs  []uuid.UUID `json:"ids"`
+		Kind  string          `json:"kind"`
+		Panel *PanelCondition `json:"panel,omitempty"`
+		IDs   []uuid.UUID     `json:"ids"`
+	}
+
+	// PanelCondition задаёт проверку значений одной колонки опубликованной панели.
+	PanelCondition struct {
+		ID              string    `json:"id"`
+		Column          string    `json:"column"`
+		Operator        string    `json:"operator"`
+		Threshold       *float64  `json:"threshold"`
+		DurationMinutes *int32    `json:"duration_minutes"`
+		CronID          uuid.UUID `json:"cron_id"`
 	}
 
 	// Rule содержит настройки и актуальную ревизию правила.
@@ -64,16 +77,24 @@ type (
 
 	// RuleStore читает правила и записывает их вместе с аудитом.
 	RuleStore struct {
-		pool *pgxpool.Pool
-		log  *slog.Logger
+		validateColumn ColumnValidator
+		pool           *pgxpool.Pool
+		log            *slog.Logger
 	}
 )
 
 func (e *RuleValidationError) Error() string { return e.Message }
 
+// ColumnValidator проверяет колонку и возвращает проверку актуальности публикации.
+type ColumnValidator func(context.Context, uuid.UUID, string, string) (func(*sqlcgen.Queries) error, error)
+
 // NewRuleStore создаёт хранилище правил алертов.
-func NewRuleStore(pool *pgxpool.Pool, log *slog.Logger) *RuleStore {
-	return &RuleStore{pool: pool, log: log}
+func NewRuleStore(
+	pool *pgxpool.Pool,
+	log *slog.Logger,
+	validate ColumnValidator,
+) *RuleStore {
+	return &RuleStore{pool: pool, log: log, validateColumn: validate}
 }
 
 func (s *RuleStore) Pool() *pgxpool.Pool { return s.pool }
@@ -121,13 +142,10 @@ func (s *RuleStore) List(
 
 			items = make([]Rule, 0, len(rows))
 			for _, row := range rows {
-				item := mapRule(
-					row.AlertRule,
-					row.RecipientPublicID,
-					row.Mask,
-					row.CanManage,
-					row.OwnerMissing,
-				)
+				item, mapErr := mapRule(sqlcgen.GetAlertRuleRow(row))
+				if mapErr != nil {
+					return mapErr
+				}
 
 				item.DeliveryIssue = issues[row.AlertRule.RecipientID]
 				items = append(items, item)
@@ -158,13 +176,10 @@ func (s *RuleStore) Get(ctx context.Context, id uuid.UUID) (Rule, error) {
 		return Rule{}, ruleReadError(err)
 	}
 
-	result := mapRule(
-		row.AlertRule,
-		row.RecipientPublicID,
-		row.Mask,
-		row.CanManage,
-		row.OwnerMissing,
-	)
+	result, err := mapRule(row)
+	if err != nil {
+		return Rule{}, err
+	}
 
 	err = result.loadIssue(ctx, q, row.AlertRule.RecipientID)
 
@@ -211,19 +226,18 @@ func (s *RuleStore) Delete(ctx context.Context, id uuid.UUID) error {
 				return auth.ErrPermissionDenied
 			}
 
-			if err := q.DeleteAlertRule(ctx, row.AlertRule.ID); err != nil {
+			if err = q.DeleteAlertRule(ctx, row.AlertRule.ID); err != nil {
 				return fmt.Errorf("delete alert rule: %w", err)
 			}
 
+			before, err := mapRule(row)
+			if err != nil {
+				return err
+			}
+
 			event.Details = map[string]any{
-				"before": mapRule(
-					row.AlertRule,
-					row.RecipientPublicID,
-					row.Mask,
-					row.CanManage,
-					row.OwnerMissing,
-				),
-				"after": nil,
+				"before": before,
+				"after":  nil,
 			}
 
 			return nil
@@ -244,6 +258,8 @@ func (s *RuleStore) save(
 
 	var result Rule
 
+	recheck, columnErr := s.checkColumn(ctx, id, revision, in)
+
 	err := s.mutate(
 		ctx,
 		action,
@@ -263,20 +279,27 @@ func (s *RuleStore) save(
 					}
 				}
 
-				before = new(
-					mapRule(
-						row.AlertRule,
-						row.RecipientPublicID,
-						row.Mask,
-						row.CanManage,
-						row.OwnerMissing,
-					),
-				)
+				previous, err := mapRule(row)
+				if err != nil {
+					return err
+				}
+
+				before = &previous
 			}
 
-			params, err := prepareRule(ctx, q, id, in)
+			params, err := prepareRule(ctx, q, id, in, before)
 			if err != nil {
 				return err
+			}
+
+			if in.Scope.Kind == panelScope && !in.stopsPanel(before) {
+				if columnErr != nil {
+					return columnErr
+				}
+
+				if checkErr := recheck(q); checkErr != nil {
+					return checkErr
+				}
 			}
 
 			if revision == nil {
@@ -312,13 +335,11 @@ func (s *RuleStore) save(
 				return ruleReadError(err)
 			}
 
-			result = mapRule(
-				row.AlertRule,
-				row.RecipientPublicID,
-				row.Mask,
-				row.CanManage,
-				row.OwnerMissing,
-			)
+			result, err = mapRule(row)
+			if err != nil {
+				return err
+			}
+
 			event.Details = map[string]any{"before": before, "after": result}
 
 			return result.loadIssue(ctx, q, row.AlertRule.RecipientID)
@@ -380,37 +401,35 @@ func (s *RuleStore) mutate(
 	return audit.WriteStandalone(ctx, s.pool, s.log, event, err)
 }
 
-func mapRule(
-	row sqlcgen.AlertRule,
-	recipient pgtype.UUID,
-	mask int32,
-	manage, missing bool,
-) Rule {
+func mapRule(data sqlcgen.GetAlertRuleRow) (Rule, error) {
+	row := data.AlertRule
+	scope := Scope{
+		Kind: row.ScopeKind,
+		IDs:  make([]uuid.UUID, len(row.ScopeIds)),
+	}
+
+	for i, value := range row.ScopeIds {
+		scope.IDs[i] = uuid.UUID(value.Bytes)
+	}
+
+	if row.Panel != nil {
+		if err := json.Unmarshal(row.Panel, &scope.Panel); err != nil {
+			return Rule{}, fmt.Errorf("read panel condition: %w", err)
+		}
+	}
+
 	return Rule{
-		ID: uuid.UUID(
-			row.ID.Bytes,
-		),
-		Actions:      auth.NewObjectActions(mask, manage),
-		OwnerMissing: missing,
-		Name:         row.Name,
-		Enabled:      row.Enabled,
-		Scope:        mapScope(row.ScopeKind, row.ScopeIds),
-		Events:       row.Events,
-		Recipient: uuid.UUID(
-			recipient.Bytes,
-		),
+		ID:              uuid.UUID(row.ID.Bytes),
+		Actions:         auth.NewObjectActions(data.Mask, data.CanManage),
+		OwnerMissing:    data.OwnerMissing,
+		Name:            row.Name,
+		Enabled:         row.Enabled,
+		Scope:           scope,
+		Events:          row.Events,
+		Recipient:       uuid.UUID(data.RecipientPublicID.Bytes),
 		CooldownMinutes: row.CooldownMinutes,
 		Revision:        row.Revision,
-	}
-}
-
-func mapScope(kind string, values []pgtype.UUID) Scope {
-	ids := make([]uuid.UUID, len(values))
-	for i, value := range values {
-		ids[i] = uuid.UUID(value.Bytes)
-	}
-
-	return Scope{Kind: kind, IDs: ids}
+	}, nil
 }
 
 func dbRuleID(id uuid.UUID) pgtype.UUID {
@@ -459,4 +478,37 @@ func lockVisibleRule(
 	}
 
 	return row, err
+}
+
+// Для остановки с прежним охватом источник и расписание могут быть недоступны.
+func (in RuleInput) stopsPanel(before *Rule) bool {
+	return in.Scope.Kind == panelScope && in.Enabled != nil && !*in.Enabled &&
+		before != nil &&
+		reflect.DeepEqual(before.Scope, in.Scope)
+}
+
+//nolint:nilnil // Для другого охвата или остановки нет проверки публикации.
+func (s *RuleStore) checkColumn(
+	ctx context.Context,
+	id uuid.UUID,
+	revision *int64,
+	in RuleInput,
+) (func(*sqlcgen.Queries) error, error) {
+	panel := in.Scope.Panel
+	if in.Scope.Kind != panelScope || panel == nil || len(in.Scope.IDs) != 1 {
+		return nil, nil
+	}
+
+	if revision != nil && in.Enabled != nil && !*in.Enabled {
+		previous, err := s.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+
+		if previous.Revision == *revision && in.stopsPanel(&previous) {
+			return nil, nil
+		}
+	}
+
+	return s.validateColumn(ctx, in.Scope.IDs[0], panel.ID, panel.Column)
 }

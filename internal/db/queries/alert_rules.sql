@@ -91,14 +91,14 @@ where ar.id = $1
 for update of ar,da;
 
 -- name: CreateAlertRule :one
-insert into alert_rules (id, name, enabled, scope_kind, scope_ids, events, recipient_id, cooldown_minutes)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into alert_rules (id, name, enabled, scope_kind, scope_ids, events, recipient_id, cooldown_minutes, panel, cron_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 returning revision;
 
 -- name: UpdateAlertRule :one
 update alert_rules
 set name = $2, enabled = $3, scope_kind = $4, scope_ids = $5, events = $6,
-    recipient_id = $7, cooldown_minutes = $8, revision = revision + 1
+    recipient_id = $7, cooldown_minutes = $8, panel = $9, cron_id = $10, revision = revision + 1
 where id = $1
 returning revision;
 
@@ -116,3 +116,19 @@ select id from datasets where id = any($1::uuid[]) order by id for share;
 
 -- name: AlertScopeVisible :one
 select delivery_scope_visible(sqlc.arg(kind)::text,sqlc.arg(ids)::uuid[],sqlc.arg(actor)::uuid)::boolean;
+
+-- name: LockAlertPanel :one
+select d.id from dashboards d
+where d.id=sqlc.arg(dashboard_id) and dashboard_permission(d.id,sqlc.arg(actor)::uuid) is not null
+and exists(
+    select from json_array_elements((select definition->'panels' from dashboard_publications
+        where dashboard_id=d.id order by version desc limit 1)) p
+    where p->>'id'=sqlc.arg(panel_id)::text and p->'source' is not null
+)
+for share;
+
+-- name: LockAlertCron :one
+select c.public_id from crons c join delivery_access a on a.id=c.public_id
+where c.public_id=sqlc.arg(cron_id) and c.event_type=0 and c.is_active
+and (delivery_permissions(c.public_id,sqlc.arg(actor)::uuid)&2)<>0
+for share of c,a;

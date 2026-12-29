@@ -41,7 +41,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const create = id === 'new';
   const { state: session, version, clearFailure } = useSessionState();
   const active = session.status === 'authenticated';
-  const { state } = useLocation();
+  const { state, search } = useLocation();
   const navigation = useNavigationType();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -103,7 +103,7 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
   const input =
     draft && !conflict && draft.input.recipient === (base?.recipient ?? '')
       ? { ...draft.input, recipient: rule?.recipient ?? '' }
-      : (draft?.input ?? values(rule, admin));
+      : (draft?.input ?? values(rule, admin, search));
   const blocked = pending || !!error || conflict || !!lookup.data || (!create && !rule);
   const canDelete = manage && !create && !draft && !blocked;
 
@@ -111,7 +111,9 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
     state?.fromAlerts ? navigate(-1) : navigate('/alert-rules', { replace: true });
   const issues = issuesFor(input, validate, failure);
   function change(next: Values, target = conflict ? draft?.base : detail.data) {
-    setDraft(equal(next, values(target?.rule, admin)) ? undefined : { base: target, input: next });
+    setDraft(
+      equal(next, values(target?.rule, admin, search)) ? undefined : { base: target, input: next },
+    );
     setSaved(undefined);
     if (next.name !== unknown) setUnknown(undefined);
     setFailure(remainingFailure(failure, input, next));
@@ -287,7 +289,19 @@ function Card({ id, writable: allowed }: { id: string; writable: boolean }) {
               </p>
             )}
             <h3>Когда придёт оповещение</h3>
-            {input.scope.kind === 'datasets' ? (
+            {input.scope.kind === 'panel' ? (
+              <>
+                <p>
+                  Prism проверяет опубликованную панель по расписанию с фильтрами по умолчанию.
+                  Достаточно одного значения за порогом на каждой проверке в течение заданного
+                  времени.
+                </p>
+                <p>
+                  Укажите 0 минут для срабатывания сразу. Если чисел нет, отсчёт прервётся. При
+                  возврате значений в норму оповещение о восстановлении придёт без паузы.
+                </p>
+              </>
+            ) : input.scope.kind === 'datasets' ? (
               <p>
                 Правило действует для выбранных наборов. После сбоя обновления Prism проверяет
                 возраст данных даже без запросов к набору.

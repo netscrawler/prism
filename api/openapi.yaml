@@ -9523,7 +9523,18 @@ components:
       required: [kind]
       additionalProperties: false
       properties:
-        kind: {type: string, enum: [all, reports, groups, datasets]}
+        kind: {type: string, enum: [all, reports, groups, datasets, panel]}
+        panel:
+          type: object
+          additionalProperties: false
+          required: [id, column, operator, threshold, duration_minutes, cron_id]
+          properties:
+            id: {$ref: "#/components/schemas/DashboardIdentifier"}
+            column: {type: string, minLength: 1}
+            operator: {type: string, enum: [gt, lt]}
+            threshold: {type: number}
+            duration_minutes: {type: integer, minimum: 0, maximum: 525600}
+            cron_id: {type: string, format: uuid}
         ids:
           type: array
           uniqueItems: true
@@ -9534,10 +9545,22 @@ components:
       then:
         properties:
           ids: {maxItems: 0}
+        not:
+          required: [panel]
       else:
         required: [ids]
         properties:
           ids: {minItems: 1}
+        if:
+          properties:
+            kind: {const: panel}
+        then:
+          required: [panel]
+          properties:
+            ids: {maxItems: 1, description: UUID опубликованного дашборда.}
+        else:
+          not:
+            required: [panel]
     AlertRuleSettings:
       type: object
       required: [name, enabled, scope, events]
@@ -9547,11 +9570,11 @@ components:
         scope:
           $ref: "#/components/schemas/AlertRuleScope"
         events:
-          description: Для datasets доступны failed, recovered, stale, timeout, quota и schema_changed. Для отчётов доступны failed, partial, interrupted и recovered.
+          description: Для panel доступны threshold, no_data и recovered. Для datasets доступны failed, recovered, stale, timeout, quota и schema_changed. Для отчётов доступны failed, partial, interrupted и recovered.
           type: array
           minItems: 1
           uniqueItems: true
-          items: {type: string, enum: [failed, partial, interrupted, recovered, stale, timeout, quota, schema_changed]}
+          items: {type: string, enum: [failed, partial, interrupted, recovered, stale, timeout, quota, schema_changed, threshold, no_data]}
         recipient:
           type: string
           format: uuid

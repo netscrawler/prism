@@ -58,6 +58,53 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('Оповещение открывает панель на другой вкладке и создание правила с клавиатуры', async ({
+  page,
+}) => {
+  await session(page, 'admin');
+  const layout = {
+    ...result,
+    items: [{ panel: 'note' }],
+    tabs: [
+      result.tabs[0],
+      { id: 'month', items: [{ group: { id: 'charts', collapsed: true, panels: ['trend'] } }] },
+    ],
+    panels: {
+      note: { static: { kind: 'text', content: 'Прогноз' } },
+      trend: {
+        ...result.panels.trend,
+        data: { columns: [{ name: 'Продажи', type: 'number' }], rows: [[1], [5]] },
+      },
+    },
+  };
+  await page.route(api, (r) => r.fulfill({ json: layout }));
+  const action = page.getByRole('button', { name: /Создать оповещение/ });
+  await page.goto(path + '?panel=trend');
+  await expect(page.getByRole('tab', { name: 'month', selected: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'trend' })).toBeFocused();
+  await expect(action).toHaveAccessibleName('Создать оповещение для панели trend');
+  await page.keyboard.press('Tab');
+  await expect(action).toBeFocused();
+  await checkThemes(page, action, '04031');
+  await action.press('Enter');
+  await expect(page).toHaveURL('/alert-rules/new?dashboard=' + id + '&panel=trend');
+  const token = 'x'.repeat(43);
+  await page.route('**/api/v1/public/dashboards/' + token + '/view', (r) =>
+    r.fulfill({ json: { ...layout, items: [{ panel: 'trend' }], tabs: [] } }),
+  );
+  await page.goto('/shared/dashboards/' + token);
+  await expect(page.getByRole('img', { name: /Линейный график/ })).toBeVisible();
+  await expect(action).toHaveCount(0);
+  await session(page, 'viewer');
+  await page.goto(path + '?panel=trend');
+  await expect(page.getByRole('img', { name: /Линейный график/ })).toBeVisible();
+  await expect(action).toHaveCount(0);
+  await page.route(api, (r) => r.fulfill({ status: 403, json: {} }));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'trend' })).toHaveCount(0);
+});
+
 test('Порядок, группы, вкладки и режимы показа доступны с клавиатуры', async ({ page }) => {
   await page.goto(path);
   const panels = page.getByRole('heading', { level: 3 });
@@ -356,6 +403,8 @@ test('Повтор панели и группы учитывает выбор, �
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(['orders · Север']);
   await expect(page.getByText('orders / Север / чай')).toBeVisible();
+  await page.goto(path + '?panel=b');
+  await expect(page.getByRole('heading', { name: 'b · Север' })).toBeFocused();
 });
 
 test('Автообновление заново загружает вернувшийся вариант', async ({ page }) => {

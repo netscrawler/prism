@@ -169,6 +169,7 @@ func dashboardDeliveryRecipient(
 			CronID:      accessUUID(input.CronID),
 			RecipientID: accessUUID(input.RecipientID),
 			Actor:       accessActor(ctx),
+			PanelAlert:  !input.Snapshot.snapshot(),
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -179,7 +180,8 @@ func dashboardDeliveryRecipient(
 		return models.Recipient{}, err
 	}
 
-	if row.NeedDeleteAfterEndOfDay != nil && *row.NeedDeleteAfterEndOfDay {
+	if input.Snapshot.snapshot() && row.NeedDeleteAfterEndOfDay != nil &&
+		*row.NeedDeleteAfterEndOfDay {
 		return models.Recipient{}, &auth.ValidationError{
 			Field:   "recipient_id",
 			Code:    "invalid_recipient",

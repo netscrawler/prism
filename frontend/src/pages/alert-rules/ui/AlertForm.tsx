@@ -10,6 +10,7 @@ import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import { recipients, scopeOptions, type ScopeOption } from '../api/options';
 import { changes, events, eventsFor, type issuesFor, type Values } from '../model/form';
+import { PanelFields } from './PanelFields';
 import css from './AlertForm.module.css';
 
 const labels = {
@@ -24,6 +25,18 @@ const labels = {
 function show(value: Values[keyof Values]) {
   if (typeof value === 'boolean') return value ? 'Включено' : 'Выключено';
   if (Array.isArray(value)) return value.map((event) => events[event]).join(', ') || '—';
+  if (typeof value === 'object' && value.panel) {
+    const p = value.panel;
+    return [
+      value.ids?.[0],
+      p.id,
+      p.column,
+      p.operator === 'gt' ? 'выше' : 'ниже',
+      p.threshold,
+      p.duration_minutes + ' мин',
+      p.cron_id,
+    ].join(' · ');
+  }
   if (typeof value === 'object') return [alertScopes[value.kind], ...(value.ids ?? [])].join(' · ');
   return value || '—';
 }
@@ -207,8 +220,9 @@ export function AlertForm({
   onSave,
 }: Props) {
   const { version, state, clearFailure } = useSessionState();
-  const { kind, ids = [] } = input.scope;
-  const selections = useRef<Record<Exclude<typeof kind, 'all'>, string[]>>({
+  const { kind, ids = [], panel } = input.scope;
+  const hasDirectory = kind !== 'all' && kind !== 'panel';
+  const selections = useRef<Record<Exclude<typeof kind, 'all' | 'panel'>, string[]>>({
     reports: [],
     groups: [],
     datasets: [],
@@ -229,7 +243,7 @@ export function AlertForm({
     ...options,
     queryKey: [kind, version, 'alerts'],
     queryFn: ({ signal }) => scopeOptions(kind, signal),
-    enabled: active && kind !== 'all' && denied !== scopePath,
+    enabled: active && hasDirectory && denied !== scopePath,
   });
   const available = targets.isSuccess && denied !== recipientPath ? targets.data : undefined;
   const choices = scope.isSuccess && denied !== scopePath ? scope.data : undefined;
@@ -244,7 +258,7 @@ export function AlertForm({
     !available ||
     (kind === 'all' && !admin) ||
     !!(input.recipient && !chosen) ||
-    (kind !== 'all' && (scope.isFetching || !choices || !!missing.length));
+    (hasDirectory && (scope.isFetching || !choices || !!missing.length));
   function field(key: keyof Values) {
     const invalid = issues.some((i) => i.key === key);
     return {
@@ -284,7 +298,8 @@ export function AlertForm({
     );
   }
   function switchScope(next: typeof kind) {
-    if (kind !== 'all') selections.current[kind] = ids;
+    if (next === 'panel') return;
+    if (hasDirectory) selections.current[kind] = ids;
     const scope = next === 'all' ? { kind: next } : { kind: next, ids: selections.current[next] };
     const allowed = eventsFor(next);
     onChange({ ...input, scope, events: input.events.filter((event) => allowed.includes(event)) });
@@ -307,7 +322,12 @@ export function AlertForm({
               {Object.hasOwn(labels, key) ? (
                 <button
                   type="button"
-                  onClick={() => document.getElementById('rule-' + key)?.focus()}
+                  onClick={() => {
+                    const field = document.getElementById('rule-' + key);
+                    (
+                      field?.querySelector<HTMLElement>('input:invalid, select:invalid') ?? field
+                    )?.focus();
+                  }}
                 >
                   {labels[key as keyof Values]} · {message}
                 </button>
@@ -343,31 +363,40 @@ export function AlertForm({
         </div>
         {message('name')}
         {message('enabled')}
-        <label>
-          Охват *
-          <select
-            {...field('scope')}
-            disabled={!writable}
-            required
-            value={kind}
-            onChange={(e) => switchScope(e.target.value as typeof kind)}
-          >
-            {Object.entries(alertScopes)
-              .filter(([key]) => key !== 'all' || admin || kind === 'all')
-              .map(([key, label]) => (
-                <option key={key} value={key} disabled={key === 'all' && !admin}>
-                  {label}
-                </option>
-              ))}
-          </select>
-        </label>
+        {panel && ids[0] ? (
+          <PanelFields
+            dashboard={ids[0]}
+            panel={panel}
+            writable={writable}
+            change={(next) => onChange({ ...input, scope: { ...input.scope, panel: next } })}
+          />
+        ) : (
+          <label>
+            Охват *
+            <select
+              {...field('scope')}
+              disabled={!writable}
+              required
+              value={kind}
+              onChange={(e) => switchScope(e.target.value as typeof kind)}
+            >
+              {Object.entries(alertScopes)
+                .filter(([key]) => key !== 'panel' && (key !== 'all' || admin || kind === 'all'))
+                .map(([key, label]) => (
+                  <option key={key} value={key} disabled={key === 'all' && !admin}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         {kind === 'all' && !admin && writable && (
           <p role="alert">
             Только администратор может выбрать все отчёты. Укажите доступные отчёты, группы или
             наборы данных.
           </p>
         )}
-        {kind !== 'all' && (
+        {hasDirectory && (
           <>
             {status(scope, scopePath)}
             {choices && (
@@ -477,8 +506,8 @@ export function AlertForm({
           Для оповещений доступны Telegram, MAX и email. SMB предназначен для файлов.
         </p>
         <p>
-          Пауза между повторами — от 1 до 1440 минут, по умолчанию 15. О восстановлении сообщаем при
-          первом успехе после сбоя без ожидания паузы.
+          Пауза между повторами — от 1 до 1440 минут, по умолчанию 15.{' '}
+          {!panel && 'О восстановлении сообщаем при первом успехе после сбоя без ожидания паузы.'}
         </p>
         {writable && (
           <div className={form.actions}>

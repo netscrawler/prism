@@ -128,47 +128,22 @@ func (m *DashboardManager) deliverSnapshot(
 		return err
 	}
 
-	ctx = guard.WithCheck(ctx, func(ctx context.Context) error {
-		if err := runqueue.CheckLease(ctx, m.q); err != nil {
-			return err
-		}
-
-		return m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-			if _, _, err := auth.ReadRunAuthor(
-				ctx,
-				q,
-				row.AccountID,
-			); err != nil {
-				return err
-			}
-
-			active, err := q.CheckDashboardDelivery(
+	ctx = m.guardDashboardSend(
+		ctx,
+		row.AccountID,
+		*input,
+		recipient,
+		result,
+		func(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
+			return q.CheckDashboardDelivery(
 				ctx,
 				sqlcgen.CheckDashboardDeliveryParams{
 					Revision:   row.Revision,
 					Expression: row.Expression,
 				},
 			)
-			if err != nil {
-				return err
-			}
-
-			if !active {
-				return auth.ErrPermissionDenied
-			}
-
-			target, err := dashboardDeliveryRecipient(ctx, q, *input)
-			if err != nil {
-				return err
-			}
-
-			if !reflect.DeepEqual(recipient, target) {
-				return auth.ErrPermissionDenied
-			}
-
-			return result.recheck(q)
-		})
-	})
+		},
+	)
 
 	name := fmt.Sprintf(
 		"dashboard-%s-%s.%s",
@@ -189,4 +164,49 @@ func (m *DashboardManager) deliverSnapshot(
 	})
 
 	return sendErr
+}
+
+func (m *DashboardManager) guardDashboardSend(
+	ctx context.Context,
+	owner pgtype.UUID,
+	input DashboardDelivery,
+	recipient models.Recipient,
+	result *DashboardResult,
+	activeRule func(context.Context, *sqlcgen.Queries) (bool, error),
+) context.Context {
+	return guard.WithCheck(ctx, func(ctx context.Context) error {
+		if err := runqueue.CheckLease(ctx, m.q); err != nil {
+			return err
+		}
+
+		return m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
+			if _, _, err := auth.ReadRunAuthor(
+				ctx,
+				q,
+				owner,
+			); err != nil {
+				return err
+			}
+
+			active, err := activeRule(ctx, q)
+			if err != nil {
+				return err
+			}
+
+			if !active {
+				return auth.ErrPermissionDenied
+			}
+
+			target, err := dashboardDeliveryRecipient(ctx, q, input)
+			if err != nil {
+				return err
+			}
+
+			if !reflect.DeepEqual(recipient, target) {
+				return auth.ErrPermissionDenied
+			}
+
+			return result.recheck(q)
+		})
+	})
 }

@@ -50,8 +50,8 @@ func (q *Queries) CountAlertRules(ctx context.Context, arg CountAlertRulesParams
 }
 
 const createAlertRule = `-- name: CreateAlertRule :one
-insert into alert_rules (id, name, enabled, scope_kind, scope_ids, events, recipient_id, cooldown_minutes)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into alert_rules (id, name, enabled, scope_kind, scope_ids, events, recipient_id, cooldown_minutes, panel, cron_id)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 returning revision
 `
 
@@ -64,6 +64,8 @@ type CreateAlertRuleParams struct {
 	Events          []string
 	RecipientID     int32
 	CooldownMinutes int32
+	Panel           []byte
+	CronID          pgtype.UUID
 }
 
 func (q *Queries) CreateAlertRule(ctx context.Context, arg CreateAlertRuleParams) (int64, error) {
@@ -76,6 +78,8 @@ func (q *Queries) CreateAlertRule(ctx context.Context, arg CreateAlertRuleParams
 		arg.Events,
 		arg.RecipientID,
 		arg.CooldownMinutes,
+		arg.Panel,
+		arg.CronID,
 	)
 	var revision int64
 	err := row.Scan(&revision)
@@ -119,7 +123,7 @@ func (q *Queries) GetAlertPreviousOutcome(ctx context.Context, reportID pgtype.U
 }
 
 const getAlertRule = `-- name: GetAlertRule :one
-select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, case when (delivery_permissions(rc.public_id,$1::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
+select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, ar.panel, ar.cron_id, case when (delivery_permissions(rc.public_id,$1::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
        delivery_permissions(ar.id,$1::uuid)::int as mask,
        delivery_manager(ar.id,$1::uuid)::boolean as can_manage,
        (da.owner_id is null)::boolean as owner_missing
@@ -154,6 +158,8 @@ func (q *Queries) GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (Get
 		&i.AlertRule.RecipientID,
 		&i.AlertRule.CooldownMinutes,
 		&i.AlertRule.Revision,
+		&i.AlertRule.Panel,
+		&i.AlertRule.CronID,
 		&i.RecipientPublicID,
 		&i.Mask,
 		&i.CanManage,
@@ -163,7 +169,7 @@ func (q *Queries) GetAlertRule(ctx context.Context, arg GetAlertRuleParams) (Get
 }
 
 const listAlertRules = `-- name: ListAlertRules :many
-select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, case when (delivery_permissions(rc.public_id,$1::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
+select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, ar.panel, ar.cron_id, case when (delivery_permissions(rc.public_id,$1::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
        delivery_permissions(ar.id,$1::uuid)::int as mask,
        delivery_manager(ar.id,$1::uuid)::boolean as can_manage,
        (da.owner_id is null)::boolean as owner_missing
@@ -217,6 +223,8 @@ func (q *Queries) ListAlertRules(ctx context.Context, arg ListAlertRulesParams) 
 			&i.AlertRule.RecipientID,
 			&i.AlertRule.CooldownMinutes,
 			&i.AlertRule.Revision,
+			&i.AlertRule.Panel,
+			&i.AlertRule.CronID,
 			&i.RecipientPublicID,
 			&i.Mask,
 			&i.CanManage,
@@ -311,6 +319,49 @@ func (q *Queries) ListMatchingAlertRules(ctx context.Context, arg ListMatchingAl
 	return items, nil
 }
 
+const lockAlertCron = `-- name: LockAlertCron :one
+select c.public_id from crons c join delivery_access a on a.id=c.public_id
+where c.public_id=$1 and c.event_type=0 and c.is_active
+and (delivery_permissions(c.public_id,$2::uuid)&2)<>0
+for share of c,a
+`
+
+type LockAlertCronParams struct {
+	CronID pgtype.UUID
+	Actor  pgtype.UUID
+}
+
+func (q *Queries) LockAlertCron(ctx context.Context, arg LockAlertCronParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAlertCron, arg.CronID, arg.Actor)
+	var public_id pgtype.UUID
+	err := row.Scan(&public_id)
+	return public_id, err
+}
+
+const lockAlertPanel = `-- name: LockAlertPanel :one
+select d.id from dashboards d
+where d.id=$1 and dashboard_permission(d.id,$2::uuid) is not null
+and exists(
+    select from json_array_elements((select definition->'panels' from dashboard_publications
+        where dashboard_id=d.id order by version desc limit 1)) p
+    where p->>'id'=$3::text and p->'source' is not null
+)
+for share
+`
+
+type LockAlertPanelParams struct {
+	DashboardID pgtype.UUID
+	Actor       pgtype.UUID
+	PanelID     string
+}
+
+func (q *Queries) LockAlertPanel(ctx context.Context, arg LockAlertPanelParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAlertPanel, arg.DashboardID, arg.Actor, arg.PanelID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const lockAlertReport = `-- name: LockAlertReport :one
 select id, coalesce(report_dsl_for_queries(dsl)->>'title', '')::text as title
 from reports
@@ -337,7 +388,7 @@ func (q *Queries) LockAlertReport(ctx context.Context, arg LockAlertReportParams
 }
 
 const lockAlertRule = `-- name: LockAlertRule :one
-select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, rc.public_id as recipient_public_id
+select ar.id, ar.name, ar.enabled, ar.scope_kind, ar.scope_ids, ar.events, ar.recipient_id, ar.cooldown_minutes, ar.revision, ar.panel, ar.cron_id, rc.public_id as recipient_public_id
 from alert_rules ar
 join recipients rc on rc.id = ar.recipient_id
 join delivery_access da on da.id=ar.id
@@ -363,6 +414,8 @@ func (q *Queries) LockAlertRule(ctx context.Context, id pgtype.UUID) (LockAlertR
 		&i.AlertRule.RecipientID,
 		&i.AlertRule.CooldownMinutes,
 		&i.AlertRule.Revision,
+		&i.AlertRule.Panel,
+		&i.AlertRule.CronID,
 		&i.RecipientPublicID,
 	)
 	return i, err
@@ -493,7 +546,7 @@ func (q *Queries) SaveAlertOutcome(ctx context.Context, arg SaveAlertOutcomePara
 const updateAlertRule = `-- name: UpdateAlertRule :one
 update alert_rules
 set name = $2, enabled = $3, scope_kind = $4, scope_ids = $5, events = $6,
-    recipient_id = $7, cooldown_minutes = $8, revision = revision + 1
+    recipient_id = $7, cooldown_minutes = $8, panel = $9, cron_id = $10, revision = revision + 1
 where id = $1
 returning revision
 `
@@ -507,6 +560,8 @@ type UpdateAlertRuleParams struct {
 	Events          []string
 	RecipientID     int32
 	CooldownMinutes int32
+	Panel           []byte
+	CronID          pgtype.UUID
 }
 
 func (q *Queries) UpdateAlertRule(ctx context.Context, arg UpdateAlertRuleParams) (int64, error) {
@@ -519,6 +574,8 @@ func (q *Queries) UpdateAlertRule(ctx context.Context, arg UpdateAlertRuleParams
 		arg.Events,
 		arg.RecipientID,
 		arg.CooldownMinutes,
+		arg.Panel,
+		arg.CronID,
 	)
 	var revision int64
 	err := row.Scan(&revision)

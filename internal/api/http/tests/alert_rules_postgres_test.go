@@ -22,6 +22,7 @@ import (
 	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 )
@@ -464,7 +465,13 @@ func newAlertRulesFixture(t *testing.T) sharedEntityFixture {
 	http2.RegisterAlertRuleRoutes(
 		common.NewPermRouter(httplib.NewRouterWithMux(f.mux)),
 		handlers.NewAlertRulesHandler(
-			alert.NewRuleStore(f.pool, log),
+			alert.NewRuleStore(
+				f.pool,
+				log,
+				func(context.Context, uuid.UUID, string, string) (func(*sqlcgen.Queries) error, error) {
+					return func(*sqlcgen.Queries) error { return nil }, nil
+				},
+			),
 			4096,
 			log,
 		),
@@ -815,4 +822,199 @@ func TestPostgresDatasetAlertRule(t *testing.T) {
 			Scan(&n),
 	)
 	require.Equal(t, 1, n)
+}
+
+func TestPostgresPanelAlertRule(t *testing.T) {
+	t.Parallel()
+
+	f := newAlertRulesFixture(t)
+	recipient, _, _ := alertTestRecipient(t, f)
+	id, cron := uuid.New(), uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := f.pool.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		"insert into dashboards(id,name,description,draft) values ($1,'sales','','{}')",
+		id,
+	)
+	exec(
+		"insert into crons(public_id,name,cron,is_active) values ($1,'daily','0 8 * * *',true)",
+		cron,
+	)
+
+	panel := &alert.PanelCondition{
+		ID:              "sales",
+		Column:          "revenue",
+		Operator:        "gt",
+		Threshold:       new(0.0),
+		DurationMinutes: new(int32(5)),
+		CronID:          cron,
+	}
+	input := alert.RuleInput{
+		Name: "Revenue", Enabled: new(true), Recipient: recipient,
+		Scope:  alert.Scope{Kind: "panel", IDs: []uuid.UUID{id}, Panel: panel},
+		Events: []string{"threshold", "no_data", "recovered"},
+	}
+	create := func(status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		return f.call(
+			t,
+			http.MethodPost,
+			alertRulesPath,
+			alertInputJSON(t, input),
+			"",
+			status,
+		)
+	}
+
+	const invalid = http.StatusUnprocessableEntity
+
+	create(invalid)
+	exec(
+		`insert into dashboard_publications(dashboard_id,version,name,description,definition,dataset_ids,author_id)
+	values ($1,1,'sales','','{"panels":[{"id":"sales","source":{"scope":"shared","node":"sales","table":"sales"}},{"id":"note","static":{"kind":"text","content":"Hello"}}]}','{}',$2)`,
+		id,
+		f.actor.AccountID,
+	)
+	create(invalid)
+	exec(
+		"insert into dashboard_grants(dashboard_id,level) values ($1,'view')",
+		id,
+	)
+	create(invalid)
+	exec(
+		"update delivery_access set owner_id=$1 where id=$2",
+		f.actor.AccountID,
+		cron,
+	)
+
+	panel.ID = "note"
+
+	create(invalid)
+
+	panel.ID = "sales"
+	panel.Operator = "eq"
+
+	create(invalid)
+
+	panel.Operator = "gt"
+	panel.Threshold = nil
+
+	create(invalid)
+
+	panel.Threshold = new(0.0)
+	panel.DurationMinutes = new(int32(-1))
+
+	create(invalid)
+
+	panel.DurationMinutes = new(int32(0))
+	input.Events = []string{"failed"}
+
+	create(invalid)
+
+	input.Events = []string{"threshold", "no_data", "recovered"}
+
+	created := create(http.StatusCreated)
+	path := created.Header().Get(httplib.Location)
+	detail := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+
+	var got alert.Rule
+
+	require.NoError(t, json.Unmarshal(detail.Body.Bytes(), &got))
+	require.Equal(t, input.Scope, got.Scope)
+	require.Equal(t, input.Events, got.Events)
+
+	etag := detail.Header().Get(httplib.HeaderETag)
+	update := func() {
+		t.Helper()
+
+		updated := f.call(
+			t,
+			http.MethodPut,
+			path,
+			alertInputJSON(t, input),
+			etag,
+			http.StatusOK,
+		)
+
+		etag = updated.Header().Get(httplib.HeaderETag)
+		require.NoError(t, json.Unmarshal(updated.Body.Bytes(), &got))
+	}
+
+	const state = `{"Active":true,"Sent":{"threshold":"2026-12-29T10:00:00Z"}}`
+
+	exec(
+		"insert into panel_alert_state(rule_id,revision,tick,state) values ($1,$2,now(),$3)",
+		got.ID,
+		got.Revision,
+		state,
+	)
+
+	q := sqlcgen.New(f.pool)
+	claim := sqlcgen.ClaimPanelAlertParams{
+		RuleID:   pgtype.UUID{Bytes: got.ID, Valid: true},
+		Revision: got.Revision,
+		Tick: pgtype.Timestamptz{
+			Time:  time.Now().Add(time.Minute),
+			Valid: true,
+		},
+	}
+
+	input.Name = "Sales total"
+
+	update()
+
+	_, err := q.ClaimPanelAlert(t.Context(), claim)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+
+	claim.Revision = got.Revision
+
+	current, err := q.ClaimPanelAlert(t.Context(), claim)
+	require.NoError(t, err)
+	require.JSONEq(t, state, string(current))
+
+	panel.Operator = "lt"
+
+	update()
+
+	claim.Revision = got.Revision
+	claim.Tick.Time = claim.Tick.Time.Add(time.Minute)
+	current, err = q.ClaimPanelAlert(t.Context(), claim)
+	require.NoError(t, err)
+	require.JSONEq(t, "{}", string(current))
+
+	exec("update crons set is_active=false where public_id=$1", cron)
+
+	input.Enabled = new(false)
+
+	update()
+	require.False(t, got.Enabled)
+	require.Equal(t, input.Scope, got.Scope)
+
+	used, err := sqlcgen.New(f.pool).
+		DashboardDeliveryUses(t.Context(), pgtype.UUID{Bytes: cron, Valid: true})
+	require.NoError(t, err)
+	require.True(t, used)
+	exec("delete from dashboard_grants where dashboard_id=$1", id)
+	f.call(t, http.MethodGet, path, "", "", http.StatusNotFound)
+
+	// Архив закрывает данные всем. Администратор может удалить правило и освободить расписание.
+	exec("update crons set is_active=true where public_id=$1", cron)
+	exec("update dashboards set archived=true where id=$1", id)
+	makeRuleAdmin(t, &f)
+	f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+
+	input.Name = "Archived"
+
+	create(invalid)
+	f.call(t, http.MethodDelete, path, "", "", http.StatusNoContent)
+
+	used, err = sqlcgen.New(f.pool).
+		DashboardDeliveryUses(t.Context(), pgtype.UUID{Bytes: cron, Valid: true})
+	require.NoError(t, err)
+	require.False(t, used)
 }

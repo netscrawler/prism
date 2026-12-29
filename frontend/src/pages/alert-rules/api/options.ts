@@ -1,5 +1,8 @@
 import {
   listDatasets,
+  listCrons,
+  viewDashboard,
+  type CronChoice,
   listGroups,
   listReports,
   pages,
@@ -24,7 +27,7 @@ export async function scopeOptions(
   kind: AlertRuleScope['kind'],
   signal: AbortSignal,
 ): Promise<ScopeOption[]> {
-  if (kind === 'all') return [];
+  if (kind === 'all' || kind === 'panel') return [];
   if (kind === 'datasets') {
     const rows = await pages<DatasetSummary>((query) => listDatasets({ query, signal }));
     return rows.filter(({ level }) => level === 'view' || level === 'edit' || level === 'manage');
@@ -45,4 +48,21 @@ export async function scopeOptions(
     }),
   );
   return lists.flat();
+}
+
+export async function panelOptions(id: string, panel: string, signal: AbortSignal) {
+  const [result, schedules] = await Promise.all([
+    viewDashboard({ path: { id }, body: { panels: [panel] }, signal }),
+    pages<CronChoice>((query) => listCrons({ query: { ...query, purpose: 'use' }, signal })),
+  ]);
+  if (!result.data) throw readError(result);
+  const data = result.data.panels[panel]?.data;
+  if (!data) throw new Error('Не удалось получить данные панели.');
+  return {
+    title: result.data.name + ' · ' + (result.data.titles?.[panel] || panel),
+    columns: data.columns
+      .filter(({ type }) => type === 'number' || type === 'integer')
+      .map(({ name }) => name),
+    schedules: schedules.filter((row) => row.enabled && row.actions.use),
+  };
 }

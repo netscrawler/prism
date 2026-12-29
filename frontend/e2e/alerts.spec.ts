@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
 
 const api = '**/api/v1/alert-rules';
@@ -720,4 +721,113 @@ test('@B07 № 096 правило без права назначения сох�
   await expect(page.getByText('Отправка приостановлена.')).toBeVisible();
   await expect(page.getByRole('link', { name: /Открыть (чат|получателя)/ })).toHaveCount(0);
   await expect(page.getByLabel(/^Получатель/)).toHaveValue('');
+});
+
+test('@040.31 правило панели сохраняется и отключается с прежним условием', async ({ page }) => {
+  await session(page, 'admin');
+  await directories(page);
+  const scope = {
+    kind: 'panel',
+    ids: [report],
+    panel: {
+      id: 'sales',
+      column: 'total',
+      operator: 'lt',
+      threshold: -2.5,
+      duration_minutes: 10,
+      cron_id: group,
+    },
+  };
+  const input = {
+    ...body,
+    scope,
+    events: ['threshold', 'no_data', 'recovered'],
+    cooldown_minutes: 15,
+  };
+  let attempt = 0;
+  await page.route('**/api/v1/dashboards/' + report + '/view', (r) => {
+    expect(r.request().postDataJSON()).toEqual({ panels: ['sales'] });
+    if (!attempt++) return r.fulfill({ status: 422, json: {} });
+    return r.fulfill({
+      json: {
+        name: 'Продажи',
+        titles: { sales: 'Остатки' },
+        panels: {
+          sales: {
+            data: {
+              columns: [
+                { name: 'name', type: 'string' },
+                { name: 'total', type: 'number' },
+              ],
+              rows: [],
+            },
+          },
+        },
+      },
+    });
+  });
+  await page.route('**/api/v1/crons?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        items: [{ id: group, name: 'Раз в пять минут', enabled: true, actions: { use: true } }],
+      },
+    }),
+  );
+  let revision = 1;
+  await page.route(api, (r) => {
+    expect(r.request().postDataJSON()).toEqual(input);
+    return r.fulfill({ status: 201, headers, json: { ...rule, ...input } });
+  });
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().postDataJSON()).toEqual({ ...input, enabled: false });
+      revision++;
+    }
+    return r.fulfill({
+      headers: { ETag: '"v' + revision + '"' },
+      json: { ...rule, ...input, revision, enabled: revision === 1 },
+    });
+  });
+  await page.goto('/alert-rules/new?dashboard=' + report + '&panel=sales');
+  await page.getByRole('button', { name: 'Повторить загрузку' }).click();
+  await expect(page.getByRole('link', { name: 'Продажи · Остатки' })).toHaveAttribute(
+    'href',
+    '/dashboards/' + report + '?panel=sales',
+  );
+  await page.getByLabel(/^Имя/).fill(body.name);
+  await page.getByLabel('Включено').check();
+  const columns = page.getByLabel(/^Колонка/);
+  await expect(columns.locator('option')).toHaveCount(2);
+  await columns.selectOption('total');
+  await columns.press('Tab');
+  await expect(page.getByLabel(/^Условие/)).toBeFocused();
+  await page.getByLabel(/^Условие/).selectOption('lt');
+  await page.getByLabel(/^Длительность/).fill('10');
+  await page.getByLabel(/^Расписание проверки/).selectOption(group);
+  for (const name of ['Выход за порог', 'Нет данных', 'Восстановление'])
+    await page.getByLabel(name, { exact: true }).check();
+  await page.getByLabel(/^Получатель/).selectOption(recipient);
+  const create = page.getByRole('button', { name: 'Создать правило' });
+  await create.click();
+  await expect(page.getByText('Введите числовой порог.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Охват · Введите числовой порог.' }).click();
+  await expect(page.getByLabel(/^Порог/)).toBeFocused();
+  await page.getByLabel(/^Порог/).fill('-2.5');
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    for (const width of [1920, 1280, 768, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (process.env.PRISM_SCREENSHOTS)
+        await page.screenshot({ path: '/tmp/panel31' + theme + width + '.png', fullPage: true });
+    }
+  }
+  await create.click();
+  await expect(page.getByText('Ревизия 1')).toBeVisible();
+  await expect(page.getByLabel(/^Порог/)).toHaveValue('-2.5');
+  await page.getByLabel('Включено').uncheck();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  await expect(page.getByLabel('Включено')).not.toBeChecked();
 });

@@ -200,7 +200,13 @@ func newWebDeps(
 			forum,
 		),
 		AlertRules: apihandlers.NewAlertRulesHandler(
-			alert.NewRuleStore(pool, log), maxBody, log,
+			alert.NewRuleStore(
+				pool,
+				log,
+				dashboards.ValidateAlertColumn,
+			),
+			maxBody,
+			log,
 		),
 		EditorContracts: apihandlers.NewEditorContractsHandler(queries, log),
 		Sessions:        sessions,

@@ -317,3 +317,13 @@ func formatAlert(run models.Run, title, event string) string {
 
 	return text
 }
+
+// Panel доставляет событие до окончания контекста проверки панели.
+func (p *Processor) Panel(
+	ctx context.Context,
+	recipient models.Recipient,
+	name, event, link string,
+) {
+	text := fmt.Sprintf("Панель · %s\nСобытие: %s\n%s", name, event, link)
+	p.deliver(ctx, recipient, text, event)
+}

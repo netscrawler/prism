@@ -159,6 +159,8 @@ type AlertRule struct {
 	RecipientID     int32
 	CooldownMinutes int32
 	Revision        int64
+	Panel           []byte
+	CronID          pgtype.UUID
 }
 
 type AlertState struct {
@@ -555,6 +557,13 @@ type LuaScript struct {
 	Script   string
 	Revision int64
 	PublicID pgtype.UUID
+}
+
+type PanelAlertState struct {
+	RuleID   pgtype.UUID
+	Revision int64
+	Tick     pgtype.Timestamptz
+	State    []byte
 }
 
 type PublicLink struct {

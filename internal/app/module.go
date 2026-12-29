@@ -115,6 +115,9 @@ var Module = fx.Options(
 						workers.Go(
 							func() { dashboards.RunDeliveries(ctx, dispatcher) },
 						)
+						workers.Go(
+							func() { dashboards.RunPanelAlerts(ctx, notifications, cfg.Web.PublicOrigin) },
+						)
 						scheduler.Run(ctx)
 						workers.Wait()
 					},

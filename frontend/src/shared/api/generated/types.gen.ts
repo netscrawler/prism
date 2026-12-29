@@ -69,7 +69,15 @@ export type SystemStatus = {
 };
 
 export type AlertRuleScope = {
-    kind: 'all' | 'reports' | 'groups' | 'datasets';
+    kind: 'all' | 'reports' | 'groups' | 'datasets' | 'panel';
+    panel?: {
+        id: DashboardIdentifier;
+        column: string;
+        operator: 'gt' | 'lt';
+        threshold: number;
+        duration_minutes: number;
+        cron_id: string;
+    };
     ids?: Array<string>;
 };
 
@@ -78,9 +86,9 @@ export type AlertRuleSettings = {
     enabled: boolean;
     scope: AlertRuleScope;
     /**
-     * Для datasets доступны failed, recovered, stale, timeout, quota и schema_changed. Для отчётов доступны failed, partial, interrupted и recovered.
+     * Для panel доступны threshold, no_data и recovered. Для datasets доступны failed, recovered, stale, timeout, quota и schema_changed. Для отчётов доступны failed, partial, interrupted и recovered.
      */
-    events: Array<'failed' | 'partial' | 'interrupted' | 'recovered' | 'stale' | 'timeout' | 'quota' | 'schema_changed'>;
+    events: Array<'failed' | 'partial' | 'interrupted' | 'recovered' | 'stale' | 'timeout' | 'quota' | 'schema_changed' | 'threshold' | 'no_data'>;
     /**
      * Публичный ID существующего получателя типа tg, max или email.
      */

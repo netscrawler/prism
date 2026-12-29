@@ -66,13 +66,14 @@ left join email_templates e on e.id=r.email_id
 where r.public_id=$2
     and (delivery_permissions(s.public_id,$3::uuid)&2)<>0
     and (delivery_permissions(r.public_id,$3::uuid)&2)<>0
-    and (r.chat_id is null or (delivery_permissions(c.public_id,$3::uuid)&2)<>0)
+    and ($4::boolean or r.chat_id is null or (delivery_permissions(c.public_id,$3::uuid)&2)<>0)
 `
 
 type DashboardDeliveryTargetParams struct {
 	CronID      pgtype.UUID
 	RecipientID pgtype.UUID
 	Actor       pgtype.UUID
+	PanelAlert  bool
 }
 
 type DashboardDeliveryTargetRow struct {
@@ -90,7 +91,12 @@ type DashboardDeliveryTargetRow struct {
 }
 
 func (q *Queries) DashboardDeliveryTarget(ctx context.Context, arg DashboardDeliveryTargetParams) (DashboardDeliveryTargetRow, error) {
-	row := q.db.QueryRow(ctx, dashboardDeliveryTarget, arg.CronID, arg.RecipientID, arg.Actor)
+	row := q.db.QueryRow(ctx, dashboardDeliveryTarget,
+		arg.CronID,
+		arg.RecipientID,
+		arg.Actor,
+		arg.PanelAlert,
+	)
 	var i DashboardDeliveryTargetRow
 	err := row.Scan(
 		&i.Name,
@@ -109,7 +115,8 @@ func (q *Queries) DashboardDeliveryTarget(ctx context.Context, arg DashboardDeli
 }
 
 const dashboardDeliveryUses = `-- name: DashboardDeliveryUses :one
-select exists(select from dashboard_deliveries where cron_id=$1 or recipient_id=$1)
+select exists(select from dashboard_deliveries d where d.cron_id=$1 or d.recipient_id=$1
+    union all select from alert_rules r where r.cron_id=$1)
 `
 
 func (q *Queries) DashboardDeliveryUses(ctx context.Context, resourceID pgtype.UUID) (bool, error) {

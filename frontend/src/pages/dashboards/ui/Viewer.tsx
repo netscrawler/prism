@@ -1,11 +1,11 @@
 import { Tabs } from '@mantine/core';
 import { useFullscreen, useHotkeys, useMediaQuery } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, Maximize, Minimize, RefreshCw, Tv } from 'lucide-react';
+import { ArrowLeft, Bell, ChevronRight, Maximize, Minimize, RefreshCw, Tv } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router';
-import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
+import { can, useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import {
   readError,
   viewDashboard,
@@ -107,7 +107,8 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
           trail,
         )}
       <Board
-        key={JSON.stringify([...queryKey, data.version])}
+        key={JSON.stringify([...queryKey, data.version, params.get('panel')])}
+        target={params.get('panel') ?? ''}
         id={id}
         result={data}
         values={values}
@@ -133,6 +134,7 @@ type Selection = {
 
 export function Board({
   id,
+  target = '',
   result,
   values,
   apply,
@@ -140,6 +142,7 @@ export function Board({
   restart,
 }: {
   id: string;
+  target?: string;
   result: ViewDashboardResponse;
   values: Values;
   apply: (next: Values) => void;
@@ -149,15 +152,22 @@ export function Board({
   const { ref, toggle, fullscreen } = useFullscreen<HTMLElement>();
   const [unavailable, setUnavailable] = useState(false);
   const { name } = result;
-  const { version } = useSessionState();
+  const { version, state } = useSessionState();
+  const canCreateAlert =
+    !!id && state.status === 'authenticated' && can(state.me, 'manage_delivery');
   const { pathname, key, search } = useLocation();
   const client = useQueryClient();
   const entry = ['dashboard-selection', version, pathname, key, search, result.version];
   const [saved] = useState(() => client.getQueryData<Selection>(entry));
   const [tv, setTv] = useState(saved?.tv ?? false);
-  const [tab, setTab] = useState(
-    result.tabs.find((t) => t.id === saved?.tab)?.id ?? result.tabs[0]?.id ?? null,
-  );
+  const [tab, setTab] = useState(() => {
+    const selected = result.tabs.find((t) =>
+      saved
+        ? t.id === saved.tab
+        : t.items?.some(({ panel, group }) => panel === target || group?.panels.includes(target)),
+    );
+    return selected?.id ?? result.tabs[0]?.id ?? null;
+  });
   const [groups, setGroups] = useState(() => saved?.groups ?? new Map<string, boolean>());
   const [intervals, setIntervals] = useState(() => saved?.intervals ?? new Map<string, number>());
   const repeated = hasRepeat(result);
@@ -180,6 +190,14 @@ export function Board({
     () => expand(result, list, values),
     [result, list, values],
   );
+  const targetKey =
+    target && ([...instances].find(([, copy]) => copy.id === target)?.[0] ?? target);
+  const focused = useRef(!!saved);
+  function focusTarget(heading: HTMLHeadingElement | null) {
+    if (!heading || focused.current) return;
+    heading.focus();
+    focused.current = true;
+  }
   const { panels, observe, refresh } = usePanels(
     id,
     result.version,
@@ -198,6 +216,21 @@ export function Board({
     const suffix = key ? ' ' + heading(key) : '';
     return (
       <div className={css.controls}>
+        {canCreateAlert && panels.get(key)?.result?.data && (
+          <button
+            aria-label={'Создать оповещение для панели' + suffix}
+            title="Создать оповещение"
+            onClick={() => {
+              const params = new URLSearchParams({
+                dashboard: id,
+                panel: instances.get(key)?.id ?? key,
+              });
+              void navigate(linkTo('/alert-rules/new') + '?' + params);
+            }}
+          >
+            <Bell size={15} aria-hidden />
+          </button>
+        )}
         <label>
           {!key && 'Автообновление '}
           <select
@@ -330,7 +363,9 @@ export function Board({
         aria-busy={!!current?.loading}
       >
         <div className={css.heading}>
-          <h3>{heading(key)}</h3>
+          <h3 tabIndex={-1} ref={key === targetKey ? focusTarget : undefined}>
+            {heading(key)}
+          </h3>
           {current?.received && (
             <time
               dateTime={current.received.toISOString()}
@@ -365,6 +400,7 @@ export function Board({
   const device: Device = phone ? 'phone' : compact ? 'tablet' : 'desktop';
   const grid = {
     panel,
+    targetKey,
     groups,
     toggleGroup,
     layout,
@@ -476,6 +512,7 @@ export function Board({
 
 function Grid({
   items,
+  targetKey,
   layout,
   device,
   responsive,
@@ -486,6 +523,7 @@ function Grid({
 }: {
   labels: Map<string, string>;
   items: DashboardItems;
+  targetKey: string;
   layout: ViewDashboardResponse['layout'];
   device: Device;
   responsive: ViewDashboardResponse['responsive'];
@@ -501,7 +539,7 @@ function Grid({
       <details
         className={css.group}
         key={'group:' + group.id}
-        open={groups.get(group.id) ?? !group.collapsed}
+        open={groups.get(group.id) ?? (!group.collapsed || group.panels.includes(targetKey))}
         onToggle={(event) => toggleGroup(group.id, event.currentTarget.open)}
       >
         <summary>{labels.get(group.id) ?? group.id}</summary>

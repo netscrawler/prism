@@ -36,10 +36,11 @@ left join email_templates e on e.id=r.email_id
 where r.public_id=sqlc.arg(recipient_id)
     and (delivery_permissions(s.public_id,sqlc.arg(actor)::uuid)&2)<>0
     and (delivery_permissions(r.public_id,sqlc.arg(actor)::uuid)&2)<>0
-    and (r.chat_id is null or (delivery_permissions(c.public_id,sqlc.arg(actor)::uuid)&2)<>0);
+    and (sqlc.arg(panel_alert)::boolean or r.chat_id is null or (delivery_permissions(c.public_id,sqlc.arg(actor)::uuid)&2)<>0);
 
 -- name: DashboardDeliveryUses :one
-select exists(select from dashboard_deliveries where cron_id=sqlc.arg(resource_id) or recipient_id=sqlc.arg(resource_id));
+select exists(select from dashboard_deliveries d where d.cron_id=sqlc.arg(resource_id) or d.recipient_id=sqlc.arg(resource_id)
+    union all select from alert_rules r where r.cron_id=sqlc.arg(resource_id));
 
 -- name: ClearDashboardDeliveries :exec
 delete from dashboard_deliveries where dashboard_id=$1;

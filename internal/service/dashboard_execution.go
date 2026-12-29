@@ -105,6 +105,7 @@ type DashboardRepeat struct {
 
 // DashboardQuery задаёт фильтры и панели просмотра. Только при пустом списке можно запросить варианты вместо макета.
 type DashboardQuery struct {
+	alert       bool
 	export      *DashboardExportRequest
 	Repeat      *DashboardRepeat           `json:"repeat,omitempty"`
 	Values      map[string]json.RawMessage `json:"values"`
@@ -356,6 +357,10 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	result.Name, result.Items, result.Tabs = name, doc.Items, doc.Tabs
+	if query.alert {
+		result.recheck = recheck
+	}
+
 	result.AllowExport = allowExport && !preview
 
 	if link != nil {
@@ -542,6 +547,10 @@ func dashboardSelection(
 	options, err := filterDashboard(doc, query, panels, sources)
 	if err != nil {
 		return nil, err
+	}
+
+	if query.alert {
+		return &DashboardResult{Panels: panels}, nil
 	}
 
 	for _, panel := range doc.Panels {

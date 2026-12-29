@@ -95,3 +95,42 @@ it('перестановка галочек не затирает новые с�
     name: 'Смена',
   });
 });
+
+it('проверяет условие панели и сохраняет его при отключении', () => {
+  const panel = {
+    id: 'sales',
+    column: 'total',
+    operator: 'lt' as const,
+    threshold: -0.5,
+    duration_minutes: 0,
+    cron_id: id,
+  };
+  const saved: AlertRule = {
+    ...rule,
+    scope: { kind: 'panel', ids: [id], panel },
+    events: ['threshold', 'no_data', 'recovered'],
+  };
+  const input = values(saved);
+  expect(issuesFor(input, true)).toEqual([]);
+  expect(toInput({ ...input, enabled: false })).toMatchObject({
+    scope: saved.scope,
+    enabled: false,
+  });
+  expect(issuesFor({ ...input, events: ['failed'] }, true)).toMatchObject([{ key: 'events' }]);
+  for (const patch of [
+    { column: '' },
+    { threshold: '' },
+    { threshold: 'Infinity' },
+    { duration_minutes: '-1' },
+    { duration_minutes: '0.3' },
+    { duration_minutes: '525601' },
+    { cron_id: '' },
+  ]) {
+    const changed = {
+      ...input,
+      scope: { ...input.scope, panel: { ...input.scope.panel!, ...patch } },
+    };
+    expect(equal(input, changed)).toBe(false);
+    expect(issuesFor(changed, true)).toMatchObject([{ key: 'scope' }]);
+  }
+});
