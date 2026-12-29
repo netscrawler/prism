@@ -195,3 +195,39 @@
 .body form.fields .run {
   flex-basis: 340px;
 }
+.chain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.chain li {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--rule);
+  padding: 4px 0;
+}
+.chain button:first-child {
+  flex: 1 1 200px;
+  justify-content: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}
+.chain button[aria-pressed='true'] {
+  border-color: var(--orange);
+}
+.sql .fields {
+  align-items: end;
+}
+.sql .execute {
+  background: var(--cta);
+  color: var(--ink);
+}
+.query {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg2);
+  padding: 8px;
+}

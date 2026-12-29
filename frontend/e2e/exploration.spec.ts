@@ -1105,3 +1105,153 @@ test('Файл и вставка из Excel, очистка и повтор с �
   await expect(cell).toBeVisible();
   expect(sent).toEqual(['?format=tsv&exploration_id=' + id, text + '4']);
 });
+
+test('Конструктор продолжает результат SQL, сохраняет шаги и историю вкладки', async ({ page }) => {
+  await session(page, 'viewer');
+  let saved = 'null';
+  const sent: { kind: string; sql: string }[] = [];
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id, (r) => r.fulfill({ status: 204 }));
+  let release: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(sessions + '/' + id + '/sql', async (r) => {
+    sent.push(r.request().postDataJSON());
+    const n = sent.length;
+    if (n === 3) await wait;
+    if (n === 5) return r.fulfill({ status: 400, json: { error: 'bad_request' } });
+    return r.fulfill({
+      json: {
+        name: 'result_' + n,
+        columns: [{ name: 'price', type: 'integer' }],
+        rows: n === 3 ? [] : [[n]],
+      },
+    });
+  });
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const combo = (name: string) => page.getByRole('combobox', { name, exact: true });
+  await button('SQL').click();
+  await combo('Место выполнения').selectOption('duckdb');
+  const original = 'select 1 as price; select 2 as price';
+  await field('SQL-запрос').fill(original);
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
+  await button('Конструктор').press('Enter');
+  await combo('Результат').selectOption('result_1');
+  await button('Применить источник').click();
+  await combo('Новый шаг').selectOption('filter');
+  await button('Добавить шаг').click();
+  await field('Значение').fill('1');
+  await button('Добавить группу').click();
+  await field('Значение').last().fill('2');
+  await button('Применить шаг').click();
+  await combo('Новый шаг').selectOption('limit');
+  await button('Добавить шаг').click();
+  await field('Число строк').fill('5');
+  await button('Применить шаг').click();
+  await button('Изменить шаг 2').click();
+  await field('Число строк').fill('7');
+  await button('Применить шаг').click();
+  await page.getByText('Показать SQL').click();
+  const code = page.locator('details pre');
+  await expect(code).toContainText('LIMIT 7');
+  await button('Отменить').click();
+  await expect(code).toContainText('LIMIT 5');
+  await button('Новая вкладка').click();
+  await button('Конструктор').click();
+  await expect(button('Применить источник')).toBeVisible();
+  await button('Вкладка 1').click();
+  await button('Повторить').click();
+  await page.getByText('Показать SQL').click();
+  await expect(code).toContainText('LIMIT 7');
+  await button('Предпросмотр шага 1 · Фильтр').click();
+  await expect(page.getByText('Выполняем запрос…')).toBeVisible();
+  release!();
+  await expect(page.getByText('В таблице нет строк.')).toBeVisible();
+  expect(sent[2]).toMatchObject({ kind: 'duckdb', params: { p1: '1', p2: '2' } });
+  expect(sent[2]!.sql).toContain('"result_1"');
+  expect(sent[2]!.sql).not.toContain('LIMIT');
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: '4' })).toBeVisible();
+  expect(sent[3]!.sql).toContain('LIMIT 7');
+  await checkThemes(page, '6616builder');
+  await button('Выполнить').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await button('SQL').click();
+  await expect(field('SQL-запрос')).toHaveValue(original);
+  await button('Конструктор').click();
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  await page.reload();
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: '6' })).toBeVisible();
+  expect(sent[5]).toEqual(sent[3]);
+  await button('Завершить сессию').click();
+  await page.getByRole('dialog').getByText('Завершить сессию', { exact: true }).click();
+  await expect(page.getByText(/Результат недоступен/)).toBeVisible();
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  expect(saved).not.toContain('"rows"');
+  await page.reload();
+  await expect(button('Изменить шаг 2')).toBeVisible();
+  await expect(button('Выполнить')).toBeDisabled();
+  expect(sent).toHaveLength(6);
+});
+
+test('Конструктор выполняет запрос в PostgreSQL и не сохраняет секреты фильтров', async ({
+  page,
+}) => {
+  await session(page, 'viewer');
+  let saved = 'null';
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route('**/api/v1/exploration-catalog?connection=sales', (r) =>
+    r.fulfill({
+      json: {
+        database: 'sales',
+        objects: [
+          {
+            schema: 'public',
+            name: 'orders',
+            kind: 'table',
+            columns: [{ name: 'api_token', type: 'text' }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/sql', (r) => {
+    expect(r.request().postDataJSON()).toEqual({
+      kind: 'postgres',
+      connection: 'sales',
+      params: { secret_p1: 'private-value' },
+      sql: 'SELECT * FROM "public"."orders"\nWHERE ("api_token" = @secret_p1)',
+    });
+    return r.fulfill({ body: raw, contentType: 'application/json' });
+  });
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Конструктор').click();
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByLabel('Таблица', { exact: true }).fill('orders');
+  await button('Применить источник').click();
+  await page.getByRole('combobox', { name: 'Новый шаг' }).selectOption('filter');
+  await button('Добавить шаг').click();
+  await page.getByLabel('Колонка', { exact: true }).fill('api_token');
+  await page.getByLabel(/^Значение/).fill('private-value');
+  await button('Применить шаг').click();
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: 'NULL' })).toBeVisible();
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  expect(saved).toContain('api_token');
+  expect(saved).not.toContain('private-value');
+});

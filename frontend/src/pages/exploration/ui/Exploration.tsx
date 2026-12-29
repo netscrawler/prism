@@ -9,6 +9,7 @@ import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { Confirm } from '../../../shared/ui/Confirm';
 import type { ExplorationExecution, ExplorationSqlEntry } from '../../../shared/api';
 import { explorationId, restore, panelSettings, type PanelRequest } from '../model/library';
+import { Builder, type BuilderHistory } from './Builder';
 import { History } from './History';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
@@ -53,6 +54,7 @@ export function Exploration() {
   const me = state.status === 'authenticated' ? state.me : undefined;
   const [account, setAccount] = useState(me?.id);
   if (me && account !== me.id) setAccount(me.id);
+  const [builders, setBuilders] = useState(new Map<string, BuilderHistory>());
   const [history, setHistory] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const { doc, update, error, saving, retry } = useDraft();
@@ -83,7 +85,7 @@ export function Exploration() {
   const canBrowse = !!me && can(me, 'read_resources');
   const catalog = useSourceQuery(
     ['exploration', account, 'connections'],
-    canBrowse && !collapsed && connectionSource,
+    canBrowse && ((!collapsed && connectionSource) || selected?.state?.builder === true),
     async (signal) =>
       (await availableConnections(me?.role === 'admin', signal)).map(({ name, kind }) => ({
         name,
@@ -102,7 +104,15 @@ export function Exploration() {
   const input = selection(tab);
   const settings = tab.sources?.find((s) => s.kind === kind)?.settings;
   const results = session.results.get(tab.id);
-  const sql = tab.state?.sql === true;
+  const builder = tab.state?.builder === true;
+  const sql = !builder && tab.state?.sql === true;
+  function mode(value: 'read' | 'sql' | 'builder') {
+    if (builder !== (value === 'builder')) session.clear(tab.id);
+    replace({
+      ...tab,
+      state: { ...tab.state, sql: value === 'sql', builder: value === 'builder' },
+    });
+  }
   const loading = results?.at(-1)?.loading;
   const names = new Set([
     ...(kind === 'postgres' ? tabs.map((t) => selection(t).connection).filter(Boolean) : []),
@@ -179,6 +189,9 @@ export function Exploration() {
             aria-label="Закрыть текущую вкладку"
             onClick={() => {
               session.clear(tab.id);
+              const next = new Map(builders);
+              next.delete(tab.id);
+              setBuilders(next);
               const remaining = tabs.filter((t) => t !== tab);
               update({
                 ...doc,
@@ -211,18 +224,21 @@ export function Exploration() {
             {sources.map(([value, name]) => (
               <button
                 key={value}
-                aria-pressed={kind === value}
+                aria-pressed={!builder && kind === value}
                 disabled={loading}
                 onClick={() => {
-                  if (kind === value && !sql) return;
+                  if (kind === value && !sql && !builder) return;
                   session.clear(tab.id);
-                  replace({ ...tab, state: { ...tab.state, source: value, sql: false } });
+                  replace({
+                    ...tab,
+                    state: { ...tab.state, source: value, sql: false, builder: false },
+                  });
                 }}
               >
                 {name}
               </button>
             ))}
-            {connectionSource && (
+            {connectionSource && !builder && (
               <>
                 <h3>Подключения</h3>
                 {catalog.isFetching && <p role="status">Загружаем подключения…</p>}
@@ -262,25 +278,33 @@ export function Exploration() {
         )}
         <div className={css.body}>
           <div className={css.tabs} role="group" aria-label="Режим ввода">
-            <button
-              aria-pressed={!sql}
-              disabled={loading}
-              onClick={() => replace({ ...tab, state: { ...tab.state, sql: false } })}
-            >
+            <button aria-pressed={!sql && !builder} disabled={loading} onClick={() => mode('read')}>
               Чтение таблицы
             </button>
-            <button
-              aria-pressed={sql}
-              disabled={loading}
-              onClick={() => replace({ ...tab, state: { ...tab.state, sql: true } })}
-            >
+            <button aria-pressed={sql} disabled={loading} onClick={() => mode('sql')}>
               SQL
+            </button>
+            <button aria-pressed={builder} disabled={loading} onClick={() => mode('builder')}>
+              Конструктор
             </button>
           </div>
           {history && (
             <History key={`history:${me.id}`} account={me.id} busy={session.busy} repeat={open} />
           )}
-          {sql ? (
+          {builder ? (
+            <Builder
+              key={tab.id}
+              tab={tab}
+              session={session}
+              account={me.id}
+              replace={replace}
+              history={builders.get(tab.id)}
+              remember={(entry) => setBuilders(new Map(builders).set(tab.id, entry))}
+              connections={(catalog.data ?? [])
+                .filter((c) => c.kind === 'postgres')
+                .map((c) => c.name)}
+            />
+          ) : sql ? (
             <Sql
               key={`sql:${tab.id}`}
               tab={tab}
@@ -341,7 +365,7 @@ export function Exploration() {
           <Result
             key={`result:${tab.id}`}
             results={results}
-            sql={sql}
+            sql={sql || builder}
             json={tab.state?.json === true}
             onView={(json) => replace({ ...tab, state: { ...tab.state, json } })}
             height={size(display?.height, 420, 200, 1200)}

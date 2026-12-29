@@ -1,0 +1,30 @@
+.editor,
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+.editor div {
+  align-items: end;
+}
+.editor button {
+  justify-self: start;
+}
+.editor button[aria-label] {
+  min-width: 32px;
+  min-height: 32px;
+}
+.group .group {
+  border-left: 2px solid var(--rule);
+  padding-left: 8px;
+}
+@media (max-width: 767px) {
+  .editor button[aria-label] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .group .group {
+    padding-left: 4px;
+  }
+}
