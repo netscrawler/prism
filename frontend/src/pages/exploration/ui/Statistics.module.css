@@ -1,0 +1,107 @@
+.profile {
+  min-height: 120px;
+  overflow: auto;
+  outline-offset: -2px;
+  overflow-wrap: anywhere;
+}
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+.summary span,
+.profile dt,
+.profile th {
+  color: var(--second);
+}
+.scroll {
+  overflow: auto;
+  max-height: 220px;
+  outline-offset: -2px;
+}
+.profile table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.profile :is(th, td) {
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--rule);
+  text-align: right;
+  white-space: nowrap;
+}
+.profile th {
+  background: var(--bg2);
+  font-size: 12px;
+  font-weight: 500;
+  position: sticky;
+  top: 0;
+}
+.profile :is(th, td):nth-child(-n + 2) {
+  text-align: left;
+}
+.profile td:first-child {
+  padding: 0;
+}
+.profile td button {
+  color: var(--sky);
+  background: transparent;
+  justify-content: start;
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  border-radius: 0;
+  padding: 0 12px;
+  outline-offset: -2px;
+}
+.profile tr:hover,
+.profile tr:has([aria-pressed='true']) {
+  background: var(--bg2);
+}
+.profile td button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--orange);
+  color: var(--fg);
+}
+.field {
+  padding: 12px;
+}
+.details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 16px;
+  padding: 0 12px 12px;
+}
+.details h3 {
+  margin-bottom: 6px;
+}
+.details dl div,
+.details dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.details dd {
+  text-align: right;
+}
+.bar dt {
+  width: 42%;
+}
+.bar dd {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6ch;
+}
+.bar span {
+  background: var(--sky);
+  height: 9px;
+}
+@media (max-width: 767px) {
+  .profile td button,
+  .summary button {
+    min-height: 44px;
+  }
+}

@@ -5,6 +5,7 @@ import { historyReducer, initialHistory, related, selection, type Row } from '..
 import { removeStep, transform, type Step } from '../model/columns';
 import { ColumnAction, labels } from './ColumnAction';
 import { ChevronDown, Pin } from 'lucide-react';
+import { Statistics, type Analysis } from './Statistics';
 import css from './Result.module.css';
 
 type Point = [number, number];
@@ -182,12 +183,13 @@ function openDialog(node: HTMLDialogElement | null) {
 }
 
 // При смене режима таблица монтируется заново. История живёт ровно столько, сколько ответ.
-const histories = new WeakMap<Table, typeof initialHistory>();
+const histories = new WeakMap<Table, typeof initialHistory & { analysis?: Analysis }>();
 export function Rows({
   data: source,
+  statistics,
   page,
   setPage,
-}: Pick<GridProps, 'data' | 'page' | 'setPage'>) {
+}: Pick<GridProps, 'data' | 'page' | 'setPage'> & { statistics: boolean }) {
   const [{ history, view }, setState] = useState(() => {
     const history = histories.get(source) ?? initialHistory;
     return { history, view: transform(source, history.present) };
@@ -209,6 +211,16 @@ export function Rows({
   const row = single ? rows[range.top] : undefined;
   const column = range?.left ?? 0;
   const value = row?.[column] ?? null;
+
+  if (statistics) {
+    return (
+      <Statistics
+        data={data}
+        initial={histories.get(source)?.analysis}
+        remember={(analysis) => histories.set(source, { ...history, analysis })}
+      />
+    );
+  }
 
   function change(action: Step[] | 'undo' | 'redo') {
     const next = historyReducer(history, action);

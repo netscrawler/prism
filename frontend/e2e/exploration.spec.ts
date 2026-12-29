@@ -179,6 +179,8 @@ test('Загрузка, пустая таблица и отказ при пов�
   await expect(page.getByText('Читаем таблицу…')).toBeVisible();
   await (await reading).fulfill({ json: { ...JSON.parse(raw), rows: [] } });
   await expect(page.getByText('В таблице нет строк.')).toBeVisible();
+  await page.getByRole('button', { name: 'Статистика', exact: true }).click();
+  await expect(page.getByText(/нет строк/i)).toBeVisible();
   await run.click();
   await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
@@ -355,6 +357,87 @@ test('Колонки результата, сводка и возврат к о�
   await apply();
   await expect(table.locator('tbody td')).toHaveText(['Тула', '49']);
   expect(reads).toBe(1);
+});
+
+test('Статистика по выборке и по всем полученным строкам с учётом фильтра', async ({ page }) => {
+  await session(page, 'viewer');
+  let saved = 'null';
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  let reads = 0;
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    reads++;
+    return r.fulfill({
+      json: {
+        name: 'orders',
+        warning: 'Достигнут лимит источника',
+        columns: [
+          { name: 'Заказ', type: 'integer' },
+          { name: 'Цена', type: 'number' },
+          { name: 'Город', type: 'string' },
+        ],
+        rows: Array.from({ length: 501 }, (_, i) => [
+          i + 1,
+          1735689600 + (i % 5),
+          i % 500 ? 'Тула' : 'Омск',
+        ]),
+      },
+    });
+  });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Выполнить').click();
+  await button('Статистика').press('Enter');
+  await expect(button('Статистика')).toBeFocused();
+  const sample = page.getByText('500 из 501');
+  await expect(sample).toBeVisible();
+  await expect(page.getByText('Достигнут лимит источника')).toBeVisible();
+  await checkThemes(page, 'profile');
+  await button('На весь экран').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Гистограмма').scrollIntoViewIfNeeded();
+  if (process.env.PRISM_SCREENSHOTS)
+    await page.screenshot({ path: (process.env.TMPDIR ?? '/tmp') + '/profile-full.png' });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await button('Цена').click();
+  await expect(page.getByText(/1\s735\s689\s600,4/).first()).toBeVisible();
+  await button('Полный анализ').press('Enter');
+  await expect(page.getByText('501 из 501')).toBeVisible();
+  await button('Город').click();
+  await expect(page.getByText('"Омск"', { exact: true }).locator('..')).toHaveText('"Омск"2');
+  await expect(page.getByText('Гистограмма')).toHaveCount(0);
+  await expect.poll(() => saved).toContain('"resultView":"statistics"');
+  expect(saved).not.toContain('Омск');
+  await button('Таблица').click();
+  await button('Омск').click();
+  await button('Оставить').click();
+  await button('Статистика').click();
+  await button('На весь экран').click();
+  await expect(dialog.getByText('2 из 2')).toBeVisible();
+  await dialog.getByText('JSON', { exact: true }).click();
+  await expect(dialog.locator('pre')).toContainText('Тула');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await button('Таблица').click();
+  await button('Отменить шаг').click();
+  await button('Статистика').click();
+  await expect(sample).toBeVisible();
+  expect(reads).toBe(1);
+  await button('Полный анализ').click();
+  await button('Выполнить').click();
+  await expect(sample).toBeVisible();
+  expect(reads).toBe(2);
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.reload();
+  await expect(button('Статистика')).toHaveAttribute('aria-pressed', 'true');
+  await expect(sample).toHaveCount(0);
+  expect(reads).toBe(2);
 });
 
 test('Навигатор редактора, SELECT и отзыв доступа', async ({ page }) => {

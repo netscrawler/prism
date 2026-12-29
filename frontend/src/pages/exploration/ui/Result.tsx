@@ -5,11 +5,13 @@ import css from './Result.module.css';
 
 import type { ExecutionResult } from '../model/session';
 
+type View = 'table' | 'statistics' | 'json';
+
 type Props = {
   results?: ExecutionResult[];
   sql: boolean;
-  json: boolean;
-  onView: (json: boolean) => void;
+  view: View;
+  onView: (view: View) => void;
   height: number;
   onHeight: (height: number) => void;
 };
@@ -18,7 +20,7 @@ function showResult(dialog: HTMLDialogElement | null) {
   dialog?.showModal();
 }
 
-export function Result({ results, sql, json, onView, height, onHeight }: Props) {
+export function Result({ results, sql, view, onView, height, onHeight }: Props) {
   const [selected, select] = useState<ExecutionResult>();
   if (selected && !results?.includes(selected)) select(undefined);
   const result = selected ?? results?.at(-1);
@@ -30,10 +32,13 @@ export function Result({ results, sql, json, onView, height, onHeight }: Props) 
   }
   const views = (
     <>
-      <button aria-pressed={!json} onClick={() => onView(false)}>
+      <button aria-pressed={view === 'table'} onClick={() => onView('table')}>
         Таблица
       </button>
-      <button aria-pressed={json} onClick={() => onView(true)}>
+      <button aria-pressed={view === 'statistics'} onClick={() => onView('statistics')}>
+        Статистика
+      </button>
+      <button aria-pressed={view === 'json'} onClick={() => onView('json')}>
         JSON
       </button>
     </>
@@ -62,12 +67,18 @@ export function Result({ results, sql, json, onView, height, onHeight }: Props) 
             <CircleAlert size={15} aria-hidden /> {data.warning}
           </p>
         )}
-        {json ? (
+        {view === 'json' ? (
           <pre className={css.scroll} tabIndex={0}>
             {result?.raw}
           </pre>
         ) : (
-          <Rows key={results?.indexOf(result!)} data={data} page={page} setPage={setPage} />
+          <Rows
+            key={results?.indexOf(result!)}
+            data={data}
+            statistics={view === 'statistics'}
+            page={page}
+            setPage={setPage}
+          />
         )}
       </>
     );

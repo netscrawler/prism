@@ -112,6 +112,7 @@ export function Exploration() {
   const input = selection(tab);
   const settings = tab.sources?.find((s) => s.kind === kind)?.settings;
   const results = session.results.get(tab.id);
+  const resultView = tab.state?.resultView ?? (tab.state?.json === true ? 'json' : 'table');
   const pipeline = tab.state?.pipeline === true;
   const builder = !pipeline && tab.state?.builder === true;
   const sql = !pipeline && !builder && tab.state?.sql === true;
@@ -410,8 +411,8 @@ export function Exploration() {
             key={`result:${tab.id}`}
             results={results}
             sql={sql || builder || pipeline}
-            json={tab.state?.json === true}
-            onView={(json) => replace({ ...tab, state: { ...tab.state, json } })}
+            view={resultView === 'json' || resultView === 'statistics' ? resultView : 'table'}
+            onView={(resultView) => replace({ ...tab, state: { ...tab.state, resultView } })}
             height={size(display?.height, 420, 200, 1200)}
             onHeight={(height) => layout({ height })}
           />

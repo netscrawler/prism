@@ -57,7 +57,7 @@ function compare(a: Cell, b: Cell, type: string) {
   );
 }
 
-function numeric(value: Cell) {
+export function numeric(value: Cell) {
   const text = String(value).trim();
   return (
     /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) && Number.isFinite(Number(text))
@@ -69,14 +69,16 @@ function finite(value: number) {
   return value;
 }
 
+export function groupKey(value: Cell, type: string) {
+  if (value === null || value === '' || !['integer', 'duration', 'number'].includes(type))
+    return value;
+  const { sign, order, significant } = decimal(value);
+  return sign ? sign + ':' + order + ':' + significant.replace(/0+$/, '') : '0';
+}
+
 function summarize(columns: Table['columns'], rows: Row[], step: ColumnStep) {
   const { column, op, fn = 'count' } = step;
   const key = columns[column]!;
-  function groupKey(value: Cell) {
-    if (value === null || !['integer', 'duration', 'number'].includes(key.type)) return value;
-    const { sign, order, significant } = decimal(value);
-    return sign ? sign + ':' + order + ':' + significant.replace(/0+$/, '') : '0';
-  }
   const metric = op === 'group' ? (step.metric ?? column) : column;
   const field = columns[metric];
   if (!field) throw new Error('Выберите показатель.');
@@ -108,7 +110,7 @@ function summarize(columns: Table['columns'], rows: Row[], step: ColumnStep) {
   if (op === 'aggregate') return { columns: [result], rows: [[aggregate(rows)]] };
   const groups = new Map<Cell, Row[]>();
   for (const row of rows) {
-    const value = groupKey(row[column]!);
+    const value = groupKey(row[column]!, key.type);
     const group = groups.get(value);
     if (group) group.push(row);
     else groups.set(value, [row]);
