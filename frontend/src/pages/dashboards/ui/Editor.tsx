@@ -285,7 +285,7 @@ function Form({
         </Confirm>
       )}
       {actions ? (
-        <Actions id={id} level={initial.level} etag={base.etag} reload={reload} />
+        <Actions raw={base.raw} id={id} level={initial.level} etag={base.etag} reload={reload} />
       ) : (
         <div inert={busy}>
           <div className={css.pages}>

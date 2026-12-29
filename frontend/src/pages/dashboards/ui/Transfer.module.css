@@ -1,0 +1,22 @@
+dialog.transfer {
+  width: min(680px, 100% - 24px);
+}
+.content {
+  padding: 16px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.content p,
+.content form,
+.content > div {
+  margin: 0;
+}
+.content > div:last-child {
+  justify-content: flex-end;
+}
+.content > label {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+}

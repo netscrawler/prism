@@ -15,10 +15,12 @@ import { linkTo, UnsavedResourceContext } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { Failure } from '../../../shared/ui/Failure';
 import styles from '../../../shared/ui/Resource.module.css';
+import { download } from '../../../shared/download';
+import { exportTransfer } from '../model/transfer';
 import { Access } from './Access';
 import { History } from './History';
 
-type Props = { id: string; level: DashboardLevel; etag: string; reload: () => void };
+type Props = { raw: string; id: string; level: DashboardLevel; etag: string; reload: () => void };
 type Command = 'publish' | 'archive' | 'duplicate' | number | DashboardAccessWrite;
 
 async function execute(id: string, etag: string, command: Command) {
@@ -40,9 +42,18 @@ async function execute(id: string, etag: string, command: Command) {
   if (command === 'archive') return '/dashboards';
 }
 
-export function Actions({ id, level, etag, reload }: Props) {
+export function Actions({ raw, id, level, etag, reload }: Props) {
   const navigate = useNavigate();
   const [dirty] = useContext(UnsavedResourceContext);
+  const [file, setFile] = useState<string | Error>();
+  function toggleExport() {
+    if (file) return setFile(undefined);
+    try {
+      setFile(exportTransfer(raw));
+    } catch (error) {
+      setFile(error as Error);
+    }
+  }
   const [confirm, setConfirm] = useState<number | 'archive'>();
   const write = useMutation<string | undefined, ReturnType<typeof readError>, Command>({
     mutationKey: ['dashboard-command', id],
@@ -64,6 +75,9 @@ export function Actions({ id, level, etag, reload }: Props) {
         <button disabled={blocked} onClick={() => write.mutate('duplicate')}>
           Создать копию
         </button>
+        <button disabled={blocked} aria-expanded={!!file} onClick={toggleExport}>
+          Экспорт JSON
+        </button>
         {publish && (
           <button
             className={styles.create}
@@ -74,6 +88,23 @@ export function Actions({ id, level, etag, reload }: Props) {
           </button>
         )}
       </div>
+      {file instanceof Error && <p role="alert">{file.message}</p>}
+      {typeof file === 'string' && (
+        <div className={styles.filters}>
+          <span>
+            Перед передачей файла проверьте запросы и тексты на секреты. Связанные панели станут
+            самостоятельными.
+          </span>
+          <button
+            disabled={blocked}
+            onClick={() =>
+              download(new Blob([file], { type: 'application/json' }), 'dashboard.json')
+            }
+          >
+            Скачать JSON
+          </button>
+        </div>
+      )}
       {write.isPending && <p role="status">Выполняем действие…</p>}
       {write.error && <Failure error={write.error} onUnavailable={reload} />}
       {conflict && (

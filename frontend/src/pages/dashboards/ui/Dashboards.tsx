@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query';
+import type { TransferState } from './Transfer';
 import { levels } from '../model/levels';
-import { lazy, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useBeforeSessionCheck, useListReturn, useSessionState } from '../../../entities/session';
 import {
@@ -15,6 +17,7 @@ import { Failure } from '../../../shared/ui/Failure';
 import { Paging } from '../../../shared/ui/Paging';
 import styles from '../../../shared/ui/Resource.module.css';
 
+const Transfer = lazy(() => import('./Transfer'));
 const Editor = lazy(async () => ({ default: (await import('./Editor')).Editor }));
 const Viewer = lazy(async () => ({ default: (await import('./Viewer')).Viewer }));
 
@@ -127,13 +130,34 @@ function editPath(id: string) {
 function Create() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const client = useQueryClient();
+  const { version } = useSessionState();
+  const [transfer, setTransfer] = useState(() =>
+    client.getQueryData<TransferState>(['dashboard-transfer', version]),
+  );
+  useLayoutEffect(() => {
+    client.removeQueries({ queryKey: ['dashboard-transfer', version] });
+  }, [client, version]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error>();
   if (!open)
     return (
-      <button className={styles.create} onClick={() => setOpen(true)}>
-        Создать дашборд
-      </button>
+      <>
+        <button onClick={() => setTransfer({ mode: 'report' })}>Из отчёта</button>
+        <button onClick={() => setTransfer({ mode: 'file' })}>Импорт JSON</button>
+        {transfer && (
+          <Suspense fallback={<span role="status">Загружаем форму…</span>}>
+            <Transfer
+              initial={transfer}
+              close={() => setTransfer(undefined)}
+              created={(id) => void navigate(editPath(id))}
+            />
+          </Suspense>
+        )}
+        <button className={styles.create} onClick={() => setOpen(true)}>
+          Создать дашборд
+        </button>
+      </>
     );
   return (
     <form
