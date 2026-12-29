@@ -9786,7 +9786,7 @@ components:
                         additionalProperties: false
                         required: [kind, x, y, value]
                         properties:
-                          kind: {type: string, enum: [heatmap, treemap, sankey]}
+                          kind: {type: string, enum: [heatmap, treemap, sankey, pivot]}
                           x: {type: string, minLength: 1}
                           y: {type: string, minLength: 1}
                           value: {type: string, minLength: 1}
@@ -9831,6 +9831,16 @@ components:
                               properties:
                                 field: {type: string, minLength: 1}
                                 as: {type: string, enum: [bar, line]}
+                      - type: object
+                        additionalProperties: false
+                        required: [kind, y]
+                        minProperties: 3
+                        description: Задайте хотя бы один порог. При двух порогах warning меньше critical.
+                        properties:
+                          kind: {type: string, const: conditional_table}
+                          y: {type: string, minLength: 1}
+                          warning: {type: number}
+                          critical: {type: number}
                       - type: object
                         additionalProperties: false
                         required: [kind, y]
@@ -9974,6 +9984,41 @@ components:
                 type: array
                 items: {type: string}
             limit_note: {type: string}
+        - type: object
+          additionalProperties: false
+          required: [kind, columns, rows]
+          description: Последние строка и столбец содержат итоги. Пропущенная пара обозначается прочерком.
+          properties:
+            kind: {type: string, const: pivot}
+            columns:
+              type: array
+              items: {type: string}
+            rows:
+              type: array
+              items:
+                type: array
+                items: {type: string}
+        - type: object
+          additionalProperties: false
+          required: [kind, columns, rows, column, statuses]
+          properties:
+            kind: {type: string, const: conditional_table}
+            columns:
+              type: array
+              items: {type: string}
+            rows:
+              type: array
+              items:
+                type: array
+                items: {type: string}
+            limit_note: {type: string}
+            column: {type: integer, minimum: 0, description: Индекс оформляемой колонки с нуля}
+            statuses:
+              type: array
+              description: Одно состояние на каждую видимую строку.
+              items: {type: string, enum: [normal, warning, critical, missing]}
+            warning: {type: number}
+            critical: {type: number}
         - type: object
           additionalProperties: false
           required: [kind, label, points]

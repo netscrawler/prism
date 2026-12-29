@@ -156,10 +156,10 @@ func ResolveDistribution(
 	return columns, samples, nil
 }
 
-func (input chartInput) weightedPairs(
+func (input chartInput) pairSums(
 	ctx context.Context,
 	opts Distribution,
-) ([]string, [][]any, error) {
+) ([][2]string, map[[2]string]decimal.Decimal, error) {
 	x := categoryField(opts.X, "/x")
 	y := categoryField(opts.Y, "/y")
 	value := measureField(opts.Value, "/value")
@@ -183,16 +183,33 @@ func (input chartInput) weightedPairs(
 		}
 
 		weight := decimalTableValue(c, input.source.Columns[value.index].Type)
-		if opts.Kind != "heatmap" && weight.IsNegative() {
+		if opts.Kind != "heatmap" && opts.Kind != "pivot" &&
+			weight.IsNegative() {
 			return nil, nil, blockFailure("Вес не может быть отрицательным.")
 		}
 
 		key := [2]string{categoryLabel(a), categoryLabel(b)}
 		if _, ok := sums[key]; !ok {
+			if len(order) == maxChartPoints {
+				return nil, nil, chartLimit()
+			}
+
 			order = append(order, key)
 		}
 
 		sums[key] = sums[key].Add(weight)
+	}
+
+	return order, sums, nil
+}
+
+func (input chartInput) weightedPairs(
+	ctx context.Context,
+	opts Distribution,
+) ([]string, [][]any, error) {
+	order, sums, err := input.pairSums(ctx, opts)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	samples := make([][]any, len(order))

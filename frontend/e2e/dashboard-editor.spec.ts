@@ -588,3 +588,40 @@ test('Настройки показателя сохраняются и попа
   await expect(page.getByLabel('Минимум')).toHaveCount(0);
   await expect.poll(settings).toEqual({ kind: 'stat', y: 'total', warning: 0, critical: 10 });
 });
+
+test('Автор настраивает сводную таблицу и пороги колонки', async ({ page }) => {
+  const definition = await salesEditor(page, {
+    kind: 'conditional_table',
+    columns: ['Регион', 'Заказы'],
+    rows: [['Восток', '10']],
+    column: 1,
+    statuses: ['critical'],
+    warning: 0,
+    critical: 10,
+  });
+  const settings = () => definition().panels[0]!.visualization;
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('pivot');
+  await kind.press('Tab');
+  await expect(page.getByLabel('Строки', { exact: true })).toBeFocused();
+  await page.keyboard.type('region');
+  await page.getByLabel('Столбцы', { exact: true }).fill('month');
+  await page.getByLabel('Значение ячейки').fill('total');
+  await expect.poll(settings).toEqual({ kind: 'pivot', x: 'region', y: 'month', value: 'total' });
+  await kind.selectOption('conditional_table');
+  await page.getByLabel('Колонка', { exact: true }).fill('total');
+  await page.getByLabel('Предупреждение от').fill('0');
+  await page.getByLabel('Критический порог').fill('10');
+  await expect
+    .poll(settings)
+    .toEqual({ kind: 'conditional_table', y: 'total', warning: 0, critical: 10 });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+  await expect(page.getByRole('cell', { name: /Критично/ }).first()).toBeVisible();
+  await editorScreenshots(page, '04020');
+  await page.setViewportSize({ width: 360, height: 800 });
+  const scroll = page.getByRole('table').first().locator('..');
+  await scroll.press('ArrowRight');
+  await expect.poll(() => scroll.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(page.getByRole('cell', { name: /Критично/ }).first()).toBeInViewport({ ratio: 1 });
+});

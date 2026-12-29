@@ -590,3 +590,140 @@ func TestWaterfallVisualization(t *testing.T) {
 	_, err = RenderVisualization(t.Context(), data, opts, nil)
 	require.Error(t, err)
 }
+
+func TestPivotVisualization(t *testing.T) {
+	opts := VisualizationOptions{
+		Kind:  "pivot",
+		X:     "team",
+		Y:     "month",
+		Value: "amount",
+	}
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "team", Type: table.String},
+			{Name: "month", Type: table.String},
+			{Name: "amount", Type: table.Integer},
+		},
+		Rows: [][]any{{nil, "март", 4}, {"A", nil, 3}, {"C", "март", nil}},
+	}
+	view, err := RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+	require.Equal(t, []string{"team", "Итого"}, view.Columns)
+	require.Equal(t, [][]string{}, view.Rows)
+
+	data.Rows = append(
+		data.Rows,
+		[]any{"B", "янв", 2},
+		[]any{"B", "янв", 3},
+		[]any{"B", "фев", -1},
+		[]any{
+			"A",
+			"фев",
+			4,
+		},
+		[]any{"D", "янв", 1},
+		[]any{"D", "янв", -1},
+		[]any{"D", "янв", nil},
+	)
+	view, err = RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+	require.Equal(t, "pivot", view.Kind)
+	require.Equal(t, []string{"team", "янв", "фев", "Итого"}, view.Columns)
+	require.Equal(
+		t,
+		[][]string{
+			{"B", "5", "-1", "4"},
+			{"A", "—", "4", "4"},
+			{"D", "0", "—", "0"},
+			{"Итого", "5", "3", "8"},
+		},
+		view.Rows,
+	)
+
+	data.Rows = [][]any{{"A", "x", int64(1 << 53)}, {"A", "x", 1}}
+	view, err = RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+	require.Equal(t, "9007199254740993", view.Rows[1][2])
+
+	data.Columns[2].Type = table.Number
+	data.Rows = [][]any{{"A", "x", 0.1}, {"A", "x", 0.2}, {"A", "y", -0.3}}
+	view, err = RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Итого", "0,3", "-0,3", "0"}, view.Rows[1])
+}
+
+func TestPivotCellLimit(t *testing.T) {
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "x", Type: table.Integer},
+			{Name: "y", Type: table.Integer},
+		},
+	}
+	opts := VisualizationOptions{Kind: "pivot", X: "x", Y: "y", Value: "x"}
+
+	for i := range 5001 {
+		data.Rows = append(data.Rows, []any{i % 100, i % 50})
+	}
+
+	view, err := RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, view.Rows, 101)
+	require.Len(t, view.Columns, 52)
+
+	data.Rows = append(data.Rows, []any{100, 0})
+	_, err = RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.Error(t, err)
+}
+
+func TestConditionalTableVisualization(t *testing.T) {
+	data := table.Table{
+		Columns: []table.Column{{Name: "v", Type: table.Number}},
+		Rows:    [][]any{{-1.0}, {0.0}, {9.9999}, {10.0}, {nil}},
+	}
+	opts := VisualizationOptions{
+		Kind:     "conditional_table",
+		Y:        "v",
+		Warning:  new(0.0),
+		Critical: new(10.0),
+	}
+	view, err := RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+
+	plain, err := RenderVisualization(
+		t.Context(),
+		data,
+		VisualizationOptions{},
+		time.UTC,
+	)
+	require.NoError(t, err)
+	require.Equal(t, plain.Rows, view.Rows)
+	require.Equal(t, plain.Columns, view.Columns)
+	require.Equal(
+		t,
+		[]string{"normal", "warning", "warning", "critical", "missing"},
+		view.Statuses,
+	)
+
+	opts.Warning = nil
+	data.Rows = nil
+	view, err = RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+
+	body, err := json.Marshal(view)
+	require.NoError(t, err)
+	require.JSONEq(
+		t,
+		`{"kind":"conditional_table","column":0,"columns":["v"],"rows":[],"statuses":[],"critical":10}`,
+		string(body),
+	)
+
+	for range 1001 {
+		data.Rows = append(data.Rows, []any{10.0})
+	}
+
+	view, err = RenderVisualization(t.Context(), data, opts, time.UTC)
+	require.NoError(t, err)
+	require.Len(t, view.Statuses, 1000)
+	require.Equal(t, "critical", view.Statuses[999])
+	require.NotEmpty(t, view.LimitNote)
+}

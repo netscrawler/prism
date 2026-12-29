@@ -602,3 +602,43 @@ async function checkThemes(page: Page, target: Locator, cardNumber: string) {
     }
   }
 }
+
+test('Сводная таблица и пороги читаются в обеих темах', async ({ page }) => {
+  await showViews(page, {
+    pivot: {
+      kind: 'pivot',
+      columns: ['Регион', 'Январь', 'Февраль', 'Март', 'Итого'],
+      rows: [
+        ['Восток', '5', '−1', '0', '4'],
+        ['Запад', '—', '4', '—', '4'],
+        ['Итого', '5', '3', '0', '8'],
+      ],
+    },
+    orders: {
+      kind: 'conditional_table',
+      columns: ['Регион', 'Заказы'],
+      rows: [
+        ['Восток', '0'],
+        ['Запад', '10'],
+        ['Север', '—'],
+      ],
+      column: 1,
+      statuses: ['warning', 'critical', 'missing'],
+      warning: 0,
+      critical: 10,
+    },
+    empty: { kind: 'pivot', columns: [], rows: [] },
+  });
+  const pivot = page.locator('[data-panel="pivot"]');
+  await expect(pivot.getByRole('row').last().locator('th, td')).toHaveText([
+    'Итого',
+    '5',
+    '3',
+    '0',
+    '8',
+  ]);
+  await expect(page.getByRole('cell', { name: /Предупреждение/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /Критично/ })).toBeVisible();
+  await expect(page.locator('[data-panel="empty"]')).toContainText('Нет данных');
+  await checkThemes(page, pivot.getByRole('table'), '04020');
+});

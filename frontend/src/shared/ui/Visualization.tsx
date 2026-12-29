@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardResult, DashboardVisualization } from '../api';
 import { distribution, type DistributionView } from './distribution';
-import { Indicator } from './Indicator';
+import { alerts, format, Indicator } from './Indicator';
 import styles from './Visualization.module.css';
 
 type Props = {
@@ -19,13 +19,22 @@ export function Visualization({ view, data }: Props) {
     const points = 'points' in view ? view.points : view.series[0]?.points;
     return points?.length ? <Chart view={view} /> : <p role="status">Нет данных</p>;
   }
-  if (view.kind !== 'table') return <Indicator view={view} />;
+  if (!('rows' in view)) return <Indicator view={view} />;
   if (!view.rows.length) return <p role="status">Нет данных</p>;
-  const numeric = data?.columns.map(({ type }) => type === 'integer' || type === 'number');
+  const numeric =
+    view.kind === 'pivot'
+      ? view.columns.map((_, i) => i > 0)
+      : data?.columns.map(({ type }) => type === 'integer' || type === 'number');
   return (
     <>
-      <Values columns={view.columns} rows={view.rows} numeric={numeric} />
-      {view.limit_note && <p>{view.limit_note}</p>}
+      {view.kind === 'conditional_table' && (
+        <ul className={styles.legend} aria-label="Пороги">
+          {view.warning !== undefined && <li>Предупреждение от {format(view.warning)}</li>}
+          {view.critical !== undefined && <li>Критический порог от {format(view.critical)}</li>}
+        </ul>
+      )}
+      <Values columns={view.columns} rows={view.rows} numeric={numeric} table={view} />
+      {'limit_note' in view && view.limit_note && <p>{view.limit_note}</p>}
     </>
   );
 }
@@ -34,14 +43,17 @@ function Values({
   columns,
   rows,
   numeric,
+  table,
 }: {
+  table?: Extract<DashboardVisualization, { rows: unknown }>;
   columns: string[];
   rows: (number | string)[][];
   numeric?: boolean[];
 }) {
+  const pivot = table?.kind === 'pivot';
   return (
-    <div className={styles.scroll}>
-      <table>
+    <div className={styles.scroll} tabIndex={0}>
+      <table className={pivot ? styles.pivot : undefined}>
         <thead>
           <tr>
             {columns.map((title, i) => (
@@ -54,11 +66,35 @@ function Values({
         <tbody>
           {rows.map((row, i) => (
             <tr key={i}>
-              {row.map((cell, j) => (
-                <td key={j} className={numeric?.[j] ? styles.numeric : undefined}>
-                  {cell}
-                </td>
-              ))}
+              {row.map((cell, j) => {
+                if (pivot && j === 0)
+                  return (
+                    <th key={j} scope="row">
+                      {cell}
+                    </th>
+                  );
+                const status =
+                  table?.kind === 'conditional_table' && table.column === j
+                    ? table.statuses[i]
+                    : undefined;
+                const alert =
+                  status === 'critical' || status === 'warning' ? alerts[status] : undefined;
+                return (
+                  <td
+                    key={j}
+                    className={numeric?.[j] || status ? styles.numeric : undefined}
+                    style={alert && { color: alert.color }}
+                  >
+                    {alert && (
+                      <span className={styles.alert}>
+                        <alert.Icon size={13} aria-hidden />
+                        {alert.text}
+                      </span>
+                    )}
+                    {cell}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>

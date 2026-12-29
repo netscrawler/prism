@@ -243,14 +243,16 @@ func dashboardVisualizationSchema() schema {
 
 	column := schema{typeKey: stringType, minLengthKey: 1}
 	number := schema{typeKey: numberType}
-	indicators := []string{"stat", "kpi", "gauge", "bar_gauge", "sparkline"}
+	thresholdKinds := []string{
+		"stat", "kpi", "gauge", "bar_gauge", "sparkline", "conditional_table",
+	}
 	kinds := append(
 		[]string{
 			tableKey, "line", "pie", "doughnut", "bar", "area", "combo",
 			"scatter", "bubble", "heatmap", "histogram", "boxplot",
-			"treemap", "sankey", "waterfall",
+			"treemap", "sankey", "waterfall", "pivot",
 		},
-		indicators...)
+		thresholdKinds...)
 	view := objectSchema(schema{
 		kind:    schema{typeKey: stringType, enumKey: kinds},
 		"x":     column,
@@ -304,7 +306,7 @@ func dashboardVisualizationSchema() schema {
 			"waterfall",
 		),
 		when(exact("x", "y", "size"), "bubble"),
-		when(exact("x", "y", "value"), "heatmap", "treemap", "sankey"),
+		when(exact("x", "y", "value"), "heatmap", "treemap", "sankey", "pivot"),
 		when(exact("y", "bins"), "histogram"),
 		when(withSeries(plain), "bar", "area"),
 		when(withSeries(combo), "combo"),
@@ -314,13 +316,13 @@ func dashboardVisualizationSchema() schema {
 				"x": forbidden, series: forbidden,
 				"size": forbidden, "value": forbidden, "bins": forbidden,
 			},
-		}, indicators...),
+		}, thresholdKinds...),
 	}
 
 	return view
 }
 
-func (v *DashboardVisualization) checkIndicator(
+func (v *DashboardVisualization) checkThresholds(
 	issues []FieldError,
 ) []FieldError {
 	if v == nil {
@@ -331,6 +333,13 @@ func (v *DashboardVisualization) checkIndicator(
 		path := jsontext.Pointer("/visualization").AppendToken(field)
 
 		issues = addIssue(issues, path, "invalid_schema", message)
+	}
+
+	if v.Kind == "conditional_table" && v.Warning == nil && v.Critical == nil {
+		invalid(
+			"warning",
+			"Задайте порог предупреждения или критический порог.",
+		)
 	}
 
 	if v.Warning != nil && v.Critical != nil && *v.Warning >= *v.Critical {
@@ -390,7 +399,7 @@ func ValidateLibraryPanel(raw []byte) (DashboardPanel, ValidationResult) {
 	if len(issues) == 0 {
 		local := dashboardGraph(p.Nodes, ValidationContext{})
 
-		issues = p.Visualization.checkIndicator(local.issues)
+		issues = p.Visualization.checkThresholds(local.issues)
 
 		if p.Source != nil {
 			if p.Source.Scope != localScope {
@@ -452,7 +461,7 @@ func ValidateDashboard(
 
 		if len(localIssues) == 0 {
 			localIssues = panel.graphIssues(&shared, ctx)
-			localIssues = panel.Visualization.checkIndicator(localIssues)
+			localIssues = panel.Visualization.checkThresholds(localIssues)
 			localIssues = panel.Layout.checkWidth(localIssues, "/layout/w")
 
 			for device, settings := range panel.Responsive {

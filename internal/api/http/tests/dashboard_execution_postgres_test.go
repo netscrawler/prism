@@ -848,4 +848,22 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	check(viewer, "/view", `"version":4,`, histogram)
 	publish()
 	check(viewer, "/view", `"version":5,`, waterfall)
+
+	const pivot = `{"kind":"pivot","columns":["id","2","Итого"],"rows":[["1","1","1"],["Итого","1","1"]]}`
+
+	save(`"kind":"pivot","x":"id","y":"dest","value":"id"`)
+	check(owner, "/preview", "", pivot)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	check(viewer, "/view", `"version":5,`, waterfall)
+	publish()
+	check(viewer, "/view", `"version":6,`, pivot)
+
+	const formatted = `{"kind":"conditional_table","columns":["id","dest"],"rows":[["1","2"]],"column":0,"statuses":["critical"],"warning":0,"critical":1}`
+
+	save(`"kind":"conditional_table","y":"id","warning":0,"critical":1`)
+	check(owner, "/preview", "", formatted)
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	check(viewer, "/view", `"version":6,`, pivot)
+	publish()
+	check(viewer, "/view", `"version":7,`, formatted)
 }

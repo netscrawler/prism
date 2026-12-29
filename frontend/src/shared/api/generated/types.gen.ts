@@ -532,7 +532,7 @@ export type LibraryPanelContent = {
         y: string;
         bins: number;
     } | {
-        kind: 'heatmap' | 'treemap' | 'sankey';
+        kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot';
         x: string;
         y: string;
         value: string;
@@ -554,6 +554,11 @@ export type LibraryPanelContent = {
             field: string;
             as: 'bar' | 'line';
         }>;
+    } | {
+        kind: 'conditional_table';
+        y: string;
+        warning?: number;
+        critical?: number;
     } | {
         kind: 'stat' | 'kpi' | 'sparkline';
         y: string;
@@ -630,7 +635,7 @@ export type DashboardDraft = {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot';
                 x: string;
                 y: string;
                 value: string;
@@ -652,6 +657,11 @@ export type DashboardDraft = {
                     field: string;
                     as: 'bar' | 'line';
                 }>;
+            } | {
+                kind: 'conditional_table';
+                y: string;
+                warning?: number;
+                critical?: number;
             } | {
                 kind: 'stat' | 'kpi' | 'sparkline';
                 y: string;
@@ -733,7 +743,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                 y: string;
                 bins: number;
             } | {
-                kind: 'heatmap' | 'treemap' | 'sankey';
+                kind: 'heatmap' | 'treemap' | 'sankey' | 'pivot';
                 x: string;
                 y: string;
                 value: string;
@@ -755,6 +765,11 @@ export type DashboardPublication = DashboardPublicationMetadata & {
                     field: string;
                     as: 'bar' | 'line';
                 }>;
+            } | {
+                kind: 'conditional_table';
+                y: string;
+                warning?: number;
+                critical?: number;
             } | {
                 kind: 'stat' | 'kpi' | 'sparkline';
                 y: string;
@@ -814,6 +829,25 @@ export type DashboardVisualization = {
     columns: Array<string>;
     rows: Array<Array<string>>;
     limit_note?: string;
+} | {
+    kind: 'pivot';
+    columns: Array<string>;
+    rows: Array<Array<string>>;
+} | {
+    kind: 'conditional_table';
+    columns: Array<string>;
+    rows: Array<Array<string>>;
+    limit_note?: string;
+    /**
+     * Индекс оформляемой колонки с нуля
+     */
+    column: number;
+    /**
+     * Одно состояние на каждую видимую строку.
+     */
+    statuses: Array<'normal' | 'warning' | 'critical' | 'missing'>;
+    warning?: number;
+    critical?: number;
 } | {
     kind: 'line' | 'pie' | 'doughnut';
     label: string;

@@ -5,15 +5,18 @@ import css from './Indicator.module.css';
 type Value = number | string;
 type View = Extract<DashboardVisualization, { value: Value | null }>;
 
-function format(n: Value) {
+export function format(n: Value) {
   return String(n).replace('.', ',').replace('-', '−');
 }
 
+export const alerts = {
+  critical: { color: 'var(--bad)', Icon: CircleX, text: 'Критично' },
+  warning: { color: 'var(--warn)', Icon: TriangleAlert, text: 'Предупреждение' },
+};
+
 function status(value: number | bigint, warning?: number, critical?: number) {
-  if (critical !== undefined && value >= critical)
-    return { color: 'var(--bad)', Icon: CircleX, text: 'Критично' };
-  if (warning !== undefined && value >= warning)
-    return { color: 'var(--warn)', Icon: TriangleAlert, text: 'Предупреждение' };
+  if (critical !== undefined && value >= critical) return alerts.critical;
+  if (warning !== undefined && value >= warning) return alerts.warning;
   if (warning !== undefined || critical !== undefined)
     return { color: 'var(--good)', Icon: CircleCheck, text: 'В норме' };
 }

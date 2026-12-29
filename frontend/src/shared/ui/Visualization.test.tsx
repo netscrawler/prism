@@ -1,6 +1,7 @@
 import { MantineProvider } from '@mantine/core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
+import type { DashboardVisualization } from '../api';
 import { Visualization } from './Visualization';
 
 it('выводит текст ячеек и ограничение таблицы без разметки из данных', () => {
@@ -242,3 +243,54 @@ it.each(['treemap', 'sankey'] as const)(
     );
   },
 );
+
+it('показывает заголовки сводной таблицы, нули, пропуски и итоги без округления', () => {
+  const view = {
+    kind: 'pivot',
+    columns: ['Группа', 'Январь', 'Февраль', 'Итого'],
+    rows: [
+      ['A', '0', '—', '0'],
+      ['Б', '—', '9007199254740993', '9007199254740993'],
+      ['Итого', '0', '9007199254740993', '9007199254740993'],
+    ],
+  } satisfies DashboardVisualization;
+  const html = renderToStaticMarkup(<Visualization view={view} />);
+  expect(html).toMatch(/Группа<.*Январь<.*Февраль<.*Итого<\/th>/);
+  expect(html).toMatch(/scope="row">A<.*>0<.*>—<.*>0<\/td>/);
+  expect(html).toMatch(/scope="row">Итого<.*>9007199254740993<\/td><\/tr><\/tbody>/);
+  expect(renderToStaticMarkup(<Visualization view={{ ...view, rows: [] }} />)).toContain(
+    'Нет данных',
+  );
+});
+
+it('выводит заданные пороги и статусы сервера только у выбранных ячеек', () => {
+  const view = {
+    kind: 'conditional_table',
+    columns: ['Группа', 'Время'],
+    column: 1,
+    rows: [
+      ['A', '−1'],
+      ['Б', '0'],
+      ['В', '10,0'],
+      ['Г', '—'],
+    ],
+    statuses: ['normal', 'warning', 'critical', 'missing'],
+    warning: 0,
+    critical: 10,
+    limit_note: 'Показаны первые четыре строки',
+  } satisfies DashboardVisualization;
+  const html = renderToStaticMarkup(<Visualization view={view} />);
+  expect(html).toContain('Предупреждение от 0');
+  expect(html).toContain('Критический порог от 10');
+  expect(html).toContain('Показаны первые четыре строки');
+  expect(html).toContain('>−1</td>');
+  expect(html).toContain('>—</td>');
+  expect(html).toMatch(/>Б<\/td><td[^>]*>.*Предупреждение<\/span>0<\/td>/);
+  expect(html).toMatch(/>В<\/td><td[^>]*>.*Критично<\/span>10,0<\/td>/);
+  const single = renderToStaticMarkup(
+    <Visualization
+      view={{ ...view, warning: undefined, statuses: ['normal', 'normal', 'critical', 'missing'] }}
+    />,
+  );
+  expect(single).not.toContain('Предупреждение');
+});

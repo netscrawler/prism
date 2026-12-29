@@ -6,6 +6,8 @@ type Kind = NonNullable<Panel['visualization']>['kind'];
 
 export const visualizationNames: Record<Kind, string> = {
   table: 'Таблица',
+  pivot: 'Сводная таблица',
+  conditional_table: 'Таблица с условным форматированием',
   line: 'Линия',
   bar: 'Столбцы',
   area: 'Области',
@@ -28,6 +30,7 @@ export const visualizationNames: Record<Kind, string> = {
 };
 
 const columnLabels: Partial<Record<Kind, [string, string]>> = {
+  pivot: ['Строки', 'Столбцы'],
   pie: ['Подпись сектора', 'Значение сектора'],
   doughnut: ['Подпись сектора', 'Значение сектора'],
   boxplot: ['Колонка группировки', 'Ось Y'],
@@ -56,7 +59,7 @@ export function Settings({
     const x = view && 'x' in view ? view.x : '';
     const y = view && 'y' in view ? view.y : (chart?.series[0]?.field ?? '');
     if (kind === 'bubble') return set({ kind, x, y, size: '' });
-    if (kind === 'heatmap' || kind === 'treemap' || kind === 'sankey')
+    if (kind === 'pivot' || kind === 'heatmap' || kind === 'treemap' || kind === 'sankey')
       return set({ kind, x, y, value: view && 'value' in view ? view.value : '' });
     if (kind === 'histogram') return set({ kind, y, bins: 10 });
     if (
@@ -145,7 +148,7 @@ export function Settings({
       )}
       {view && 'value' in view && (
         <label>
-          {view.kind === 'heatmap' ? 'Значение ячейки' : 'Вес'}
+          {view.kind === 'heatmap' || view.kind === 'pivot' ? 'Значение ячейки' : 'Вес'}
           <input
             required
             value={view.value}
@@ -173,6 +176,7 @@ export function Settings({
           {number('max', 'Максимум', '100')}
         </div>
       )}
+      {view?.kind === 'conditional_table' && <small>Задайте хотя бы один порог.</small>}
       {number('warning', 'Предупреждение от')}
       {number('critical', 'Критический порог')}
     </>

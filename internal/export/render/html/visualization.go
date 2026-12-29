@@ -32,6 +32,8 @@ type Visualization struct {
 	Min        *float64      `json:"min,omitzero"`
 	Max        *float64      `json:"max,omitzero"`
 	Kind       string        `json:"kind"`
+	Column     *int          `json:"column,omitzero"`
+	Statuses   []string      `json:"statuses,omitzero"`
 	Columns    []string      `json:"columns,omitzero"`
 	Samples    [][]any       `json:"samples,omitzero"`
 	Rows       [][]string    `json:"rows,omitzero"`
@@ -108,7 +110,25 @@ func RenderVisualization(
 			Samples: samples,
 		}, nil
 
-	case "", "table":
+	case "pivot":
+		columns, rows, err := document.ResolvePivot(
+			ctx,
+			data,
+			document.Distribution{
+				Kind: opts.Kind, X: opts.X, Y: opts.Y, Value: opts.Value,
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return &Visualization{
+			Kind:    opts.Kind,
+			Columns: columns,
+			Rows:    rows,
+		}, nil
+
+	case "", "table", "conditional_table":
 		block.Type = layout.BlockTypeTable
 	case string(layout.ChartKindLine):
 		block.Kind = layout.ChartKindLine
@@ -151,7 +171,23 @@ func RenderVisualization(
 
 	view := doc.Tabs[0].Rows[0].Blocks[0]
 	if view.Table != nil {
-		return tableVisualization(view.Table), nil
+		result := tableVisualization(view.Table)
+		if opts.Kind == "conditional_table" {
+			column, statuses, err := view.Table.ThresholdStatuses(
+				data.Columns,
+				opts.Y,
+				opts.Warning,
+				opts.Critical,
+			)
+			if err != nil {
+				return nil, err
+			}
+
+			result.Kind, result.Column, result.Statuses = opts.Kind, &column, statuses
+			result.Warning, result.Critical = opts.Warning, opts.Critical
+		}
+
+		return result, nil
 	}
 
 	return chartVisualization(view.Chart), nil
