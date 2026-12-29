@@ -101,3 +101,30 @@ it('не создаёт пустой документ и не угадывает
   expect(() => fromReport('{"nodes":[]}')).toThrow(/макет/);
   expect(() => chart({ kind: 'pie', table: 'missing' })).toThrow(/missing/);
 });
+
+it('переносит таблицу продаж из опубликованного набора в общую панель', () => {
+  const source = {
+    id: 'orders',
+    component: 'src.dataset',
+    properties: { dataset_id: 'fc359ae2-b0fd-4a46-90f4-69f51676d4b8', table: 'orders' },
+  };
+  const rows = [{ blocks: [{ id: 'sales', type: 'table', table: 'orders', w: 12 }] }];
+  const report = { title: 'Sales', nodes: [source, sink('out', 'orders', { rows })] };
+  const { raw } = fromReport(JSON.stringify(report));
+  expect(JSON.parse(raw)).toEqual({
+    name: 'Sales',
+    definition: {
+      schema_version: 2,
+      nodes: [source],
+      items: [{ panel: 'sales' }],
+      panels: [
+        {
+          id: 'sales',
+          source: { scope: 'shared', node: 'orders', table: 'orders' },
+          visualization: { kind: 'table' },
+          layout: { x: 0, y: 0, w: 12, h: 4 },
+        },
+      ],
+    },
+  });
+});

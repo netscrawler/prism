@@ -170,7 +170,7 @@ func TestPostgresDashboardPreview(t *testing.T) {
 	for suffix, want := range map[string]string{"/view": "public", "/preview": "private"} {
 		version := ""
 		if suffix == "/view" {
-			version = `"version":1,`
+			version = `"version":1,"allow_export":true,`
 		}
 
 		require.JSONEq(
