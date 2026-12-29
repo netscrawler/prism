@@ -23,11 +23,12 @@ var (
 
 // Sessions хранит сессии процесса независимо от входов в кабинет.
 type Sessions struct {
-	limits func(context.Context, uuid.UUID) (auth.EffectiveLimits, error)
-	idle   time.Duration
-	log    *slog.Logger
-	mu     sync.Mutex
-	active map[uuid.UUID]*session
+	limits  func(context.Context, uuid.UUID) (auth.EffectiveLimits, error)
+	idle    time.Duration
+	log     *slog.Logger
+	mu      sync.Mutex
+	active  map[uuid.UUID]*session
+	running map[uuid.UUID]int64
 }
 
 type session struct {
@@ -46,10 +47,11 @@ func NewSessions(
 	log *slog.Logger,
 ) *Sessions {
 	return &Sessions{
-		limits: limits,
-		idle:   idle,
-		log:    log,
-		active: make(map[uuid.UUID]*session),
+		limits:  limits,
+		idle:    idle,
+		log:     log,
+		active:  make(map[uuid.UUID]*session),
+		running: make(map[uuid.UUID]int64),
 	}
 }
 
@@ -162,20 +164,32 @@ func (s *session) close() error {
 }
 
 // Пока ждём завершения операции, сессию могут удалить. Проверяем её заново под m.mu.
-func (m *Sessions) lookup(owner, id uuid.UUID) *session {
+func (m *Sessions) lookup(
+	ctx context.Context,
+	owner, id uuid.UUID,
+) (*session, error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
 		s := m.active[id]
 		if s == nil || s.owner != owner || m.expire(id) {
-			return nil
+			return nil, ErrNotFound
 		}
 
 		done := s.busy
 		if done == nil {
-			return s
+			return s, nil
 		}
 
 		m.mu.Unlock()
-		<-done
+
+		select {
+		case <-ctx.Done():
+		case <-done:
+		}
+
 		m.mu.Lock()
 	}
 }
@@ -186,13 +200,32 @@ func (m *Sessions) Use(
 	owner, id uuid.UUID,
 	fn func(*duck.Session, string) error,
 ) error {
+	return m.use(context.Background(), owner, id, 0, fn)
+}
+
+func (m *Sessions) use(
+	ctx context.Context,
+	owner, id uuid.UUID,
+	parallel int64,
+	fn func(*duck.Session, string) error,
+) error {
 	m.mu.Lock()
 
-	s := m.lookup(owner, id)
-	if s == nil {
+	s, err := m.lookup(ctx, owner, id)
+	if err != nil {
 		m.mu.Unlock()
 
-		return ErrNotFound
+		return err
+	}
+
+	if parallel > 0 {
+		if m.running[owner] >= parallel {
+			m.mu.Unlock()
+
+			return ErrLimit
+		}
+
+		m.running[owner]++
 	}
 
 	s.busy = make(chan struct{})
@@ -201,6 +234,13 @@ func (m *Sessions) Use(
 	defer func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+
+		if parallel > 0 {
+			m.running[owner]--
+			if m.running[owner] == 0 {
+				delete(m.running, owner)
+			}
+		}
 
 		s.expires = time.Now().Add(m.idle)
 		s.timer.Reset(m.idle)
@@ -222,8 +262,8 @@ func (m *Sessions) End(owner, id uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.lookup(owner, id) == nil {
-		return ErrNotFound
+	if _, err := m.lookup(context.Background(), owner, id); err != nil {
+		return err
 	}
 
 	return m.remove(id)

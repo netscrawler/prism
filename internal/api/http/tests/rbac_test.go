@@ -38,6 +38,9 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/exploration-sessions/{session_id}/resume": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/exploration-sessions/{session_id}/execute": {
+		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+	},
 	"DELETE /api/v1/exploration-sessions/{session_id}": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},

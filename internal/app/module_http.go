@@ -169,6 +169,9 @@ func newWebDeps(
 			log,
 		),
 		ExplorationSessions: apihandlers.ExplorationSessions(research, log),
+		ExecuteExploration: apihandlers.ExecuteExploration(
+			research, queries, sources, maxBody, log,
+		),
 		ExplorationLimits: apihandlers.ExplorationLimits(
 			limits, maxBody, log,
 		),

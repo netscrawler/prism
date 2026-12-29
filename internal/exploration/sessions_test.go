@@ -23,9 +23,12 @@ func newSessions(t *testing.T) *Sessions {
 	m := NewSessions(
 		func(context.Context, uuid.UUID) (auth.EffectiveLimits, error) {
 			return auth.EffectiveLimits{
-				Sessions:    2,
-				MemoryBytes: 64 << 20,
-				TempBytes:   128 << 20,
+				Sessions:        2,
+				ParallelQueries: 1,
+				QuerySeconds:    2,
+				Rows:            2,
+				MemoryBytes:     64 << 20,
+				TempBytes:       128 << 20,
 			}, nil
 		},
 		time.Minute,

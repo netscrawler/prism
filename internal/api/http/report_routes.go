@@ -102,6 +102,11 @@ func registerResourceRoutes(
 		auth.PermReportsRead,
 		deps.ExplorationSessions,
 	)
+	r.Post(
+		sessions+"/{session_id}/execute",
+		auth.PermReportsRead,
+		deps.ExecuteExploration,
+	)
 	r.Delete(
 		sessions+"/{session_id}",
 		auth.PermReportsRead,

@@ -15,6 +15,8 @@ import (
 	"prism/internal/api/http/handlers"
 	"prism/internal/audit"
 	"prism/internal/auth"
+	"prism/internal/connection"
+	"prism/internal/db/sqlcgen"
 	"prism/internal/exploration"
 	"prism/internal/integration"
 	"prism/internal/pkg/httplib"
@@ -72,6 +74,22 @@ func newAuthCallWithIntegrations(
 	t.Cleanup(func() { require.NoError(t, research.Close()) })
 
 	deps.ExplorationSessions = handlers.ExplorationSessions(research, log)
+
+	queries := sqlcgen.New(pool)
+	sources, err := connection.NewProvider(
+		t.Context(),
+		queries,
+		explorationTestKey(t),
+	)
+	require.NoError(t, err)
+
+	deps.ExecuteExploration = handlers.ExecuteExploration(
+		research,
+		queries,
+		sources,
+		maxBody,
+		log,
+	)
 	deps.ExplorationLimits = handlers.ExplorationLimits(limits, maxBody, log)
 
 	deps.Groups = handlers.NewGroupsHandler(auth.NewGroups(pool), maxBody, log)

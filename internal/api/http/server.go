@@ -47,6 +47,8 @@ type WebDeps struct {
 	Integrations http.HandlerFunc
 	// ExplorationSessions управляет личными сессиями DuckDB.
 	ExplorationSessions http.HandlerFunc
+	// ExecuteExploration читает источник в личную сессию.
+	ExecuteExploration http.HandlerFunc
 	// ExplorationLimits управляет лимитами исследования данных.
 	ExplorationLimits http.HandlerFunc
 	// Groups группы доступа пользователя.
