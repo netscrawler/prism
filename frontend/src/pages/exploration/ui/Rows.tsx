@@ -1,15 +1,10 @@
 import { useMemo, useState } from 'react';
 import { pageParams, type ExecuteExplorationResponse as Table } from '../../../shared/api';
 import { Paging } from '../../../shared/ui/Paging';
-import {
-  applyFilters,
-  historyReducer,
-  initialHistory,
-  related,
-  selection,
-  type Filter,
-  type Row,
-} from '../model/cells';
+import { historyReducer, initialHistory, related, selection, type Row } from '../model/cells';
+import { removeStep, transform, type Step } from '../model/columns';
+import { ColumnAction, labels } from './ColumnAction';
+import { ChevronDown, Pin } from 'lucide-react';
 import css from './Result.module.css';
 
 type Point = [number, number];
@@ -18,8 +13,10 @@ type GridProps = {
   rows: Row[];
   page: number;
   setPage: (page: number) => void;
+  pinned?: boolean;
+  choose?: (column: number) => void;
   range?: ReturnType<typeof selection>;
-  pick?: (point: Point, extend: boolean) => void;
+  pick?: (point: Point, extend: boolean, origin?: Point) => void;
 };
 
 function display(value: Row[number]) {
@@ -27,7 +24,7 @@ function display(value: Row[number]) {
   return value === '' ? <em>«»</em> : String(value);
 }
 
-function Grid({ data, rows, page, setPage, range, pick }: GridProps) {
+function Grid({ data, rows, page, setPage, range, pick, pinned, choose }: GridProps) {
   const { limit } = pageParams();
   const offset = (page - 1) * limit;
   const [cursor, setCursor] = useState<Point>([0, 0]);
@@ -41,6 +38,7 @@ function Grid({ data, rows, page, setPage, range, pick }: GridProps) {
       <div
         key={page}
         className={css.scroll}
+        data-pinned={pinned}
         tabIndex={0}
         role="region"
         aria-label={pick ? 'Строки результата' : 'Связи'}
@@ -50,7 +48,23 @@ function Grid({ data, rows, page, setPage, range, pick }: GridProps) {
             <tr>
               {data.columns.map(({ name }, i) => (
                 <th key={i} scope="col" className={alignment[i]}>
-                  {name}
+                  {choose ? (
+                    <button
+                      className={css.cell}
+                      aria-label={'Колонка ' + name}
+                      aria-haspopup="dialog"
+                      onClick={() => choose(i)}
+                    >
+                      {name}{' '}
+                      {pinned && i === 0 ? (
+                        <Pin size={13} aria-hidden />
+                      ) : (
+                        <ChevronDown size={13} aria-hidden />
+                      )}
+                    </button>
+                  ) : (
+                    name
+                  )}
                 </th>
               ))}
             </tr>
@@ -72,7 +86,11 @@ function Grid({ data, rows, page, setPage, range, pick }: GridProps) {
                         <button
                           className={css.cell}
                           aria-pressed={!!active}
-                          tabIndex={index === focusRow && j === cursor[1] ? 0 : -1}
+                          tabIndex={
+                            index === focusRow && j === Math.min(cursor[1], data.columns.length - 1)
+                              ? 0
+                              : -1
+                          }
                           onFocus={() => setCursor([index, j])}
                           onKeyDown={(e) => {
                             const dx =
@@ -84,7 +102,7 @@ function Grid({ data, rows, page, setPage, range, pick }: GridProps) {
                               .closest('tbody')
                               ?.rows[i + dy]?.cells[j + dx]?.querySelector('button');
                             target?.focus();
-                            if (target && e.shiftKey) pick([index + dy, j + dx], true);
+                            if (target && e.shiftKey) pick([index + dy, j + dx], true, [index, j]);
                           }}
                           onClick={(e) => pick([index, j], e.shiftKey)}
                         >
@@ -165,16 +183,22 @@ function openDialog(node: HTMLDialogElement | null) {
 
 // При смене режима таблица монтируется заново. История живёт ровно столько, сколько ответ.
 const histories = new WeakMap<Table, typeof initialHistory>();
-const labels = { keep: 'равно', exclude: 'не равно', contains: 'содержит' };
-
-export function Rows({ data, page, setPage }: Pick<GridProps, 'data' | 'page' | 'setPage'>) {
-  const [history, setHistory] = useState(() => histories.get(data) ?? initialHistory);
-  const { present: filters, past, future } = history;
-  const rows = useMemo(() => applyFilters(data.rows, filters), [data, filters]);
+export function Rows({
+  data: source,
+  page,
+  setPage,
+}: Pick<GridProps, 'data' | 'page' | 'setPage'>) {
+  const [{ history, view }, setState] = useState(() => {
+    const history = histories.get(source) ?? initialHistory;
+    return { history, view: transform(source, history.present) };
+  });
+  const { present: steps, past, future } = history;
+  const { table: data, pinned, names, relatedRows } = view;
+  const rows = data.rows;
   const [points, setPoints] = useState<[Point, Point]>();
   const [extend, setExtend] = useState(false);
   const [card, setCard] = useState(false);
-  const [edit, setEdit] = useState<{ index: number; filter: Filter }>();
+  const [edit, setEdit] = useState<{ index: number; step: Step; before: typeof view }>();
   const [copied, setCopied] = useState<boolean>();
   const range = useMemo(
     () => points && selection(rows, data.columns, ...points),
@@ -186,18 +210,19 @@ export function Rows({ data, page, setPage }: Pick<GridProps, 'data' | 'page' | 
   const column = range?.left ?? 0;
   const value = row?.[column] ?? null;
 
-  function change(action: Filter[] | 'undo' | 'redo') {
+  function change(action: Step[] | 'undo' | 'redo') {
     const next = historyReducer(history, action);
-    histories.set(data, next);
-    setHistory(next);
+    const view = transform(source, next.present);
+    histories.set(source, next);
+    setState({ history: next, view });
     setPage(1);
     setPoints(undefined);
     setEdit(undefined);
     setExtend(false);
     setCopied(undefined);
   }
-  function pick(point: Point, shift: boolean) {
-    setPoints([(extend || shift) && points ? points[0] : point, point]);
+  function pick(point: Point, shift: boolean, origin?: Point) {
+    setPoints([(extend || shift) && points ? points[0] : (origin ?? point), point]);
     setExtend(false);
     setCopied(undefined);
     setEdit(undefined);
@@ -214,87 +239,73 @@ export function Rows({ data, page, setPage }: Pick<GridProps, 'data' | 'page' | 
     <>
       {(past.length > 0 || future.length > 0) && (
         <div className={css.tools}>
-          {filters.map((filter, index) => (
-            <button key={index} onClick={() => setEdit({ index, filter })}>
-              {data.columns[filter.column]?.name} {labels[filter.op]} {display(filter.value)}
+          {steps.map((step, index) => (
+            <button
+              key={index}
+              onClick={() =>
+                setEdit({ index, step, before: transform(source, steps.slice(0, index)) })
+              }
+            >
+              {names[index]} {labels[step.op]} {'value' in step && display(step.value)}
             </button>
           ))}
           <button disabled={!past.length} onClick={() => change('undo')}>
-            Отменить фильтр
+            Отменить шаг
           </button>
           <button disabled={!future.length} onClick={() => change('redo')}>
-            Повторить фильтр
+            Повторить шаг
           </button>
         </div>
       )}
       {!rows.length && (
-        <p role="status">{filters.length ? 'Нет подходящих строк.' : 'В таблице нет строк.'}</p>
+        <p role="status">{steps.length ? 'Нет подходящих строк.' : 'В таблице нет строк.'}</p>
       )}
-      <Grid data={data} rows={rows} page={page} setPage={setPage} range={range} pick={pick} />
+      <Grid
+        data={data}
+        rows={rows}
+        page={page}
+        setPage={setPage}
+        range={range}
+        pick={pick}
+        pinned={pinned}
+        choose={(column) =>
+          setEdit({ index: steps.length, step: { column, op: 'asc' }, before: view })
+        }
+      />
       {edit ? (
-        <div className={css.tools}>
-          {data.columns[edit.filter.column]?.name}
-          {edit.filter.op === 'contains' ? (
-            <input
-              aria-label="Фрагмент"
-              value={String(edit.filter.value)}
-              onChange={(e) =>
-                setEdit({ ...edit, filter: { ...edit.filter, value: e.target.value } })
-              }
-            />
-          ) : (
-            <>
-              <select
-                aria-label="Условие"
-                value={edit.filter.op}
-                onChange={(e) =>
-                  setEdit({
-                    ...edit,
-                    filter: { ...edit.filter, op: e.target.value as Filter['op'] },
-                  })
-                }
-              >
-                <option value="keep">равно</option>
-                <option value="exclude">не равно</option>
-              </select>
-              {display(edit.filter.value)}
-            </>
-          )}
-          <button
-            disabled={edit.filter.op === 'contains' && edit.filter.value === ''}
-            onClick={() => {
-              const next = filters.slice();
-              next[edit.index] = edit.filter;
-              change(next);
-            }}
-          >
-            Применить
-          </button>
-          {edit.index < filters.length && (
-            <button onClick={() => change(filters.filter((_, i) => i !== edit.index))}>
-              Удалить фильтр
-            </button>
-          )}
-          <button onClick={() => setEdit(undefined)}>Отмена</button>
-        </div>
+        <ColumnAction
+          initial={edit.step}
+          columns={edit.before.table.columns}
+          pinned={edit.before.pinned}
+          editing={edit.index < steps.length}
+          last={edit.index === steps.length - 1}
+          close={() => setEdit(undefined)}
+          apply={(step) => {
+            if (!step) return change(removeStep(steps, edit.index));
+            const next = steps.slice();
+            next[edit.index] = step;
+            change(next);
+          }}
+        />
       ) : (
         range && (
           <div className={css.tools}>
             <button onClick={() => void copy(range.text)}>Копировать</button>
             {row && (
               <>
-                <button onClick={() => change([...filters, { column, value, op: 'keep' }])}>
+                <button onClick={() => change([...steps, { column, value, op: 'keep' }])}>
                   Оставить
                 </button>
-                <button onClick={() => change([...filters, { column, value, op: 'exclude' }])}>
+                <button onClick={() => change([...steps, { column, value, op: 'exclude' }])}>
                   Исключить
                 </button>
                 <button
                   disabled={value === null}
                   onClick={() =>
                     setEdit({
-                      index: filters.length,
-                      filter: { column, value: String(value), op: 'contains' },
+                      index: steps.length,
+                      before: view,
+                      step: { column, value: String(value), op: 'contains' },
                     })
                   }
                 >
@@ -302,7 +313,12 @@ export function Rows({ data, page, setPage }: Pick<GridProps, 'data' | 'page' | 
                 </button>
                 <button onClick={() => setCard(true)}>Карточка записи</button>
                 {card && (
-                  <RecordCard data={data} row={row} initial={column} close={() => setCard(false)} />
+                  <RecordCard
+                    data={{ ...data, rows: relatedRows }}
+                    row={row}
+                    initial={column}
+                    close={() => setCard(false)}
+                  />
                 )}
               </>
             )}

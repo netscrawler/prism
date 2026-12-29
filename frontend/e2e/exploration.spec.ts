@@ -235,14 +235,14 @@ test('Ячейки, связанные заказы и сводка диапаз
   await button('Оставить').click();
   await expect(table.locator('tbody tr')).toHaveCount(2);
   await expect(cell('Тула')).toBeVisible();
-  await button('Отменить фильтр').click();
+  await button('Отменить шаг').click();
   await expect(cell('Алиса')).toBeVisible();
-  await button('Повторить фильтр').click();
+  await button('Повторить шаг').click();
   await cell('Тула').click();
   await button('Исключить').click();
   await expect(table.locator('tbody tr')).toHaveCount(1);
-  await button('Отменить фильтр').click();
-  await button('Отменить фильтр').click();
+  await button('Отменить шаг').click();
+  await button('Отменить шаг').click();
   await cell('Алиса').click();
   await button('Найти похожие').click();
   await page.getByLabel('Фрагмент').fill('Али');
@@ -268,6 +268,92 @@ test('Ячейки, связанные заказы и сводка диапаз
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await button('Копировать').click();
   await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
+  expect(reads).toBe(1);
+});
+
+test('Колонки результата, сводка и возврат к отобранным заказам', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  let reads = 0;
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    reads++;
+    return r.fulfill({
+      json: {
+        name: 'orders',
+        columns: [
+          { name: 'Заказ', type: 'integer' },
+          { name: 'Город', type: 'string' },
+          { name: 'Цена', type: 'number' },
+          { name: 'Комментарий', type: 'string' },
+        ],
+        rows: [
+          [1, 'Омск', 2, ' А-12 '],
+          ...Array.from({ length: 49 }, (_, i) => [
+            i + 2,
+            'Тула',
+            1,
+            'Доставить до конца рабочего дня',
+          ]),
+          [51, 'Омск', 6, ' Б-16 '],
+        ],
+      },
+    });
+  });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const table = page.getByRole('table', { name: 'orders' });
+  const dialog = page.getByRole('dialog', { name: 'Действия с колонкой' });
+  async function action(column: string, op: string) {
+    await button('Колонка ' + column).press('Enter');
+    await dialog.getByRole('combobox', { name: 'Действие', exact: true }).selectOption(op);
+  }
+  const apply = () => dialog.getByRole('button', { name: 'Применить' }).click();
+  await button('Выполнить').click();
+  await action('Цена', 'desc');
+  await apply();
+  await expect(table.locator('tbody td').first()).toHaveText('51');
+  await action('Город', 'pin');
+  await apply();
+  await checkThemes(page, 'columns');
+  const scroll = page.getByRole('region', { name: 'Строки результата' });
+  const city = button('Колонка Город');
+  const left = (await city.boundingBox())!.x;
+  expect(
+    await scroll.evaluate((el) => {
+      el.scrollLeft = 200;
+      return el.scrollLeft;
+    }),
+  ).toBeGreaterThan(0);
+  expect((await city.boundingBox())!.x).toBeCloseTo(left, 0);
+  await action('Заказ', 'hide');
+  await apply();
+  await expect(button('Колонка Заказ')).toHaveCount(0);
+  await table.getByRole('button', { name: 'Омск' }).first().click();
+  await button('Оставить').click();
+  await table.getByRole('button', { name: 'Омск' }).first().press('Shift+ArrowRight');
+  await button('Копировать').click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Омск\t6');
+  await action('Комментарий', 'cast');
+  await apply();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await action('Город', 'group');
+  await dialog.getByLabel('Показатель').selectOption({ label: 'Цена' });
+  await dialog.getByLabel('Агрегат').selectOption('sum');
+  await apply();
+  await expect(table.locator('tbody td')).toHaveText(['Омск', '8']);
+  await button('Отменить шаг').click();
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table.locator('tbody td').nth(1)).toHaveText('6');
+  await button('Повторить шаг').click();
+  await button('Город равно Омск').click();
+  await dialog.getByLabel('Условие').selectOption('exclude');
+  await apply();
+  await expect(table.locator('tbody td')).toHaveText(['Тула', '49']);
   expect(reads).toBe(1);
 });
 
@@ -468,6 +554,14 @@ test('SQL, выделение, параметры и серия запросов
   await expect(page.getByRole('cell', { name: '3' })).toBeVisible();
   await page.getByRole('cell', { name: '3' }).getByRole('button').click();
   await expect(button('Карточка записи')).toBeVisible();
+  await button('Колонка price').click();
+  await page.getByRole('combobox', { name: 'Действие', exact: true }).selectOption('rename');
+  await page.getByLabel('Новое имя').fill('Цена');
+  await page.getByRole('dialog').getByRole('button', { name: 'Применить' }).click();
+  await button('Запрос 1').click();
+  await expect(button('Колонка price')).toBeVisible();
+  await button('Запрос 2').click();
+  await expect(button('Колонка Цена')).toBeVisible();
   await button('Запрос 1').click();
   await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
   await expect(button('Карточка записи')).toHaveCount(0);

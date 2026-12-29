@@ -1,3 +1,4 @@
+import type { Step } from './columns';
 import type { ExecuteExplorationResponse } from '../../../shared/api';
 
 export type Row = ExecuteExplorationResponse['rows'][number];
@@ -7,12 +8,12 @@ export type Filter = {
   value: Row[number];
 };
 
-type History = { past: Filter[][]; present: Filter[]; future: Filter[][] };
+type History = { past: Step[][]; present: Step[]; future: Step[][] };
 export const initialHistory: History = { past: [], present: [], future: [] };
 
 export function historyReducer(
   { past, present, future }: History,
-  action: Filter[] | 'undo' | 'redo',
+  action: Step[] | 'undo' | 'redo',
 ): History {
   if (action === 'undo') {
     const previous = past.at(-1);

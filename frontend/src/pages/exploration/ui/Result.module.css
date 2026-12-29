@@ -216,3 +216,50 @@ pre.scroll {
     min-height: 44px;
   }
 }
+
+.scroll th:has(button) {
+  padding: 0;
+  z-index: 2;
+}
+.scroll th svg {
+  vertical-align: middle;
+}
+.scroll[data-pinned='true'] :is(td, th):first-child {
+  position: sticky;
+  left: 0;
+  box-shadow: inset -1px 0 var(--orange);
+}
+.scroll[data-pinned='true'] td:first-child {
+  z-index: 1;
+  background: var(--raised);
+}
+.scroll[data-pinned='true'] th:first-child {
+  z-index: 3;
+}
+.scroll[data-pinned='true'] :is(th, td):first-child .cell {
+  width: max-content;
+  min-width: min(112px, 40vw);
+  max-width: 44vw;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.card:has(.action) {
+  width: min(360px, 95vw);
+}
+.card .action {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+}
+.card .action :is(input, select) {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.card .action button[type='button'] {
+  color: var(--fg);
+  background: var(--bg2);
+}
+.card .action button[type='button']:hover {
+  background: var(--bg3);
+}
