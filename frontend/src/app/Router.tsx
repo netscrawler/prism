@@ -10,6 +10,7 @@ import {
   Activity,
   Files,
   Database,
+  Telescope,
   LayoutDashboard,
   House,
   History,
@@ -41,6 +42,9 @@ export const PublicViewer = lazy(async () => ({
 }));
 export const Dashboards = lazy(async () => ({
   default: (await import('../pages/dashboards')).Dashboards,
+}));
+export const Exploration = lazy(async () => ({
+  default: (await import('../pages/exploration')).Exploration,
 }));
 export const Datasets = lazy(async () => ({
   default: (await import('../pages/datasets')).Datasets,
@@ -135,6 +139,7 @@ export const workMenu: { label: string; items: MenuItem[] }[] = [
       { path: '/reports', icon: Files, label: 'Отчёты', action: 'reports' },
       { path: '/dashboards', icon: LayoutDashboard, label: 'Дашборды', action: 'reports' },
       { path: '/datasets', icon: Database, label: 'Наборы данных', action: 'reports' },
+      { path: '/exploration', icon: Telescope, label: 'Исследование', action: 'reports' },
       { path: '/runs', icon: History, label: 'Запуски', action: 'own_runs' },
     ],
   },

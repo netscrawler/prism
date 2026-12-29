@@ -34,6 +34,7 @@ import {
   Dashboards,
   PublicViewer,
   Datasets,
+  Exploration,
   DatasetWorkspace,
   Home,
   Connections,
@@ -216,7 +217,10 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
     page === 'report' || page === 'edit_reports' || page === 'versions' || page === 'report_access';
   const dashboardCard = page === 'dashboards' && !!objectId;
   const datasetCard = page === 'datasets' && !!objectId;
-  const collapsed = menu?.key === key ? menu.collapsed : reportPage || dashboardCard || datasetCard;
+  const collapsed =
+    menu?.key === key
+      ? menu.collapsed
+      : reportPage || dashboardCard || datasetCard || page === 'exploration';
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const account = state.status === 'restricted' && page !== 'leaving' ? state.me : me;
   const route = me ? permittedPage(path, me) : undefined;
@@ -373,6 +377,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
       <main
         data-wide={
           reportPage ||
+          page === 'exploration' ||
           dashboardCard ||
           (datasetCard && (objectId === 'new' || pathname.endsWith('/edit'))) ||
           undefined
@@ -486,6 +491,9 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           )}
           {page === 'home' && <Home key={key} />}
           {page === 'dashboards' && <Dashboards key={objectId} id={objectId} trail={trail} />}
+          {(page === 'exploration' || (preserveForm && pathname === '/exploration')) && (
+            <Exploration />
+          )}
           {page === 'datasets' && (
             <Datasets key={objectId} id={objectId} trail={trail} Workspace={DatasetWorkspace} />
           )}

@@ -1,0 +1,35 @@
+import type { ExplorationDsl } from '../../../shared/api';
+
+type Tab = ExplorationDsl['tabs'][number];
+
+export function nextId(items: { id: string }[], prefix: string) {
+  let index = 1;
+  while (items.some((item) => item.id === prefix + index)) index++;
+  return prefix + index;
+}
+
+function source(tab: Tab) {
+  return tab.sources?.find((item) => item.kind === 'postgres');
+}
+
+export function selection(tab: Tab) {
+  const settings = source(tab)?.settings;
+  const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
+  return {
+    connection: text(settings?.connection),
+    schema: text(settings?.schema, 'public'),
+    table: text(settings?.table),
+  };
+}
+
+export function changeSource(tab: Tab, fields: Partial<ReturnType<typeof selection>>): Tab {
+  const current = source(tab);
+  const sources = tab.sources ?? [];
+  const settings = { ...current?.settings, ...selection(tab), ...fields };
+  return {
+    ...tab,
+    sources: current
+      ? sources.map((item) => (item === current ? { ...item, settings } : item))
+      : [...sources, { id: nextId(sources, 'pg'), kind: 'postgres', settings }],
+  };
+}

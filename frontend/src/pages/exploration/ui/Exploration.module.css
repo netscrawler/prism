@@ -1,0 +1,122 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.page [role='alert'] {
+  color: var(--bad);
+}
+.bar,
+.tabs,
+.body form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bar span {
+  flex: 1;
+  color: var(--second);
+}
+.tabs {
+  gap: 0;
+  border-bottom: 1px solid var(--rule);
+}
+.tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  border-radius: 0;
+  color: var(--second);
+  min-height: 40px;
+  max-width: 100%;
+}
+.tabs button[aria-pressed='true'] {
+  border-color: var(--orange);
+  color: var(--fg);
+}
+.workspace {
+  display: flex;
+  gap: 12px;
+}
+.catalog {
+  flex: none;
+  max-width: 40%;
+  background: var(--bg1);
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.catalog label {
+  display: block;
+  margin: 10px 0;
+  color: var(--second);
+  font-size: 12px;
+}
+.catalog input {
+  width: 100%;
+  margin: 4px 0;
+  accent-color: var(--orange);
+}
+.catalog button {
+  justify-content: start;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.catalog button[aria-pressed='true'],
+.tabs button:hover,
+.catalog button:hover {
+  background: var(--bg2);
+}
+.catalog p {
+  color: var(--second);
+}
+.body {
+  flex: 1;
+  min-width: 0;
+}
+.body form {
+  align-items: end;
+  margin-bottom: 12px;
+}
+.body label {
+  flex: 1 1 124px;
+  min-width: 0;
+  color: var(--second);
+  font-size: 12px;
+}
+.body input {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--field-edge);
+  border-radius: 5px;
+  background: var(--bg2);
+  color: var(--fg);
+  font: inherit;
+}
+.body form button {
+  color: var(--ink);
+  background: var(--cta);
+  min-height: 32px;
+}
+@media (max-width: 767px) {
+  .workspace {
+    flex-direction: column;
+  }
+  .catalog {
+    max-width: 100%;
+    width: 100% !important;
+  }
+  .catalog label {
+    display: none;
+  }
+  .body input,
+  .page button {
+    min-height: 44px;
+  }
+}

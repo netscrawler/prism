@@ -1,0 +1,124 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg1);
+  color: var(--fg);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+
+:global(html[data-mantine-color-scheme='light']) .panel {
+  background: var(--raised);
+}
+dialog.panel {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-inline: 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.bar button[aria-pressed] {
+  background: transparent;
+  color: var(--second);
+  min-height: 40px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.bar button[aria-pressed='true'] {
+  color: var(--fg);
+  border-color: var(--orange);
+}
+.bar button[aria-pressed]:hover {
+  background: var(--bg2);
+}
+.bar button:last-child {
+  margin: 4px 0 4px auto;
+}
+.panel p,
+.scroll + div:not(.resize) {
+  padding: 8px 12px;
+  color: var(--second);
+}
+.panel [role='alert'] {
+  color: var(--bad);
+}
+
+.scroll {
+  overflow: auto;
+  flex: 1;
+  outline-offset: -2px;
+}
+pre.scroll {
+  margin: 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font: 12px/1.5 monospace;
+}
+.scroll :is(th, td) {
+  height: 36px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--rule);
+  white-space: pre;
+}
+.scroll th {
+  position: sticky;
+  top: 0;
+  font-weight: 500;
+  background: var(--bg2);
+}
+.scroll th,
+.scroll em {
+  color: var(--second);
+}
+.scroll tr:hover {
+  background: var(--bg2);
+}
+.number {
+  text-align: right;
+}
+
+.resize {
+  margin-top: auto;
+  flex: none;
+  cursor: row-resize;
+  touch-action: none;
+  padding-block: 8px;
+}
+.resize::before {
+  content: '';
+  display: block;
+  width: 48px;
+  height: 3px;
+  margin: auto;
+  background: var(--third);
+}
+.resize:hover::before,
+.resize:focus-visible::before {
+  background: var(--orange);
+}
+
+@media (max-width: 767px) {
+  .bar button[aria-pressed],
+  .resize {
+    min-height: 44px;
+  }
+}

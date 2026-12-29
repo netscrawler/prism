@@ -91,6 +91,7 @@ func AppHandler(bundle fs.FS) http.Handler {
 		case "/",
 			"/login",
 			"/password",
+			"/exploration",
 			"/profile",
 			"/profile/tokens",
 			"/reports/new",

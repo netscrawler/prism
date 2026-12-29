@@ -1,0 +1,210 @@
+import { Database, PanelLeft, Play, Plus, X } from 'lucide-react';
+import { useState } from 'react';
+import { can, useSessionState } from '../../../entities/session';
+import { availableConnections } from '../../../features/connection-form';
+import { useSourceQuery } from '../../../shared/api/useSourceQuery';
+import { Confirm } from '../../../shared/ui/Confirm';
+import { useDraft } from '../model/draft';
+import { useExecution } from '../model/session';
+import { changeSource, nextId, selection } from '../model/tabs';
+import { Result } from './Result';
+import css from './Exploration.module.css';
+
+const fields = [
+  ['connection', 'Подключение'],
+  ['schema', 'Схема'],
+  ['table', 'Таблица'],
+] as const;
+
+function size(value: unknown, fallback: number, min: number, max: number) {
+  return typeof value === 'number' && value >= min && value <= max ? value : fallback;
+}
+
+export function Exploration() {
+  const { state } = useSessionState();
+  const me = state.status === 'authenticated' ? state.me : undefined;
+  const [account, setAccount] = useState(me?.id);
+  if (me && account !== me.id) setAccount(me.id);
+  const [confirm, setConfirm] = useState(false);
+  const { doc, update, error, saving, retry } = useDraft();
+  const session = useExecution(account ?? '');
+  const collapsed = doc?.display?.collapsed === true;
+  const catalog = useSourceQuery(
+    ['exploration', account, 'connections'],
+    !!me && can(me, 'read_resources') && !collapsed,
+    async (signal) =>
+      (await availableConnections(me?.role === 'admin', signal))
+        .filter((c) => c.kind === 'postgres')
+        .map((c) => c.name),
+  );
+  if (!me) return null;
+  const warning = error && (
+    <p role="alert">
+      {error} <button onClick={retry}>Повторить</button>
+    </p>
+  );
+  if (!doc) return warning || <p role="status">Загружаем исследование…</p>;
+  const { tabs, display } = doc;
+  const tab = tabs.find((item) => item.id === doc.active_tab) ?? tabs[0]!;
+  const input = selection(tab);
+  const result = session.results.get(tab.id);
+  const names = new Set([
+    ...tabs.map((t) => selection(t).connection).filter(Boolean),
+    ...(catalog.data ?? []),
+  ]);
+  const width = size(display?.width, 240, 180, 440);
+  const layout = (patch: Record<string, unknown>) =>
+    update({ ...doc, display: { ...display, ...patch } });
+  const replace = (next: typeof tab) =>
+    update({ ...doc, tabs: tabs.map((t) => (t === tab ? next : t)) });
+  function edit(fields: Partial<typeof input>) {
+    session.clear(tab.id);
+    replace(changeSource(tab, fields));
+  }
+
+  return (
+    <section className={css.page} aria-label="Исследование">
+      <div className={css.bar}>
+        <button aria-expanded={!collapsed} onClick={() => layout({ collapsed: !collapsed })}>
+          <PanelLeft size={15} aria-hidden />
+          Источники
+        </button>
+        <span role="status">{saving && 'Сохраняем…'}</span>
+        {session.active && (
+          <button disabled={session.busy} onClick={() => setConfirm(true)}>
+            Завершить сессию
+          </button>
+        )}
+      </div>
+      {warning}
+      {session.message && <p role="status">{session.message}</p>}
+      <div className={css.tabs} role="group" aria-label="Вкладки исследования">
+        {tabs.map((item, i) => (
+          <button
+            key={item.id}
+            aria-pressed={tab === item}
+            onClick={() => update({ ...doc, active_tab: item.id })}
+          >
+            {item.title || 'Вкладка ' + (i + 1)}
+          </button>
+        ))}
+        <button
+          aria-label="Новая вкладка"
+          onClick={() => {
+            const id = nextId(tabs, 'tab');
+            update({ ...doc, active_tab: id, tabs: [...tabs, { id }] });
+          }}
+        >
+          <Plus size={16} aria-hidden />
+        </button>
+        {tabs.length > 1 && (
+          <button
+            aria-label="Закрыть текущую вкладку"
+            onClick={() => {
+              session.clear(tab.id);
+              const remaining = tabs.filter((t) => t !== tab);
+              update({
+                ...doc,
+                tabs: remaining,
+                active_tab: remaining[Math.max(0, tabs.indexOf(tab) - 1)]!.id,
+              });
+            }}
+          >
+            <X size={16} aria-hidden />
+          </button>
+        )}
+      </div>
+      <div className={css.workspace}>
+        {!collapsed && (
+          <aside className={css.catalog} style={{ width }}>
+            <h2>
+              <Database size={15} aria-hidden /> PostgreSQL
+            </h2>
+            <label>
+              Ширина каталога
+              <input
+                type="range"
+                min="180"
+                max="440"
+                step="10"
+                value={width}
+                onChange={(e) => layout({ width: e.target.valueAsNumber })}
+              />
+            </label>
+            {catalog.isFetching && <p role="status">Загружаем подключения…</p>}
+            {catalog.error && (
+              <p role="alert">
+                Не удалось загрузить подключения.{' '}
+                <button onClick={() => void catalog.refetch()}>Повторить</button>
+              </p>
+            )}
+            {!names.size && !catalog.isFetching && (
+              <p>Введите имя подключения в поле «Подключение».</p>
+            )}
+            {Array.from(names, (name) => (
+              <button
+                key={name}
+                aria-pressed={name === input.connection}
+                onClick={() => name !== input.connection && edit({ connection: name })}
+              >
+                {name}
+              </button>
+            ))}
+          </aside>
+        )}
+        <div className={css.body}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              session.run(tab.id, { kind: 'postgres', ...input });
+            }}
+          >
+            {fields.map(([field, label]) => (
+              <label key={field}>
+                {label}
+                <input
+                  required
+                  value={input[field]}
+                  onChange={(e) => edit({ [field]: e.target.value })}
+                />
+              </label>
+            ))}
+            <button
+              type="submit"
+              disabled={
+                session.busy ||
+                result?.loading ||
+                Object.values(input).some((value) => !value.trim())
+              }
+            >
+              <Play size={14} aria-hidden />
+              Выполнить
+            </button>
+          </form>
+          <Result
+            key={tab.id}
+            result={result}
+            json={tab.state?.json === true}
+            onView={(json) => replace({ ...tab, state: { ...tab.state, json } })}
+            height={size(display?.height, 420, 200, 1200)}
+            onHeight={(height) => layout({ height })}
+          />
+        </div>
+      </div>
+      {confirm && (
+        <Confirm
+          title="Завершить сессию?"
+          action="Завершить сессию"
+          onCancel={() => setConfirm(false)}
+          onConfirm={() => {
+            setConfirm(false);
+            session.end();
+          }}
+        >
+          Временные таблицы, файлы и результаты всех вкладок будут удалены. Настройки исследования
+          останутся в черновике.
+        </Confirm>
+      )}
+    </section>
+  );
+}

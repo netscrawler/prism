@@ -25,6 +25,7 @@ export function sessionPage(path: string, session: SessionState) {
       return 'password';
     case 'authenticated': {
       const page = permittedPage(path, session.me);
+      if (page?.path === '/exploration') return 'exploration';
       if (page?.path === '/') return 'home';
       if (page?.path === '/reports' || page?.path === '/reports?archived=true') return 'catalog';
       if (page?.path === '/reports/:id/versions' || page?.path === '/reports/:id/versions/:version')

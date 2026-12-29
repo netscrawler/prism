@@ -35,6 +35,7 @@ func TestShellPageRoutes(t *testing.T) {
 		{http.MethodHead, "/dashboards/" + uuid, http.StatusOK, ""},
 		{http.MethodGet, "/dashboards/42", http.StatusNotFound, shell},
 		{http.MethodGet, "/dashboards/" + uuid + "%2Fedit", http.StatusNotFound, shell},
+		{http.MethodGet, "/exploration", http.StatusOK, shell},
 		{http.MethodGet, "/datasets", http.StatusOK, shell},
 		{http.MethodGet, "/datasets/" + uuid, http.StatusOK, shell},
 		{http.MethodHead, "/datasets/" + uuid + "/parameters", http.StatusOK, ""},

@@ -60,6 +60,7 @@ export const paths = [
   '/password',
   '/dashboards',
   '/dashboards/:id',
+  '/exploration',
   '/datasets',
   '/datasets/new',
   '/datasets/:id',

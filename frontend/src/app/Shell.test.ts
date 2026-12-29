@@ -53,6 +53,13 @@ it('показывает вход на закладке отчёта, а в по
   expect(sessionReturnPath('/', local)).toBe('/');
 });
 
+it('открывает личное исследование зрителя после входа', () => {
+  const me = { ...local, role: 'viewer' } as const;
+  expect(sessionPage('/exploration', { status: 'guest' })).toBe('login');
+  expect(sessionReturnPath('/exploration', me)).toBe('/exploration');
+  expect(sessionPage('/exploration', { status: 'authenticated', me })).toBe('exploration');
+});
+
 it.each(['/dashboards', '/dashboards/00000000-0000-4000-8000-000000000002'])(
   'возвращает зрителя на %s после входа',
   (path) => {
