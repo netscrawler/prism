@@ -2442,6 +2442,89 @@ export type Group = {
     created_at: string;
 };
 
+/**
+ * Конфигурация исследования без сессии и результатов. Идентификаторы уникальны в пределах своего вида и вкладки. Шаг может ссылаться только на предыдущие шаги своей вкладки.
+ */
+export type ExplorationDsl = {
+    schema_version: 2;
+    name?: string;
+    description?: string;
+    notes?: string;
+    display?: {
+        [key: string]: unknown;
+    };
+    active_tab?: string;
+    tabs: Array<{
+        id: string;
+        title?: string;
+        state?: {
+            [key: string]: unknown;
+        };
+        active_view?: string;
+        sources?: Array<{
+            id: string;
+            kind: string;
+            settings?: {
+                [key: string]: unknown;
+            };
+        }>;
+        parameters?: Array<{
+            id: string;
+            value?: unknown;
+        }>;
+        steps?: Array<{
+            id: string;
+            mode: 'builder' | 'sql' | 'pipeline' | 'transform';
+            execution: 'source' | 'duckdb';
+            sources?: Array<string>;
+            parameters?: Array<string>;
+            inputs?: Array<string>;
+            query?: unknown;
+        }>;
+        views?: Array<{
+            id: string;
+            step: string;
+            kind: 'table' | 'chart' | 'statistics' | 'json';
+            settings?: {
+                [key: string]: unknown;
+            };
+        }>;
+    }>;
+};
+
+export type NamedExplorationDsl = ExplorationDsl & {
+    name: string;
+};
+
+export type ExplorationDocument = {
+    id: string;
+    owner_id: string;
+    version: number;
+    level: ExplorationLevel;
+    document: NamedExplorationDsl;
+};
+
+export type ExplorationVersion = {
+    version: number;
+    author_id: string | null;
+    created_at: string;
+};
+
+/**
+ * Каждый следующий уровень включает предыдущие. Доступ к источникам проверяется отдельно.
+ */
+export type ExplorationLevel = 'view' | 'execute' | 'edit' | 'manage';
+
+export type ExplorationGrants = {
+    users: Array<ExplorationGrant>;
+    groups: Array<ExplorationGrant>;
+};
+
+export type ExplorationGrant = {
+    id: string;
+    level: ExplorationLevel;
+};
+
 export type ExplorationExecution = {
     id: string;
     kind: 'postgres';
@@ -2556,7 +2639,7 @@ export type GroupRemovalImpact = {
      */
     blocked: boolean;
     assignments: Array<{
-        kind: 'report' | 'report_alert' | 'dataset' | 'dashboard' | 'library_panel' | 'exploration_limits' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
+        kind: 'report' | 'report_alert' | 'dataset' | 'dashboard' | 'library_panel' | 'exploration' | 'exploration_limits' | 'ldap' | 'alert_scope' | 'script' | 'connection' | 'secret' | 'recipient' | 'chat' | 'cron' | 'alert_rule';
         /**
          * Отсутствует у закрытой зависимости.
          */
@@ -2803,6 +2886,11 @@ export type SecretReplaceWritable = {
     host: SecretHost;
     value: SecretValue;
 };
+
+/**
+ * UUID исследования. При недостаточных правах сервер возвращает 404.
+ */
+export type ExplorationId = string;
 
 export type IntegrationChannel = 'smtp' | 'smb' | 'telegram' | 'max';
 
@@ -4794,6 +4882,10 @@ export type ResumeExplorationSessionResponse = ResumeExplorationSessionResponses
 
 export type ExecuteExplorationData = {
     body: {
+        /**
+         * При указании требуется право выполнения на это исследование и собственное право на подключение. Недоступные объекты дают 404.
+         */
+        exploration_id?: string;
         kind: 'postgres';
         connection: string;
         schema: string;
@@ -5008,6 +5100,582 @@ export type GetExplorationResultResponses = {
 };
 
 export type GetExplorationResultResponse = GetExplorationResultResponses[keyof GetExplorationResultResponses];
+
+export type GetExplorationDraftData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/exploration-draft';
+};
+
+export type GetExplorationDraftErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetExplorationDraftError = GetExplorationDraftErrors[keyof GetExplorationDraftErrors];
+
+export type GetExplorationDraftResponses = {
+    /**
+     * Конфигурация или null до первой записи. В обоих случаях возвращается ETag.
+     */
+    200: ExplorationDsl | null;
+};
+
+export type GetExplorationDraftResponse = GetExplorationDraftResponses[keyof GetExplorationDraftResponses];
+
+export type UpdateExplorationDraftData = {
+    body: ExplorationDsl;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/exploration-draft';
+};
+
+export type UpdateExplorationDraftErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type UpdateExplorationDraftError = UpdateExplorationDraftErrors[keyof UpdateExplorationDraftErrors];
+
+export type UpdateExplorationDraftResponses = {
+    /**
+     * Сохранённый черновик с новой ревизией
+     */
+    200: ExplorationDsl;
+};
+
+export type UpdateExplorationDraftResponse = UpdateExplorationDraftResponses[keyof UpdateExplorationDraftResponses];
+
+export type CreateExplorationData = {
+    body: NamedExplorationDsl;
+    path?: never;
+    query?: never;
+    url: '/api/v1/explorations';
+};
+
+export type CreateExplorationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CreateExplorationError = CreateExplorationErrors[keyof CreateExplorationErrors];
+
+export type CreateExplorationResponses = {
+    /**
+     * Создано личное исследование
+     */
+    201: ExplorationDocument;
+};
+
+export type CreateExplorationResponse = CreateExplorationResponses[keyof CreateExplorationResponses];
+
+export type GetExplorationData = {
+    body?: never;
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+    };
+    query?: never;
+    url: '/api/v1/explorations/{exploration_id}';
+};
+
+export type GetExplorationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetExplorationError = GetExplorationErrors[keyof GetExplorationErrors];
+
+export type GetExplorationResponses = {
+    /**
+     * Исследование с текущей версией документа, уровнем доступа и ревизией для записи
+     */
+    200: ExplorationDocument;
+};
+
+export type GetExplorationResponse = GetExplorationResponses[keyof GetExplorationResponses];
+
+export type UpdateExplorationData = {
+    body: NamedExplorationDsl;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+    };
+    query?: never;
+    url: '/api/v1/explorations/{exploration_id}';
+};
+
+export type UpdateExplorationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type UpdateExplorationError = UpdateExplorationErrors[keyof UpdateExplorationErrors];
+
+export type UpdateExplorationResponses = {
+    /**
+     * Исследование с текущей версией документа, уровнем доступа и ревизией для записи
+     */
+    200: ExplorationDocument;
+};
+
+export type UpdateExplorationResponse = UpdateExplorationResponses[keyof UpdateExplorationResponses];
+
+export type CopyExplorationData = {
+    body?: never;
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+    };
+    query?: never;
+    url: '/api/v1/explorations/{exploration_id}/copy';
+};
+
+export type CopyExplorationErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CopyExplorationError = CopyExplorationErrors[keyof CopyExplorationErrors];
+
+export type CopyExplorationResponses = {
+    /**
+     * Создано личное исследование
+     */
+    201: ExplorationDocument;
+};
+
+export type CopyExplorationResponse = CopyExplorationResponses[keyof CopyExplorationResponses];
+
+export type ListExplorationVersionsData = {
+    body?: never;
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+    };
+    query?: {
+        /**
+         * Размер страницы
+         */
+        limit?: number;
+        /**
+         * Смещение
+         */
+        offset?: number;
+    };
+    url: '/api/v1/explorations/{exploration_id}/versions';
+};
+
+export type ListExplorationVersionsErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListExplorationVersionsError = ListExplorationVersionsErrors[keyof ListExplorationVersionsErrors];
+
+export type ListExplorationVersionsResponses = {
+    /**
+     * Страница версий от новых к старым и общее число версий
+     */
+    200: {
+        items: Array<ExplorationVersion>;
+        total: number;
+    };
+};
+
+export type ListExplorationVersionsResponse = ListExplorationVersionsResponses[keyof ListExplorationVersionsResponses];
+
+export type GetExplorationVersionData = {
+    body?: never;
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+        version: number;
+    };
+    query?: never;
+    url: '/api/v1/explorations/{exploration_id}/versions/{version}';
+};
+
+export type GetExplorationVersionErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetExplorationVersionError = GetExplorationVersionErrors[keyof GetExplorationVersionErrors];
+
+export type GetExplorationVersionResponses = {
+    /**
+     * Сохранённая версия исследования
+     */
+    200: ExplorationDocument;
+};
+
+export type GetExplorationVersionResponse = GetExplorationVersionResponses[keyof GetExplorationVersionResponses];
+
+export type GetExplorationAccessData = {
+    body?: never;
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+    };
+    query?: never;
+    url: '/api/v1/explorations/{exploration_id}/access';
+};
+
+export type GetExplorationAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetExplorationAccessError = GetExplorationAccessErrors[keyof GetExplorationAccessErrors];
+
+export type GetExplorationAccessResponses = {
+    /**
+     * Действующие назначения и ревизия исследования
+     */
+    200: ExplorationGrants;
+};
+
+export type GetExplorationAccessResponse = GetExplorationAccessResponses[keyof GetExplorationAccessResponses];
+
+export type UpdateExplorationAccessData = {
+    body: ExplorationGrants;
+    headers: {
+        /**
+         * Сильный ETag ресурса из GET ("<type>:<id>:<revision>"). `*`, слабый ETag и список отклоняются (400 invalid_if_match).
+         */
+        'If-Match': string;
+    };
+    path: {
+        /**
+         * UUID исследования. При недостаточных правах сервер возвращает 404.
+         */
+        exploration_id: string;
+    };
+    query?: never;
+    url: '/api/v1/explorations/{exploration_id}/access';
+};
+
+export type UpdateExplorationAccessErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Нет заголовка If-Match (if_match_required)
+     */
+    428: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type UpdateExplorationAccessError = UpdateExplorationAccessErrors[keyof UpdateExplorationAccessErrors];
+
+export type UpdateExplorationAccessResponses = {
+    /**
+     * Действующие назначения и ревизия исследования
+     */
+    200: ExplorationGrants;
+};
+
+export type UpdateExplorationAccessResponse = UpdateExplorationAccessResponses[keyof UpdateExplorationAccessResponses];
 
 export type GetExplorationLimitsData = {
     body?: never;

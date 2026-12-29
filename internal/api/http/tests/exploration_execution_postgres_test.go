@@ -14,6 +14,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/exploration"
+	"prism/internal/pkg/httplib"
 	"prism/internal/pkg/secret"
 	"prism/internal/testpostgres"
 
@@ -44,7 +45,7 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	pool := testpostgres.NewPool(t, testMigrations)
 	fixture := webRunFixture{pool: pool, sessions: auth.NewSessions(pool)}
 	owner, adminToken := fixture.account(t, auth.RoleAdmin)
-	_, token := fixture.account(t, auth.RoleEditor)
+	userID, token := fixture.account(t, auth.RoleEditor)
 	user := authClient{bearer: token}
 	store := connection.NewStore(sqlcgen.New(pool), explorationTestKey(t))
 	id, err := store.Insert(
@@ -243,7 +244,54 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	validateOpenAPIResponse(t, snapshot, expired)
 	require.False(t, list("?q=ALYT")[2].Available)
 
-	call(user, http.MethodPost, url, body, http.StatusOK)
+	// Именованное исследование требует и права запуска, и личного доступа к источнику.
+	saved := call(
+		admin,
+		http.MethodPost,
+		explorationsURL,
+		namedWorkspace,
+		http.StatusCreated,
+	)
+
+	var named struct {
+		ID uuid.UUID `json:"id"`
+	}
+
+	require.NoError(t, json.Unmarshal(saved.Body.Bytes(), &named))
+
+	namedURL := explorationsURL + "/" + named.ID.String()
+
+	admin.etag = saved.Header().Get(httplib.HeaderETag)
+
+	grant := func(level string) {
+		t.Helper()
+
+		grants := fmt.Sprintf(
+			`{"users":[{"id":%q,"level":%q}],"groups":[]}`,
+			userID,
+			level,
+		)
+		response := call(
+			admin,
+			http.MethodPut,
+			namedURL+"/access",
+			grants,
+			http.StatusOK,
+		)
+
+		admin.etag = response.Header().Get(httplib.HeaderETag)
+	}
+	namedBody := fmt.Sprintf(`{"exploration_id":%q,%s`, named.ID, body[1:])
+
+	grant("view")
+	call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
+	grant("execute")
+	call(user, http.MethodPost, url, namedBody, http.StatusOK)
+
+	draft := call(user, http.MethodGet, draftURL, "", http.StatusOK)
+
+	user.etag = draft.Header().Get(httplib.HeaderETag)
+	call(user, http.MethodPut, draftURL, workspace, http.StatusOK)
 
 	item = history + "/" + list("")[0].ID.String() + "/result"
 	call(user, http.MethodGet, item, "", http.StatusOK)
@@ -274,7 +322,7 @@ func TestPostgresExplorationExecution(t *testing.T) {
 
 	call(user, http.MethodGet, item, "", http.StatusNotFound)
 
-	denied := call(user, http.MethodPost, url, body, http.StatusNotFound)
+	denied := call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
 	validateOpenAPIResponse(t, operation, denied)
 
 	// Даже ошибка расшифровки не должна выдавать наличие закрытого подключения.
@@ -310,4 +358,21 @@ func TestPostgresExplorationExecution(t *testing.T) {
 		update source_access set everyone_mask=2 where name='analytics'`)
 	require.NoError(t, err)
 	call(user, http.MethodGet, item, "", http.StatusNotFound)
+
+	_, err = pool.Exec(ctx, "delete from exploration_results")
+	require.NoError(t, err)
+	require.JSONEq(
+		t,
+		workspace,
+		call(user, http.MethodGet, draftURL, "", http.StatusOK).Body.String(),
+	)
+
+	restored := call(user, http.MethodGet, namedURL, "", http.StatusOK)
+
+	var snapshotDoc struct {
+		Document json.RawMessage `json:"document"`
+	}
+
+	require.NoError(t, json.Unmarshal(restored.Body.Bytes(), &snapshotDoc))
+	require.JSONEq(t, namedWorkspace, string(snapshotDoc.Document))
 }

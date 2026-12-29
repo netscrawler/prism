@@ -45,6 +45,8 @@ type WebDeps struct {
 	SystemStatus http.HandlerFunc
 	// Integrations обслуживает настройки интеграций.
 	Integrations http.HandlerFunc
+	// Explorations хранит конфигурацию, версии и права исследований.
+	Explorations *handlers.ExplorationsHandler
 	// ExplorationSessions управляет личными сессиями DuckDB.
 	ExplorationSessions http.HandlerFunc
 	// ExecuteExploration читает источник в личную сессию.
@@ -199,6 +201,7 @@ func New(
 			webDeps.Dashboards,
 			cfg.MaxBodyBytes,
 			session...)
+		registerExplorationRoutes(r, webDeps, cfg.MaxBodyBytes, session...)
 		registerDatasetRoutes(r, webDeps.Datasets, cfg.MaxBodyBytes, session...)
 		registerReportWriteRoutes(
 			r,

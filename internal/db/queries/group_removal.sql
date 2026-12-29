@@ -48,6 +48,13 @@ with members as (
     from dashboard_grants g join dashboards d on d.id=g.dashboard_id
     where g.group_id=sqlc.arg(group_id)::uuid
     union all
+    select 'exploration',e.id,
+           case when exploration_permission(e.id,sqlc.arg(actor)::uuid) is not null then v.name end,
+           to_jsonb(g.level),null,null
+    from exploration_grants g join explorations e on e.id=g.exploration_id
+    join exploration_versions v on v.exploration_id=e.id and v.version=e.version
+    where g.group_id=sqlc.arg(group_id)::uuid
+    union all
     select 'exploration_limits',g.id,g.name,o.limits,null,null
     from exploration_limit_overrides o join access_groups g on g.id=o.group_id
     where o.group_id=sqlc.arg(group_id)::uuid
@@ -91,3 +98,7 @@ where g.group_id=sqlc.arg(group_id)::uuid order by d.id for update of d;
 -- name: LockLibraryPanelsForGroup :exec
 select p.id from library_panels p join library_panel_grants g on g.panel_id=p.id
 where g.group_id=sqlc.arg(group_id)::uuid order by p.id for update of p;
+
+-- name: LockExplorationsForGroup :exec
+select e.id from explorations e join exploration_grants g on g.exploration_id=e.id
+where g.group_id=sqlc.arg(group_id)::uuid order by e.id for update of e;

@@ -101,6 +101,50 @@ func (ns NullDatasetLevel) Value() (driver.Value, error) {
 	return string(ns.DatasetLevel), nil
 }
 
+type ExplorationLevel string
+
+const (
+	ExplorationLevelView    ExplorationLevel = "view"
+	ExplorationLevelExecute ExplorationLevel = "execute"
+	ExplorationLevelEdit    ExplorationLevel = "edit"
+	ExplorationLevelManage  ExplorationLevel = "manage"
+)
+
+func (e *ExplorationLevel) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ExplorationLevel(s)
+	case string:
+		*e = ExplorationLevel(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ExplorationLevel: %T", src)
+	}
+	return nil
+}
+
+type NullExplorationLevel struct {
+	ExplorationLevel ExplorationLevel
+	Valid            bool // Valid is true if ExplorationLevel is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullExplorationLevel) Scan(value interface{}) error {
+	if value == nil {
+		ns.ExplorationLevel, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ExplorationLevel.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullExplorationLevel) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ExplorationLevel), nil
+}
+
 type AccessGroup struct {
 	ID          pgtype.UUID
 	Name        string
@@ -465,6 +509,26 @@ type EmailTemplate struct {
 	Body    *string
 }
 
+type Exploration struct {
+	ID       pgtype.UUID
+	OwnerID  pgtype.UUID
+	Revision int64
+	Version  int64
+}
+
+type ExplorationDraft struct {
+	AccountID pgtype.UUID
+	Revision  int64
+	Document  []byte
+}
+
+type ExplorationGrant struct {
+	ExplorationID pgtype.UUID
+	AccountID     pgtype.UUID
+	GroupID       pgtype.UUID
+	Level         ExplorationLevel
+}
+
 type ExplorationHistory struct {
 	ID             pgtype.UUID
 	OwnerID        pgtype.UUID
@@ -499,6 +563,15 @@ type ExplorationResult struct {
 	SourceID    pgtype.UUID
 	ExpiresAt   pgtype.Timestamptz
 	Data        []byte
+}
+
+type ExplorationVersion struct {
+	ExplorationID pgtype.UUID
+	Version       int64
+	Name          string
+	Document      []byte
+	AuthorID      pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
 }
 
 type HomeItem struct {

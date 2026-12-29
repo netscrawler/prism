@@ -60,6 +60,13 @@ with members as (
     from dashboard_grants g join dashboards d on d.id=g.dashboard_id
     where g.group_id=$2::uuid
     union all
+    select 'exploration',e.id,
+           case when exploration_permission(e.id,$1::uuid) is not null then v.name end,
+           to_jsonb(g.level),null,null
+    from exploration_grants g join explorations e on e.id=g.exploration_id
+    join exploration_versions v on v.exploration_id=e.id and v.version=e.version
+    where g.group_id=$2::uuid
+    union all
     select 'exploration_limits',g.id,g.name,o.limits,null,null
     from exploration_limit_overrides o join access_groups g on g.id=o.group_id
     where o.group_id=$2::uuid
@@ -123,6 +130,16 @@ where g.group_id=$1::uuid order by d.id for update of d
 
 func (q *Queries) LockDatasetsForGroup(ctx context.Context, groupID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, lockDatasetsForGroup, groupID)
+	return err
+}
+
+const lockExplorationsForGroup = `-- name: LockExplorationsForGroup :exec
+select e.id from explorations e join exploration_grants g on g.exploration_id=e.id
+where g.group_id=$1::uuid order by e.id for update of e
+`
+
+func (q *Queries) LockExplorationsForGroup(ctx context.Context, groupID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockExplorationsForGroup, groupID)
 	return err
 }
 

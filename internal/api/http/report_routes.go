@@ -91,6 +91,38 @@ func registerReportDetailRoutes(
 	})
 }
 
+func registerExplorationRoutes(
+	r *common.PermRouter,
+	deps WebDeps,
+	maxBody int64,
+	session ...httplib.Middleware,
+) {
+	h := deps.Explorations
+
+	const (
+		draft = "/exploration-draft"
+		item  = "/explorations/{exploration_id}"
+	)
+
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(session...)
+		r.Get(draft, auth.PermReportsRead, h.Draft)
+		r.Get(item, auth.PermReportsRead, h.Read)
+		r.Get(item+"/versions", auth.PermReportsRead, h.Versions)
+		r.Get(item+"/versions/{version}", auth.PermReportsRead, h.Read)
+		r.Get(item+"/access", auth.PermReportsRead, h.Access)
+	})
+	r.Group("", func(r *common.PermRouter) {
+		r.Use(handlers.DecodeExplorationBody(maxBody))
+		r.Use(session...)
+		r.Put(draft, auth.PermReportsRead, h.Draft)
+		r.Post("/explorations", auth.PermReportsRead, h.Save)
+		r.Put(item, auth.PermReportsRead, h.Save)
+		r.Post(item+"/copy", auth.PermReportsRead, h.Copy)
+		r.Put(item+"/access", auth.PermReportsRead, h.Access)
+	})
+}
+
 func registerResourceRoutes(
 	r *common.PermRouter, deps WebDeps, maxBodyBytes int64, publicOrigin string,
 ) {

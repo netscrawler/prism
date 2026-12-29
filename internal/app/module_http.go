@@ -115,6 +115,7 @@ func newWebDeps(
 	rl := auth.NewRateLimiter(20, time.Minute)
 	checkLimiter := auth.NewConnectionCheckLimiter()
 	history := exploration.History{Pool: pool}
+	storage := exploration.Storage{Pool: pool}
 	limits := auth.NewExplorationLimits(pool)
 	research := exploration.NewSessions(
 		limits.Effective,
@@ -170,10 +171,11 @@ func newWebDeps(
 			maxBody,
 			log,
 		),
+		Explorations:        apihandlers.NewExplorationsHandler(storage, log),
 		ExplorationSessions: apihandlers.ExplorationSessions(research, log),
 		ExplorationHistory:  apihandlers.ExplorationHistory(history, log),
 		ExecuteExploration: apihandlers.ExecuteExploration(
-			research, history, sources, maxBody, log,
+			research, history, storage, sources, maxBody, log,
 		),
 		ExplorationLimits: apihandlers.ExplorationLimits(
 			limits, maxBody, log,

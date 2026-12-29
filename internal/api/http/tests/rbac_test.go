@@ -30,26 +30,29 @@ var deliveryWriteRoles = map[string]bool{
 	editorDelivery: true,
 }
 
+var explorationRoles = map[string]bool{
+	auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
+}
+
 // routeRoles задаёт ожидания для защищённых маршрутов по §4.1 ТЗ ЛК.
 var routeRoles = map[string]map[string]bool{
-	"GET /api/v1/exploration-history": {
-		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
-	},
-	"GET /api/v1/exploration-history/{execution_id}/result": {
-		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
-	},
-	"POST /api/v1/exploration-sessions": {
-		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
-	},
-	"POST /api/v1/exploration-sessions/{session_id}/resume": {
-		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
-	},
-	"POST /api/v1/exploration-sessions/{session_id}/execute": {
-		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
-	},
-	"DELETE /api/v1/exploration-sessions/{session_id}": {
-		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
-	},
+	"GET /api/v1/exploration-draft":                                explorationRoles,
+	"PUT /api/v1/exploration-draft":                                explorationRoles,
+	"POST /api/v1/explorations":                                    explorationRoles,
+	"GET /api/v1/explorations/{exploration_id}":                    explorationRoles,
+	"PUT /api/v1/explorations/{exploration_id}":                    explorationRoles,
+	"POST /api/v1/explorations/{exploration_id}/copy":              explorationRoles,
+	"GET /api/v1/explorations/{exploration_id}/versions":           explorationRoles,
+	"GET /api/v1/explorations/{exploration_id}/versions/{version}": explorationRoles,
+	"GET /api/v1/explorations/{exploration_id}/access":             explorationRoles,
+	"PUT /api/v1/explorations/{exploration_id}/access":             explorationRoles,
+	"GET /api/v1/exploration-history":                              explorationRoles,
+	"GET /api/v1/exploration-history/{execution_id}/result":        explorationRoles,
+	"POST /api/v1/exploration-sessions":                            explorationRoles,
+	"POST /api/v1/exploration-sessions/{session_id}/resume":        explorationRoles,
+	"POST /api/v1/exploration-sessions/{session_id}/execute":       explorationRoles,
+	"DELETE /api/v1/exploration-sessions/{session_id}":             explorationRoles,
+
 	"GET /api/v1/audit/filter-options":          {auth.RoleAdmin: true},
 	"GET /api/v1/audit":                         {auth.RoleAdmin: true},
 	"GET /api/v1/system/status":                 {auth.RoleAdmin: true},
@@ -780,6 +783,7 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 	case "GET /api/v1/public/report/{token}":
 		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
 	case "DELETE /api/v1/dashboards/{id}/links/{link_id}",
+		"POST /api/v1/explorations/{exploration_id}/copy",
 		"DELETE /api/v1/dashboards/{id}/delivery",
 		"POST /api/v1/auth/login",
 		"POST /api/v1/dashboards/{id}/archive",

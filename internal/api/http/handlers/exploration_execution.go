@@ -1,32 +1,34 @@
 package handlers
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"prism/internal/api/http/common"
 	httperrors "prism/internal/api/http/errors"
-	"prism/internal/auth"
 	"prism/internal/connection"
 	"prism/internal/exploration"
 	"prism/internal/export/table"
 	"prism/internal/pkg/httplib"
+
+	"github.com/google/uuid"
 )
 
 // ExecuteExploration загружает таблицу в сессию текущей учётной записи.
 func ExecuteExploration(
 	sessions *exploration.Sessions,
 	history exploration.History,
+	storage exploration.Storage,
 	sources connection.Provider,
 	maxBody int64,
 	log *slog.Logger,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := auth.PrincipalFrom(r.Context())
+		actor, ok := principal(w, r)
 		if !ok {
-			httplib.ErrUnauthorized.WriteCtx(w, r)
-
 			return
 		}
 
@@ -35,22 +37,48 @@ func ExecuteExploration(
 			return
 		}
 
-		input, herr := httplib.Decode[exploration.TableRequest](r, maxBody)
-		if herr != nil && herr.Code != http.StatusBadRequest {
-			herr.WriteCtx(w, r)
+		input, ok := decodeExploration[struct {
+			exploration.TableRequest
 
+			ExplorationID jsontext.Value `json:"exploration_id"`
+		}](w, r, maxBody)
+		if !ok {
 			return
 		}
 
-		// Ошибка декодирования может содержать фрагмент запроса.
-		if herr != nil || r.URL.RawQuery != "" || !input.Valid() {
+		if r.URL.RawQuery != "" || !input.Valid() {
 			httplib.ErrBadRequest.WriteCtx(w, r)
 
 			return
 		}
 
+		if raw := input.ExplorationID; raw != nil {
+			var item uuid.UUID
+
+			if raw.Kind() != '"' || json.Unmarshal(raw, &item) != nil {
+				httplib.ErrBadRequest.WriteCtx(w, r)
+
+				return
+			}
+
+			if err := storage.CheckExecute(
+				r.Context(),
+				actor.AccountID,
+				item,
+			); err != nil {
+				explorationError(err).WriteCtx(w, r)
+
+				return
+			}
+		}
+
 		name, data, err := sessions.Execute(
-			r.Context(), actor.AccountID, id, input, history, sources,
+			r.Context(),
+			actor.AccountID,
+			id,
+			input.TableRequest,
+			history,
+			sources,
 		)
 		switch {
 		case errors.Is(err, exploration.ErrNotFound),
