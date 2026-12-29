@@ -11,7 +11,9 @@ import {
 import { pageParams, type DatasetLevel } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { datasetDraftId, linkTo, usePageError } from '../../../shared/routes';
-import { Actions, Tabs } from './Navigation';
+import { Dependencies } from './Dependencies';
+import { History } from './History';
+import { Actions, Paging, Tabs } from './Navigation';
 import styles from '../../../shared/ui/Resource.module.css';
 import { readDataset, readDatasets } from '../api/datasets';
 import { Data } from './Data';
@@ -132,23 +134,9 @@ function Catalog() {
       <Loading error={result.error} refetch={result.refetch} updating={!!saved || !!result.data} />
     );
   if (!data.total) return <p role="status">Нет доступных наборов данных.</p>;
-  const pages = Math.ceil(data.total / limit);
   return (
     <>
-      <div className={styles.row}>
-        <span role="status">Всего: {data.total}</span>
-        {pages > 1 && (
-          <>
-            <button disabled={page === 1} onClick={() => setPage(page - 1)}>
-              Назад
-            </button>
-            {page} из {pages}
-            <button disabled={page === pages} onClick={() => setPage(page + 1)}>
-              Далее
-            </button>
-          </>
-        )}
-      </div>
+      <Paging page={page} total={data.total} setPage={setPage} />
       <table className={styles.list + ' ' + css.catalog}>
         <thead>
           <tr>
@@ -210,8 +198,7 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
   const parameters = linkTo('/datasets/:id/parameters', { id });
   const canView = item.level !== 'use';
   const editor = linkTo('/datasets/:id/edit', { id });
-  const editing =
-    datasetDraftId(pathname) && author && (item.level === 'edit' || item.level === 'manage');
+  const canEdit = author && (item.level === 'edit' || item.level === 'manage');
   if (!canView && !data && pathname !== overview)
     return <Navigate to={overview} replace state={state} />;
   return (
@@ -227,7 +214,7 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
           trail,
         )}
       {item.connection_warning && <Warning />}
-      {editing ? (
+      {datasetDraftId(pathname) && canEdit ? (
         <DraftEditor
           id={id}
           Workspace={Workspace}
@@ -240,6 +227,10 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
           <Tabs id={id} canView={canView} />
           {data &&
             (item.published ? <Data id={id} /> : <p role="status">Набор ещё не опубликован.</p>)}
+          {pathname === linkTo('/datasets/:id/dependencies', { id }) && <Dependencies id={id} />}
+          {pathname === linkTo('/datasets/:id/history', { id }) && (
+            <History id={id} canEdit={canEdit} etag={item.etag} reload={result.refetch} />
+          )}
           {refresh && <ReadonlyRefresh item={item} />}
           {pathname === parameters && <Parameters graph={item.graph} />}
           {pathname === editor && <ReadonlyGraph graph={item.graph} />}

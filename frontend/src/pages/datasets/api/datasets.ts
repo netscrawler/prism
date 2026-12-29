@@ -1,4 +1,11 @@
-import { getDataset, listDatasets, readError, type DatasetSummary } from '../../../shared/api';
+import {
+  getDataset,
+  listDatasetConsumers,
+  listDatasets,
+  type DatasetConsumer,
+  readError,
+  type DatasetSummary,
+} from '../../../shared/api';
 
 export async function readDatasets(limit: number, offset: number, signal: AbortSignal) {
   const result = await listDatasets({ query: { limit, offset }, signal });
@@ -12,5 +19,17 @@ export async function readDataset(id: string, signal: AbortSignal) {
   if (!result.data) throw readError(result);
   if (result.data.id.toLowerCase() !== id.toLowerCase())
     throw new Error('Не удалось проверить набор данных.');
-  return result.data;
+  return { ...result.data, etag: result.response!.headers.get('ETag') };
+}
+
+export async function readConsumers(
+  id: string,
+  limit: number,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const result = await listDatasetConsumers({ path: { id }, query: { limit, offset }, signal });
+  if (!result.data) throw readError(result);
+  const items: DatasetConsumer[] = result.data.items;
+  return { items, total: result.data.total };
 }

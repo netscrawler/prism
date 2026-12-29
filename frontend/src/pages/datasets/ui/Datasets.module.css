@@ -50,3 +50,11 @@
 .workspace {
   min-width: 0;
 }
+
+.history > h3 {
+  margin-block: 16px 8px;
+}
+
+.history td button {
+  white-space: nowrap;
+}

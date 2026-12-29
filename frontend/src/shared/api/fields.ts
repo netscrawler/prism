@@ -6,6 +6,7 @@ const labels: Record<string, string> = {
   display_name: 'Отображаемое имя',
   permissions: 'Полномочия',
   description: 'Описание',
+  definition: 'Определение набора',
   name: 'Имя',
   title: 'Заголовок',
   id: 'Идентификатор',
@@ -317,6 +318,7 @@ export function fieldLabel(
 }
 
 const reasons: Record<string, string> = {
+  incompatible_dataset: 'Проверьте совместимость таблиц, колонок, параметров и зависимостей.',
   invalid_groups: 'Выберите существующие группы без повторов.',
   invalid_owner:
     'Учётная запись недоступна или меняется. Повторите попытку или выберите другого владельца.',

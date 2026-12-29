@@ -8,7 +8,7 @@ import { useDatasetSource } from '../../../features/dataset-source';
 import { useLocation } from 'react-router';
 import { Failure } from '../../../shared/ui/Failure';
 import styles from '../../../shared/ui/Resource.module.css';
-import { readRows } from '../api/data';
+import { readRows, type Selection } from '../api/data';
 import css from './Data.module.css';
 
 export function Data({ id }: { id: string }) {
@@ -20,6 +20,39 @@ export function Data({ id }: { id: string }) {
 }
 
 function Query({ id, source }: { id: string; source: DatasetSource }) {
+  const query = useMutation({ mutationFn: readRows, retry: false, gcTime: 0 });
+  return (
+    <>
+      <QueryForm
+        id={id}
+        source={source}
+        action="Показать данные"
+        pending={query.isPending}
+        reset={query.reset}
+        submit={query.mutate}
+      />
+      {query.isPending && <p role="status">Загружаем данные…</p>}
+      {query.error && <Failure error={query.error} />}
+      {query.data && <Rows result={query.data} />}
+    </>
+  );
+}
+
+export function QueryForm({
+  id,
+  source,
+  action,
+  pending,
+  reset,
+  submit,
+}: {
+  id: string;
+  source: DatasetSource;
+  action: string;
+  pending: boolean;
+  reset: () => void;
+  submit: (selection: Selection) => void;
+}) {
   const { version } = useSessionState();
   const client = useQueryClient();
   const entry = ['dataset-query-input', version, id, source.version, useLocation().key];
@@ -36,77 +69,67 @@ function Query({ id, source }: { id: string; source: DatasetSource }) {
   );
   useBeforeSessionCheck(() => client.setQueryData(entry, { table, values }));
   const { params, errors } = resolveValues(fields, values);
-  const query = useMutation({
-    mutationFn: (json: string) => readRows(id, source.version, table, json),
-    retry: false,
-    gcTime: 0,
-  });
   return (
-    <>
-      <form
-        className={styles.filters}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (params && !query.isPending) query.mutate(params);
-        }}
-      >
-        <label>
-          Таблица
-          <select
-            value={table}
-            onChange={(event) => {
-              query.reset();
-              setTable(event.target.value);
-            }}
-          >
-            {source.tables.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {fields.map((f) => {
-          const error = values[f.name] !== undefined && errors[f.name];
-          const input = {
-            value: values[f.name] ?? '',
-            required: f.required,
-            'aria-invalid': Boolean(error),
-            onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-              query.reset();
-              setValues({ ...values, [f.name]: event.target.value || undefined });
-            },
-          };
-          return (
-            <label key={f.name}>
-              {f.name} · {parameterTypes[f.type]}
-              {f.required && ' *'}
-              {f.has_default && ' (есть умолчание)'}
-              {f.type === 'boolean' ? (
-                <select {...input}>
-                  <option value="">{f.has_default ? 'По умолчанию' : 'Не задано'}</option>
-                  <option value="true">Да</option>
-                  <option value="false">Нет</option>
-                </select>
-              ) : (
-                <input
-                  {...input}
-                  type={f.type === 'date' ? 'date' : 'text'}
-                  placeholder={f.has_default ? 'По умолчанию' : undefined}
-                />
-              )}
-              {error && <small role="alert">{error}</small>}
-            </label>
-          );
-        })}
-        <button className={styles.create} disabled={!params || query.isPending}>
-          Показать данные
-        </button>
-      </form>
-      {query.isPending && <p role="status">Загружаем данные…</p>}
-      {query.error && <Failure error={query.error} />}
-      {query.data && <Rows result={query.data} />}
-    </>
+    <form
+      className={styles.filters}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (params && !pending) submit({ id, version: source.version, table, params });
+      }}
+    >
+      <label>
+        Таблица
+        <select
+          value={table}
+          onChange={(event) => {
+            reset();
+            setTable(event.target.value);
+          }}
+        >
+          {source.tables.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {fields.map((f) => {
+        const error = values[f.name] !== undefined && errors[f.name];
+        const input = {
+          value: values[f.name] ?? '',
+          required: f.required,
+          'aria-invalid': Boolean(error),
+          onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+            reset();
+            setValues({ ...values, [f.name]: event.target.value || undefined });
+          },
+        };
+        return (
+          <label key={f.name}>
+            {f.name} · {parameterTypes[f.type]}
+            {f.required && ' *'}
+            {f.has_default && ' (есть умолчание)'}
+            {f.type === 'boolean' ? (
+              <select {...input}>
+                <option value="">{f.has_default ? 'По умолчанию' : 'Не задано'}</option>
+                <option value="true">Да</option>
+                <option value="false">Нет</option>
+              </select>
+            ) : (
+              <input
+                {...input}
+                type={f.type === 'date' ? 'date' : 'text'}
+                placeholder={f.has_default ? 'По умолчанию' : undefined}
+              />
+            )}
+            {error && <small role="alert">{error}</small>}
+          </label>
+        );
+      })}
+      <button className={styles.create} disabled={!params || pending}>
+        {action}
+      </button>
+    </form>
   );
 }
 
