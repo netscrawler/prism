@@ -63,6 +63,8 @@ export const paths = [
   '/datasets/:id',
   '/datasets/:id/edit',
   '/datasets/:id/parameters',
+  '/datasets/:id/data',
+  '/datasets/:id/refresh',
   '/reports',
   '/reports?archived=true',
   '/reports/new',
@@ -91,6 +93,8 @@ const uuidCards: Path[] = [
   '/datasets/:id',
   '/datasets/:id/edit',
   '/datasets/:id/parameters',
+  '/datasets/:id/data',
+  '/datasets/:id/refresh',
   '/alert-rules/:id',
   '/crons/:id',
   '/chats/:id',
@@ -144,4 +148,8 @@ export function isReportPath(path: unknown): path is string {
     pattern === '/reports/:id/dashboards/:node' ||
     pattern === '/reports/:id/dashboards/:node/versions/:runId'
   );
+}
+
+export function datasetDraftId(pathname: string) {
+  return /^\/datasets\/([^/]+)\/(edit|parameters|refresh)$/.exec(pathname)?.[1];
 }

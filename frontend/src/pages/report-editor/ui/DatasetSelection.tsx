@@ -9,7 +9,7 @@ import {
 } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import styles from '../../../shared/ui/ReportReview.module.css';
-import { usePublishedDatasets } from '../api/datasetSource';
+import { usePublishedDatasets } from '../../../features/dataset-source';
 import type { GraphNode } from '../model/graph';
 import { DatasetOutputs } from './DatasetOutputs';
 import editor from './Editor.module.css';

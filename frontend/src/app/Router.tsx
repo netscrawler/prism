@@ -180,6 +180,8 @@ export const pages = [
   { path: '/datasets/:id/edit', label: 'Редактор набора', action: 'reports' },
   { path: '/datasets/:id', label: 'Набор данных', action: 'reports' },
   { path: '/datasets/:id/parameters', label: 'Параметры набора', action: 'reports' },
+  { path: '/datasets/:id/data', label: 'Данные набора', action: 'reports' },
+  { path: '/datasets/:id/refresh', label: 'Обновление набора', action: 'reports' },
   { path: '/reports/new', label: 'Новый отчёт', action: 'edit_reports' },
   { path: '/reports/:id/edit', label: 'Редактор отчёта', action: 'edit_reports' },
   { path: '/reports/:id/access', label: 'Доступ к отчёту', action: 'report_access' },

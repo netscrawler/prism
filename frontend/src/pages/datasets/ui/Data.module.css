@@ -1,0 +1,31 @@
+.warning {
+  color: var(--warn);
+}
+.scroll {
+  overflow-x: auto;
+}
+.scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.scroll :is(th, td) {
+  height: 36px;
+  padding-inline: 10px;
+  border-bottom: 1px solid var(--rule);
+  white-space: pre;
+}
+.scroll tr:hover {
+  background: var(--bg2);
+}
+.scroll button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--second);
+}
+.numeric {
+  text-align: right;
+}

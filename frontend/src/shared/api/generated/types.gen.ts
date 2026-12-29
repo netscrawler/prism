@@ -472,6 +472,14 @@ export type DatasetDetail = {
      */
     published: boolean;
     /**
+     * В черновике включена материализация. Только с уровня view.
+     */
+    draft_materialized?: true;
+    /**
+     * В последней публикации включена материализация. Только для edit и manage.
+     */
+    published_materialized?: true;
+    /**
      * Суммарный размер текущих файлов последней публикации, если известен для всех таблиц и комбинаций.
      */
     size_bytes?: number;

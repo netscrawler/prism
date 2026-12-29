@@ -25,12 +25,20 @@ export function Tabs({ id, canView = true }: { id: string; canView?: boolean }) 
         Обзор
       </NavLink>
       {canView && (
+        <NavLink to={linkTo('/datasets/:id/edit', { id })} state={state}>
+          Редактор
+        </NavLink>
+      )}
+      <NavLink to={linkTo('/datasets/:id/data', { id })} state={state}>
+        Данные
+      </NavLink>
+      {canView && (
         <>
-          <NavLink to={linkTo('/datasets/:id/edit', { id })} state={state}>
-            Редактор
-          </NavLink>
           <NavLink to={linkTo('/datasets/:id/parameters', { id })} state={state}>
             Параметры
+          </NavLink>
+          <NavLink to={linkTo('/datasets/:id/refresh', { id })} state={state}>
+            Обновление
           </NavLink>
         </>
       )}

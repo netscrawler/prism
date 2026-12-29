@@ -451,9 +451,33 @@ func TestPostgresDatasetRefresh(t *testing.T) {
 	_, editor := f.account(t, auth.RoleEditor)
 	conn := f.datasetConnection(t, ownerID)
 	path, tag := f.createDataset(t, owner, body)
+	checkModes := func(token string, draft, published bool) {
+		t.Helper()
+
+		rec := f.call(t, token, http.MethodGet, path, "", "", 200)
+		validateOpenAPIResponse(t, "GET "+datasetPath+"/{id}", rec)
+		require.NotContains(t, rec.Body.String(), "combinations")
+		require.NotContains(t, rec.Body.String(), "SECRET")
+
+		var item map[string]any
+
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &item))
+		require.Equal(t, draft, item["draft_materialized"] == true)
+		require.Equal(t, published, item["published_materialized"] == true)
+	}
+	checkModes(owner, true, false)
 	f.call(t, owner, http.MethodPut, path+"/connections/"+conn, "",
 		httplib.ETag("connection", conn, 1), 204)
-	f.call(t, owner, http.MethodPost, path+"/publish", "", tag, 200)
+
+	published := f.call(
+		t,
+		owner,
+		http.MethodPost,
+		path+"/publish",
+		"",
+		tag,
+		200,
+	)
 
 	refresh := func(token, input string, status int) {
 		t.Helper()
@@ -486,10 +510,12 @@ func TestPostgresDatasetRefresh(t *testing.T) {
 		`insert into dataset_grants(dataset_id,level) select id,'use' from datasets`,
 	)
 	require.NoError(t, err)
+	checkModes(editor, false, false)
 	refresh(editor, "", 403)
 
 	_, err = f.pool.Exec(t.Context(), `update dataset_grants set level='view'`)
 	require.NoError(t, err)
+	checkModes(editor, true, false)
 	refresh(editor, "", 403)
 	f.call(
 		t,
@@ -503,6 +529,7 @@ func TestPostgresDatasetRefresh(t *testing.T) {
 
 	_, err = f.pool.Exec(t.Context(), `update dataset_grants set level='edit'`)
 	require.NoError(t, err)
+	checkModes(editor, true, true)
 	refresh(editor, "", 204)
 
 	rec := f.call(
@@ -520,6 +547,32 @@ func TestPostgresDatasetRefresh(t *testing.T) {
 		"rows":[["source-row"],["second"],["third"]]}`,
 		rec.Body.String(),
 	)
+
+	live := strings.Replace(
+		body,
+		`"materialization":{"combinations":[{}]},`,
+		"",
+		1,
+	)
+
+	tag = published.Header().Get(httplib.HeaderETag)
+
+	saved := f.call(t, owner, http.MethodPut, path+"/draft", live, tag, 204)
+	checkModes(owner, false, true)
+
+	tag = saved.Header().Get(httplib.HeaderETag)
+
+	second := f.call(t, owner, http.MethodPost, path+"/publish", "", tag, 200)
+	f.call(
+		t,
+		owner,
+		http.MethodPut,
+		path+"/draft",
+		body,
+		second.Header().Get(httplib.HeaderETag),
+		204,
+	)
+	checkModes(owner, true, false)
 }
 
 func TestPostgresDatasetResultHistory(t *testing.T) {

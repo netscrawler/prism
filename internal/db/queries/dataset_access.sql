@@ -21,11 +21,13 @@ with item as (
 select i.*, d.revision, dataset_connection_warning(i.id, sqlc.arg(actor)::uuid)::boolean as connection_warning,
        (case when i.level <> 'use' then d.draft end)::json as graph,
        (v.version is not null)::boolean as published,
+       (i.level <> 'use' and d.draft->>'materialization' is not null)::boolean as draft_materialized,
+       (i.level in ('edit', 'manage') and v.definition->>'materialization' is not null)::boolean as published_materialized,
        stats.size_bytes::bigint as size_bytes, stats.last_updated_at::timestamptz as last_updated_at,
        stats.refresh_failed::boolean as refresh_failed
 from item i join datasets d using(id)
 left join lateral (
-    select version from dataset_versions where dataset_id=i.id order by version desc limit 1
+    select version, definition from dataset_versions where dataset_id=i.id order by version desc limit 1
 ) v on true
 cross join lateral (
     -- Ноль означает неучтённый размер внешней таблицы или старого файла.

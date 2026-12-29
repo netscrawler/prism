@@ -28,11 +28,13 @@ with item as (
 select i.id, i.name, i.description, i.level, d.revision, dataset_connection_warning(i.id, $1::uuid)::boolean as connection_warning,
        (case when i.level <> 'use' then d.draft end)::json as graph,
        (v.version is not null)::boolean as published,
+       (i.level <> 'use' and d.draft->>'materialization' is not null)::boolean as draft_materialized,
+       (i.level in ('edit', 'manage') and v.definition->>'materialization' is not null)::boolean as published_materialized,
        stats.size_bytes::bigint as size_bytes, stats.last_updated_at::timestamptz as last_updated_at,
        stats.refresh_failed::boolean as refresh_failed
 from item i join datasets d using(id)
 left join lateral (
-    select version from dataset_versions where dataset_id=i.id order by version desc limit 1
+    select version, definition from dataset_versions where dataset_id=i.id order by version desc limit 1
 ) v on true
 cross join lateral (
     -- Ноль означает неучтённый размер внешней таблицы или старого файла.
@@ -53,17 +55,19 @@ type GetDatasetParams struct {
 }
 
 type GetDatasetRow struct {
-	ID                pgtype.UUID
-	Name              string
-	Description       string
-	Level             string
-	Revision          int64
-	ConnectionWarning bool
-	Graph             []byte
-	Published         bool
-	SizeBytes         int64
-	LastUpdatedAt     pgtype.Timestamptz
-	RefreshFailed     bool
+	ID                    pgtype.UUID
+	Name                  string
+	Description           string
+	Level                 string
+	Revision              int64
+	ConnectionWarning     bool
+	Graph                 []byte
+	Published             bool
+	DraftMaterialized     bool
+	PublishedMaterialized bool
+	SizeBytes             int64
+	LastUpdatedAt         pgtype.Timestamptz
+	RefreshFailed         bool
 }
 
 func (q *Queries) GetDataset(ctx context.Context, arg GetDatasetParams) (GetDatasetRow, error) {
@@ -78,6 +82,8 @@ func (q *Queries) GetDataset(ctx context.Context, arg GetDatasetParams) (GetData
 		&i.ConnectionWarning,
 		&i.Graph,
 		&i.Published,
+		&i.DraftMaterialized,
+		&i.PublishedMaterialized,
 		&i.SizeBytes,
 		&i.LastUpdatedAt,
 		&i.RefreshFailed,

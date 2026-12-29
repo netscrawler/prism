@@ -10,12 +10,13 @@ import {
 } from '../../../entities/session';
 import { pageParams, type DatasetLevel } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
-import { linkTo, usePageError } from '../../../shared/routes';
+import { datasetDraftId, linkTo, usePageError } from '../../../shared/routes';
 import { Actions, Tabs } from './Navigation';
 import styles from '../../../shared/ui/Resource.module.css';
 import { readDataset, readDatasets } from '../api/datasets';
+import { Data } from './Data';
 import { DraftEditor } from './DraftEditor';
-import { Overview, Parameters, ReadonlyGraph } from './Overview';
+import { Overview, Parameters, ReadonlyGraph, ReadonlyRefresh } from './Overview';
 import css from './Datasets.module.css';
 
 const access: Record<DatasetLevel, string> = {
@@ -50,7 +51,7 @@ export function Datasets({ id, trail, Workspace }: Props) {
         <DraftEditor Workspace={Workspace} />
       </section>
     );
-  const overview = id && pathname === linkTo('/datasets/:id', { id });
+  const draft = datasetDraftId(pathname);
   return (
     <section className={styles.page}>
       {denied && id && <Actions />}
@@ -68,7 +69,7 @@ export function Datasets({ id, trail, Workspace }: Props) {
         <button onClick={() => clearFailure(path)}>Повторить загрузку</button>
       ) : id ? (
         <Card
-          key={overview ? 'overview' : 'draft'}
+          key={draft ? 'draft' : pathname}
           id={id}
           trail={trail}
           Workspace={Workspace}
@@ -204,12 +205,15 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
     );
 
   const overview = linkTo('/datasets/:id', { id });
+  const data = pathname === linkTo('/datasets/:id/data', { id });
+  const refresh = pathname === linkTo('/datasets/:id/refresh', { id });
   const parameters = linkTo('/datasets/:id/parameters', { id });
   const canView = item.level !== 'use';
   const editor = linkTo('/datasets/:id/edit', { id });
   const editing =
-    pathname !== overview && author && (item.level === 'edit' || item.level === 'manage');
-  if (!canView && pathname !== overview) return <Navigate to={overview} replace state={state} />;
+    datasetDraftId(pathname) && author && (item.level === 'edit' || item.level === 'manage');
+  if (!canView && !data && pathname !== overview)
+    return <Navigate to={overview} replace state={state} />;
   return (
     <>
       {trail &&
@@ -224,19 +228,22 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
         )}
       {item.connection_warning && <Warning />}
       {editing ? (
-        <DraftEditor id={id} Workspace={Workspace} />
+        <DraftEditor
+          id={id}
+          Workspace={Workspace}
+          publishedMaterialized={item.published_materialized}
+        />
       ) : (
         <>
           <Actions />
           <h2>{item.name}</h2>
           <Tabs id={id} canView={canView} />
-          {pathname === parameters ? (
-            <Parameters graph={item.graph} />
-          ) : pathname === editor ? (
-            <ReadonlyGraph graph={item.graph} />
-          ) : (
-            <Overview item={item} />
-          )}
+          {data &&
+            (item.published ? <Data id={id} /> : <p role="status">Набор ещё не опубликован.</p>)}
+          {refresh && <ReadonlyRefresh item={item} />}
+          {pathname === parameters && <Parameters graph={item.graph} />}
+          {pathname === editor && <ReadonlyGraph graph={item.graph} />}
+          {pathname === overview && <Overview item={item} />}
         </>
       )}
     </>

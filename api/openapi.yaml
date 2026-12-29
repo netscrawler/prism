@@ -8409,6 +8409,14 @@ components:
         published:
           type: boolean
           description: Есть опубликованная версия набора.
+        draft_materialized:
+          type: boolean
+          const: true
+          description: В черновике включена материализация. Только с уровня view.
+        published_materialized:
+          type: boolean
+          const: true
+          description: В последней публикации включена материализация. Только для edit и manage.
         size_bytes:
           type: integer
           format: int64
@@ -8428,6 +8436,13 @@ components:
           description: Только для текущего владельца при потере разрешения на подключение.
         graph:
           $ref: "#/components/schemas/DatasetGraph"
+      dependentSchemas:
+        draft_materialized:
+          required: [graph]
+        published_materialized:
+          properties:
+            level: {enum: [edit, manage]}
+            published: {const: true}
       if:
         properties:
           level: {const: use}

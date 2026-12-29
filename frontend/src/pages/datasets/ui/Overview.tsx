@@ -100,3 +100,38 @@ export function ReadonlyGraph({ graph }: { graph?: DatasetGraph }) {
     </>
   );
 }
+
+export function ReadonlyRefresh({ item }: { item: DatasetDetail }) {
+  const { cache, storage_connection, retention } = item.graph ?? {};
+  const mode = item.draft_materialized ? 'Материализация' : cache ? 'Кеширование' : 'На лету';
+  return (
+    <dl className={styles.values}>
+      <dt>Режим черновика</dt>
+      <dd>{mode}</dd>
+      {cache && (
+        <>
+          <dt>Срок кеширования</dt>
+          <dd>{cache.ttl_seconds} с</dd>
+          <dt>При ошибке</dt>
+          <dd>
+            {cache.on_error === 'last_success'
+              ? 'Последний успех не старше ' + cache.max_age_seconds + ' с'
+              : 'Блокировать выдачу'}
+          </dd>
+        </>
+      )}
+      {(cache || item.draft_materialized) && (
+        <>
+          <dt>Хранилище</dt>
+          <dd>{storage_connection || 'Parquet'}</dd>
+          <dt>Число версий</dt>
+          <dd>{retention?.max_versions ?? 'Без ограничения'}</dd>
+          <dt>Срок хранения</dt>
+          <dd>
+            {retention?.max_age_seconds ? retention.max_age_seconds + ' с' : 'Без ограничения'}
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}

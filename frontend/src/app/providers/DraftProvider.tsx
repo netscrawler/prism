@@ -17,7 +17,13 @@ import {
   type LayoutSelection,
 } from '../../entities/report-draft';
 import { can, useSessionState } from '../../entities/session';
-import { isReportPath, routePattern, linkTo, UnsavedResourceContext } from '../../shared/routes';
+import {
+  datasetDraftId,
+  isReportPath,
+  routePattern,
+  linkTo,
+  UnsavedResourceContext,
+} from '../../shared/routes';
 import { Confirm, LeaveConfirm } from '../../shared/ui/Confirm';
 
 type Temporary = { id: string; report?: string; owner: string };
@@ -120,9 +126,8 @@ export function DraftProvider({ children }: PropsWithChildren) {
   }
   const blocker = useBlocker(({ nextLocation, historyAction }) => {
     if (nextLocation.pathname === '/login' || openingSave.current) return false;
-    const dataset = /^\/datasets\/([^/]+)\/(edit|parameters)$/;
-    const editing = dataset.exec(pathname);
-    if (editing && editing[1] === dataset.exec(nextLocation.pathname)?.[1]) return false;
+    const editing = datasetDraftId(pathname);
+    if (editing && editing === datasetDraftId(nextLocation.pathname)) return false;
     const created =
       historyAction === 'REPLACE' &&
       (pathname === '/datasets/new' ||

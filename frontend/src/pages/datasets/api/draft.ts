@@ -5,6 +5,7 @@ import {
   createDataset,
   saveDatasetDraft,
   publishDataset,
+  refreshDataset,
   readError,
   type DatasetDraft,
 } from '../../../shared/api';
@@ -61,4 +62,9 @@ export async function publish(id: string, etag: string) {
   const result = await publishDataset({ path: { id }, headers: { 'If-Match': etag } });
   if (!result.data) throw readError(result);
   return { version: result.data.version, etag: revision(result.response!) };
+}
+
+export async function refresh(id: string) {
+  const result = await refreshDataset({ path: { id } });
+  if (!result.response?.ok) throw readError(result);
 }
