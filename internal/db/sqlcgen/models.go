@@ -465,6 +465,23 @@ type EmailTemplate struct {
 	Body    *string
 }
 
+type ExplorationHistory struct {
+	ID             pgtype.UUID
+	OwnerID        pgtype.UUID
+	StartedAt      pgtype.Timestamptz
+	FinishedAt     pgtype.Timestamptz
+	DurationMs     int64
+	Kind           string
+	ConnectionName string
+	SchemaName     string
+	TableName      string
+	RowLimit       int64
+	Status         string
+	ErrorCode      string
+	RowCount       int64
+	Bytes          int64
+}
+
 type ExplorationLimit struct {
 	Singleton bool
 	Limits    []byte
@@ -475,6 +492,13 @@ type ExplorationLimitOverride struct {
 	GroupID   pgtype.UUID
 	AccountID pgtype.UUID
 	Limits    []byte
+}
+
+type ExplorationResult struct {
+	ExecutionID pgtype.UUID
+	SourceID    pgtype.UUID
+	ExpiresAt   pgtype.Timestamptz
+	Data        []byte
 }
 
 type HomeItem struct {

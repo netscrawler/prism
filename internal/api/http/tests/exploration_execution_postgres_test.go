@@ -8,10 +8,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"prism/internal/auth"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
+	"prism/internal/exploration"
 	"prism/internal/pkg/secret"
 	"prism/internal/testpostgres"
 
@@ -50,7 +52,10 @@ func TestPostgresExplorationExecution(t *testing.T) {
 		connection.Postgres,
 		"analytics",
 		connection.PostgresConfig{
-			DSN: secret.String(os.Getenv("PRISM_TEST_DATABASE_URL")),
+			StatementTimeout: 250 * time.Millisecond,
+			DSN: secret.String(
+				os.Getenv("PRISM_TEST_DATABASE_URL"),
+			),
 		},
 		connection.Actor{ID: pg(owner), Login: "owner"},
 	)
@@ -58,6 +63,7 @@ func TestPostgresExplorationExecution(t *testing.T) {
 
 	_, err = pool.Exec(ctx, `create table "da""ta"(n integer, comment text);
         insert into "da""ta" values (1,null),(1,null),(1,null);
+        create view slow_read as select 1 as n from pg_sleep(5);
         create view far_future as select date '10000-01-01' as day;
         update exploration_limits set limits=limits || '{"rows":2}';
         update source_access set everyone_mask=2 where name='analytics'`)
@@ -151,6 +157,106 @@ func TestPostgresExplorationExecution(t *testing.T) {
 		os.Getenv("PRISM_TEST_DATABASE_URL"),
 	)
 
+	const (
+		history  = "/api/v1/exploration-history"
+		snapshot = "GET " + history + "/{execution_id}/result"
+	)
+
+	admin := authClient{bearer: adminToken}
+
+	call(authClient{}, http.MethodGet, history, "", http.StatusUnauthorized)
+
+	foreign := call(admin, http.MethodGet, history, "", http.StatusOK)
+	require.JSONEq(t, "[]", foreign.Body.String())
+
+	for _, query := range []string{"?owner=x", "?q=a&q=b", "?q=%00", "?q=%ff", "?q=" + strings.Repeat("x", 201)} {
+		call(user, http.MethodGet, history+query, "", http.StatusBadRequest)
+	}
+
+	list := func(q string) []exploration.Execution {
+		t.Helper()
+
+		response := call(user, http.MethodGet, history+q, "", http.StatusOK)
+		validateOpenAPIResponse(t, "GET "+history, response)
+		require.NotContains(
+			t,
+			response.Body.String(),
+			os.Getenv("PRISM_TEST_DATABASE_URL"),
+		)
+
+		var entries []exploration.Execution
+
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &entries))
+
+		return entries
+	}
+
+	failed := list("?q=FAR_future")
+	require.Len(t, failed, 1)
+	require.Equal(t, "failed", failed[0].Status)
+	require.Equal(t, "execution_failed", failed[0].ErrorCode)
+	require.False(t, failed[0].Available)
+
+	entries := list("?q=ALYT")
+	require.Len(t, entries, 3)
+
+	entry := entries[2]
+	require.Equal(t, "success", entry.Status)
+	require.Empty(t, entry.ErrorCode)
+	require.True(t, entry.Available)
+	require.Equal(t, "analytics", entry.Connection)
+	require.Equal(
+		t,
+		pool.Config().ConnConfig.RuntimeParams["search_path"],
+		entry.Schema,
+	)
+	require.Equal(t, `da"ta`, entry.Table)
+	require.Equal(t, int64(2), entry.Rows)
+	require.Equal(t, int64(2), entry.RowLimit)
+	require.NotZero(t, entry.StartedAt)
+
+	item := history + "/" + entry.ID.String() + "/result"
+	call(admin, http.MethodGet, item, "", http.StatusNotFound)
+	call(user, http.MethodGet, item+"?q=x", "", http.StatusBadRequest)
+
+	got := call(user, http.MethodGet, item, "", http.StatusOK)
+	validateOpenAPIResponse(t, snapshot, got)
+	require.Equal(
+		t,
+		int64(len(strings.TrimSpace(got.Body.String()))),
+		entry.Bytes,
+	)
+	require.JSONEq(
+		t,
+		`{"columns":[{"name":"n","type":"integer"},{"name":"comment","type":"string"}],"rows":[[1,null],[1,null]]}`,
+		got.Body.String(),
+	)
+
+	_, err = pool.Exec(
+		ctx,
+		"update exploration_results set expires_at=now() where execution_id=$1",
+		entry.ID,
+	)
+	require.NoError(t, err)
+
+	expired := call(user, http.MethodGet, item, "", http.StatusNotFound)
+	validateOpenAPIResponse(t, snapshot, expired)
+	require.False(t, list("?q=ALYT")[2].Available)
+
+	call(user, http.MethodPost, url, body, http.StatusOK)
+
+	item = history + "/" + list("")[0].ID.String() + "/result"
+	call(user, http.MethodGet, item, "", http.StatusOK)
+
+	slow := strings.Replace(body, `da\"ta`, "slow_read", 1)
+	call(user, http.MethodPost, url, slow, http.StatusServiceUnavailable)
+
+	timedOut := list("?q=slow_read")
+	require.Len(t, timedOut, 1)
+	require.Equal(t, "timeout", timedOut[0].Status)
+	require.Equal(t, "timeout", timedOut[0].ErrorCode)
+	require.False(t, timedOut[0].Available)
+
 	var count int
 
 	require.NoError(
@@ -166,6 +272,8 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	call(user, http.MethodGet, item, "", http.StatusNotFound)
+
 	denied := call(user, http.MethodPost, url, body, http.StatusNotFound)
 	validateOpenAPIResponse(t, operation, denied)
 
@@ -177,4 +285,29 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	)
 	require.NoError(t, err)
 	call(user, http.MethodPost, url, body, http.StatusNotFound)
+
+	call(
+		user,
+		http.MethodDelete,
+		path+"/"+session.ID.String(),
+		"",
+		http.StatusNoContent,
+	)
+
+	_, err = pool.Exec(
+		ctx,
+		"update source_access set everyone_mask=2 where id=$1",
+		id,
+	)
+	require.NoError(t, err)
+	call(user, http.MethodGet, item, "", http.StatusOK)
+
+	// При замене освободим зарезервированное имя, чтобы проверить привязку к UUID.
+	_, err = pool.Exec(ctx, `delete from connections where name='analytics';
+		update source_access set name='retired' where name='analytics';
+		insert into connections(id,name,kind,properties,updated_by_id,updated_by_login,revision)
+		select '00000000-0000-4000-8000-000000000065','analytics','postgres','{}',id,'owner',1 from accounts where role='admin' limit 1;
+		update source_access set everyone_mask=2 where name='analytics'`)
+	require.NoError(t, err)
+	call(user, http.MethodGet, item, "", http.StatusNotFound)
 }

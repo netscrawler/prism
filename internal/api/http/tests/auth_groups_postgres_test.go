@@ -83,9 +83,12 @@ func newAuthCallWithIntegrations(
 	)
 	require.NoError(t, err)
 
+	history := exploration.History{Pool: pool}
+
+	deps.ExplorationHistory = handlers.ExplorationHistory(history, log)
 	deps.ExecuteExploration = handlers.ExecuteExploration(
 		research,
-		queries,
+		history,
 		sources,
 		maxBody,
 		log,

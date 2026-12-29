@@ -113,6 +113,15 @@ func registerResourceRoutes(
 		deps.ExplorationSessions,
 	)
 
+	const history = "/exploration-history"
+
+	r.Get(history, auth.PermReportsRead, deps.ExplorationHistory)
+	r.Get(
+		history+"/{execution_id}/result",
+		auth.PermReportsRead,
+		deps.ExplorationHistory,
+	)
+
 	const limits = "/exploration-limits"
 
 	r.Get(limits, auth.PermUsersManage, deps.ExplorationLimits)

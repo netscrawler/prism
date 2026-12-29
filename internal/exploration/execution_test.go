@@ -5,7 +5,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"prism/internal/auth"
 	"prism/internal/export/table"
 	"prism/internal/processor/duck"
 
@@ -19,6 +18,9 @@ func TestExecuteTable(t *testing.T) {
 	m := newSessions(t)
 	ctx := t.Context()
 	owner := uuid.New()
+	limits, err := m.limits(ctx, owner)
+	require.NoError(t, err)
+
 	id, err := m.Create(ctx, owner)
 	require.NoError(t, err)
 
@@ -35,10 +37,10 @@ func TestExecuteTable(t *testing.T) {
 		return source, nil
 	}
 
-	_, _, err = m.Execute(ctx, uuid.New(), id, nil)
+	_, _, err = m.execute(ctx, uuid.New(), id, limits, nil)
 	require.ErrorIs(t, err, ErrNotFound)
 
-	name, data, err := m.Execute(ctx, owner, id, read)
+	name, data, err := m.execute(ctx, owner, id, limits, read)
 	require.NoError(t, err)
 	require.Equal(t, source, data)
 	require.NoError(t, m.Use(owner, id, func(db *duck.Session, _ string) error {
@@ -53,10 +55,7 @@ func TestExecuteTable(t *testing.T) {
 		}),
 	)
 
-	_, _, err = m.Execute(
-		ctx,
-		owner,
-		id,
+	_, _, err = m.execute(ctx, owner, id, limits,
 		func(context.Context, int64) (*table.Table, error) {
 			return &table.Table{
 				Columns: source.Columns,
@@ -66,17 +65,8 @@ func TestExecuteTable(t *testing.T) {
 	)
 	require.Error(t, err)
 
-	limits, err := m.limits(ctx, owner)
-	require.NoError(t, err)
-
-	m.limits = func(context.Context, uuid.UUID) (auth.EffectiveLimits, error) {
-		return limits, nil
-	}
 	limits.Rows = 1
-	_, _, err = m.Execute(
-		ctx,
-		owner,
-		id,
+	_, _, err = m.execute(ctx, owner, id, limits,
 		func(_ context.Context, rows int64) (*table.Table, error) {
 			require.Equal(t, int64(1), rows)
 
@@ -87,7 +77,7 @@ func TestExecuteTable(t *testing.T) {
 
 	limits.Rows = 2
 
-	next, _, err := m.Execute(ctx, owner, id, read)
+	next, _, err := m.execute(ctx, owner, id, limits, read)
 	require.NoError(t, err)
 	require.NotEqual(t, name, next)
 	require.NoError(t, m.Use(owner, id, func(db *duck.Session, _ string) error {
@@ -113,6 +103,9 @@ func TestExecuteLimits(t *testing.T) {
 		m := newSessions(t)
 		ctx := t.Context()
 		owner, other := uuid.New(), uuid.New()
+		limits, err := m.limits(ctx, owner)
+		require.NoError(t, err)
+
 		id, err := m.Create(ctx, owner)
 		require.NoError(t, err)
 
@@ -134,19 +127,16 @@ func TestExecuteLimits(t *testing.T) {
 		done := make(chan error, 1)
 
 		go func() {
-			_, _, execErr := m.Execute(active, owner, id, wait)
+			_, _, execErr := m.execute(active, owner, id, limits, wait)
 			done <- execErr
 		}()
 
 		synctest.Wait()
 
-		_, _, err = m.Execute(ctx, owner, second, nil)
+		_, _, err = m.execute(ctx, owner, second, limits, nil)
 		require.ErrorIs(t, err, ErrLimit)
 
-		_, _, err = m.Execute(
-			ctx,
-			other,
-			foreign,
+		_, _, err = m.execute(ctx, other, foreign, limits,
 			func(context.Context, int64) (*table.Table, error) {
 				return nil, context.Canceled
 			},
@@ -156,11 +146,11 @@ func TestExecuteLimits(t *testing.T) {
 		cancel()
 		require.ErrorIs(t, <-done, context.Canceled)
 
-		_, _, err = m.Execute(ctx, owner, second, wait)
+		_, _, err = m.execute(ctx, owner, second, limits, wait)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 
 		require.NoError(t, m.Use(owner, id, func(*duck.Session, string) error {
-			_, _, execErr := m.Execute(ctx, owner, id, nil)
+			_, _, execErr := m.execute(ctx, owner, id, limits, nil)
 			require.ErrorIs(t, execErr, context.DeadlineExceeded)
 
 			return nil

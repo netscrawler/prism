@@ -49,6 +49,8 @@ type WebDeps struct {
 	ExplorationSessions http.HandlerFunc
 	// ExecuteExploration читает источник в личную сессию.
 	ExecuteExploration http.HandlerFunc
+	// ExplorationHistory выдаёт личный журнал и сохранённые результаты.
+	ExplorationHistory http.HandlerFunc
 	// ExplorationLimits управляет лимитами исследования данных.
 	ExplorationLimits http.HandlerFunc
 	// Groups группы доступа пользователя.

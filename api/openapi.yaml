@@ -1541,7 +1541,7 @@ paths:
                 required: [name, columns, rows]
                 properties:
                   name: {type: string, minLength: 1}
-                  columns:
+                  columns: &explorationColumns
                     type: array
                     items:
                       type: object
@@ -1549,7 +1549,7 @@ paths:
                       properties:
                         name: {type: string}
                         type: {type: string}
-                  rows:
+                  rows: &explorationRows
                     type: array
                     items:
                       type: array
@@ -1594,6 +1594,78 @@ paths:
       responses:
         "204":
           description: Временные данные удалены
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/exploration-history:
+    get:
+      operationId: listExplorationHistory
+      summary: Найти последние личные выполнения исследования
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          description: Подстрока в имени подключения, схемы или таблицы без учёта регистра
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        "200":
+          description: До 100 записей от новых к старым, без данных таблиц
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 100
+                items:
+                  $ref: "#/components/schemas/ExplorationExecution"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/exploration-history/{execution_id}/result:
+    get:
+      operationId: getExplorationResult
+      summary: Получить снимок личного результата при действующем доступе к источнику
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      parameters:
+        - name: execution_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Исходный результат независимо от состояния рабочей сессии
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [columns, rows]
+                properties:
+                  columns: *explorationColumns
+                  rows: *explorationRows
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -12979,6 +13051,26 @@ components:
         created_at:
           type: string
           format: date-time
+    ExplorationExecution:
+      type: object
+      additionalProperties: false
+      required: [id, kind, connection, schema, table, row_limit, started_at, duration_ms, status, rows, bytes, error_code, available]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string, enum: [postgres]}
+        connection: {type: string}
+        schema: {type: string}
+        table: {type: string}
+        row_limit: {type: integer, minimum: 1}
+        started_at: {type: string, format: date-time}
+        duration_ms: {type: integer, minimum: 0}
+        status: {type: string, enum: [success, failed, canceled, timeout]}
+        rows: {type: integer, minimum: 0}
+        bytes: {type: integer, minimum: 0}
+        error_code: {type: string, enum: ["", execution_failed, canceled, timeout, not_found, limit]}
+        available:
+          type: boolean
+          description: Доступен ли снимок результата
     ExplorationSession:
       type: object
       additionalProperties: false
@@ -13016,7 +13108,7 @@ components:
               type: integer
               minimum: 1
               maximum: 9007199254740991
-              description: Временное дисковое пространство в байтах. Начальное глобальное значение — 1073741824.
+              description: Лимит в байтах для временного диска DuckDB и отдельно для суммы снимков владельца. Начальное глобальное значение — 1073741824.
             file_bytes:
               type: integer
               minimum: 1

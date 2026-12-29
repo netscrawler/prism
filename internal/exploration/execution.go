@@ -5,23 +5,19 @@ import (
 	"strings"
 	"time"
 
+	"prism/internal/auth"
 	"prism/internal/export/table"
 	"prism/internal/processor/duck"
 
 	"github.com/google/uuid"
 )
 
-// Execute читает источник и сохраняет результат в личной DuckDB.
-func (m *Sessions) Execute(
+func (m *Sessions) execute(
 	ctx context.Context,
 	owner, id uuid.UUID,
+	limits auth.EffectiveLimits,
 	read func(context.Context, int64) (*table.Table, error),
 ) (string, *table.Table, error) {
-	limits, err := m.limits(ctx, owner)
-	if err != nil {
-		return "", nil, err
-	}
-
 	ctx, cancel := context.WithTimeout(
 		ctx,
 		time.Duration(limits.QuerySeconds)*time.Second,
@@ -32,7 +28,7 @@ func (m *Sessions) Execute(
 
 	name := "result_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 
-	err = m.use(
+	err := m.use(
 		ctx,
 		owner,
 		id,

@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	httperrors "prism/internal/api/http/errors"
 	"prism/internal/auth"
 	"prism/internal/connection"
-	"prism/internal/db/sqlcgen"
 	"prism/internal/exploration"
 	"prism/internal/export/table"
 	"prism/internal/pkg/httplib"
@@ -19,7 +17,7 @@ import (
 // ExecuteExploration загружает таблицу в сессию текущей учётной записи.
 func ExecuteExploration(
 	sessions *exploration.Sessions,
-	queries *sqlcgen.Queries,
+	history exploration.History,
 	sources connection.Provider,
 	maxBody int64,
 	log *slog.Logger,
@@ -51,15 +49,8 @@ func ExecuteExploration(
 			return
 		}
 
-		read := func(ctx context.Context, rows int64) (*table.Table, error) {
-			return input.Read(ctx, actor.AccountID, queries, sources, rows)
-		}
-
 		name, data, err := sessions.Execute(
-			r.Context(),
-			actor.AccountID,
-			id,
-			read,
+			r.Context(), actor.AccountID, id, input, history, sources,
 		)
 		switch {
 		case errors.Is(err, exploration.ErrNotFound),

@@ -35,7 +35,7 @@ func TestTableRequest(t *testing.T) {
 	)
 
 	req.Connection = "@report:private"
-	_, err = req.Read(t.Context(), uuid.New(), nil, nil, 2)
+	_, _, err = req.Read(t.Context(), uuid.New(), nil, nil, 2)
 	require.ErrorIs(t, err, connection.ErrNotFound)
 
 	req.Table = "sales\x00"

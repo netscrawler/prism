@@ -1,0 +1,167 @@
+package exploration
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"prism/internal/auth"
+	"prism/internal/connection"
+	"prism/internal/testpostgres"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPostgresExplorationHistory(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	h := History{Pool: testpostgres.NewPool(t, "../../migrations/init.sql")}
+	owner, other := uuid.New(), uuid.New()
+	source := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	exec := func(query string, args ...any) {
+		t.Helper()
+
+		_, err := h.Pool.Exec(ctx, query, args...)
+		require.NoError(t, err)
+	}
+	exec(`insert into accounts(id,login,role,source) values
+ ($1,'owner','admin','local'),($2,'other','admin','local')`, owner, other)
+	exec(`insert into connections(id,name,kind,properties,updated_by_login)
+ values ($1,'analytics','postgres','{}','owner')`, source)
+
+	data := []byte(`{"columns":[],"rows":[]}`)
+	entry := Execution{
+		Kind:       connection.Postgres,
+		Connection: "analytics",
+		Schema:     "public",
+		Table:      "Sales",
+		StartedAt:  time.Now(),
+		RowLimit:   10,
+		Status:     "success",
+		Bytes:      int64(len(data)),
+	}
+	limits := auth.EffectiveLimits{
+		TempBytes:        2 * entry.Bytes,
+		RetentionSeconds: 60,
+	}
+	save := func(id uuid.UUID, who uuid.UUID, body []byte) error {
+		e := entry
+
+		e.finishedAt = time.Now()
+		e.ID = id
+		e.Bytes = int64(len(body))
+
+		return h.Save(ctx, who, e, source, body, limits)
+	}
+	first, foreign := uuid.New(), uuid.New()
+	require.NoError(t, save(first, owner, data))
+	require.NoError(t, save(foreign, other, data))
+
+	search := func(q string) []Execution {
+		t.Helper()
+
+		got, err := h.Search(ctx, owner, q)
+		require.NoError(t, err)
+
+		return got
+	}
+	for _, q := range []string{"ALYT", "PUB", "sAL"} {
+		got := search(q)
+		require.Len(t, got, 1)
+		require.Equal(t, first, got[0].ID)
+		require.True(t, got[0].Available)
+	}
+
+	require.Equal(t, []Execution{}, search("%"))
+
+	_, err := h.Result(ctx, other, first)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+
+	const count = 8
+
+	results := make(chan error, count)
+
+	for range count {
+		go func() { results <- save(uuid.New(), owner, data) }()
+	}
+
+	for range count {
+		require.NoError(t, <-results)
+	}
+
+	got := search("")
+	require.Len(t, got, count+1)
+
+	for i, e := range got {
+		require.Equal(t, i < 2, e.Available)
+		require.Equal(t, entry.Bytes, e.Bytes)
+	}
+
+	_, err = h.Result(ctx, owner, first)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+
+	large := uuid.New()
+	require.NoError(t, save(large, owner, make([]byte, limits.TempBytes+1)))
+
+	got = search("")
+	require.Equal(t, large, got[0].ID)
+	require.Equal(t, limits.TempBytes+1, got[0].Bytes)
+	require.False(t, got[0].Available)
+	require.True(t, got[1].Available)
+	require.True(t, got[2].Available)
+
+	late := entry
+
+	late.ID = uuid.New()
+	late.StartedAt = time.Now().Add(-2 * time.Minute)
+	late.finishedAt = late.StartedAt
+	require.NoError(t, h.Save(ctx, owner, late, source, data, limits))
+
+	_, err = h.Result(ctx, owner, late.ID)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	require.True(t, search("")[2].Available)
+
+	expired := got[1].ID
+	exec(
+		"update exploration_results set expires_at=now() where execution_id=$1",
+		expired,
+	)
+
+	_, err = h.Result(ctx, owner, expired)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	require.False(t, search("")[1].Available)
+
+	runCtx, cancel := context.WithCancel(ctx)
+
+	var worker sync.WaitGroup
+
+	worker.Go(func() { h.Run(runCtx, slog.Default()) })
+
+	defer worker.Wait()
+	defer cancel()
+
+	require.Eventually(t, func() bool {
+		var n int
+
+		countErr := h.Pool.QueryRow(ctx, "select count(*) from exploration_results").
+			Scan(&n)
+
+		return countErr == nil && n == 2
+	}, 3*time.Second, 10*time.Millisecond)
+	require.Len(t, search(""), count+3)
+
+	body, err := h.Result(ctx, other, foreign)
+	require.NoError(t, err)
+	require.Equal(t, data, body)
+	exec("delete from connections where id=$1", source)
+
+	_, err = h.Result(ctx, other, foreign)
+	require.ErrorIs(t, err, pgx.ErrNoRows)
+	require.False(t, search("")[2].Available)
+}

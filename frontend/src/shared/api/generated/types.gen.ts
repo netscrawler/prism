@@ -2442,6 +2442,25 @@ export type Group = {
     created_at: string;
 };
 
+export type ExplorationExecution = {
+    id: string;
+    kind: 'postgres';
+    connection: string;
+    schema: string;
+    table: string;
+    row_limit: number;
+    started_at: string;
+    duration_ms: number;
+    status: 'success' | 'failed' | 'canceled' | 'timeout';
+    rows: number;
+    bytes: number;
+    error_code: '' | 'execution_failed' | 'canceled' | 'timeout' | 'not_found' | 'limit';
+    /**
+     * Доступен ли снимок результата
+     */
+    available: boolean;
+};
+
 export type ExplorationSession = {
     id: string;
 };
@@ -2461,7 +2480,7 @@ export type ExplorationLimits = {
          */
         memory_bytes: number;
         /**
-         * Временное дисковое пространство в байтах. Начальное глобальное значение — 1073741824.
+         * Лимит в байтах для временного диска DuckDB и отдельно для суммы снимков владельца. Начальное глобальное значение — 1073741824.
          */
         temp_bytes: number;
         /**
@@ -2507,7 +2526,7 @@ export type ExplorationLimitAssignment = {
          */
         memory_bytes?: number;
         /**
-         * Временное дисковое пространство в байтах. Начальное глобальное значение — 1073741824.
+         * Лимит в байтах для временного диска DuckDB и отдельно для суммы снимков владельца. Начальное глобальное значение — 1073741824.
          */
         temp_bytes?: number;
         /**
@@ -4890,6 +4909,105 @@ export type EndExplorationSessionResponses = {
 };
 
 export type EndExplorationSessionResponse = EndExplorationSessionResponses[keyof EndExplorationSessionResponses];
+
+export type ListExplorationHistoryData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Подстрока в имени подключения, схемы или таблицы без учёта регистра
+         */
+        q?: string;
+    };
+    url: '/api/v1/exploration-history';
+};
+
+export type ListExplorationHistoryErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListExplorationHistoryError = ListExplorationHistoryErrors[keyof ListExplorationHistoryErrors];
+
+export type ListExplorationHistoryResponses = {
+    /**
+     * До 100 записей от новых к старым, без данных таблиц
+     */
+    200: Array<ExplorationExecution>;
+};
+
+export type ListExplorationHistoryResponse = ListExplorationHistoryResponses[keyof ListExplorationHistoryResponses];
+
+export type GetExplorationResultData = {
+    body?: never;
+    path: {
+        execution_id: string;
+    };
+    query?: never;
+    url: '/api/v1/exploration-history/{execution_id}/result';
+};
+
+export type GetExplorationResultErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetExplorationResultError = GetExplorationResultErrors[keyof GetExplorationResultErrors];
+
+export type GetExplorationResultResponses = {
+    /**
+     * Исходный результат независимо от состояния рабочей сессии
+     */
+    200: {
+        columns: Array<{
+            name: string;
+            type: string;
+        }>;
+        rows: Array<Array<string | number | boolean | null>>;
+    };
+};
+
+export type GetExplorationResultResponse = GetExplorationResultResponses[keyof GetExplorationResultResponses];
 
 export type GetExplorationLimitsData = {
     body?: never;

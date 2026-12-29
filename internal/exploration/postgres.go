@@ -49,9 +49,9 @@ func (req TableRequest) Read(
 	queries *sqlcgen.Queries,
 	sources connection.Provider,
 	rows int64,
-) (*table.Table, error) {
+) (*table.Table, pgtype.UUID, error) {
 	if !req.Valid() || connection.IsLocal(req.Connection) {
-		return nil, connection.ErrNotFound
+		return nil, pgtype.UUID{}, connection.ErrNotFound
 	}
 
 	actor := pgtype.UUID{Bytes: owner, Valid: true}
@@ -63,16 +63,16 @@ func (req TableRequest) Read(
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, pgtype.UUID{}, err
 	}
 
 	if !allowed {
-		return nil, connection.ErrNotFound
+		return nil, pgtype.UUID{}, connection.ErrNotFound
 	}
 
 	entry, err := sources.Get(ctx, req.Kind, req.Connection)
 	if err != nil {
-		return nil, err
+		return nil, pgtype.UUID{}, err
 	}
 
 	// Между проверкой имени и чтением снимка подключение могли заменить.
@@ -84,11 +84,11 @@ func (req TableRequest) Read(
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, pgtype.UUID{}, err
 	}
 
 	if !allowed {
-		return nil, connection.ErrNotFound
+		return nil, pgtype.UUID{}, connection.ErrNotFound
 	}
 
 	c := postgres.New()
@@ -99,7 +99,7 @@ func (req TableRequest) Read(
 		Query:      req.query(rows),
 	})
 	if err != nil {
-		return nil, err
+		return nil, pgtype.UUID{}, err
 	}
 
 	// PostgreSQL допускает даты, которые time.Time не сможет отдать в JSON.
@@ -110,15 +110,15 @@ func (req TableRequest) Read(
 
 		for _, row := range data.Rows {
 			if err := ctx.Err(); err != nil {
-				return nil, err
+				return nil, pgtype.UUID{}, err
 			}
 
 			if date, ok := row[i].(time.Time); ok &&
 				(date.Year() < 0 || date.Year() > 9999) {
-				return nil, errors.New("date outside JSON range")
+				return nil, pgtype.UUID{}, errors.New("date outside JSON range")
 			}
 		}
 	}
 
-	return data, nil
+	return data, entry.ID, nil
 }
