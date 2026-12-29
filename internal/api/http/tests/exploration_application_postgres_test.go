@@ -72,6 +72,18 @@ func TestPostgresExplorationApplication(t *testing.T) {
 
 	session, execute := call.open(t, user)
 
+	upload := call(
+		authClient{bearer: token, contentType: "application/octet-stream"},
+		http.MethodPost,
+		session+"/files?format=tsv",
+		"issue\tteam\nQA-2\tSales\nQA-1\tSupport\n",
+		http.StatusOK,
+	)
+
+	var teams exploration.Result
+
+	require.NoError(t, json.Unmarshal(upload.Body.Bytes(), &teams))
+
 	const input = `{"kind":"jira","connection":"tracker","table":"project = QA","params":{"fields":"summary"}}`
 
 	for _, bad := range []string{`"jql":"other"`, `"token":"jira-secret"`, `"fields":null`, `"fields":1`} {
@@ -107,14 +119,13 @@ func TestPostgresExplorationApplication(t *testing.T) {
 	require.Contains(t, result.Rows[0], "QA-1")
 
 	sql := fmt.Sprintf(
-		`{"kind":"duckdb","sql":"select * from %s"}`,
+		`{"kind":"duckdb","sql":"select j.key, t.team from %s j join %s t on j.key = t.issue"}`,
 		result.Name,
+		teams.Name,
 	)
-	require.Contains(
-		t,
-		call(user, http.MethodPost, session+"/sql", sql, 200).Body.String(),
-		"QA-1",
-	)
+	joined := call(user, http.MethodPost, session+"/sql", sql, 200)
+	require.NoError(t, json.Unmarshal(joined.Body.Bytes(), &result))
+	require.Equal(t, [][]any{{"QA-1", "Support"}}, result.Rows)
 
 	const history = "/api/v1/exploration-history"
 
@@ -125,7 +136,7 @@ func TestPostgresExplorationApplication(t *testing.T) {
 	var entries []exploration.Execution
 
 	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &entries))
-	require.Len(t, entries, 5)
+	require.Len(t, entries, 6)
 	require.Equal(t, "project = QA", entries[1].Table)
 	require.JSONEq(t, `{"fields":"summary"}`, string(entries[1].Params))
 
