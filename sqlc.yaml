@@ -56,6 +56,9 @@ sql:
       - "migrations/init.sql/051_dataset_materialization.sql"
       - "migrations/init.sql/052_dataset_incremental.sql"
       - "migrations/init.sql/053_dataset_external_storage.sql"
+      - "migrations/init.sql/054_dataset_quota.sql"
+      - "migrations/init.sql/055_dataset_alerts.sql"
+      - "migrations/init.sql/056_dataset_journal.sql"
     gen:
       go:
         package: "sqlcgen"

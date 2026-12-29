@@ -63,15 +63,14 @@ func refreshDefinition(
 	resolve := store.AuthorizedDatasetResolver(ctx, q, actor)
 
 	pub, err := resolve(id, version)
-	if err != nil {
-		return dsl.Dataset{}, 0, queryError(err)
-	}
-
 	if version == nil {
 		version = &pub.Latest
 	}
 
 	d := pub.Versions[*version]
+	if err != nil {
+		return d, *version, queryError(err)
+	}
 
 	return d, *version, store.CheckDatasetInputs(ctx, q, actor, d)
 }
@@ -80,9 +79,18 @@ func (m *DatasetManager) refresh(
 	ctx context.Context,
 	id uuid.UUID,
 	expected int,
-) error {
+) (outcome error) {
+	start := time.Now()
+
 	d, version, err := refreshDefinition(ctx, m.q, id, nil)
 	if err != nil {
+		// У захваченного тика уже есть версия, даже если доступ к источнику отозван.
+		if expected != 0 {
+			m.recordDataset(ctx, id, expected, "", start, err)
+		} else if d.Materialization != nil {
+			m.recordDataset(ctx, id, version, "", start, err)
+		}
+
 		return err
 	}
 
@@ -97,6 +105,8 @@ func (m *DatasetManager) refresh(
 			Message: "В публикации не настроена материализация.",
 		}
 	}
+
+	defer func() { m.recordDataset(ctx, id, version, "", start, outcome) }()
 
 	if m.resultDir == "" && d.StorageConnection == "" {
 		return errors.New("dataset materialization requires storage.path")
@@ -142,10 +152,10 @@ func (m *DatasetManager) refresh(
 				Version: &version,
 				Params:  row,
 			}
-			refreshErr := m.refreshOutput(ctx, id, query, sourceKey)
 
-			if failure == nil {
-				failure = refreshErr
+			refreshErr := m.refreshOutput(ctx, id, query, sourceKey)
+			if refreshErr != nil {
+				failure = errors.Join(failure, refreshErr)
 			}
 		}
 	}

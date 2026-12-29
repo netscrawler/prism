@@ -335,8 +335,13 @@ func (m *DatasetManager) computeDataset(
 	ctx context.Context,
 	run datasetRun,
 	done map[*dataset.Plan]datasetValue,
-) (datasetValue, error) {
+) (result datasetValue, runErr error) {
 	p := run.root
+	if p.Definition.Cache == nil && p.Definition.Materialization == nil {
+		start := time.Now()
+		defer func() { m.recordDataset(ctx, p.ID, p.Selection.Version, run.key(), start, runErr) }()
+	}
+
 	inputs := make(map[string]*table.Table, len(run.needed[p]))
 
 	var value datasetValue

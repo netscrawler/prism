@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
@@ -19,6 +20,7 @@ const (
 	ruleNotFound      = "not_found"
 	requiredRuleField = "required"
 	reportScope       = "reports"
+	datasetScope      = "datasets"
 	eventsPath        = "/events"
 	scopeIDsPath      = "/scope/ids"
 	ruleRecipientPath = "/recipient"
@@ -48,7 +50,7 @@ func prepareRule(
 		}
 	}
 
-	if err := validateEvents(in.Events); err != nil {
+	if err := validateEvents(in.Scope.Kind, in.Events); err != nil {
 		return params, err
 	}
 
@@ -82,7 +84,7 @@ func prepareRule(
 	}, nil
 }
 
-func validateEvents(events []string) error {
+func validateEvents(kind string, events []string) error {
 	if len(events) == 0 {
 		return &RuleValidationError{
 			eventsPath,
@@ -93,7 +95,22 @@ func validateEvents(events []string) error {
 
 	seen := make(map[string]bool, len(events))
 	for _, event := range events {
-		if !models.RunStatus(event).IsFailure() && event != recovered {
+		allowed := models.RunStatus(event).IsFailure() || event == recovered
+		if kind == datasetScope {
+			allowed = slices.Contains(
+				[]string{
+					"failed",
+					recovered,
+					"stale",
+					"timeout",
+					"quota",
+					"schema_changed",
+				},
+				event,
+			)
+		}
+
+		if !allowed {
 			return &RuleValidationError{
 				eventsPath,
 				"invalid_event",
@@ -132,9 +149,9 @@ func validateScope(
 			}
 		}
 
-		allowed, err := q.AlertReportsVisible(
+		allowed, err := q.AlertScopeVisible(
 			ctx,
-			sqlcgen.AlertReportsVisibleParams{
+			sqlcgen.AlertScopeVisibleParams{
 				Actor: ruleActor(ctx),
 				Kind:  scope.Kind,
 				Ids:   []pgtype.UUID{},
@@ -150,6 +167,8 @@ func validateScope(
 
 		return []pgtype.UUID{}, nil
 
+	case datasetScope:
+		lookup = q.LockAlertScopeDatasets
 	case reportScope:
 		lookup = q.LockAlertScopeReports
 	case "groups":
@@ -192,9 +211,9 @@ func validateScope(
 	}
 
 	if len(found) == len(ids) {
-		visible, err := q.AlertReportsVisible(
+		visible, err := q.AlertScopeVisible(
 			ctx,
-			sqlcgen.AlertReportsVisibleParams{
+			sqlcgen.AlertScopeVisibleParams{
 				Actor: ruleActor(ctx),
 				Kind:  scope.Kind,
 				Ids:   ids,

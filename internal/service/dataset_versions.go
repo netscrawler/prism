@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"time"
 
 	"prism/internal/auth"
@@ -123,7 +124,10 @@ func (m *DatasetManager) Publish(
 		action = "dataset.rollback"
 	}
 
-	var version int
+	var (
+		version int
+		changed bool
+	)
 
 	err := m.writeDataset(ctx, id, action, func(q *sqlcgen.Queries) error {
 		// Иначе параллельные публикации A → B и B → A могут не увидеть друг друга.
@@ -167,7 +171,7 @@ func (m *DatasetManager) Publish(
 			}
 		}
 
-		version, err = checkPublication(ctx, q, id, draft)
+		version, changed, err = checkPublication(ctx, q, id, draft)
 		if err != nil {
 			return err
 		}
@@ -188,6 +192,10 @@ func (m *DatasetManager) Publish(
 		return 0, err
 	}
 
+	if changed {
+		m.datasetEvent(ctx, id, "schema_changed")
+	}
+
 	return version, nil
 }
 
@@ -196,30 +204,30 @@ func checkPublication(
 	q *sqlcgen.Queries,
 	id uuid.UUID,
 	draft DatasetDraft,
-) (int, error) {
+) (int, bool, error) {
 	graph, err := draft.validate()
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	if sourceErr := checkDatasetSources(ctx, q, id, graph); sourceErr != nil {
-		return 0, sourceErr
+		return 0, false, sourceErr
 	}
 
 	err = store.CheckDatasetConnections(ctx, q, id, graph)
 	if errors.Is(err, connection.ErrNotFound) {
-		return 0, invalidDatasetSource()
+		return 0, false, invalidDatasetSource()
 	}
 
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 
 	resolve := store.DatasetResolver(ctx, q)
 	current, err := resolve(id, nil)
 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return 0, err
+		return 0, false, err
 	}
 
 	var previous *dsl.Dataset
@@ -238,17 +246,26 @@ func checkPublication(
 	case errors.Is(err, pgx.ErrNoRows),
 		errors.Is(err, models.ErrNotFound),
 		errors.Is(err, connection.ErrNotFound):
-		return 0, invalidDatasetSource()
+		return 0, false, invalidDatasetSource()
 	case errors.Is(err, dataset.ErrIncompatible):
-		return 0, &auth.ValidationError{
+		return 0, false, &auth.ValidationError{
 			Field:   "definition",
 			Code:    "incompatible_dataset",
 			Message: "Проверьте совместимость таблиц, колонок, параметров и зависимостей.",
 		}
 
 	case err != nil:
-		return 0, err
+		return 0, false, err
 	}
 
-	return current.Latest + 1, nil
+	changed := previous != nil &&
+		!slices.EqualFunc(
+			previous.Outputs,
+			graph.Outputs,
+			func(a, b dsl.DatasetOutput) bool {
+				return a.Table == b.Table && slices.Equal(a.Columns, b.Columns)
+			},
+		)
+
+	return current.Latest + 1, changed, nil
 }

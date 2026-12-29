@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"prism/internal/artifact"
 	"prism/internal/auth"
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
@@ -152,19 +153,30 @@ func (m *DatasetManager) RestoreResult(
 		CreatedAt: row.CreatedAt,
 	}
 
-	return m.saveResult(ctx, m.resultDir, run, data, record, check)
+	err = m.saveResult(ctx, m.resultDir, run, data, record, check)
+	if errors.Is(err, artifact.ErrStorageFull) {
+		m.datasetEvent(ctx, id, "quota")
+	}
+
+	return err
 }
 
 // Повторяем только захват блокировки со старым снимком, до записи данных.
 func (m *DatasetManager) resultTx(
 	ctx context.Context,
 	id pgtype.UUID,
+	local bool,
 	write func(*sqlcgen.Queries) error,
 ) error {
 	for {
 		retry := false
 		err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-			if _, lockErr := q.LockDatasetResults(ctx, id); lockErr != nil {
+			_, lockErr := q.LockDatasetResults(ctx, id)
+			if lockErr == nil && local {
+				_, lockErr = q.LockArtifactStorage(ctx)
+			}
+
+			if lockErr != nil {
 				pgErr, ok := errors.AsType[*pgconn.PgError](lockErr)
 
 				retry = ok && pgErr.Code == "40001"

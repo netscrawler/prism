@@ -96,18 +96,21 @@ type AcceptedRun struct {
 }
 
 type RunViewer struct {
-	ID          uuid.UUID              `json:"id"`
-	ReportID    *uuid.UUID             `json:"report_id"`
-	ReportTitle *string                `json:"report_title"`
-	Mode        string                 `json:"mode"`
-	State       models.RunStatus       `json:"state"`
-	CreatedAt   time.Time              `json:"created_at"`
-	StartedAt   *time.Time             `json:"started_at"`
-	FinishedAt  *time.Time             `json:"finished_at"`
-	Period      *models.ResolvedPeriod `json:"period"`
-	Artifacts   []RunArtifact          `json:"artifacts"`
-	Error       *RunJournalError       `json:"error"`
-	SkipReason  *string                `json:"skip_reason"`
+	DatasetID      *uuid.UUID             `json:"dataset_id,omitempty"`
+	DatasetVersion *int64                 `json:"dataset_version,omitempty"`
+	DatasetName    *string                `json:"dataset_name,omitempty"`
+	ID             uuid.UUID              `json:"id"`
+	ReportID       *uuid.UUID             `json:"report_id"`
+	ReportTitle    *string                `json:"report_title"`
+	Mode           string                 `json:"mode"`
+	State          models.RunStatus       `json:"state"`
+	CreatedAt      time.Time              `json:"created_at"`
+	StartedAt      *time.Time             `json:"started_at"`
+	FinishedAt     *time.Time             `json:"finished_at"`
+	Period         *models.ResolvedPeriod `json:"period"`
+	Artifacts      []RunArtifact          `json:"artifacts"`
+	Error          *RunJournalError       `json:"error"`
+	SkipReason     *string                `json:"skip_reason"`
 }
 
 type RunFull struct {

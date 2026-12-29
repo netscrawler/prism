@@ -225,6 +225,13 @@ type Dataset struct {
 	Archived    bool
 }
 
+type DatasetAlertState struct {
+	RuleID     pgtype.UUID
+	DatasetID  pgtype.UUID
+	Event      string
+	LastSentAt pgtype.Timestamptz
+}
+
 type DatasetConnection struct {
 	DatasetID     pgtype.UUID
 	ConnectionID  pgtype.UUID
@@ -237,6 +244,13 @@ type DatasetConsumer struct {
 	ConsumerID pgtype.UUID
 	DatasetID  pgtype.UUID
 	Version    int64
+}
+
+type DatasetFailure struct {
+	DatasetID pgtype.UUID
+	Version   int64
+	PlanKey   string
+	StartedAt pgtype.Timestamptz
 }
 
 type DatasetGrant struct {
@@ -264,6 +278,8 @@ type DatasetResult struct {
 	RefreshFailed bool
 	LastValue     []byte
 	BaseID        *int64
+	SizeBytes     int64
+	StaleNotified bool
 }
 
 type DatasetVersion struct {
@@ -524,6 +540,9 @@ type Run struct {
 	Snapshot              []byte
 	DataHash              *string
 	ViewCancelRequestedAt pgtype.Timestamptz
+	DatasetID             pgtype.UUID
+	DatasetVersion        *int64
+	DatasetName           *string
 }
 
 type RunNodeTelemetry struct {

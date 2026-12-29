@@ -24,7 +24,7 @@ import (
 var ErrRuleNameConflict = errors.New("alert rule name is already in use")
 
 type (
-	// Scope определяет отчёты, к которым применяется правило.
+	// Scope определяет объекты, к которым применяется правило.
 	Scope struct {
 		Kind string      `json:"kind"`
 		IDs  []uuid.UUID `json:"ids"`
@@ -437,8 +437,13 @@ func lockVisibleRule(
 	id uuid.UUID,
 ) (sqlcgen.GetAlertRuleRow, error) {
 	locked, err := q.LockAlertRule(ctx, dbRuleID(id))
-	if err == nil && locked.AlertRule.ScopeKind == reportScope {
-		_, err = q.LockAlertScopeReports(ctx, locked.AlertRule.ScopeIds)
+	if err == nil {
+		switch locked.AlertRule.ScopeKind {
+		case reportScope:
+			_, err = q.LockAlertScopeReports(ctx, locked.AlertRule.ScopeIds)
+		case datasetScope:
+			_, err = q.LockAlertScopeDatasets(ctx, locked.AlertRule.ScopeIds)
+		}
 	}
 
 	if err != nil {

@@ -80,6 +80,35 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const role of ['viewer', 'editor']) {
+  test('@036.17 запуск набора в журнале и карточке · ' + role, async ({ page }) => {
+    const item = {
+      ...(role === 'editor'
+        ? { ...full, type: 'dataset', deliveries: [], report_version: null, report_revision: null }
+        : run),
+      mode: 'dataset',
+      report_id: null,
+      report_title: null,
+      period: null,
+      dataset_id: run.report_id,
+      dataset_name: 'Заказы по регионам',
+      dataset_version: 3,
+      state: 'failed',
+      error: { code: 'dataset_failed', message: 'private-marker', request_id: 'req-123' },
+    };
+    await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role } }));
+    await page.route(list, (r) => r.fulfill({ json: { items: [item], total: 1 } }));
+    await page.route(detail, (r) => r.fulfill({ json: item }));
+    await page.goto('/runs');
+    await page.getByRole('link', { name: /Заказы по регионам.*Набор данных/ }).press('Enter');
+    await expect(page.getByRole('heading', { name: item.dataset_name })).toBeVisible();
+    await expect(page.getByText('Версия набора')).toBeVisible();
+    await expect(page.getByRole('alert')).toContainText('Не удалось выполнить набор данных');
+    await expect(page.locator('main')).not.toContainText('private-marker');
+    await expect(page.locator('main a[href^="/reports/"]')).toHaveCount(0);
+  });
+}
+
 test('@F10 зритель открывает свои запуски', async ({ page }) => {
   const view = {
     ...run,

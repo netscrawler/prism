@@ -43,6 +43,8 @@ type DatasetManager struct {
 	timeout   time.Duration
 	queries   singleflight.Group
 	resultDir string
+	maxBytes  int64
+	notify    func(context.Context, uuid.UUID, string) error
 }
 
 // NewDatasetManager создаёт сервис каталога наборов данных.
@@ -387,4 +389,13 @@ func replaceDatasetAccess(
 	}
 
 	return nil
+}
+
+// ConfigureMonitoring подключает общую квоту и доставку событий наборов.
+func (m *DatasetManager) ConfigureMonitoring(
+	maxBytes int64,
+	notify func(context.Context, uuid.UUID, string) error,
+) {
+	m.maxBytes = maxBytes
+	m.notify = notify
 }

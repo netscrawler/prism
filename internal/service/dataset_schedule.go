@@ -28,6 +28,18 @@ func (m *DatasetManager) RunDatasetSchedules(ctx context.Context) {
 }
 
 func (m *DatasetManager) runDatasetTick(ctx context.Context, tick time.Time) {
+	stale, err := m.q.ClaimStaleDatasets(
+		ctx,
+		pgtype.Timestamptz{Time: tick, Valid: true},
+	)
+	if err != nil {
+		m.log.ErrorContext(ctx, "cannot check dataset age")
+	}
+
+	for _, id := range stale {
+		m.datasetEvent(ctx, id.Bytes, "stale")
+	}
+
 	rows, err := m.q.ListDatasetSchedules(ctx)
 	if err != nil {
 		m.log.ErrorContext(ctx, "cannot load dataset schedules")

@@ -99,7 +99,7 @@ export function Run({ id }: { id: string }) {
       ) : (
         <>
           <header>
-            <h2>{run.report_title || 'Запуск'}</h2>
+            <h2>{context?.title || 'Запуск'}</h2>
             <span role="status">
               <RunStatus state={run.state} />
             </span>
@@ -119,6 +119,7 @@ export function Run({ id }: { id: string }) {
             {field(full ? 'Тип и режим' : 'Режим', context?.description)}
             {field('Автор', context?.author)}
             {field('ID автора', details?.actor_id && <code>{details.actor_id}</code>)}
+            {field('Версия набора', run.dataset_version)}
             {field(draft ? 'Базовая версия' : 'Версия отчёта', details?.report_version)}
             {field(draft ? 'Базовая ревизия' : 'Ревизия отчёта', details?.report_revision)}
             {field(

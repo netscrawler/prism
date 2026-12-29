@@ -12,7 +12,7 @@ import (
 )
 
 const currentDatasetResult = `-- name: CurrentDatasetResult :one
-select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed, last_value, base_id from dataset_results where plan_key = $1 order by id desc limit 1
+select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed, last_value, base_id, size_bytes, stale_notified from dataset_results where plan_key = $1 order by id desc limit 1
 `
 
 func (q *Queries) CurrentDatasetResult(ctx context.Context, planKey string) (DatasetResult, error) {
@@ -30,6 +30,8 @@ func (q *Queries) CurrentDatasetResult(ctx context.Context, planKey string) (Dat
 		&i.RefreshFailed,
 		&i.LastValue,
 		&i.BaseID,
+		&i.SizeBytes,
+		&i.StaleNotified,
 	)
 	return i, err
 }
@@ -79,8 +81,8 @@ func (q *Queries) FailDatasetRefresh(ctx context.Context, arg FailDatasetRefresh
 }
 
 const insertDatasetResult = `-- name: InsertDatasetResult :exec
-insert into dataset_results(dataset_id, version, table_name, plan_key, file_id, checksum, last_value, base_id, created_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9::timestamptz, clock_timestamp()))
+insert into dataset_results(dataset_id, version, table_name, plan_key, file_id, checksum, last_value, base_id, size_bytes, created_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($10::timestamptz, clock_timestamp()))
 `
 
 type InsertDatasetResultParams struct {
@@ -92,6 +94,7 @@ type InsertDatasetResultParams struct {
 	Checksum  []byte
 	LastValue []byte
 	BaseID    *int64
+	SizeBytes int64
 	CreatedAt pgtype.Timestamptz
 }
 
@@ -105,6 +108,7 @@ func (q *Queries) InsertDatasetResult(ctx context.Context, arg InsertDatasetResu
 		arg.Checksum,
 		arg.LastValue,
 		arg.BaseID,
+		arg.SizeBytes,
 		arg.CreatedAt,
 	)
 	return err
@@ -162,7 +166,7 @@ func (q *Queries) PruneDatasetResults(ctx context.Context, arg PruneDatasetResul
 }
 
 const retainedDatasetResults = `-- name: RetainedDatasetResults :many
-select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed, last_value, base_id from dataset_results r
+select id, dataset_id, version, table_name, plan_key, file_id, checksum, created_at, refresh_failed, last_value, base_id, size_bytes, stale_notified from dataset_results r
 where r.plan_key=$1
   and ($2::bigint is null or r.id=$2)
   and ($3::bigint=0 or r.created_at>statement_timestamp()-$3*interval '1 second'
@@ -197,6 +201,8 @@ func (q *Queries) RetainedDatasetResults(ctx context.Context, arg RetainedDatase
 			&i.RefreshFailed,
 			&i.LastValue,
 			&i.BaseID,
+			&i.SizeBytes,
+			&i.StaleNotified,
 		); err != nil {
 			return nil, err
 		}

@@ -6,7 +6,17 @@ export const events = {
   partial: 'Частичный успех',
   interrupted: 'Прерывание',
   recovered: 'Восстановление',
+  stale: 'Данные устарели',
+  timeout: 'Превышено время выполнения',
+  quota: 'Превышена квота хранения',
+  schema_changed: 'Изменилась структура таблиц',
 };
+
+export function eventsFor(kind: Values['scope']['kind']): Values['events'] {
+  return kind === 'datasets'
+    ? ['failed', 'recovered', 'stale', 'timeout', 'quota', 'schema_changed']
+    : ['failed', 'partial', 'interrupted', 'recovered'];
+}
 
 export function values(rule?: AlertRule, admin = true): Values {
   return {
@@ -53,6 +63,7 @@ export function equal(a: Values, b: Values) {
 export function mergeChanges(base: Values, input: Values, current: Values) {
   const next = { ...current };
   for (const key of changes(base, input)) Object.assign(next, { [key]: input[key] });
+  next.events = next.events.filter((event) => eventsFor(next.scope.kind).includes(event));
   return next;
 }
 
@@ -97,13 +108,16 @@ export function issuesFor(input: Values, validate: boolean, failure?: ReturnType
   )
     issues.push({
       key: 'scope',
-      message:
-        scope.kind === 'groups' ? 'Выберите хотя бы одну группу.' : 'Выберите хотя бы один отчёт.',
+      message: {
+        groups: 'Выберите хотя бы одну группу.',
+        datasets: 'Выберите хотя бы один набор данных.',
+        reports: 'Выберите хотя бы один отчёт.',
+      }[scope.kind],
     });
   if (
     !input.events.length ||
     new Set(input.events).size !== input.events.length ||
-    !input.events.every((event) => Object.hasOwn(events, event))
+    !input.events.every((event) => eventsFor(scope.kind).includes(event))
   )
     issues.push({ key: 'events', message: 'Выберите хотя бы одно событие.' });
   if (!validId(recipient)) issues.push({ key: 'recipient', message: 'Выберите получателя.' });

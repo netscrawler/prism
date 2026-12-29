@@ -5,8 +5,10 @@ import (
 	"context"
 	"sync"
 
+	"prism/internal/alert"
 	apihttp "prism/internal/api/http"
 	"prism/internal/cleanup"
+	"prism/internal/config"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/metrics"
 	"prism/internal/orchestrator"
@@ -54,10 +56,17 @@ var Module = fx.Options(
 		db *postgres.DB,
 		cleanups *cleanup.Scheduler,
 		datasets *service.DatasetManager,
+		cfg *config.Config,
+		notifications *alert.Processor,
 		bots botServices,
 		httpSrv *apihttp.Server,
 	) {
 		queries := sqlcgen.New(db.GetConn())
+
+		datasets.ConfigureMonitoring(
+			cfg.Storage.MaxBytes,
+			notifications.Dataset,
+		)
 
 		bots.Forum.Current = func(ctx context.Context) bool { return executor.OwnsLease(ctx, queries) }
 

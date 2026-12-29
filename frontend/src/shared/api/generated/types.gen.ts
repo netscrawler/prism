@@ -69,7 +69,7 @@ export type SystemStatus = {
 };
 
 export type AlertRuleScope = {
-    kind: 'all' | 'reports' | 'groups';
+    kind: 'all' | 'reports' | 'groups' | 'datasets';
     ids?: Array<string>;
 };
 
@@ -77,7 +77,10 @@ export type AlertRuleSettings = {
     name: string;
     enabled: boolean;
     scope: AlertRuleScope;
-    events: Array<'failed' | 'partial' | 'interrupted' | 'recovered'>;
+    /**
+     * Для datasets доступны failed, recovered, stale, timeout, quota и schema_changed. Для отчётов доступны failed, partial, interrupted и recovered.
+     */
+    events: Array<'failed' | 'partial' | 'interrupted' | 'recovered' | 'stale' | 'timeout' | 'quota' | 'schema_changed'>;
     /**
      * Публичный ID существующего получателя типа tg, max или email.
      */
@@ -856,7 +859,7 @@ export type RunFilterOption = {
     name: string;
 };
 
-export type RunKind = 'cron' | 'manual' | 'test' | 'web' | 'telegram' | 'public' | 'cleanup' | 'preview' | 'view';
+export type RunKind = 'cron' | 'manual' | 'test' | 'web' | 'telegram' | 'public' | 'cleanup' | 'preview' | 'view' | 'dataset';
 
 export type RunState = 'queued' | 'running' | 'succeeded' | 'skipped' | 'partial' | 'failed' | 'interrupted' | 'cancelled';
 
@@ -892,14 +895,17 @@ export type RunJournalEntry = RunFull | RunViewer;
 export type RunJournalDetail = RunFullDetail | RunViewer;
 
 export type RunViewer = RunJournalCommon & {
-    mode?: 'file' | 'email' | 'telegram' | 'view';
+    mode?: 'file' | 'email' | 'telegram' | 'view' | 'dataset';
 };
 
 export type RunJournalCommon = {
     id: string;
     report_id: string | null;
     report_title: string | null;
-    mode: 'file' | 'email' | 'telegram' | 'cron' | 'manual' | 'test' | 'public' | 'cleanup' | 'preview' | 'view';
+    dataset_id?: string;
+    dataset_version?: number;
+    dataset_name?: string;
+    mode: 'file' | 'email' | 'telegram' | 'cron' | 'manual' | 'test' | 'public' | 'cleanup' | 'preview' | 'view' | 'dataset';
     state: RunState;
     created_at: string;
     started_at: string | null;

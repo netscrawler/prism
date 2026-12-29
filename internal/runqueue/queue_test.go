@@ -142,6 +142,7 @@ func mockRunningRun(
 		"snapshot",
 		"data_hash",
 		"view_cancel_requested_at",
+		"dataset_id", "dataset_version", "dataset_name",
 	}).AddRow(
 		pgtype.UUID{
 			Bytes: id,
@@ -151,7 +152,7 @@ func mockRunningRun(
 		pgtype.Timestamptz{
 			Time:  started.Add(5 * time.Minute),
 			Valid: true,
-		}, nil, nil, nil, nil, nil, pgtype.Timestamptz{},
+		}, nil, nil, nil, nil, nil, pgtype.Timestamptz{}, pgtype.UUID{}, nil, nil,
 	)
 }
 

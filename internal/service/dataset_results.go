@@ -8,10 +8,12 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
 
+	"prism/internal/artifact"
 	"prism/internal/connection"
 	"prism/internal/dataset"
 	"prism/internal/db/sqlcgen"
@@ -196,7 +198,7 @@ func (m *DatasetManager) saveResult(
 
 		err = duck.WriteParquet(ctx, path, data)
 		if err == nil {
-			record.Checksum, err = resultChecksum(path)
+			record.Checksum, record.SizeBytes, err = resultChecksum(path)
 		}
 	}
 
@@ -208,49 +210,80 @@ func (m *DatasetManager) saveResult(
 
 	inserted := false
 
-	err = m.resultTx(ctx, record.DatasetID, func(q *sqlcgen.Queries) error {
-		if checkErr := check(ctx, q); checkErr != nil {
-			return checkErr
-		}
-
-		if baseErr := verifyDatasetBase(ctx, q, record); baseErr != nil {
-			return baseErr
-		}
-
-		// До завершения записи удерживаем блокировки согласий и назначения подключения.
-		if external {
-			sum, writeErr := writeExternal(ctx, cfg, fileID, data)
-			if writeErr != nil {
-				return writeErr
+	err = m.resultTx(
+		ctx,
+		record.DatasetID,
+		!external,
+		func(q *sqlcgen.Queries) error {
+			if checkErr := check(ctx, q); checkErr != nil {
+				return checkErr
 			}
 
-			record.Checksum = sum
-		}
+			if baseErr := verifyDatasetBase(ctx, q, record); baseErr != nil {
+				return baseErr
+			}
 
-		if insertErr := q.InsertDatasetResult(ctx, record); insertErr != nil {
-			return insertErr
-		}
+			// До завершения записи удерживаем блокировки согласий и назначения подключения.
+			if external {
+				sum, writeErr := writeExternal(ctx, cfg, fileID, data)
+				if writeErr != nil {
+					return writeErr
+				}
 
-		if retention := run.root.Definition.Retention; retention != nil {
-			var pruneErr error
+				record.Checksum = sum
+			}
 
-			expired, pruneErr = q.PruneDatasetResults(
+			if insertErr := q.InsertDatasetResult(
 				ctx,
-				sqlcgen.PruneDatasetResultsParams{
-					PlanKey:     record.PlanKey,
-					MaxAge:      int64(retention.MaxAgeSeconds),
-					MaxVersions: int64(retention.MaxVersions),
-				},
-			)
-			if pruneErr != nil {
-				return pruneErr
+				record,
+			); insertErr != nil {
+				return insertErr
 			}
-		}
 
-		inserted = true
+			if retention := run.root.Definition.Retention; retention != nil {
+				var pruneErr error
 
-		return nil
-	})
+				expired, pruneErr = q.PruneDatasetResults(
+					ctx,
+					sqlcgen.PruneDatasetResultsParams{
+						PlanKey:     record.PlanKey,
+						MaxAge:      int64(retention.MaxAgeSeconds),
+						MaxVersions: int64(retention.MaxVersions),
+					},
+				)
+				if pruneErr != nil {
+					return pruneErr
+				}
+			}
+
+			// После очистки учитываем только оставшиеся версии. Отказ откатит и удаление.
+			if !external {
+				limit := m.maxBytes
+				if limit == 0 {
+					limit = math.MaxInt64
+				}
+
+				_, reserveErr := q.ReserveArtifactStorage(
+					ctx,
+					sqlcgen.ReserveArtifactStorageParams{
+						SizeBytes: record.SizeBytes,
+						MaxBytes:  limit,
+					},
+				)
+				if errors.Is(reserveErr, pgx.ErrNoRows) {
+					return artifact.ErrStorageFull
+				}
+
+				if reserveErr != nil {
+					return reserveErr
+				}
+			}
+
+			inserted = true
+
+			return nil
+		},
+	)
 
 	if err == nil && len(expired) > 0 {
 		m.removeExpired(ctx, dir, run, expired)
@@ -355,7 +388,7 @@ func (r datasetRun) readDatasetResult(
 
 	path := filepath.Join(dir, id.String()+".parquet")
 
-	sum, err := resultChecksum(path)
+	sum, _, err := resultChecksum(path)
 	if err != nil {
 		return nil, err
 	}
@@ -395,11 +428,13 @@ func (m *DatasetManager) cachedDataset(
 		}
 	}
 
+	start := time.Now()
 	value, err := m.computeDataset(
 		ctx,
 		run,
 		make(map[*dataset.Plan]datasetValue),
 	)
+
 	if err == nil && value.staleUntil.IsZero() {
 		// У каждого ожидающего свои права. Согласия источников общие для всего вычисления.
 		err = m.saveResult(
@@ -411,6 +446,20 @@ func (m *DatasetManager) cachedDataset(
 			run.checkSources,
 		)
 	}
+
+	outcome := err
+	if outcome == nil && !value.staleUntil.IsZero() {
+		outcome = errors.New("stale dataset input")
+	}
+
+	m.recordDataset(
+		ctx,
+		run.root.ID,
+		run.root.Selection.Version,
+		key,
+		start,
+		outcome,
+	)
 
 	if err == nil {
 		return value, nil
@@ -439,17 +488,19 @@ func (m *DatasetManager) cachedDataset(
 	}, readErr
 }
 
-func resultChecksum(path string) ([]byte, error) {
+func resultChecksum(path string) ([]byte, int64, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer file.Close()
 
 	h := sha256.New()
-	if _, err = io.Copy(h, file); err != nil {
-		return nil, err
+
+	size, err := io.Copy(h, file)
+	if err != nil {
+		return nil, 0, err
 	}
 
-	return h.Sum(nil), nil
+	return h.Sum(nil), size, nil
 }

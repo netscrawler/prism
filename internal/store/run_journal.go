@@ -16,6 +16,9 @@ import (
 
 // RunJournalEntry contains the selected journal columns before API projection.
 type RunJournalEntry struct {
+	DatasetID           *uuid.UUID                `json:"dataset_id,omitempty"`
+	DatasetVersion      *int64                    `json:"dataset_version,omitempty"`
+	DatasetName         *string                   `json:"dataset_name,omitempty"`
 	Restricted          bool                      `json:"restricted"`
 	ID                  uuid.UUID                 `json:"id"`
 	ReportID            *uuid.UUID                `json:"report_id"`

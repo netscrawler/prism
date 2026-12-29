@@ -16,10 +16,13 @@ import (
 	"prism/internal/api/http/common"
 	"prism/internal/api/http/handlers"
 	"prism/internal/auth"
+	"prism/internal/db/sqlcgen"
+	"prism/internal/models"
 	"prism/internal/pkg/httplib"
 	"prism/internal/shareddelivery"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 )
 
@@ -669,4 +672,147 @@ func makeRuleAdmin(t *testing.T, f *sharedEntityFixture) {
 
 	f.actor.Role = auth.RoleAdmin
 	f.actor.Permissions = auth.EffectivePermissions(auth.RoleAdmin, nil)
+}
+
+func TestPostgresDatasetAlertRule(t *testing.T) {
+	t.Parallel()
+
+	f := newAlertRulesFixture(t)
+	recipient, _, _ := alertTestRecipient(t, f)
+	id := uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+
+		_, err := f.pool.Exec(t.Context(), sql, args...)
+		require.NoError(t, err)
+	}
+	exec(
+		"insert into datasets(id,name,description,draft) values ($1,'orders','','{}')",
+		id,
+	)
+	exec("insert into dataset_grants(dataset_id,level) values ($1,'use')", id)
+
+	input := alert.RuleInput{
+		Name:      "Orders",
+		Enabled:   new(true),
+		Recipient: recipient,
+		Scope:     alert.Scope{Kind: "datasets", IDs: []uuid.UUID{id}},
+		Events: []string{
+			"failed",
+			"quota",
+			"timeout",
+			"stale",
+			"schema_changed",
+			"recovered",
+		},
+	}
+	create := func(status int) *httptest.ResponseRecorder {
+		t.Helper()
+
+		return f.call(
+			t,
+			http.MethodPost,
+			alertRulesPath,
+			alertInputJSON(t, input),
+			"",
+			status,
+		)
+	}
+	create(http.StatusUnprocessableEntity)
+	exec("update dataset_grants set level='view' where dataset_id=$1", id)
+
+	created := create(http.StatusCreated)
+	used, err := sqlcgen.New(f.pool).
+		DatasetInUse(t.Context(), pgtype.UUID{Bytes: id, Valid: true})
+	require.NoError(t, err)
+	require.True(t, used)
+
+	path := created.Header().Get(httplib.Location)
+	detail := f.call(t, http.MethodGet, path, "", "", http.StatusOK)
+
+	var got alert.Rule
+
+	require.NoError(t, json.Unmarshal(detail.Body.Bytes(), &got))
+	require.Equal(t, input.Scope, got.Scope)
+	require.Equal(t, input.Events, got.Events)
+
+	input.Name = "Invalid"
+	input.Events = []string{"partial"}
+
+	create(http.StatusUnprocessableEntity)
+
+	input.Scope = alert.Scope{Kind: "all"}
+	input.Events = []string{"stale"}
+
+	create(http.StatusUnprocessableEntity)
+
+	// Действующее правило «Все отчёты» не получает события набора.
+	admin, all := uuid.New(), uuid.New()
+	exec(
+		"insert into accounts(id,login,role,source) values ($1,'admin','admin','local')",
+		admin,
+	)
+	exec(
+		"insert into alert_rules(id,name,scope_kind,events,recipient_id) select $1,'Reports','all',array['failed'],id from recipients where public_id=$2",
+		all,
+		recipient,
+	)
+	exec("update delivery_access set owner_id=$1 where id=$2", admin, all)
+
+	sent := make(chan string, 3)
+	p := alert.New(
+		f.pool,
+		func(_ context.Context, _ models.Recipient, text string) error {
+			sent <- text
+
+			return nil
+		},
+		slog.New(slog.DiscardHandler),
+	)
+	fire := func(event string) {
+		t.Helper()
+		require.NoError(t, p.Dataset(t.Context(), id, event))
+	}
+	expect := func(event string) {
+		t.Helper()
+
+		select {
+		case msg := <-sent:
+			require.Contains(t, msg, id.String())
+			require.Contains(t, msg, "Событие: "+event)
+
+		case <-time.After(5 * time.Second):
+			t.Fatal("оповещение не доставлено")
+		}
+	}
+
+	fire("failed")
+	expect("failed")
+	fire("failed")
+	fire("recovered")
+	expect("recovered")
+	exec("update dataset_grants set level='use' where dataset_id=$1", id)
+	f.call(t, http.MethodGet, path, "", "", http.StatusNotFound)
+	require.JSONEq(
+		t,
+		`{"items":[],"total":0}`,
+		f.call(
+			t,
+			http.MethodGet,
+			alertRulesPath,
+			"",
+			"",
+			http.StatusOK,
+		).Body.String(),
+	)
+	fire("quota")
+
+	var n int
+
+	require.NoError(
+		t,
+		f.pool.QueryRow(t.Context(), "select count(*) from dataset_alert_state where dataset_id=$1", id).
+			Scan(&n),
+	)
+	require.Equal(t, 1, n)
 }

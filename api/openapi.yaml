@@ -6904,7 +6904,8 @@ paths:
       summary: Получить журнал запусков
       description: >-
         Администратор видит журнал, редактор видит свои разрешённые запуски и журнал доступных для правки отчётов. Чужие preview скрыты. Viewer видит
-        только свои web, telegram и view по доступным ему сейчас отчётам. Фильтры и total
+        только свои web, telegram и view по доступным ему сейчас отчётам. Для всех ролей
+        запуски dataset видны с правом просмотра набора или выше. Фильтры и total
         применяются в пределах этой видимости. Повторяйте report_id и actor_id для
         множественного выбора. Внутри поля достаточно одного совпадения,
         разные поля должны совпасть одновременно. Записи отсортированы от новых к старым.
@@ -7759,7 +7760,7 @@ components:
       required: [kind]
       additionalProperties: false
       properties:
-        kind: {type: string, enum: [all, reports, groups]}
+        kind: {type: string, enum: [all, reports, groups, datasets]}
         ids:
           type: array
           uniqueItems: true
@@ -7783,10 +7784,11 @@ components:
         scope:
           $ref: "#/components/schemas/AlertRuleScope"
         events:
+          description: Для datasets доступны failed, recovered, stale, timeout, quota и schema_changed. Для отчётов доступны failed, partial, interrupted и recovered.
           type: array
           minItems: 1
           uniqueItems: true
-          items: {type: string, enum: [failed, partial, interrupted, recovered]}
+          items: {type: string, enum: [failed, partial, interrupted, recovered, stale, timeout, quota, schema_changed]}
         recipient:
           type: string
           format: uuid
@@ -8791,7 +8793,7 @@ components:
         name: {type: string, minLength: 1}
     RunKind:
       type: string
-      enum: [cron, manual, test, web, telegram, public, cleanup, preview, view]
+      enum: [cron, manual, test, web, telegram, public, cleanup, preview, view, dataset]
     RunState:
       type: string
       enum: [queued, running, succeeded, skipped, partial, failed, interrupted, cancelled]
@@ -8841,7 +8843,7 @@ components:
         - $ref: "#/components/schemas/RunJournalCommon"
         - type: object
           properties:
-            mode: {type: string, enum: [file, email, telegram, view]}
+            mode: {type: string, enum: [file, email, telegram, view, dataset]}
       unevaluatedProperties: false
     RunJournalCommon:
       type: object
@@ -8850,7 +8852,10 @@ components:
         id: {type: string, format: uuid}
         report_id: {type: [string, "null"], format: uuid}
         report_title: {type: [string, "null"]}
-        mode: {type: string, enum: [file, email, telegram, cron, manual, test, public, cleanup, preview, view]}
+        dataset_id: {type: string, format: uuid}
+        dataset_version: {type: integer, minimum: 1}
+        dataset_name: {type: string}
+        mode: {type: string, enum: [file, email, telegram, cron, manual, test, public, cleanup, preview, view, dataset]}
         state:
           $ref: "#/components/schemas/RunState"
         created_at: {type: string, format: date-time}

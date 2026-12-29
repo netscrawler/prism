@@ -4,12 +4,12 @@ import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useSessionState } from '../../../entities/session';
 import type { DeliveryIssue } from '../../../shared/api';
-import { channels } from '../../../shared/recipients';
+import { alertScopes, channels } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import styles from '../../../shared/ui/Resource.module.css';
 import form from '../../../shared/ui/ResourceForm.module.css';
 import { recipients, scopeOptions, type ScopeOption } from '../api/options';
-import { changes, events, type issuesFor, type Values } from '../model/form';
+import { changes, events, eventsFor, type issuesFor, type Values } from '../model/form';
 import css from './AlertForm.module.css';
 
 const labels = {
@@ -20,12 +20,11 @@ const labels = {
   recipient: 'Получатель',
   cooldown_minutes: 'Пауза, мин',
 };
-const scopes = { all: 'Все отчёты', reports: 'Выбранные отчёты', groups: 'Группы доступа' };
 
 function show(value: Values[keyof Values]) {
   if (typeof value === 'boolean') return value ? 'Включено' : 'Выключено';
   if (Array.isArray(value)) return value.map((event) => events[event]).join(', ') || '—';
-  if (typeof value === 'object') return [scopes[value.kind], ...(value.ids ?? [])].join(' · ');
+  if (typeof value === 'object') return [alertScopes[value.kind], ...(value.ids ?? [])].join(' · ');
   return value || '—';
 }
 
@@ -209,7 +208,11 @@ export function AlertForm({
 }: Props) {
   const { version, state, clearFailure } = useSessionState();
   const { kind, ids = [] } = input.scope;
-  const selections = useRef<Record<'reports' | 'groups', string[]>>({ reports: [], groups: [] });
+  const selections = useRef<Record<Exclude<typeof kind, 'all'>, string[]>>({
+    reports: [],
+    groups: [],
+    datasets: [],
+  });
   const denied = state.failure?.path;
   const active = state.status === 'authenticated';
   const admin = active && state.me.role === 'admin';
@@ -283,7 +286,8 @@ export function AlertForm({
   function switchScope(next: typeof kind) {
     if (kind !== 'all') selections.current[kind] = ids;
     const scope = next === 'all' ? { kind: next } : { kind: next, ids: selections.current[next] };
-    onChange({ ...input, scope });
+    const allowed = eventsFor(next);
+    onChange({ ...input, scope, events: input.events.filter((event) => allowed.includes(event)) });
   }
   const setIds = (ids: string[]) => onChange({ ...input, scope: { kind, ids } });
   return (
@@ -348,7 +352,7 @@ export function AlertForm({
             value={kind}
             onChange={(e) => switchScope(e.target.value as typeof kind)}
           >
-            {Object.entries(scopes)
+            {Object.entries(alertScopes)
               .filter(([key]) => key !== 'all' || admin || kind === 'all')
               .map(([key, label]) => (
                 <option key={key} value={key} disabled={key === 'all' && !admin}>
@@ -359,7 +363,8 @@ export function AlertForm({
         </label>
         {kind === 'all' && !admin && writable && (
           <p role="alert">
-            Только администратор может выбрать все отчёты. Укажите доступные отчёты или группы.
+            Только администратор может выбрать все отчёты. Укажите доступные отчёты, группы или
+            наборы данных.
           </p>
         )}
         {kind !== 'all' && (
@@ -390,7 +395,7 @@ export function AlertForm({
         <fieldset disabled={!writable}>
           <legend>События * · выберите хотя бы одно</legend>
           <div className={css.events}>
-            {(Object.keys(events) as Values['events']).map((event, index) => (
+            {eventsFor(kind).map((event, index) => (
               <label className={css.check} key={event}>
                 <input
                   {...(index === 0 ? field('events') : {})}
@@ -404,7 +409,7 @@ export function AlertForm({
           </div>
         </fieldset>
         {message('events')}
-        <div className={form.row}>
+        <div className={form.row + ' ' + css.target}>
           <label>
             Получатель *
             <select

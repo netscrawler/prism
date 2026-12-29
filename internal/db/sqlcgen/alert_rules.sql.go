@@ -11,18 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const alertReportsVisible = `-- name: AlertReportsVisible :one
+const alertScopeVisible = `-- name: AlertScopeVisible :one
 select delivery_scope_visible($1::text,$2::uuid[],$3::uuid)::boolean
 `
 
-type AlertReportsVisibleParams struct {
+type AlertScopeVisibleParams struct {
 	Kind  string
 	Ids   []pgtype.UUID
 	Actor pgtype.UUID
 }
 
-func (q *Queries) AlertReportsVisible(ctx context.Context, arg AlertReportsVisibleParams) (bool, error) {
-	row := q.db.QueryRow(ctx, alertReportsVisible, arg.Kind, arg.Ids, arg.Actor)
+func (q *Queries) AlertScopeVisible(ctx context.Context, arg AlertScopeVisibleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, alertScopeVisible, arg.Kind, arg.Ids, arg.Actor)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -237,7 +237,9 @@ select (delivery_manager(ar.id, da.owner_id)
         and exists(select from accounts u where u.id=da.owner_id and not u.must_change_password
             and (u.source='local' or u.ad_checked_at >= now()-interval '24 hours')
             and (ar.scope_kind <> 'all' or u.role='admin'))
-        and alert_scope_visible('reports',array[$1::uuid],da.owner_id)
+        and case when ar.scope_kind='datasets'
+            then coalesce(dataset_permission($1::uuid,da.owner_id),'use') in ('view','edit','manage')
+            else alert_scope_visible('reports',array[$1::uuid],da.owner_id) end
         and (delivery_permissions(rc.public_id,da.owner_id)&2)<>0)::boolean as allowed,
        ar.id, ar.cooldown_minutes, rc.type, rc.thread_id, rc.email_id,
        e.dest, e.copy, c.chat_id, c.ch_type
@@ -247,9 +249,10 @@ join recipients rc on rc.id = ar.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
 where ar.enabled and $2::text = any (ar.events)
+  and (ar.scope_kind='datasets') = $3::boolean
   and (
     ar.scope_kind = 'all'
-    or (ar.scope_kind = 'reports' and $1::uuid = any (ar.scope_ids))
+    or (ar.scope_kind in ('reports','datasets') and $1::uuid = any (ar.scope_ids))
     or (ar.scope_kind = 'groups' and exists (
         select 1 from report_alert_groups rg
         where rg.report_id = $1::uuid and rg.group_id = any (ar.scope_ids)
@@ -259,8 +262,9 @@ for key share of ar
 `
 
 type ListMatchingAlertRulesParams struct {
-	ReportID pgtype.UUID
-	Event    string
+	ObjectID  pgtype.UUID
+	Event     string
+	IsDataset bool
 }
 
 type ListMatchingAlertRulesRow struct {
@@ -277,7 +281,7 @@ type ListMatchingAlertRulesRow struct {
 }
 
 func (q *Queries) ListMatchingAlertRules(ctx context.Context, arg ListMatchingAlertRulesParams) ([]ListMatchingAlertRulesRow, error) {
-	rows, err := q.db.Query(ctx, listMatchingAlertRules, arg.ReportID, arg.Event)
+	rows, err := q.db.Query(ctx, listMatchingAlertRules, arg.ObjectID, arg.Event, arg.IsDataset)
 	if err != nil {
 		return nil, err
 	}
@@ -364,6 +368,30 @@ func (q *Queries) LockAlertRule(ctx context.Context, id pgtype.UUID) (LockAlertR
 	return i, err
 }
 
+const lockAlertScopeDatasets = `-- name: LockAlertScopeDatasets :many
+select id from datasets where id = any($1::uuid[]) order by id for share
+`
+
+func (q *Queries) LockAlertScopeDatasets(ctx context.Context, dollar_1 []pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockAlertScopeDatasets, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAlertScopeReports = `-- name: LockAlertScopeReports :many
 select id from reports where id = any($1::uuid[]) order by id for share
 `
@@ -407,6 +435,35 @@ func (q *Queries) ReserveAlertCooldown(ctx context.Context, arg ReserveAlertCool
 	result, err := q.db.Exec(ctx, reserveAlertCooldown,
 		arg.RuleID,
 		arg.ReportID,
+		arg.Event,
+		arg.LastSentAt,
+		arg.CooldownMinutes,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reserveDatasetAlertCooldown = `-- name: ReserveDatasetAlertCooldown :execrows
+insert into dataset_alert_state (rule_id, dataset_id, event, last_sent_at)
+values ($1, $2, $3, $4)
+on conflict (rule_id, dataset_id, event) do update set last_sent_at = excluded.last_sent_at
+where dataset_alert_state.last_sent_at <= excluded.last_sent_at - make_interval(mins => $5::int)
+`
+
+type ReserveDatasetAlertCooldownParams struct {
+	RuleID          pgtype.UUID
+	DatasetID       pgtype.UUID
+	Event           string
+	LastSentAt      pgtype.Timestamptz
+	CooldownMinutes int32
+}
+
+func (q *Queries) ReserveDatasetAlertCooldown(ctx context.Context, arg ReserveDatasetAlertCooldownParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reserveDatasetAlertCooldown,
+		arg.RuleID,
+		arg.DatasetID,
 		arg.Event,
 		arg.LastSentAt,
 		arg.CooldownMinutes,

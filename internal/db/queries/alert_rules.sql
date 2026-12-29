@@ -18,7 +18,9 @@ select (delivery_manager(ar.id, da.owner_id)
         and exists(select from accounts u where u.id=da.owner_id and not u.must_change_password
             and (u.source='local' or u.ad_checked_at >= now()-interval '24 hours')
             and (ar.scope_kind <> 'all' or u.role='admin'))
-        and alert_scope_visible('reports',array[sqlc.arg(report_id)::uuid],da.owner_id)
+        and case when ar.scope_kind='datasets'
+            then coalesce(dataset_permission(sqlc.arg(object_id)::uuid,da.owner_id),'use') in ('view','edit','manage')
+            else alert_scope_visible('reports',array[sqlc.arg(object_id)::uuid],da.owner_id) end
         and (delivery_permissions(rc.public_id,da.owner_id)&2)<>0)::boolean as allowed,
        ar.id, ar.cooldown_minutes, rc.type, rc.thread_id, rc.email_id,
        e.dest, e.copy, c.chat_id, c.ch_type
@@ -28,12 +30,13 @@ join recipients rc on rc.id = ar.recipient_id
 left join chats c on c.id = rc.chat_id
 left join email_templates e on e.id = rc.email_id
 where ar.enabled and sqlc.arg(event)::text = any (ar.events)
+  and (ar.scope_kind='datasets') = sqlc.arg(is_dataset)::boolean
   and (
     ar.scope_kind = 'all'
-    or (ar.scope_kind = 'reports' and sqlc.arg(report_id)::uuid = any (ar.scope_ids))
+    or (ar.scope_kind in ('reports','datasets') and sqlc.arg(object_id)::uuid = any (ar.scope_ids))
     or (ar.scope_kind = 'groups' and exists (
         select 1 from report_alert_groups rg
-        where rg.report_id = sqlc.arg(report_id)::uuid and rg.group_id = any (ar.scope_ids)
+        where rg.report_id = sqlc.arg(object_id)::uuid and rg.group_id = any (ar.scope_ids)
     ))
   )
 for key share of ar;
@@ -43,6 +46,12 @@ insert into alert_state (rule_id, report_id, event, last_sent_at)
 values ($1, $2, $3, $4)
 on conflict (rule_id, report_id, event) do update set last_sent_at = excluded.last_sent_at
 where alert_state.last_sent_at <= excluded.last_sent_at - make_interval(mins => sqlc.arg(cooldown_minutes)::int);
+
+-- name: ReserveDatasetAlertCooldown :execrows
+insert into dataset_alert_state (rule_id, dataset_id, event, last_sent_at)
+values ($1, $2, $3, $4)
+on conflict (rule_id, dataset_id, event) do update set last_sent_at = excluded.last_sent_at
+where dataset_alert_state.last_sent_at <= excluded.last_sent_at - make_interval(mins => sqlc.arg(cooldown_minutes)::int);
 
 -- name: ListAlertRules :many
 select sqlc.embed(ar), case when (delivery_permissions(rc.public_id,sqlc.arg(actor)::uuid)&3)<>0 then rc.public_id end::uuid as recipient_public_id,
@@ -102,5 +111,8 @@ select id, type from recipients where public_id = $1;
 -- name: LockAlertScopeReports :many
 select id from reports where id = any($1::uuid[]) order by id for share;
 
--- name: AlertReportsVisible :one
+-- name: LockAlertScopeDatasets :many
+select id from datasets where id = any($1::uuid[]) order by id for share;
+
+-- name: AlertScopeVisible :one
 select delivery_scope_visible(sqlc.arg(kind)::text,sqlc.arg(ids)::uuid[],sqlc.arg(actor)::uuid)::boolean;

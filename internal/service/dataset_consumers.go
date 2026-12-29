@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"prism/internal/auth"
 	"prism/internal/db/sqlcgen"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // ErrDatasetInUse не раскрывает закрытых потребителей.
@@ -105,7 +107,9 @@ func (m *DatasetManager) Retire(
 	revision int64,
 	remove bool,
 ) error {
-	return m.writeDataset(
+	var files []pgtype.UUID
+
+	err := m.writeDataset(
 		ctx,
 		id,
 		lifecycleAction(remove),
@@ -141,11 +145,42 @@ func (m *DatasetManager) Retire(
 				return ErrDatasetInUse
 			}
 
-			if remove {
-				return q.DeleteDataset(ctx, key)
+			if !remove {
+				return q.ArchiveDataset(ctx, key)
 			}
 
-			return q.ArchiveDataset(ctx, key)
+			files, err = q.LocalDatasetFiles(ctx, key)
+			if err != nil {
+				return err
+			}
+
+			if len(files) > 0 && m.resultDir == "" {
+				return errors.New("dataset deletion requires storage.path")
+			}
+
+			return q.DeleteDataset(ctx, key)
 		},
 	)
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		path := filepath.Join(
+			m.resultDir,
+			uuid.UUID(file.Bytes).String()+".parquet",
+		)
+		if err := removeDatasetFile(path, nil); err != nil {
+			m.log.ErrorContext(
+				ctx,
+				"dataset result cleanup failed",
+				"dataset",
+				id,
+				"error",
+				err,
+			)
+		}
+	}
+
+	return nil
 }

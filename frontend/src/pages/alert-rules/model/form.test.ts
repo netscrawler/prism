@@ -39,6 +39,20 @@ it('принимает только целые минуты в границах 
     ]);
 });
 
+it('проверяет события по выбранному охвату и требует набор данных', () => {
+  const input = values({
+    ...rule,
+    scope: { kind: 'datasets', ids: [id] },
+    events: ['failed', 'recovered', 'stale', 'timeout', 'quota', 'schema_changed'],
+  });
+  expect(issuesFor(input, true)).toEqual([]);
+  expect(issuesFor({ ...input, scope: { kind: 'datasets' } }, true)).toMatchObject([
+    { key: 'scope', message: 'Выберите хотя бы один набор данных.' },
+  ]);
+  expect(issuesFor({ ...input, events: ['partial'] }, true)).toMatchObject([{ key: 'events' }]);
+  expect(issuesFor({ ...input, scope: { kind: 'all' } }, true)).toMatchObject([{ key: 'events' }]);
+});
+
 it('проверяет имена и уникальность выбранных объектов и событий', () => {
   const input = values(rule);
   for (const name of [' сбой', 'а\nб', '🚀'.repeat(129)])

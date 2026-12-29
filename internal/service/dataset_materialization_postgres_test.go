@@ -210,7 +210,7 @@ func TestPostgresMaterializationPublicationAccess(t *testing.T) {
  "outputs":[{"node":"sales","table":"sales","columns":[{"name":"total","type":"integer"}]}]}`, f.root, f.root)),
 	}
 	check := func() error {
-		_, err := checkPublication(f.viewer, f.manager.q, target, draft)
+		_, _, err := checkPublication(f.viewer, f.manager.q, target, draft)
 
 		return err
 	}

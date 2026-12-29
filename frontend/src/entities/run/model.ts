@@ -17,6 +17,7 @@ export const states: Record<RunState, string> = {
   cancelled: 'Отменён',
 };
 const common = {
+  dataset: 'Набор данных',
   cron: 'По расписанию',
   manual: 'Ручной запуск',
   test: 'Тест',
@@ -51,6 +52,7 @@ export function runContext(run: RunJournalEntry) {
   const mode = full?.type !== run.mode ? modes[run.mode] : undefined;
   const target = full?.type === 'preview' ? full.preview_node : undefined;
   return {
+    title: run.mode === 'dataset' ? run.dataset_name : run.report_title,
     created: createdTime.format(new Date(run.created_at)),
     description: [type, mode, target].filter(Boolean).join(' · '),
     author: full?.actor_name,
@@ -77,6 +79,7 @@ export function runDate(value: string, timeZone?: string) {
 }
 
 const reasons: Record<string, string> = {
+  dataset_failed: 'Не удалось выполнить набор данных',
   run_failed: 'Не удалось выполнить отчёт',
   busy: 'Отчёт уже выполняется',
   queue_full: 'Очередь заполнена',

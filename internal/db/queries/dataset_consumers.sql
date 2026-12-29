@@ -6,7 +6,8 @@ with item as (
 select revision, archived, level from item where level is not null and (not archived or level='manage');
 
 -- name: DatasetInUse :one
-select exists(select from dataset_dependencies(null) d where d.dataset_id=sqlc.arg(id)::uuid and d.kind is not null);
+select exists(select from dataset_dependencies(null) d where d.dataset_id=sqlc.arg(id)::uuid and d.kind is not null
+    union all select from alert_rules where scope_kind='datasets' and sqlc.arg(id)::uuid=any(scope_ids));
 
 -- name: ArchiveDataset :exec
 update datasets set archived=true, revision=revision+1 where id=$1;
@@ -47,3 +48,6 @@ with access as (
 select level, (select count(*) from visible)::bigint as total,
        (select coalesce(jsonb_agg(page order by page.name,page.kind,page.id), '[]'::jsonb) from page)::jsonb as items
 from access where level is not null;
+
+-- name: LocalDatasetFiles :many
+select file_id from dataset_results where dataset_id=$1 and size_bytes>0;

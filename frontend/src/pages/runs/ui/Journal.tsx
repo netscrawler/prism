@@ -152,8 +152,8 @@ export function Journal() {
   }
 
   const rows = data?.items.map((row) => {
-    const { created, description, author } = runContext(row);
-    const title = row.report_title || 'Запуск ' + row.id;
+    const { created, description, author, title: name } = runContext(row);
+    const title = name || 'Запуск ' + row.id;
     const time = <time dateTime={row.created_at}>{created}</time>;
     const link = (
       <Link
@@ -357,7 +357,7 @@ export function Journal() {
             <table aria-label="Список запусков">
               <thead>
                 <tr>
-                  <th>Отчёт</th>
+                  <th>Отчёт или набор данных</th>
                   <th>Создан</th>
                   <th>{full ? 'Тип и режим' : 'Режим'}</th>
                   <th>Состояние</th>

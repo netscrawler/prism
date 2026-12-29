@@ -93,7 +93,7 @@ update runs r set state = 'running',
                   started_at = $1::timestamptz,
                   deadline_at = $2::timestamptz
 from candidate where r.id = candidate.id
-returning r.id, r.kind, r.state, r.report_id, r.report_name, r.report_revision, r.author_id, r.author_login, r.cron_id, r.event_type, r.scheduled_at, r.created_at, r.started_at, r.finished_at, r.deadline_at, r.error_code, r.error_message, r.skip_reason, r.snapshot, r.data_hash, r.view_cancel_requested_at
+returning r.id, r.kind, r.state, r.report_id, r.report_name, r.report_revision, r.author_id, r.author_login, r.cron_id, r.event_type, r.scheduled_at, r.created_at, r.started_at, r.finished_at, r.deadline_at, r.error_code, r.error_message, r.skip_reason, r.snapshot, r.data_hash, r.view_cancel_requested_at, r.dataset_id, r.dataset_version, r.dataset_name
 `
 
 type ClaimRunParams struct {
@@ -135,6 +135,9 @@ func (q *Queries) ClaimRun(ctx context.Context, arg ClaimRunParams) (Run, error)
 		&i.Snapshot,
 		&i.DataHash,
 		&i.ViewCancelRequestedAt,
+		&i.DatasetID,
+		&i.DatasetVersion,
+		&i.DatasetName,
 	)
 	return i, err
 }
@@ -206,7 +209,7 @@ update runs set state = 'failed',
                 error_code = 'queue_timeout',
                 error_message = 'Превышено время ожидания в очереди.'
 where id = $2 and state = 'queued'
-returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash, view_cancel_requested_at
+returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash, view_cancel_requested_at, dataset_id, dataset_version, dataset_name
 `
 
 type ExpireQueuedRunParams struct {
@@ -239,6 +242,9 @@ func (q *Queries) ExpireQueuedRun(ctx context.Context, arg ExpireQueuedRunParams
 		&i.Snapshot,
 		&i.DataHash,
 		&i.ViewCancelRequestedAt,
+		&i.DatasetID,
+		&i.DatasetVersion,
+		&i.DatasetName,
 	)
 	return i, err
 }
@@ -579,7 +585,7 @@ select $1, 'public', 'running', $2, $3,
        $4, $5, $6
 where (select count(*) from runs where state = 'running' and kind <> 'cleanup') < $7::bigint
   and not exists(select 1 from runs where state = 'queued')
-returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash, view_cancel_requested_at
+returning id, kind, state, report_id, report_name, report_revision, author_id, author_login, cron_id, event_type, scheduled_at, created_at, started_at, finished_at, deadline_at, error_code, error_message, skip_reason, snapshot, data_hash, view_cancel_requested_at, dataset_id, dataset_version, dataset_name
 `
 
 type StartPublicRunParams struct {
@@ -625,6 +631,9 @@ func (q *Queries) StartPublicRun(ctx context.Context, arg StartPublicRunParams) 
 		&i.Snapshot,
 		&i.DataHash,
 		&i.ViewCancelRequestedAt,
+		&i.DatasetID,
+		&i.DatasetVersion,
+		&i.DatasetName,
 	)
 	return i, err
 }

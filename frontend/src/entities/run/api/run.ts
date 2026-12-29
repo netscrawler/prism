@@ -23,6 +23,9 @@ function checkRun(row: RunJournalEntry, full: boolean) {
     !Object.hasOwn(modes, row.mode) ||
     !Number.isFinite(Date.parse(row.created_at)) ||
     (row.report_title != null && typeof row.report_title !== 'string') ||
+    (row.dataset_name !== undefined && typeof row.dataset_name !== 'string') ||
+    (row.dataset_version !== undefined &&
+      (!count(row.dataset_version) || row.dataset_version < 1)) ||
     !Array.isArray(row.artifacts) ||
     row.artifacts.some(
       (file) =>
@@ -43,7 +46,7 @@ function checkRun(row: RunJournalEntry, full: boolean) {
           !['version', 'draft', 'unknown'].includes(row.document_source))
       : 'type' in row ||
         'actor_id' in row ||
-        !['file', 'email', 'telegram', 'view'].includes(row.mode))
+        !['file', 'email', 'telegram', 'view', 'dataset'].includes(row.mode))
   )
     invalid();
 }

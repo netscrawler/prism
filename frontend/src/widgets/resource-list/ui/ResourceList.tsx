@@ -18,7 +18,7 @@ import {
   type ScriptListItem,
   type SecretMetadata,
 } from '../../../shared/api';
-import { channels, membershipState } from '../../../shared/recipients';
+import { alertScopes, channels, membershipState } from '../../../shared/recipients';
 import { linkTo } from '../../../shared/routes';
 import { Reports } from '../../../shared/ui/Reports';
 import styles from '../../../shared/ui/Resource.module.css';
@@ -334,14 +334,12 @@ export function ResourceList({ admin, section, kindNames, read }: Props) {
   );
 }
 
-const scopes = { all: 'Все отчёты', reports: 'Выбранные отчёты', groups: 'Группы доступа' };
-
 function description(row: Resource, kindNames: Props['kindNames']) {
   if ('enabled' in row) {
     const Icon = row.enabled ? CircleCheck : CircleMinus;
     return (
       <>
-        <Icon size={15} aria-hidden /> {'scope' in row && scopes[row.scope.kind] + ' · '}
+        <Icon size={15} aria-hidden /> {'scope' in row && alertScopes[row.scope.kind] + ' · '}
         {row.enabled ? 'включено' : 'выключено'}
         {'scope' in row && row.owner_missing && ' · приостановлено до назначения владельца'}
       </>

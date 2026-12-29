@@ -172,13 +172,14 @@ with visible as (
       and ($6::text is null or j.state = $6::text)
       and ($7::timestamptz is null or j.created_at >= $7::timestamptz)
       and ($8::timestamptz is null or j.created_at < $8::timestamptz)
-      and journal_run_visible(j.report_id,j.author_id,j.kind,$9::uuid,$10::boolean)
+      and case when j.kind='dataset' then dataset_permission(j.dataset_id,$9::uuid) in ('view','edit','manage')
+               else journal_run_visible(j.report_id,j.author_id,j.kind,$9::uuid,$10::boolean) end
 ), page as (
     select id, created_at from visible
     order by created_at desc, id desc
     limit $12::bigint offset $11::bigint
 ), projected as (
-    select j.id, j.report_id,
+    select j.id, j.report_id, j.dataset_id, j.dataset_version, j.dataset_name,
            (j.report_id is not null and (report_permissions(j.report_id,$9::uuid) & 5)<>5) as restricted,
            case when j.kind = 'test' and (j.snapshot ? 'draft_dsl' or j.snapshot ? 'draft_title')
                 then coalesce(nullif(j.snapshot ->> 'draft_title', ''), j.report_name)
@@ -308,7 +309,8 @@ with visible as (
     from runs j
     where (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= $1::timestamptz)
-      and journal_run_visible(j.report_id,j.author_id,j.kind,$2::uuid,$3::boolean)
+      and case when j.kind='dataset' then dataset_permission(j.dataset_id,$2::uuid) in ('view','edit','manage')
+               else journal_run_visible(j.report_id,j.author_id,j.kind,$2::uuid,$3::boolean) end
 ), last_report as (
     select distinct on (report_id) report_id, id from visible
     where report_id is not null order by report_id, created_at desc, id desc

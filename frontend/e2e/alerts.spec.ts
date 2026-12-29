@@ -62,6 +62,65 @@ async function directories(page: Page) {
   );
 }
 
+test('@036.17 выбор наборов отделён от отчётов и групп', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await session(page, 'admin');
+  await directories(page);
+  const dataset = id.replace(/2$/, '6');
+  const name = 'Заказы по регионам · ' + 'СводныеДанныеБезПробелов'.repeat(4);
+  await page.route('**/api/v1/datasets?*', (r) =>
+    r.fulfill({
+      json: {
+        total: 2,
+        items: [
+          { id: dataset, name, level: 'view' },
+          { id: report, name: 'Только использование', level: 'use' },
+        ],
+      },
+    }),
+  );
+  const updated = {
+    ...body,
+    scope: { kind: 'datasets', ids: [dataset] },
+    events: ['failed', 'recovered', 'stale', 'timeout', 'quota', 'schema_changed'],
+  };
+  let saved = false;
+  await page.route(api + '/' + id, (r) => {
+    if (r.request().method() === 'PUT') {
+      expect(r.request().postDataJSON()).toEqual(updated);
+      saved = true;
+    }
+    return r.fulfill(
+      saved
+        ? { headers: { ETag: '"v2"' }, json: { ...rule, ...updated, revision: 2 } }
+        : { headers, json: rule },
+    );
+  });
+  await page.goto('/alert-rules/' + id);
+  const scope = page.getByLabel(/^Охват/);
+  await scope.selectOption('datasets');
+  const orders = page.getByRole('checkbox', { name });
+  await orders.check();
+  await expect(orders).toHaveCSS('width', '16px');
+  await expect(page.getByText('Только использование')).toHaveCount(0);
+  await expect(page.getByLabel('Частичный успех')).toHaveCount(0);
+  await scope.selectOption('groups');
+  await page.getByRole('checkbox', { name: 'Смена', exact: true }).check();
+  await scope.selectOption('datasets');
+  await expect(orders).toBeChecked();
+  for (const label of [
+    'Данные устарели',
+    'Превышено время выполнения',
+    'Превышена квота хранения',
+    'Изменилась структура таблиц',
+  ])
+    await page.getByLabel(label, { exact: true }).check();
+  await page.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(page.getByText('Ревизия 2')).toBeVisible();
+  await expect(orders).toBeChecked();
+  await expect(page.getByLabel('Данные устарели')).toBeChecked();
+});
+
 test('@F38 создание, смена охвата, выключение и удаление', async ({ page }) => {
   await session(page, 'admin');
   await directories(page);

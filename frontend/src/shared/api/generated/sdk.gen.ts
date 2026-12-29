@@ -2977,7 +2977,7 @@ export const listAuditEvents = <ThrowOnError extends boolean = false>(options?: 
 /**
  * Получить журнал запусков
  *
- * Администратор видит журнал, редактор видит свои разрешённые запуски и журнал доступных для правки отчётов. Чужие preview скрыты. Viewer видит только свои web, telegram и view по доступным ему сейчас отчётам. Фильтры и total применяются в пределах этой видимости. Повторяйте report_id и actor_id для множественного выбора. Внутри поля достаточно одного совпадения, разные поля должны совпасть одновременно. Записи отсортированы от новых к старым.
+ * Администратор видит журнал, редактор видит свои разрешённые запуски и журнал доступных для правки отчётов. Чужие preview скрыты. Viewer видит только свои web, telegram и view по доступным ему сейчас отчётам. Для всех ролей запуски dataset видны с правом просмотра набора или выше. Фильтры и total применяются в пределах этой видимости. Повторяйте report_id и actor_id для множественного выбора. Внутри поля достаточно одного совпадения, разные поля должны совпасть одновременно. Записи отсортированы от новых к старым.
  */
 export const listRuns = <ThrowOnError extends boolean = false>(options?: Options<ListRunsData, ThrowOnError>): RequestResult<ListRunsResponses, ListRunsErrors, ThrowOnError> => (options?.client ?? client).get<ListRunsResponses, ListRunsErrors, ThrowOnError>({
     security: [{

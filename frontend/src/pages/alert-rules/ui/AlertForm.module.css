@@ -9,6 +9,9 @@
 .identity label:first-child {
   flex: 1 1 200px;
 }
+.target > label:first-child {
+  flex-basis: 200px;
+}
 .choice {
   align-items: center;
 }
@@ -32,6 +35,7 @@ label.check {
   margin: 0;
 }
 .check input[type='checkbox'] {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
   min-width: 0;

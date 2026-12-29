@@ -35,7 +35,8 @@ func (q *Queries) ClearDatasetSources(ctx context.Context, arg ClearDatasetSourc
 }
 
 const datasetInUse = `-- name: DatasetInUse :one
-select exists(select from dataset_dependencies(null) d where d.dataset_id=$1::uuid and d.kind is not null)
+select exists(select from dataset_dependencies(null) d where d.dataset_id=$1::uuid and d.kind is not null
+    union all select from alert_rules where scope_kind='datasets' and $1::uuid=any(scope_ids))
 `
 
 func (q *Queries) DatasetInUse(ctx context.Context, id pgtype.UUID) (bool, error) {
@@ -155,4 +156,28 @@ func (q *Queries) ListDatasetConsumers(ctx context.Context, arg ListDatasetConsu
 	var i ListDatasetConsumersRow
 	err := row.Scan(&i.Level, &i.Total, &i.Items)
 	return i, err
+}
+
+const localDatasetFiles = `-- name: LocalDatasetFiles :many
+select file_id from dataset_results where dataset_id=$1 and size_bytes>0
+`
+
+func (q *Queries) LocalDatasetFiles(ctx context.Context, datasetID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, localDatasetFiles, datasetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var file_id pgtype.UUID
+		if err := rows.Scan(&file_id); err != nil {
+			return nil, err
+		}
+		items = append(items, file_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

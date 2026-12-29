@@ -1,8 +1,11 @@
 import {
+  listDatasets,
   listGroups,
   listReports,
   pages,
   readError,
+  type AlertRuleScope,
+  type DatasetSummary,
   type GroupListItem,
   type ReportListFull,
   type ReportListViewer,
@@ -18,10 +21,14 @@ export async function recipients(signal: AbortSignal) {
 export type ScopeOption = GroupListItem & { title?: string; archived?: boolean };
 
 export async function scopeOptions(
-  kind: 'reports' | 'groups' | 'all',
+  kind: AlertRuleScope['kind'],
   signal: AbortSignal,
 ): Promise<ScopeOption[]> {
   if (kind === 'all') return [];
+  if (kind === 'datasets') {
+    const rows = await pages<DatasetSummary>((query) => listDatasets({ query, signal }));
+    return rows.filter(({ level }) => level === 'view' || level === 'edit' || level === 'manage');
+  }
   if (kind === 'groups') {
     const result = await listGroups({ query: { purpose: 'alert' }, signal });
     if (!result.data) throw readError(result);

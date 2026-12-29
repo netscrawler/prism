@@ -239,6 +239,7 @@ func parseRunJournalFilters(
 				"web",
 				"telegram",
 				"public",
+				"dataset",
 				"cleanup",
 				"preview",
 				"view",
@@ -296,12 +297,15 @@ func projectRun(
 	requestID string,
 ) any {
 	view := dto.RunViewer{
-		ID:          entry.ID,
-		ReportID:    entry.ReportID,
-		ReportTitle: entry.ReportTitle,
-		Mode:        entry.Mode,
-		State:       entry.State,
-		CreatedAt:   entry.CreatedAt.UTC(),
+		DatasetID:      entry.DatasetID,
+		DatasetVersion: entry.DatasetVersion,
+		DatasetName:    entry.DatasetName,
+		ID:             entry.ID,
+		ReportID:       entry.ReportID,
+		ReportTitle:    entry.ReportTitle,
+		Mode:           entry.Mode,
+		State:          entry.State,
+		CreatedAt:      entry.CreatedAt.UTC(),
 		StartedAt: utcRunTime(
 			entry.StartedAt,
 		),
@@ -454,6 +458,8 @@ func safeRunJournalError(code string) (string, string) {
 		return code, "Failed to fetch source data"
 	case "lua_failed", "lua_outputs_mismatch":
 		return code, "Lua transformation failed"
+	case "dataset_failed":
+		return code, "Dataset execution failed"
 	case "dataset_stale":
 		return code, "Dataset refresh failed. Using the last successful result."
 	case "assertion_failed":

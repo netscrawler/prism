@@ -71,21 +71,54 @@ func (p *Processor) Process(ctx context.Context, run models.Run) (bool, error) {
 		return false, err
 	}
 
+	p.dispatch(ctx, plan, formatAlert(run, plan.title, plan.event))
+
+	return plan.matched, nil
+}
+
+// Dataset доставляет уже определённое событие набора по его собственным правилам.
+func (p *Processor) Dataset(
+	ctx context.Context,
+	id uuid.UUID,
+	event string,
+) error {
+	var plan alerts
+
+	now := p.now()
+
+	err := db.ExecTx(ctx, p.pool, func(q *sqlcgen.Queries) error {
+		var err error
+
+		plan, err = selectAlerts(ctx, q, sqlcgen.ListMatchingAlertRulesParams{
+			IsDataset: true, ObjectID: dbRuleID(id), Event: event,
+		}, now, false)
+
+		return err
+	})
+	if err != nil {
+		return err
+	}
+
+	text := fmt.Sprintf(
+		"Набор данных %s\nСобытие: %s\nВремя: %s",
+		id,
+		event,
+		now.UTC().Format(time.RFC3339),
+	)
+	p.dispatch(ctx, plan, text)
+
+	return nil
+}
+
+func (p *Processor) dispatch(ctx context.Context, plan alerts, text string) {
 	if plan.suppressed != 0 {
 		metrics.AlertsSuppressed.WithLabelValues(plan.event).
 			Add(float64(plan.suppressed))
 	}
 
-	if len(plan.recipients) != 0 {
-		text := formatAlert(run, plan.title, plan.event)
-		sendCtx := context.WithoutCancel(ctx)
-
-		for _, recipient := range plan.recipients {
-			go p.deliver(sendCtx, recipient, text, plan.event)
-		}
+	for _, recipient := range plan.recipients {
+		go p.deliver(context.WithoutCancel(ctx), recipient, text, plan.event)
 	}
-
-	return plan.matched, nil
 }
 
 func (p *Processor) prepare(
@@ -142,7 +175,10 @@ func (p *Processor) prepare(
 			return nil
 		}
 
-		plan, err = selectAlerts(ctx, q, report, event, p.now(), skipped)
+		plan, err = selectAlerts(ctx, q, sqlcgen.ListMatchingAlertRulesParams{
+			ObjectID: report.ID, Event: event,
+		}, p.now(), skipped)
+		plan.title = report.Title
 
 		return err
 	})
@@ -178,18 +214,11 @@ func (p *Processor) deliver(
 func selectAlerts(
 	ctx context.Context,
 	q *sqlcgen.Queries,
-	report sqlcgen.LockAlertReportRow,
-	event string,
+	filter sqlcgen.ListMatchingAlertRulesParams,
 	now time.Time,
 	skipped bool,
 ) (alerts, error) {
-	rows, err := q.ListMatchingAlertRules(
-		ctx,
-		sqlcgen.ListMatchingAlertRulesParams{
-			Event:    event,
-			ReportID: report.ID,
-		},
-	)
+	rows, err := q.ListMatchingAlertRules(ctx, filter)
 	if err != nil {
 		return alerts{}, fmt.Errorf("list matching alert rules: %w", err)
 	}
@@ -200,8 +229,7 @@ func selectAlerts(
 	}
 
 	plan := alerts{
-		title:      report.Title,
-		event:      event,
+		event:      filter.Event,
 		recipients: make([]models.Recipient, 0, len(rows)),
 		matched:    len(rows) != 0,
 	}
@@ -211,18 +239,9 @@ func selectAlerts(
 			continue
 		}
 
-		if event != recovered {
+		if filter.Event != recovered {
 			// UPSERT блокирует запись cooldown и при первом событии.
-			n, err := q.ReserveAlertCooldown(
-				ctx,
-				sqlcgen.ReserveAlertCooldownParams{
-					RuleID:          row.ID,
-					ReportID:        report.ID,
-					Event:           event,
-					LastSentAt:      pgtype.Timestamptz{Time: now, Valid: true},
-					CooldownMinutes: row.CooldownMinutes,
-				},
-			)
+			n, err := reserveCooldown(ctx, q, filter, row, now)
 			if err != nil {
 				return alerts{}, fmt.Errorf("reserve alert cooldown: %w", err)
 			}
@@ -238,6 +257,30 @@ func selectAlerts(
 	}
 
 	return plan, nil
+}
+
+func reserveCooldown(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	filter sqlcgen.ListMatchingAlertRulesParams,
+	row sqlcgen.ListMatchingAlertRulesRow,
+	now time.Time,
+) (int64, error) {
+	sent := pgtype.Timestamptz{Time: now, Valid: true}
+	if filter.IsDataset {
+		return q.ReserveDatasetAlertCooldown(
+			ctx,
+			sqlcgen.ReserveDatasetAlertCooldownParams{
+				RuleID: row.ID, DatasetID: filter.ObjectID, Event: filter.Event,
+				LastSentAt: sent, CooldownMinutes: row.CooldownMinutes,
+			},
+		)
+	}
+
+	return q.ReserveAlertCooldown(ctx, sqlcgen.ReserveAlertCooldownParams{
+		RuleID: row.ID, ReportID: filter.ObjectID, Event: filter.Event,
+		LastSentAt: sent, CooldownMinutes: row.CooldownMinutes,
+	})
 }
 
 func target(row sqlcgen.ListMatchingAlertRulesRow) models.Recipient {

@@ -48,13 +48,14 @@ with visible as (
       and (sqlc.narg(state)::text is null or j.state = sqlc.narg(state)::text)
       and (sqlc.narg(created_from)::timestamptz is null or j.created_at >= sqlc.narg(created_from)::timestamptz)
       and (sqlc.narg(created_to)::timestamptz is null or j.created_at < sqlc.narg(created_to)::timestamptz)
-      and journal_run_visible(j.report_id,j.author_id,j.kind,sqlc.arg(account_id)::uuid,sqlc.arg(privileged)::boolean)
+      and case when j.kind='dataset' then dataset_permission(j.dataset_id,sqlc.arg(account_id)::uuid) in ('view','edit','manage')
+               else journal_run_visible(j.report_id,j.author_id,j.kind,sqlc.arg(account_id)::uuid,sqlc.arg(privileged)::boolean) end
 ), page as (
     select * from visible
     order by created_at desc, id desc
     limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint
 ), projected as (
-    select j.id, j.report_id,
+    select j.id, j.report_id, j.dataset_id, j.dataset_version, j.dataset_name,
            (j.report_id is not null and (report_permissions(j.report_id,sqlc.arg(account_id)::uuid) & 5)<>5) as restricted,
            case when j.kind = 'test' and (j.snapshot ? 'draft_dsl' or j.snapshot ? 'draft_title')
                 then coalesce(nullif(j.snapshot ->> 'draft_title', ''), j.report_name)
@@ -144,7 +145,8 @@ with visible as (
     from runs j
     where (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
-      and journal_run_visible(j.report_id,j.author_id,j.kind,sqlc.arg(account_id)::uuid,sqlc.arg(privileged)::boolean)
+      and case when j.kind='dataset' then dataset_permission(j.dataset_id,sqlc.arg(account_id)::uuid) in ('view','edit','manage')
+               else journal_run_visible(j.report_id,j.author_id,j.kind,sqlc.arg(account_id)::uuid,sqlc.arg(privileged)::boolean) end
 ), last_report as (
     select distinct on (report_id) report_id, id from visible
     where report_id is not null order by report_id, created_at desc, id desc

@@ -53,9 +53,10 @@ func TestAfterRestore(t *testing.T) {
 					"snapshot",
 					"data_hash",
 					"view_cancel_requested_at",
+					"dataset_id", "dataset_version", "dataset_name",
 				}).AddRow(
 					runID, "telegram", "interrupted", nil, nil, nil, nil, nil, nil,
-					nil, nil, time.Now(), nil, nil, nil, nil, nil, nil, nil, nil, nil,
+					nil, nil, time.Now(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 				),
 				)
 			pool.ExpectExec("update delivery_intents set state = 'unknown'.*and state = 'pending'").
