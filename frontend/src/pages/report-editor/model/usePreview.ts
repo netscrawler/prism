@@ -273,8 +273,10 @@ function branchSamples(
   return { sampleRuns, expires };
 }
 
+export type NodePreview = NonNullable<ReturnType<typeof useNodePreview>>;
+
 export function useNodePreview(
-  preview: ReturnType<typeof usePreview>,
+  preview: ReturnType<typeof usePreview> | undefined,
   node: string,
   text: string,
   edit: number,
@@ -282,23 +284,23 @@ export function useNodePreview(
   origins: ReturnType<typeof branchSources>,
   showLayout: boolean,
 ) {
-  const { attempt, run } = preview;
+  const attempt = preview?.attempt;
   const { source, keys } = origins;
   const form = useMemo(() => {
     if (disabled) return;
     const inputs = parameters(text).previewInputs();
     if (inputs) return { ...inputs, key: JSON.stringify(inputs) };
   }, [text, disabled]);
-  const { input, setInput } = preview;
+  const input = preview?.input ?? null;
   const sourceKey = source && form && input ? JSON.stringify([source.key, input]) : undefined;
-  const branch = branchSamples(keys, preview.requested.current, input);
-  const schemas = preview.schemas.current.inputs(
+  const branch = preview ? branchSamples(keys, preview.requested.current, input) : {};
+  const schemas = preview?.schemas.current.inputs(
     origins,
     form ? input : null,
     preview.requested.current,
     Date.now(),
   );
-  const expires = Math.min(branch.expires ?? Infinity, schemas.expires);
+  const expires = Math.min(branch.expires ?? Infinity, schemas?.expires ?? Infinity);
   useExpiry(expires);
   const current =
     attempt?.node === node &&
@@ -306,6 +308,7 @@ export function useNodePreview(
   const inputErrors = current ? attempt.error?.fields : undefined;
   const stale = attempt && (!current || attempt.input !== input);
   const start =
+    preview &&
     node &&
     form &&
     input &&
@@ -313,7 +316,7 @@ export function useNodePreview(
     !attempt?.pending &&
     (stale || !attempt?.error?.canRetry)
       ? (sample?: Sample, auto = false, existing?: SourceRequest) =>
-          run(
+          preview.run(
             {
               node,
               origins,
@@ -331,7 +334,8 @@ export function useNodePreview(
           )
       : undefined;
   const autoStart = useEffectEvent(() => {
-    if (!sourceKey || (attempt?.node === node && attempt.sourceKey === sourceKey)) return;
+    if (!preview || !sourceKey || (attempt?.node === node && attempt.sourceKey === sourceKey))
+      return;
     const saved = preview.requested.current.get(node);
     if (saved?.key === sourceKey) {
       void start?.(undefined, source?.auto, saved);
@@ -342,6 +346,7 @@ export function useNodePreview(
     const timer = setTimeout(autoStart, 400);
     return () => clearTimeout(timer);
   }, [node, source?.auto, sourceKey, attempt?.pending]);
+  if (!preview || !schemas) return;
   const hint =
     !disabled && node && (!form || !input)
       ? 'Проверьте параметры отчёта' + (form ? ' на вкладке «Параметры».' : ' в свойствах.')
@@ -361,8 +366,6 @@ export function useNodePreview(
     node,
     disabled,
     form,
-    input,
-    setInput,
     inputErrors,
     stale,
     start,

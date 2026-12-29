@@ -120,7 +120,8 @@ function Declaration({ model, item, index, nodes, onCommit, past, zone, columns 
         </label>
       </div>
       <small>
-        При смене типа несовместимые значения удаляются. Чтобы вернуть их, нажмите «Отменить».
+        При смене типа несовместимые значения удаляются.
+        {past && ' Чтобы вернуть их, нажмите «Отменить».'}
       </small>
       <div className={styles.row}>
         <label>

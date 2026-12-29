@@ -24,7 +24,10 @@
   border-bottom: 1px solid var(--rule);
 }
 
-.tabs a {
+.tabs :is(a, button) {
+  background: transparent;
+  border: none;
+  border-radius: 0;
   display: flex;
   align-items: center;
   min-height: 40px;
@@ -36,11 +39,14 @@
   text-decoration: none;
 }
 
-.tabs a[aria-current] {
+.tabs :is(a[aria-current], button[aria-pressed='true']) {
   border-color: var(--orange);
   color: var(--fg);
 }
 
-.tabs a:hover {
+.tabs :is(a, button):hover {
   background: var(--bg2);
+}
+.workspace {
+  min-width: 0;
 }

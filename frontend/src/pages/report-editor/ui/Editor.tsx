@@ -45,6 +45,33 @@ const Graph = lazy(() => import('./Graph'));
 const Json = lazy(() => import('./Json'));
 type Focus = GraphTarget | { field: string; message: string } | { offset: number; length: number };
 
+export function DatasetWorkspace({
+  text,
+  parameters,
+  onCommit,
+}: {
+  text: string;
+  parameters: boolean;
+  onCommit: (text: string) => void;
+}) {
+  return (
+    <div className={styles.editor}>
+      <Graph
+        text={text}
+        parameters={parameters}
+        onCommit={onCommit}
+        edit={0}
+        showLayout={false}
+        saving={false}
+        readOnly={false}
+        onMissing={() => {}}
+        onDismiss={() => {}}
+        onConnectionOpen={() => {}}
+      />
+    </div>
+  );
+}
+
 export function Editor({
   actions,
   readOnly = false,

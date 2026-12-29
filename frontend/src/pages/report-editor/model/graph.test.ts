@@ -306,3 +306,32 @@ it('@D11.15.4 № 037 · дополнение строки получает об
   const draft = graph('{"schema_version":2,"nodes":[]}', [component]).add(name);
   expect(JSON.parse(draft).nodes[0].properties).toEqual({ length: 10 });
 });
+
+it('переносит и удаляет все выходы узла набора без потери колонок и чужих полей', () => {
+  const lua = {
+    id: 'lua',
+    component: 'xf.lua',
+    inputs: ['a'],
+    properties: { outputs: [{ name: 'one' }, { name: 'two' }] },
+  };
+  const outputs = [
+    { node: 'lua', table: 'one', columns: [{ name: 'v', type: 'integer' }] },
+    { node: 'a', table: 'a' },
+    { node: 'lua', table: 'two' },
+  ];
+  const text = JSON.stringify({
+    schema_version: 2,
+    nodes: [a, lua],
+    outputs,
+    'x-ui': { n: 0 },
+  }).replace('"n":0', '"n":9007199254740993');
+  const model = graph(text, catalog);
+  expect(model.affected('lua').join()).toContain('one');
+  const renamed = model.rename('lua', 'result');
+  expect(JSON.parse(renamed).outputs).toEqual(
+    outputs.map((o) => (o.node === 'lua' ? { ...o, node: 'result' } : o)),
+  );
+  const removed = graph(renamed, catalog).remove('result');
+  expect(JSON.parse(removed).outputs).toEqual([outputs[1]]);
+  expect(removed).toContain('9007199254740993');
+});

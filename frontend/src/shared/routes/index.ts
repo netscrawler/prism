@@ -59,7 +59,9 @@ export const paths = [
   '/profile/tokens',
   '/password',
   '/datasets',
+  '/datasets/new',
   '/datasets/:id',
+  '/datasets/:id/edit',
   '/datasets/:id/parameters',
   '/reports',
   '/reports?archived=true',
@@ -87,6 +89,7 @@ export type Path = (typeof paths)[number];
 const dynamic = paths.filter((path) => path.includes(':'));
 const uuidCards: Path[] = [
   '/datasets/:id',
+  '/datasets/:id/edit',
   '/datasets/:id/parameters',
   '/alert-rules/:id',
   '/crons/:id',

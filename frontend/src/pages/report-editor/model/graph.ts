@@ -23,6 +23,8 @@ export function graph(text: string, catalog: EditorComponent[]) {
   const { nodes, issues, root, list, items, positions, definitions, byId, options, check } =
     readGraph(text, catalog);
 
+  const outputs = at(root, ['outputs']);
+  const tables = outputs?.type === 'array' ? (outputs.children ?? []) : [];
   function find(id: string) {
     const node = byId.get(id);
     if (!node) throw new Error(`Узел «${id}» не найден.`);
@@ -39,6 +41,7 @@ export function graph(text: string, catalog: EditorComponent[]) {
     ...byId.keys(),
     ...nodes.flatMap((node) => node.inputs),
     ...options.map((o) => o.id),
+    ...tables.map((table) => at(table, ['node'])?.value),
   ]);
   function fresh(base: string) {
     let id = base.slice(0, 64);
@@ -104,6 +107,17 @@ export function graph(text: string, catalog: EditorComponent[]) {
         edits.push({ offset: key.offset, length: key.length, content: JSON.stringify(next) });
       }
     }
+    if (outputs && tables.some((table) => at(table, ['node'])?.value === id)) {
+      const updated = tables.flatMap((table) => {
+        if (at(table, ['node'])?.value !== id) return raw(table);
+        return next ? set(raw(table), ['node'], next) : [];
+      });
+      edits.push({
+        offset: outputs.offset,
+        length: outputs.length,
+        content: '[' + updated.join(',') + ']',
+      });
+    }
     const result = applyEdits(text, edits);
     return checked(result);
   }
@@ -129,6 +143,9 @@ export function graph(text: string, catalog: EditorComponent[]) {
       for (const node of nodes) if (node.inputs.includes(id)) links.push(`${id} → ${node.id}`);
       for (const option of options)
         if (option.id === id) links.push(`Параметр ${option.name} (options_from)`);
+      for (const table of tables)
+        if (at(table, ['node'])?.value === id)
+          links.push('Выходная таблица ' + at(table, ['table'])?.value);
       return links;
     },
     add(component: string, connection?: string) {

@@ -478,7 +478,7 @@ body:has(.drawer[open]) {
     display: none;
   }
 }
-.main[data-report] {
+.main[data-wide] {
   max-width: none;
 }
 .header :is(.theme, .identity) {

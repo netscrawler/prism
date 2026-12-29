@@ -120,9 +120,13 @@ export function DraftProvider({ children }: PropsWithChildren) {
   }
   const blocker = useBlocker(({ nextLocation, historyAction }) => {
     if (nextLocation.pathname === '/login' || openingSave.current) return false;
+    const dataset = /^\/datasets\/([^/]+)\/(edit|parameters)$/;
+    const editing = dataset.exec(pathname);
+    if (editing && editing[1] === dataset.exec(nextLocation.pathname)?.[1]) return false;
     const created =
       historyAction === 'REPLACE' &&
-      (pathname === '/scripts/new' ||
+      (pathname === '/datasets/new' ||
+        pathname === '/scripts/new' ||
         pathname === '/crons/new' ||
         pathname === '/alert-rules/new' ||
         pathname === '/users/new' ||

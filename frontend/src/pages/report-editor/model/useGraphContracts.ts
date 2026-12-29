@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { getDictionaries, readError } from '../../../shared/api';
 import { reportSchema } from '../api/reportSchema';
 
-export function useGraphContracts(version: number, enabled = true) {
+export function useGraphContracts(version: number, enabled = true, dataset = false) {
   const { draft } = useDraft();
-  const headers = reportHeaders(draft?.base.id, draft?.connectionDraft);
+  const headers = dataset ? {} : reportHeaders(draft?.base.id, draft?.connectionDraft);
   return useQuery({
     queryKey: ['graph-contracts', version, headers],
     // При слиянии объектов теряется допустимое имя подключения «__proto__» в http_secrets.

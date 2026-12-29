@@ -15,11 +15,10 @@ import { Parameters } from '../../../features/report-parameters';
 import type { PreviewArtifact } from '../../../shared/api';
 import { isInputError } from '../model/reportIssues';
 import { RunIssues } from './RunIssues';
-import type { useNodePreview } from '../model/usePreview';
+import type { NodePreview } from '../model/usePreview';
 import { PreviewFrame } from './PreviewFrame';
 import styles from './Graph.module.css';
 
-type NodePreview = ReturnType<typeof useNodePreview>;
 type Props = {
   preview: NodePreview;
   tables: string[];

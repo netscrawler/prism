@@ -32,6 +32,7 @@ import {
   Access,
   Catalog,
   Datasets,
+  DatasetWorkspace,
   Home,
   Connections,
   Secrets,
@@ -363,7 +364,11 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
         </dialog>
       )}
       <main
-        data-report={reportPage || undefined}
+        data-wide={
+          reportPage ||
+          (datasetCard && (objectId === 'new' || pathname.endsWith('/edit'))) ||
+          undefined
+        }
         className={page === 'login' ? styles.entry : styles.main}
       >
         <Suspense key={version} fallback={<p role="status">Загружаем страницу…</p>}>
@@ -472,7 +477,9 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
             <Scripts key={key} id={objectId} />
           )}
           {page === 'home' && <Home key={key} />}
-          {page === 'datasets' && <Datasets key={key} id={objectId} trail={trail} />}
+          {page === 'datasets' && (
+            <Datasets key={objectId} id={objectId} trail={trail} Workspace={DatasetWorkspace} />
+          )}
           {page === 'catalog' && (
             <Catalog key={key} copyDraft={copyDraft} archived={path === '/reports?archived=true'} />
           )}

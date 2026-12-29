@@ -32,6 +32,9 @@ export const Home = lazy(async () => ({ default: (await import('../pages/home'))
 export const Catalog = lazy(async () => ({
   default: (await import('../pages/report-catalog')).Catalog,
 }));
+export const DatasetWorkspace = lazy(async () => ({
+  default: (await import('../pages/report-editor')).DatasetWorkspace,
+}));
 export const Datasets = lazy(async () => ({
   default: (await import('../pages/datasets')).Datasets,
 }));
@@ -173,6 +176,8 @@ export const pages = [
   { path: '/chats/:id', label: 'Чат', action: 'read_delivery' },
   { path: '/scripts/new', label: 'Новый скрипт Lua', action: 'read_resources' },
   { path: '/scripts/:id', label: 'Скрипт Lua', action: 'read_resources' },
+  { path: '/datasets/new', label: 'Новый набор данных', action: 'edit_reports' },
+  { path: '/datasets/:id/edit', label: 'Редактор набора', action: 'reports' },
   { path: '/datasets/:id', label: 'Набор данных', action: 'reports' },
   { path: '/datasets/:id/parameters', label: 'Параметры набора', action: 'reports' },
   { path: '/reports/new', label: 'Новый отчёт', action: 'edit_reports' },

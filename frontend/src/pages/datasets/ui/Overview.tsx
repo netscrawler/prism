@@ -66,3 +66,37 @@ export function Parameters({ graph }: { graph?: DatasetGraph }) {
     </table>
   );
 }
+
+export function ReadonlyGraph({ graph }: { graph?: DatasetGraph }) {
+  if (!graph?.nodes.length) return <p>Нет доступных узлов.</p>;
+  return (
+    <>
+      <h3>Узлы</h3>
+      <table className={styles.list}>
+        <thead>
+          <tr>
+            <th>Узел</th>
+            <th>Компонент</th>
+            <th>Входы</th>
+          </tr>
+        </thead>
+        <tbody>
+          {graph.nodes.map((node) => (
+            <tr key={node.id}>
+              <td>{node.id}</td>
+              <td>{node.component}</td>
+              <td>{node.inputs?.join(', ') || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>Выходные таблицы</h3>
+      {graph.outputs.map((output) => (
+        <p key={output.table}>
+          {output.node} → {output.table}{' '}
+          {output.columns?.map((column) => column.name + ' (' + column.type + ')').join(', ')}
+        </p>
+      ))}
+    </>
+  );
+}

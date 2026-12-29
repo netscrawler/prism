@@ -53,8 +53,14 @@ it('показывает вход на закладке отчёта, а в по
   expect(sessionReturnPath('/', local)).toBe('/');
 });
 
+it('создание набора доступно только авторам', () => {
+  expect(sessionReturnPath('/datasets/new', local)).toBe('/datasets/new');
+  expect(sessionReturnPath('/datasets/new', { ...local, role: 'viewer' })).toBeUndefined();
+});
+
 it.each([
   '/datasets',
+  '/datasets/00000000-0000-4000-8000-000000000002/edit',
   '/datasets/00000000-0000-4000-8000-000000000002',
   '/datasets/00000000-0000-4000-8000-000000000002/parameters',
 ])('открывает %s всем вошедшим', (path) => {

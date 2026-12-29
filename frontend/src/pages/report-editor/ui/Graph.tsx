@@ -16,7 +16,7 @@ import { useEffect, useMemo, useState, useRef } from 'react';
 import { CreateConnection } from './CreateConnection';
 import { connectionLabels } from './Connection';
 import { reportHeaders, useDraft } from '../../../entities/report-draft';
-import { useSessionState } from '../../../entities/session';
+import { useSession, useSessionState } from '../../../entities/session';
 import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { useGraphContracts } from '../model/useGraphContracts';
@@ -30,10 +30,14 @@ import Layout from './layout/Layout';
 import { Preview, queryPreview } from './Preview';
 import { useNodePreview, type usePreview } from '../model/usePreview';
 import { useRevealField, type GraphTarget } from './reveal';
+import { DatasetOutputs } from './DatasetOutputs';
+import { ParameterEditor } from './ParameterEditor';
+import editor from './Editor.module.css';
 import styles from './Graph.module.css';
 
 type Props = {
-  preview: ReturnType<typeof usePreview>;
+  preview?: ReturnType<typeof usePreview>;
+  parameters?: boolean;
   edit: number;
   showLayout: boolean;
   text: string;
@@ -77,8 +81,15 @@ const addCategories = { instance: 'Пользовательские', ...categor
 export default function Graph(props: Props) {
   const narrow = useMediaQuery('(max-width: 1279px)');
   const { version, clearFailure } = useSessionState();
-  const { data, error, refetch } = useGraphContracts(version, !narrow);
-  if (narrow)
+  const dataset = !props.preview;
+  const { data, error, refetch } = useGraphContracts(
+    version,
+    !narrow || !!props.parameters,
+    dataset,
+  );
+  if (narrow && dataset && !props.parameters)
+    return <p>Для работы со схемой и выходными таблицами нужен экран шириной от 1280 пикселей.</p>;
+  if (narrow && !dataset)
     return (
       <p>
         Для работы {props.showLayout ? 'с макетом' : 'со схемой'} нужен экран шириной от 1280
@@ -107,6 +118,7 @@ export default function Graph(props: Props) {
 
 function Workspace({
   preview,
+  parameters,
   edit,
   showLayout,
   text,
@@ -121,24 +133,37 @@ function Workspace({
   onMissing,
   onDismiss,
 }: Props & { catalog: EditorComponent[]; schema: Schema; dictionaries: EditorDictionaries }) {
-  const { draft, selectedNode: selection, selectNode: select, layoutSelection } = useDraft();
+  const dataset = !preview;
+  const { report_timezone } = useSession();
+  const { draft, selectedNode, selectNode, layoutSelection } = useDraft();
+  const [local, setLocal] = useState('');
+  const selection = dataset ? local : selectedNode;
+  const select = dataset ? setLocal : selectNode;
   const [creating, setCreating] = useState(false);
   const headers = useMemo(
-    () => reportHeaders(draft?.base.id, draft?.connectionDraft),
-    [draft?.base.id, draft?.connectionDraft],
+    () => (dataset ? undefined : reportHeaders(draft?.base.id, draft?.connectionDraft)),
+    [dataset, draft?.base.id, draft?.connectionDraft],
   );
   const model = useMemo(() => {
     try {
       const model = graph(text, catalog);
       const report: ReportValues = JSON.parse(text);
-      return { ...model, report, warning: incompatible(report, schema, catalog) };
+      return {
+        ...model,
+        report,
+        warning: incompatible(dataset ? { nodes: report.nodes } : report, schema, catalog),
+      };
     } catch (error) {
       return error instanceof Error ? error : new Error('Проверьте структуру узлов в JSON.');
     }
-  }, [text, catalog, schema]);
+  }, [text, catalog, schema, dataset]);
   const choices = useMemo(
-    () => addChoices(catalog, dictionaries.connections),
-    [catalog, dictionaries.connections],
+    () =>
+      addChoices(
+        dataset ? catalog.filter((c) => c.kind !== 'sink' && c.name !== 'src.dataset') : catalog,
+        dictionaries.connections,
+      ),
+    [catalog, dictionaries.connections, dataset],
   );
   const focusId = useRef(false);
   const [right, setRight] = useState(true);
@@ -175,7 +200,7 @@ function Workspace({
   }, [model, target, nodeTarget, showLayout, onMissing, revealField]);
   const nodes = model instanceof Error ? [] : model.nodes;
   const params = new URLSearchParams(useLocation().search);
-  const linked = params.get('view') === 'graph' && params.get('node_id') === selection;
+  const linked = !dataset && params.get('view') === 'graph' && params.get('node_id') === selection;
   const node = nodes.find((n) => n.id === selection) ?? (linked ? undefined : nodes[0]);
   const id = node?.id ?? '';
   const readOnly = locked || model instanceof Error || !!model.warning;
@@ -190,9 +215,9 @@ function Workspace({
     targetId,
     text,
     edit,
-    readOnly,
+    readOnly || dataset,
     branchSources(
-      model instanceof Error ? undefined : model.report.nodes,
+      dataset || model instanceof Error ? undefined : model.report.nodes,
       targetId,
       catalog,
       dictionaries.connections,
@@ -204,6 +229,17 @@ function Workspace({
       <p role="alert" className={styles.error}>
         {model.message} Проверьте JSON.
       </p>
+    );
+  if (parameters)
+    return (
+      <div className={editor.form}>
+        <fieldset className={editor.settings}>
+          <section>
+            <h3>Параметры</h3>
+            <ParameterEditor zone={report_timezone} text={text} nodes={nodes} onCommit={onCommit} />
+          </section>
+        </fieldset>
+      </div>
     );
   const { issues, warning } = model;
   const query = filter.trim().toLowerCase().replaceAll('postgresql', 'postgres');
@@ -245,7 +281,7 @@ function Workspace({
   const inputs = node?.inputs ?? [];
   const sources = inputs.map((input) => nodes.find((n) => n.id === input));
   const pending = confirm?.text === text && confirm.id === id && !readOnly ? confirm : undefined;
-  if (showLayout) {
+  if (showLayout && nodePreview) {
     if (warning) return <p role="alert">{warning} Проверьте документ на вкладке «JSON».</p>;
     if (!active) return <p>Добавьте выход snk.report на вкладке «Схема».</p>;
     const { tables, fieldsByTable, fieldTypes } = context(
@@ -308,8 +344,9 @@ function Workspace({
       </>
     );
   }
-  return (
-    <section className={styles.graph} aria-label="Схема отчёта">
+  const nodesLabel = dataset ? 'Узлы набора' : 'Узлы отчёта';
+  const canvas = (
+    <section className={styles.graph} aria-label={dataset ? 'Схема набора данных' : 'Схема отчёта'}>
       {creating && !readOnly && (
         <CreateConnection
           onOpen={onConnectionOpen}
@@ -331,14 +368,15 @@ function Workspace({
       )}
       {warning && (
         <p role="alert" className={styles.error}>
-          {warning} Схема доступна только для чтения. Исходный документ доступен на вкладке «JSON».
+          {warning} Схема доступна только для чтения.
+          {!dataset && ' Исходный документ доступен на вкладке «JSON».'}
         </p>
       )}
       <div className={styles.row}>
         {left && (
           <aside className={styles.tree}>
             <header>
-              <Boxes size={15} /> Узлы отчёта{' '}
+              <Boxes size={15} /> {nodesLabel}{' '}
               <button
                 aria-label={addLabel}
                 title={addLabel}
@@ -357,7 +395,7 @@ function Workspace({
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
-            {adding && (
+            {adding && !dataset && (
               <button type="button" disabled={readOnly || saving} onClick={() => setCreating(true)}>
                 <Plus size={14} aria-hidden />
                 Создать подключение
@@ -429,7 +467,7 @@ function Workspace({
         <div className={styles.center}>
           <button
             className={styles.left}
-            aria-label="Узлы отчёта"
+            aria-label={nodesLabel}
             aria-expanded={left}
             onClick={() => setLeft(!left)}
           >
@@ -465,7 +503,7 @@ function Workspace({
             />
           ) : (
             <div className={styles.empty} ref={empty}>
-              <p>В отчёте пока нет узлов.</p>
+              <p>{dataset ? 'В наборе пока нет узлов.' : 'В отчёте пока нет узлов.'}</p>
               {!readOnly && (
                 <button
                   data-field="/nodes"
@@ -602,10 +640,10 @@ function Workspace({
                   )}
                   {!warning && (
                     <NodeForm
-                      columns={nodePreview.columns}
+                      columns={nodePreview?.columns}
                       headers={headers}
                       queryPreview={
-                        node.component === 'src.postgres' && !readOnly
+                        nodePreview && node.component === 'src.postgres' && !readOnly
                           ? queryPreview(nodePreview)
                           : undefined
                       }
@@ -663,12 +701,14 @@ function Workspace({
           {failure.message}
         </p>
       )}
-      <Preview
-        preview={nodePreview}
-        issues={issues}
-        tables={node?.tables ?? []}
-        inputs={sources.flatMap((n) => n?.tables.map((table) => n.id + ' → ' + table) ?? [])}
-      />
+      {nodePreview && (
+        <Preview
+          preview={nodePreview}
+          issues={issues}
+          tables={node?.tables ?? []}
+          inputs={sources.flatMap((n) => n?.tables.map((table) => n.id + ' → ' + table) ?? [])}
+        />
+      )}
       {pending && (
         <Confirm
           title={pending.next ? 'Переименовать узел «' + id + '»?' : 'Удалить узел «' + id + '»?'}
@@ -692,6 +732,14 @@ function Workspace({
         </Confirm>
       )}
     </section>
+  );
+  return dataset && !readOnly ? (
+    <>
+      {canvas}
+      <DatasetOutputs text={text} nodes={nodes} onCommit={onCommit} />
+    </>
+  ) : (
+    canvas
   );
 }
 

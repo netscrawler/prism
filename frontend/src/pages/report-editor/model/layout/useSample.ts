@@ -1,14 +1,11 @@
 import { useLayoutEffect, useState } from 'react';
 import { renderSample } from '../../api/preview';
-import type { useNodePreview } from '../usePreview';
+import type { NodePreview } from '../usePreview';
 import type { layout } from './rows';
 
 type Render = Awaited<ReturnType<typeof renderSample>>;
 
-export function useSample(
-  preview: ReturnType<typeof useNodePreview>,
-  source?: ReturnType<typeof layout>['sample'],
-) {
+export function useSample(preview: NodePreview, source?: ReturnType<typeof layout>['sample']) {
   const { node, attempt, input, disabled, discard } = preview;
   const current = attempt?.node === node && attempt.sample ? attempt : undefined;
   const stale = current && (current.input !== input || current.sample?.key !== source?.key);

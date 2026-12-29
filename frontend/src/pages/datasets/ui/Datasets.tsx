@@ -1,15 +1,21 @@
-import { ArrowLeft, ChevronRight, CircleAlert, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { useLayoutEffect, useState } from 'react';
+import { ChevronRight, CircleAlert, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { type ComponentType, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, Navigate, NavLink, useLocation } from 'react-router';
-import { useBeforeSessionCheck, useListReturn, useSessionState } from '../../../entities/session';
+import { Link, Navigate, useLocation } from 'react-router';
+import {
+  can,
+  useBeforeSessionCheck,
+  useListReturn,
+  useSessionState,
+} from '../../../entities/session';
 import { pageParams, type DatasetLevel } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { linkTo, usePageError } from '../../../shared/routes';
-import { ActionBar } from '../../../shared/ui/ActionBar';
+import { Actions, Tabs } from './Navigation';
 import styles from '../../../shared/ui/Resource.module.css';
 import { readDataset, readDatasets } from '../api/datasets';
-import { Overview, Parameters } from './Overview';
+import { DraftEditor } from './DraftEditor';
+import { Overview, Parameters, ReadonlyGraph } from './Overview';
 import css from './Datasets.module.css';
 
 const access: Record<DatasetLevel, string> = {
@@ -19,29 +25,55 @@ const access: Record<DatasetLevel, string> = {
   manage: 'Управление',
 };
 
-type Props = { id?: string; trail: HTMLSpanElement | null };
+export type WorkspaceProps = {
+  text: string;
+  parameters: boolean;
+  onCommit: (text: string) => void;
+};
+type Props = {
+  id?: string;
+  trail: HTMLSpanElement | null;
+  Workspace: ComponentType<WorkspaceProps>;
+};
 
-export function Datasets({ id, trail }: Props) {
+export function Datasets({ id, trail, Workspace }: Props) {
   const { state, clearFailure } = useSessionState();
   const path = id ? '/api/v1/datasets/' + id : '/api/v1/datasets';
   const denied = state.failure?.path === path;
   usePageError(false, denied);
-  const { state: origin } = useLocation();
+  const { pathname } = useLocation();
+  const author = state.status === 'authenticated' && can(state.me, 'edit_reports');
+  if (id === 'new')
+    return (
+      <section className={styles.page}>
+        {trail && createPortal('Новый набор данных', trail)}
+        <DraftEditor Workspace={Workspace} />
+      </section>
+    );
+  const overview = id && pathname === linkTo('/datasets/:id', { id });
   return (
     <section className={styles.page}>
-      {id ? (
-        <ActionBar>
-          <Link to="/datasets" state={origin}>
-            <ArrowLeft size={15} aria-hidden /> К наборам данных
-          </Link>
-        </ActionBar>
-      ) : (
-        <h2>Наборы данных</h2>
+      {denied && id && <Actions />}
+      {!id && (
+        <div className={styles.row}>
+          <h2>Наборы данных</h2>
+          {author && (
+            <Link className={styles.create} to="/datasets/new">
+              Создать набор
+            </Link>
+          )}
+        </div>
       )}
       {denied ? (
         <button onClick={() => clearFailure(path)}>Повторить загрузку</button>
       ) : id ? (
-        <Card id={id} trail={trail} />
+        <Card
+          key={overview ? 'overview' : 'draft'}
+          id={id}
+          trail={trail}
+          Workspace={Workspace}
+          author={author}
+        />
       ) : (
         <Catalog />
       )}
@@ -156,23 +188,28 @@ function Warning() {
   );
 }
 
-function Card({ id, trail }: Required<Props>) {
+function Card({ id, trail, Workspace, author }: Required<Props> & { author: boolean }) {
   const { version } = useSessionState();
   const { pathname, state } = useLocation();
-  const result = useSourceQuery(
-    ['dataset', version, id],
-    true,
-    (signal) => readDataset(id, signal),
-    true,
+  const result = useSourceQuery(['dataset', version, id], true, (signal) =>
+    readDataset(id, signal),
   );
   const item = result.data;
   if (!item || result.error || result.isFetching)
-    return <Loading error={result.error} refetch={result.refetch} updating={!!item} />;
+    return (
+      <>
+        <Actions />
+        <Loading error={result.error} refetch={result.refetch} updating={!!item} />
+      </>
+    );
 
   const overview = linkTo('/datasets/:id', { id });
   const parameters = linkTo('/datasets/:id/parameters', { id });
   const canView = item.level !== 'use';
-  if (!canView && pathname === parameters) return <Navigate to={overview} replace state={state} />;
+  const editor = linkTo('/datasets/:id/edit', { id });
+  const editing =
+    pathname !== overview && author && (item.level === 'edit' || item.level === 'manage');
+  if (!canView && pathname !== overview) return <Navigate to={overview} replace state={state} />;
   return (
     <>
       {trail &&
@@ -185,19 +222,23 @@ function Card({ id, trail }: Required<Props>) {
           </>,
           trail,
         )}
-      <h2>{item.name}</h2>
-      <nav className={css.tabs} aria-label="Разделы набора данных">
-        <NavLink to={overview} end state={state}>
-          Обзор
-        </NavLink>
-        {canView && (
-          <NavLink to={parameters} state={state}>
-            Параметры
-          </NavLink>
-        )}
-      </nav>
       {item.connection_warning && <Warning />}
-      {pathname === parameters ? <Parameters graph={item.graph} /> : <Overview item={item} />}
+      {editing ? (
+        <DraftEditor id={id} Workspace={Workspace} />
+      ) : (
+        <>
+          <Actions />
+          <h2>{item.name}</h2>
+          <Tabs id={id} canView={canView} />
+          {pathname === parameters ? (
+            <Parameters graph={item.graph} />
+          ) : pathname === editor ? (
+            <ReadonlyGraph graph={item.graph} />
+          ) : (
+            <Overview item={item} />
+          )}
+        </>
+      )}
     </>
   );
 }

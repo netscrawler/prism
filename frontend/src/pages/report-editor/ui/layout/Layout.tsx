@@ -30,7 +30,7 @@ import {
 } from '../../model/layout/rows';
 import { Code } from '../../../../shared/ui/code-editor/Code';
 import { useSample } from '../../model/layout/useSample';
-import type { useNodePreview } from '../../model/usePreview';
+import type { NodePreview } from '../../model/usePreview';
 import { PreviewParameters, PreviewError } from '../Preview';
 import { PreviewFrame } from '../PreviewFrame';
 import { validFields, type BlockProps } from './fields';
@@ -58,7 +58,7 @@ type Props = Pick<
   BlockProps,
   'report' | 'fieldTypes' | 'tables' | 'fieldsByTable' | 'dictionaries' | 'defs'
 > & {
-  preview: ReturnType<typeof useNodePreview>;
+  preview: NodePreview;
   target?: NodeTarget;
   onMissing: () => void;
   onDismiss: () => void;

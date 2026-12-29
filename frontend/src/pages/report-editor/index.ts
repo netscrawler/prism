@@ -1,1 +1,1 @@
-export { Editor } from './ui/Editor';
+export { DatasetWorkspace, Editor } from './ui/Editor';
