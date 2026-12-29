@@ -19,6 +19,7 @@ import { FieldList } from './FieldList';
 import styles from './NodeForm.module.css';
 
 type Props = {
+  children?: React.ReactNode;
   headers?: Record<string, string>;
   columns?: Parameters<typeof context>[3];
   queryPreview?: CodeExtras;
@@ -33,6 +34,7 @@ type Props = {
 };
 
 export function NodeForm({
+  children,
   headers,
   columns: inputColumns,
   queryPreview,
@@ -48,7 +50,10 @@ export function NodeForm({
   const current = report.nodes![nodes.indexOf(node)]!;
   const properties = current.properties ?? {};
   const schema = component.properties_schema as Schema;
-  const fields = fieldLists.has(node.component) ? {} : { ...schema.properties };
+  const fields =
+    fieldLists.has(node.component) || node.component === 'src.dataset'
+      ? {}
+      : { ...schema.properties };
   const [switchTo, setSwitchTo] = useState<'script' | 'script_name'>();
   const typing = useRef<string | undefined>(undefined);
   const name = node.component;
@@ -115,7 +120,8 @@ export function NodeForm({
       {fieldLists.has(name) && (
         <FieldList component={name} inputs={inputs} properties={properties} onChange={change} />
       )}
-      {component.kind === 'source' && (
+      {children}
+      {component.kind === 'source' && name !== 'src.dataset' && (
         <Connection
           component={component}
           dictionaries={dictionaries}

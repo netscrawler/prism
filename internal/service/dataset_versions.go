@@ -269,3 +269,75 @@ func checkPublication(
 
 	return current.Latest + 1, changed, nil
 }
+
+// DatasetSource описывает выходы и параметры публикации без графа и значений.
+type DatasetSource struct {
+	Version    int               `json:"version"`
+	Tables     []string          `json:"tables"`
+	Parameters []sourceParameter `json:"parameters"`
+}
+
+type sourceParameter struct {
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	Required   bool   `json:"required"`
+	HasDefault bool   `json:"has_default"`
+}
+
+// Source возвращает контракт выбранной публикации с уровня использования.
+func (m *DatasetManager) Source(
+	ctx context.Context,
+	id uuid.UUID,
+	version int32,
+) (DatasetSource, error) {
+	var result DatasetSource
+
+	err := m.datasetTx(ctx, func(q *sqlcgen.Queries) error {
+		if err := store.CheckDatasetUse(
+			ctx,
+			q,
+			accessActor(ctx),
+			id,
+		); err != nil {
+			return err
+		}
+
+		row, err := q.ResolveDatasetVersion(
+			ctx,
+			sqlcgen.ResolveDatasetVersionParams{
+				DatasetID: accessUUID(id),
+				Version:   int64(version),
+			},
+		)
+		if err != nil {
+			return err
+		}
+
+		var definition dsl.Dataset
+
+		if err := json.Unmarshal(row.Definition, &definition); err != nil {
+			return err
+		}
+
+		result.Version = int(row.Version)
+		result.Tables = make([]string, len(definition.Outputs))
+
+		for i, output := range definition.Outputs {
+			result.Tables[i] = output.Table
+		}
+
+		result.Parameters = make([]sourceParameter, len(definition.Parameters))
+		for i, param := range definition.Parameters {
+			result.Parameters[i] = sourceParameter{
+				Name:       param.Name,
+				Type:       string(param.Type),
+				Required:   param.Required,
+				HasDefault: param.Default != nil,
+			}
+		}
+
+		return nil
+	})
+
+	return result, err
+}

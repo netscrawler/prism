@@ -146,7 +146,8 @@ with catalog as (
 ), visible as (
     select id, name, description, level from catalog where level is not null
 ), page as (
-    select v.id, v.name, v.description, v.level, dataset_connection_warning(v.id, $1::uuid)::boolean as connection_warning
+    select v.id, v.name, v.description, v.level, dataset_connection_warning(v.id, $1::uuid)::boolean as connection_warning,
+           nullif(exists (select from dataset_versions where dataset_id=v.id), false) as published
     from visible v order by v.name, v.id
     limit $3::bigint offset $2::bigint
 )

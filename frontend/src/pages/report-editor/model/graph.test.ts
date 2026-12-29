@@ -335,3 +335,18 @@ it('переносит и удаляет все выходы узла набор
   expect(JSON.parse(removed).outputs).toEqual([outputs[1]]);
   expect(removed).toContain('9007199254740993');
 });
+
+it('меняет одну привязку без округления констант и двойной записи', () => {
+  const sources = [...catalog, { ...catalog[0]!, name: 'src.dataset' }];
+  const start = graph(
+    '{"schema_version":2,"nodes":[{"id":"a","component":"src.dataset","properties":{"constants":{"n":9223372036854775807},"references":{"q":"p"}}}]}',
+    sources,
+  );
+  const next = start.bind('a', 'q', 'constants', '9007199254740993');
+  expect(next).toContain('9223372036854775807');
+  expect(next).toContain('9007199254740993');
+  expect(next).not.toContain('references');
+  const model = graph(next, sources);
+  expect(model.constant('a', 'q')).toBe('9007199254740993');
+  expect(model.bind('a', 'q')).not.toContain('"q"');
+});

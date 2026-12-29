@@ -4417,6 +4417,43 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/datasets/{id}/source:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: version
+        in: query
+        description: Без номера выбирается последняя публикация.
+        schema:
+          $ref: "#/components/schemas/ReportVersionNumber"
+    get:
+      operationId: getDatasetSource
+      summary: Получить описание источника для редактора
+      description: Начиная с use. Имена таблиц и параметры без значений, графа и истории.
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Получить описание источника для редактора
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatasetSource"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
   /api/v1/datasets/{id}/query:
     parameters:
       - name: id
@@ -8351,6 +8388,10 @@ components:
         description: {type: string}
         level:
           $ref: "#/components/schemas/DatasetLevel"
+        published:
+          type: boolean
+          const: true
+          description: Только для наборов с опубликованной версией.
         connection_warning:
           type: boolean
           const: true
@@ -8568,6 +8609,27 @@ components:
       properties:
         name: {type: string, minLength: 1}
         type: {type: string, enum: [string, integer, number, boolean, date, datetime, duration]}
+    DatasetSource:
+      type: object
+      additionalProperties: false
+      required: [version, tables, parameters]
+      properties:
+        version:
+          $ref: "#/components/schemas/ReportVersionNumber"
+        tables:
+          type: array
+          items: {type: string}
+        parameters:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, type, required, has_default]
+            properties:
+              name: {type: string}
+              type: {type: string, enum: [string, integer, number, boolean, date, datetime]}
+              required: {type: boolean}
+              has_default: {type: boolean}
     DatasetQuery:
       type: object
       additionalProperties: false

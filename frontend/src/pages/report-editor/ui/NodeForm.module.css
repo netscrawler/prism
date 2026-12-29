@@ -1,7 +1,10 @@
-.form {
+.form,
+.binding {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+.form {
   border-block: 1px solid var(--rule);
   padding-block: 10px;
   overflow-wrap: anywhere;

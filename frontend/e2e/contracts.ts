@@ -143,6 +143,13 @@ const properties: Record<string, object> = {
   'src.jira': card,
   'src.grafana_alerts': { ...query, query: { enum: ['active', 'rules', 'history'] } },
   'src.postgres': query,
+  'src.dataset': {
+    dataset_id: string,
+    table: string,
+    version: { type: 'integer' },
+    references: pairs,
+    constants: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } },
+  },
   'src.prometheus': query,
   'src.zabbix': query,
   'src.http': {
@@ -679,8 +686,8 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
       count: source || (kind === 'transform' && name !== 'xf.lua') ? 1 : name === 'xf.lua' ? -1 : 0,
     },
     connection: {
-      kinds: source ? [type] : [],
-      required: source && !singleton && type !== 'http',
+      kinds: source && type !== 'dataset' ? [type] : [],
+      required: source && type !== 'dataset' && !singleton && type !== 'http',
       default: singleton ? 'default' : undefined,
       inline_property: type === 'http' ? 'card_uuid' : undefined,
     },

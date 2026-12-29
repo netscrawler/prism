@@ -483,6 +483,7 @@ func registerDatasetRoutes(
 		r.Get(list, auth.PermReportsRead, h.List)
 		r.Get(detail, auth.PermReportsRead, h.Get)
 		r.Get(detail+"/consumers", auth.PermReportsRead, h.ListConsumers)
+		r.Get(detail+"/source", auth.PermReportsRead, h.GetSource)
 		r.Get(detail+"/versions", auth.PermReportsRead, h.ListVersions)
 		r.Get(detail+"/versions/{version}", auth.PermReportsRead, h.GetVersion)
 		r.Put(source, auth.PermConnectionsManage, h.SetConnection)

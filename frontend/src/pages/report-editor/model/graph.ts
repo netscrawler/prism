@@ -126,6 +126,31 @@ export function graph(text: string, catalog: EditorComponent[]) {
     nodes,
     optionNodes: options.map((o) => o.id),
     issues,
+    constant(id: string, name: string) {
+      const node = at(items[nodes.indexOf(find(id))]!, ['properties', 'constants', name]);
+      return node && (node.type === 'string' ? String(node.value) : raw(node));
+    },
+    bind(id: string, name: string, mode?: 'constants' | 'references', value?: string) {
+      const base = ['nodes', nodes.indexOf(find(id)), 'properties'];
+      let result = text;
+      for (const key of ['constants', 'references']) {
+        const path = [...base, key];
+        const map = at(root, path);
+        if (key !== mode) {
+          if (map && at(map, [name]))
+            result = set(result, map.children?.length === 1 ? path : [...path, name], undefined);
+          continue;
+        }
+        // Сохраняем точные числа через вставку скаляра в исходный JSON.
+        const target = [...path, name];
+        result = set(result, target, null);
+        const slot = at(parseSource(result), target)!;
+        result = applyEdits(result, [
+          { offset: slot.offset, length: slot.length, content: value! },
+        ]);
+      }
+      return result;
+    },
     configure(id: string, changes: Record<string, unknown>) {
       const index = nodes.indexOf(find(id));
       let result = text;

@@ -15,7 +15,7 @@ import {
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { CreateConnection } from './CreateConnection';
 import { connectionLabels } from './Connection';
-import { reportHeaders, useDraft } from '../../../entities/report-draft';
+import { dirty, reportHeaders, useDraft } from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
 import { type EditorDictionaries, type EditorComponent } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -24,12 +24,14 @@ import { branchSources } from '../model/sourceSample';
 import { graph } from '../model/graph';
 import { context, incompatible, type ReportValues } from '../model/components';
 import type { Schema } from '../model/schema';
+import { DatasetSource } from './DatasetSource';
 import { NodeForm } from './NodeForm';
 import { Graph as Canvas } from '../../../widgets/report-graph';
 import Layout from './layout/Layout';
 import { Preview, queryPreview } from './Preview';
 import { useNodePreview, type usePreview } from '../model/usePreview';
 import { useRevealField, type GraphTarget } from './reveal';
+import { DatasetSelection } from './DatasetSelection';
 import { DatasetOutputs } from './DatasetOutputs';
 import { ParameterEditor } from './ParameterEditor';
 import editor from './Editor.module.css';
@@ -139,6 +141,7 @@ function Workspace({
   const [local, setLocal] = useState('');
   const selection = dataset ? local : selectedNode;
   const select = dataset ? setLocal : selectNode;
+  const [selecting, setSelecting] = useState(false);
   const [creating, setCreating] = useState(false);
   const headers = useMemo(
     () => (dataset ? undefined : reportHeaders(draft?.base.id, draft?.connectionDraft)),
@@ -160,7 +163,7 @@ function Workspace({
   const choices = useMemo(
     () =>
       addChoices(
-        dataset ? catalog.filter((c) => c.kind !== 'sink' && c.name !== 'src.dataset') : catalog,
+        dataset ? catalog.filter((c) => c.kind !== 'sink') : catalog,
         dictionaries.connections,
       ),
     [catalog, dictionaries.connections, dataset],
@@ -345,6 +348,7 @@ function Workspace({
     );
   }
   const nodesLabel = dataset ? 'Узлы набора' : 'Узлы отчёта';
+  const unsaved = !draft?.base.id || dirty(draft);
   const canvas = (
     <section className={styles.graph} aria-label={dataset ? 'Схема набора данных' : 'Схема отчёта'}>
       {creating && !readOnly && (
@@ -399,6 +403,16 @@ function Workspace({
               <button type="button" disabled={readOnly || saving} onClick={() => setCreating(true)}>
                 <Plus size={14} aria-hidden />
                 Создать подключение
+              </button>
+            )}
+            {!dataset && !adding && !readOnly && (
+              <button
+                type="button"
+                title={unsaved ? 'Сначала сохраните отчёт' : undefined}
+                disabled={unsaved || saving}
+                onClick={() => setSelecting(true)}
+              >
+                Выделить узлы
               </button>
             )}
             <div className={styles.groups}>
@@ -657,7 +671,19 @@ function Workspace({
                       onChange={(changes, group) =>
                         commit(() => model.configure(id, changes), undefined, group)
                       }
-                    />
+                    >
+                      {node.component === 'src.dataset' && (
+                        <DatasetSource
+                          properties={model.report.nodes![nodes.indexOf(node)]!.properties ?? {}}
+                          parameters={model.report.parameters}
+                          constant={(name) => model.constant(id, name)}
+                          bind={(name, mode, value) =>
+                            commit(() => model.bind(id, name, mode, value))
+                          }
+                          change={(changes) => commit(() => model.configure(id, changes))}
+                        />
+                      )}
+                    </NodeForm>
                   )}
                   <div>
                     Позиция
@@ -733,13 +759,19 @@ function Workspace({
       )}
     </section>
   );
-  return dataset && !readOnly ? (
+  return (
     <>
       {canvas}
-      <DatasetOutputs text={text} nodes={nodes} onCommit={onCommit} />
+      {selecting && !dataset && !readOnly && !unsaved && !saving && (
+        <DatasetSelection
+          draft={draft}
+          nodes={nodes}
+          current={id}
+          onClose={() => setSelecting(false)}
+        />
+      )}
+      {dataset && !readOnly && <DatasetOutputs text={text} nodes={nodes} onCommit={onCommit} />}
     </>
-  ) : (
-    canvas
   );
 }
 

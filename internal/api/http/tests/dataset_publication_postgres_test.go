@@ -713,3 +713,81 @@ func TestPostgresDatasetQuery(t *testing.T) {
 	require.NoError(t, err)
 	query(input, 404)
 }
+
+func TestPostgresDatasetSource(t *testing.T) {
+	t.Parallel()
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	path, tag := f.publishedDataset(t, owner, f.datasetConnection(t, ownerID))
+	draft, _ := f.createDataset(
+		t,
+		owner,
+		strings.Replace(initialDataset, "Sales", "Draft", 1),
+	)
+	f.call(t, owner, http.MethodGet, draft+"/source", "", "", 404)
+
+	get := func(query string, status int) string {
+		t.Helper()
+
+		rec := f.call(
+			t,
+			viewer,
+			http.MethodGet,
+			path+"/source"+query,
+			"",
+			"",
+			status,
+		)
+		if status == 200 {
+			validateOpenAPIResponse(t, "GET "+datasetPath+"/{id}/source", rec)
+		}
+
+		return rec.Body.String()
+	}
+	get("", 404)
+
+	changed := strings.Replace(
+		initialDataset,
+		`"nodes":`,
+		`"parameters":[{"name":"region","type":"string","required":true,"default":"SECRET"},{"name":"count","type":"integer"}],"nodes":`,
+		1,
+	)
+
+	tag = f.call(t, owner, http.MethodPut, path+"/draft", changed, tag, 204).
+		Header().
+		Get(httplib.HeaderETag)
+	tag = f.call(t, owner, http.MethodPost, path+"/publish", "", tag, 200).
+		Header().
+		Get(httplib.HeaderETag)
+	f.call(t, owner, http.MethodPut, path+"/draft", initialDataset, tag, 204)
+
+	_, err := f.pool.Exec(
+		t.Context(),
+		`insert into dataset_grants(dataset_id,level) select id,'use' from datasets`,
+	)
+	require.NoError(t, err)
+
+	catalog := f.call(t, viewer, http.MethodGet, datasetPath, "", "", 200)
+	validateOpenAPIResponse(t, "GET "+datasetPath, catalog)
+	require.Contains(t, catalog.Body.String(), `"published":true`)
+	require.JSONEq(t, `{"version":2,"tables":["orders"],"parameters":[
+        {"name":"region","type":"string","required":true,"has_default":true},
+        {"name":"count","type":"integer","required":false,"has_default":false}
+    ]}`, get("", 200))
+	require.JSONEq(
+		t,
+		`{"version":1,"tables":["orders"],"parameters":[]}`,
+		get("?version=1", 200),
+	)
+	get("?version=3", 404)
+
+	for _, query := range []string{"?version=0", "?version=-1", "?version=bad", "?version=1&version=2", "?version=", "?version=2147483648", "?other=1"} {
+		get(query, 400)
+	}
+
+	_, err = f.pool.Exec(t.Context(), `delete from dataset_grants`)
+	require.NoError(t, err)
+	get("?version=1", 404)
+}

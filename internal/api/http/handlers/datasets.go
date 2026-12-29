@@ -345,3 +345,34 @@ func (h *DatasetsHandler) datasetError(
 
 	return httplib.ErrInternal
 }
+
+// GetSource возвращает доступное потребителю описание публикации.
+func (h *DatasetsHandler) GetSource(w http.ResponseWriter, r *http.Request) {
+	id, ok := common.PathUUID(w, r, common.PathID)
+	if !ok {
+		return
+	}
+
+	var version int32
+
+	if r.URL.RawQuery != "" {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+
+		version, ok = common.ParseVersion(query.Get("version"))
+
+		if err != nil || len(query) != 1 || len(query["version"]) != 1 || !ok {
+			common.InvalidVersion().WriteCtx(w, r)
+
+			return
+		}
+	}
+
+	item, err := h.manager.Source(r.Context(), id, version)
+	if err != nil {
+		h.datasetError(r, id, err).WriteCtx(w, r)
+
+		return
+	}
+
+	respondJSON(w, r, h.log, http.StatusOK, item, "write dataset source")
+}

@@ -4,7 +4,8 @@ with catalog as (
 ), visible as (
     select * from catalog where level is not null
 ), page as (
-    select v.*, dataset_connection_warning(v.id, sqlc.arg(actor)::uuid)::boolean as connection_warning
+    select v.*, dataset_connection_warning(v.id, sqlc.arg(actor)::uuid)::boolean as connection_warning,
+           nullif(exists (select from dataset_versions where dataset_id=v.id), false) as published
     from visible v order by v.name, v.id
     limit sqlc.arg(page_size)::bigint offset sqlc.arg(page_offset)::bigint
 )

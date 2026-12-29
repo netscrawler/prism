@@ -453,6 +453,10 @@ export type DatasetSummary = {
     description: string;
     level: DatasetLevel;
     /**
+     * Только для наборов с опубликованной версией.
+     */
+    published?: true;
+    /**
      * Только для текущего владельца при потере разрешения на подключение.
      */
     connection_warning?: true;
@@ -600,6 +604,17 @@ export type DatasetOutput = {
 export type DatasetColumn = {
     name: string;
     type: 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime' | 'duration';
+};
+
+export type DatasetSource = {
+    version: ReportVersionNumber;
+    tables: Array<string>;
+    parameters: Array<{
+        name: string;
+        type: 'string' | 'integer' | 'number' | 'boolean' | 'date' | 'datetime';
+        required: boolean;
+        has_default: boolean;
+    }>;
 };
 
 export type DatasetQuery = {
@@ -8318,6 +8333,58 @@ export type GetDatasetVersionResponses = {
 };
 
 export type GetDatasetVersionResponse = GetDatasetVersionResponses[keyof GetDatasetVersionResponses];
+
+export type GetDatasetSourceData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Без номера выбирается последняя публикация.
+         */
+        version?: ReportVersionNumber;
+    };
+    url: '/api/v1/datasets/{id}/source';
+};
+
+export type GetDatasetSourceErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type GetDatasetSourceError = GetDatasetSourceErrors[keyof GetDatasetSourceErrors];
+
+export type GetDatasetSourceResponses = {
+    /**
+     * Получить описание источника для редактора
+     */
+    200: DatasetSource;
+};
+
+export type GetDatasetSourceResponse = GetDatasetSourceResponses[keyof GetDatasetSourceResponses];
 
 export type QueryDatasetData = {
     body: DatasetQuery;

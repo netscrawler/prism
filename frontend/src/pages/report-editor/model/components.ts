@@ -123,6 +123,7 @@ const supported = new Set([
   'src.metabase',
   'src.http',
   'src.postgres',
+  'src.dataset',
   'src.prometheus',
   'src.grafana_alerts',
   'src.zabbix',
