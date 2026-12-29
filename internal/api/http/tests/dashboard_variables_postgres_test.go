@@ -10,6 +10,7 @@ import (
 	"prism/internal/auth"
 	"prism/internal/collector"
 	"prism/internal/pkg/httplib"
+	"prism/internal/service"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -53,7 +54,9 @@ func TestPostgresDashboardVariables(t *testing.T) {
 		204,
 	)
 
-	denied, err := f.dashboards.ExecuteFiltered(ctx, id, nil)
+	var query service.DashboardQuery
+
+	denied, err := f.dashboards.ExecuteFiltered(ctx, id, query)
 	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 	require.Nil(t, denied)
 	require.Zero(t, sources.postgres.Load())
@@ -67,11 +70,12 @@ func TestPostgresDashboardVariables(t *testing.T) {
 		204,
 	)
 
-	values := map[string]json.RawMessage{
+	query.Values = map[string]json.RawMessage{
 		"country": []byte(`"1"`),
 		"city":    []byte(`"1"`),
 	}
-	got, err := f.dashboards.ExecuteFiltered(ctx, id, values)
+
+	got, err := f.dashboards.ExecuteFiltered(ctx, id, query)
 	require.NoError(t, err)
 	require.EqualValues(t, 2, sources.postgres.Load())
 	require.Equal(
@@ -86,10 +90,10 @@ func TestPostgresDashboardVariables(t *testing.T) {
 	require.Len(t, got.Panels, 2)
 	require.Len(t, got.Panels["city"].Data.Rows, 1)
 
-	values["country"] = []byte(`"2"`)
-	delete(values, "city")
+	query.Values["country"] = []byte(`"2"`)
+	delete(query.Values, "city")
 
-	got, err = f.dashboards.ExecuteFiltered(ctx, id, values)
+	got, err = f.dashboards.ExecuteFiltered(ctx, id, query)
 	require.NoError(t, err)
 	require.Empty(t, got.Options["city"])
 	require.Empty(t, got.Panels["city"].Data.Rows)
@@ -97,7 +101,7 @@ func TestPostgresDashboardVariables(t *testing.T) {
 
 	f.call(t, owner, http.MethodDelete, ds+"/connections/"+conn, "", "", 204)
 
-	denied, err = f.dashboards.ExecuteFiltered(ctx, id, nil)
+	denied, err = f.dashboards.ExecuteFiltered(ctx, id, query)
 	require.ErrorIs(t, err, auth.ErrPermissionDenied)
 	require.Nil(t, denied)
 }
@@ -153,10 +157,15 @@ func TestPostgresDashboardPreview(t *testing.T) {
 	)
 
 	for suffix, want := range map[string]string{"/view": "public", "/preview": "private"} {
+		version := ""
+		if suffix == "/view" {
+			version = `"version":1,`
+		}
+
 		require.JSONEq(
 			t,
 			fmt.Sprintf(
-				`{"name":"Sales %[1]s","items":[],"tabs":[{"id":"%[1]s","items":[{"group":{"id":"%[1]s","collapsed":true,"panels":["%[1]s"]}}]}],
+				`{`+version+`"name":"Sales %[1]s","items":[],"tabs":[{"id":"%[1]s","items":[{"group":{"id":"%[1]s","collapsed":true,"panels":["%[1]s"]}}]}],
  "panels":{"%[1]s":{}},"options":{"region":["%[1]s"]},"option_warnings":{}}`,
 				want,
 			),

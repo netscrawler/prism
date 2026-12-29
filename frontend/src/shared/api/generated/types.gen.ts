@@ -617,6 +617,10 @@ export type DashboardVisualization = {
 };
 
 export type DashboardResult = {
+    /**
+     * Номер публикации. Отсутствует в предпросмотре.
+     */
+    version?: number;
     name: string;
     items: DashboardItems;
     tabs: DashboardTabs;
@@ -8308,7 +8312,18 @@ export type SaveDashboardAccessResponses = {
 export type SaveDashboardAccessResponse = SaveDashboardAccessResponses[keyof SaveDashboardAccessResponses];
 
 export type ViewDashboardData = {
-    body: DashboardFilters;
+    body: {
+        /**
+         * Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
+         */
+        values?: {
+            [key: string]: unknown;
+        } | null;
+        /**
+         * Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив возвращает только макет без расчёта панелей и вариантов фильтров. Неизвестный идентификатор приводит к 422.
+         */
+        panels?: Array<string> | null;
+    };
     path: {
         id: string;
     };
@@ -8365,7 +8380,12 @@ export type ViewDashboardResponses = {
     /**
      * Данные панелей и варианты фильтров без исходных графов
      */
-    200: DashboardResult;
+    200: DashboardResult & {
+        /**
+         * Номер публикации. Отсутствует в предпросмотре.
+         */
+        version: number;
+    };
 };
 
 export type ViewDashboardResponse = ViewDashboardResponses[keyof ViewDashboardResponses];

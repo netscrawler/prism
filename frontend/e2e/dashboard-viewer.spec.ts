@@ -1,10 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
 
 const path = '/dashboards/' + id;
 const api = '**/api/v1' + path + '/view';
 const result = {
+  version: 1,
   name: 'Темп продаж',
   items: [{ panel: 'orders' }, { group: { id: 'errors', collapsed: true, panels: ['pending'] } }],
   tabs: [
@@ -30,12 +31,29 @@ const result = {
   option_warnings: {},
 };
 
+async function visibility(page: Page, hidden: boolean) {
+  await page.evaluate((hidden) => {
+    Object.defineProperties(document, {
+      hidden: { configurable: true, value: hidden },
+      visibilityState: { configurable: true, value: hidden ? 'hidden' : 'visible' },
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
 test.beforeEach(async ({ page }) => {
   await session(page, 'viewer');
   await page.route(api, (r) => {
     expect(r.request().method()).toBe('POST');
-    expect(r.request().postDataJSON()).toEqual({});
-    return r.fulfill({ json: result });
+    const { panels }: { panels: string[] } = r.request().postDataJSON();
+    return r.fulfill({
+      json: {
+        ...result,
+        panels: Object.fromEntries(
+          Object.entries(result.panels).filter(([id]) => panels.includes(id)),
+        ),
+      },
+    });
   });
 });
 
@@ -95,4 +113,140 @@ test('Просмотр без вкладок и отказ после перез
   await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
   await expect(page.getByText(result.name, { exact: true })).toHaveCount(0);
   await expect(page.getByText('Поставка деталей')).toHaveCount(0);
+});
+
+test('Видимые панели обновляются вместе, отдельно и по своим интервалам', async ({ page }) => {
+  await page.clock.install();
+  const calls: string[][] = [];
+  page.on('request', (req) => {
+    if (req.url().endsWith(api.slice(2))) calls.push(req.postDataJSON().panels.sort());
+  });
+  await page.goto(path);
+  const orders = page.getByText('Поставка деталей');
+  await expect(orders).toBeVisible();
+  expect(calls).toEqual([[], ['orders', 'summary']]);
+  const global = page.getByLabel('Автообновление', { exact: true });
+  const local = page.getByLabel('Автообновление orders', { exact: true });
+  await global.selectOption('5');
+  await local.selectOption('1');
+  await page.clock.fastForward(61000);
+  await expect.poll(() => calls.at(-1)).toEqual(['orders']);
+  await local.selectOption('0');
+  await page.clock.fastForward(300000);
+  await expect.poll(() => calls.slice(2)).toEqual([['orders'], ['summary']]);
+  await global.selectOption('0');
+  await page.getByRole('button', { name: 'Обновить orders', exact: true }).press('Enter');
+  await expect.poll(() => calls.length).toBe(5);
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await expect.poll(() => calls.slice(4)).toEqual([['orders'], ['orders', 'summary']]);
+  await page.getByText('errors', { exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(result.panels.pending.error);
+  expect(calls.at(-1)).toEqual(['pending']);
+  await expect(
+    page.getByRole('article').filter({ hasText: 'pending' }).locator('time'),
+  ).toHaveCount(0);
+  await local.selectOption('-1');
+  await global.selectOption('1');
+  await visibility(page, true);
+  await page.clock.fastForward(600000);
+  expect(calls).toHaveLength(7);
+  await visibility(page, false);
+  await expect.poll(() => calls.at(-1)).toEqual(['orders', 'pending', 'summary']);
+  await expect(global).toHaveValue('1');
+});
+
+test('Запрос нижней панели отложен до прокрутки', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  const items = Array.from({ length: 20 }, (_, i) => ({ panel: 'p' + i }));
+  const loaded = new Set<string>();
+  await page.route(api, (r) => {
+    const ids: string[] = r.request().postDataJSON().panels;
+    ids.forEach((id) => loaded.add(id));
+    return r.fulfill({
+      json: { ...result, items, tabs: [], panels: Object.fromEntries(ids.map((id) => [id, {}])) },
+    });
+  });
+  await page.goto(path);
+  await expect.poll(() => loaded.has('p0')).toBe(true);
+  expect(loaded.has('p19')).toBe(false);
+  await page.getByRole('heading', { name: 'p19' }).scrollIntoViewIfNeeded();
+  await expect.poll(() => loaded.has('p19')).toBe(true);
+});
+
+test('Ошибка сохраняет время и данные до успеха, смены публикации или отказа', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(path);
+  const orders = page.getByRole('article').filter({ hasText: 'orders' });
+  const data = orders.getByText('Поставка деталей');
+  await expect(data).toBeVisible();
+  const time = orders.locator('time');
+  const first = await time.getAttribute('datetime');
+  expect(first).toBeTruthy();
+  await page.getByLabel('Автообновление', { exact: true }).selectOption('1');
+  await visibility(page, true);
+  await page.clock.fastForward(61000);
+  const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
+  const failure = {
+    ...result,
+    panels: { orders: result.panels.pending, summary: result.panels.trend },
+  };
+  await page.route(
+    api,
+    (r) => (r.request().postDataJSON().panels.length ? r.fulfill({ json: failure }) : r.fallback()),
+    { times: 2 },
+  );
+  await visibility(page, false);
+  await expect(orders.getByRole('alert')).toContainText(result.panels.pending.error);
+  await expect(data).toBeVisible();
+  await expect(time).toHaveAttribute('datetime', first!);
+  await expect(page.getByRole('img', { name: /Линейный график/ })).toBeVisible();
+  await refresh.click();
+  await expect(orders.getByRole('alert')).toHaveCount(0);
+  await expect(time).not.toHaveAttribute('datetime', first!);
+  await page.route(api, (r) =>
+    r.fulfill({ json: { ...failure, version: 2, name: 'Новая публикация' } }),
+  );
+  await refresh.click();
+  await expect(page.getByRole('heading', { name: 'Новая публикация' })).toBeVisible();
+  await expect(orders.getByRole('alert')).toBeVisible();
+  await expect(time).toHaveCount(0);
+  await expect(data).toHaveCount(0);
+  await page.route(api, (r) => r.fulfill({ status: 403, json: {} }));
+  await refresh.click();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(0);
+});
+
+test('После отзыва прав запоздалый результат не возвращается при повторе', async ({ page }) => {
+  await page.goto(path);
+  const old = page.getByText('Поставка деталей');
+  await expect(old).toBeVisible();
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    api,
+    async (r) => {
+      await pending;
+      await r.fulfill({ json: result });
+    },
+    { times: 1 },
+  );
+  const started = page.waitForRequest(api);
+  await page.getByRole('button', { name: 'Обновить orders', exact: true }).click();
+  await started;
+  await page.route(api, (r) => r.fulfill({ status: 403, json: {} }), { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const retry = page.getByRole('button', { name: 'Повторить загрузку' });
+  await expect(retry).toBeVisible();
+  release();
+  await page.route(api, (r) =>
+    r.fulfill({ json: { ...result, panels: { orders: result.panels.pending, summary: {} } } }),
+  );
+  await retry.click();
+  const orders = page.getByRole('article').filter({ hasText: 'orders' });
+  await expect(orders.getByRole('alert')).toBeVisible();
+  await expect(old).toHaveCount(0);
+  await expect(orders.locator('time')).toHaveCount(0);
 });

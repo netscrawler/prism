@@ -2,6 +2,7 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -214,6 +215,73 @@ func TestPostgresDashboardExecution(t *testing.T) {
 	}
 }
 
+func TestPostgresDashboardRefresh(t *testing.T) {
+	t.Parallel()
+
+	sources := &dashboardSources{}
+	f := newScriptHTTPFixtureWithSources(t, 4096,
+		map[string]collector.SourceFetcher{"src.postgres": sources})
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	conn := f.datasetConnection(t, ownerID)
+	_, url := f.dashboardViewer(
+		t,
+		owner,
+		`{"name":"Sales","definition":{"schema_version":2,
+ "nodes":[`+datasetSource+`],
+ "panels":[{"id":"a","source":{"scope":"shared","node":"orders","table":"orders"}},
+ {"id":"b","source":{"scope":"shared","node":"orders","table":"orders"}},
+ {"id":"c","nodes":[{"id":"other","component":"src.postgres","connection":"pg","properties":{"query":"select 3 as id"}}],
+ "source":{"scope":"local","node":"other","table":"other"}}],
+ "items":[{"panel":"a"},{"panel":"b"},{"panel":"c"}],
+ "variables":[{"id":"store","type":"single","scope":"dashboard","column":"id",
+ "source":{"scope":"shared","node":"orders","table":"orders"},"option_column":"id"},
+ {"id":"region","type":"single","scope":"dashboard","column":"id","options":["1","2"]}]}}`,
+	)
+	view := func(body string, status int) service.DashboardResult {
+		t.Helper()
+
+		rec := f.call(t, owner, http.MethodPost, url+"/view", body, "", status)
+
+		var result service.DashboardResult
+
+		if status == http.StatusOK {
+			validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}/view", rec)
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+		}
+
+		return result
+	}
+
+	const selected = `{"panels":["a","b"],"values":{"region":"2"}}`
+
+	view(selected, 403)
+	f.call(t, owner, http.MethodPut, url+"/connections/"+conn, "",
+		httplib.ETag("connection", conn, 1), 204)
+
+	layout := view(`{"panels":[]}`, 200)
+	require.EqualValues(t, 1, layout.Version)
+	require.Equal(t, "Sales", layout.Name)
+	require.Len(t, layout.Items, 3)
+	require.Empty(t, layout.Panels)
+	require.Empty(t, layout.Options)
+	view(`{"panels":["a","unknown"]}`, 422)
+	f.call(t, owner, http.MethodPost, url+"/preview", selected, "", 400)
+	require.Zero(t, sources.postgres.Load())
+
+	got := view(selected, 200)
+	require.Equal(t, layout.Version, got.Version)
+	require.Len(t, got.Panels, 2)
+
+	for _, id := range []string{"a", "b"} {
+		require.NotNil(t, got.Panels[id].Data)
+		require.Empty(t, got.Panels[id].Data.Rows)
+	}
+
+	require.Equal(t, []string{"1"}, got.Options["store"])
+	require.EqualValues(t, 1, sources.postgres.Load())
+	require.Zero(t, sources.local.Load())
+}
+
 func TestPostgresDashboardExecutionDatasets(t *testing.T) {
 	t.Parallel()
 
@@ -356,7 +424,7 @@ func checkDashboardRevoked(t *testing.T, preview bool) {
 	go func() {
 		defer close(done)
 
-		got, err = execute(ctx, id, nil)
+		got, err = execute(ctx, id, service.DashboardQuery{})
 	}()
 
 	select {
@@ -468,22 +536,28 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	f.call(t, owner, http.MethodPut, url+"/draft", draft, tag, 204)
 	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
 
-	check := func(token, suffix, expected string) {
+	check := func(token, suffix, version, expected string) {
 		t.Helper()
 
 		rec := f.call(t, token, http.MethodPost, url+suffix, "{}", "", 200)
 		validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}"+suffix, rec)
 		require.JSONEq(
 			t,
-			`{"name":"Sales","items":[{"panel":"sales"}],"tabs":[],"panels":{"sales":{"data":{"columns":[{"name":"id","type":"integer"}],"rows":[[1]]},
+			`{`+version+`"name":"Sales","items":[{"panel":"sales"}],"tabs":[],"panels":{"sales":{"data":{"columns":[{"name":"id","type":"integer"}],"rows":[[1]]},
  "visualization":`+expected+`}},"options":{},"option_warnings":{}}`,
 			rec.Body.String(),
 		)
 	}
-	check(viewer, "/view", `{"kind":"table","columns":["id"],"rows":[["1"]]}`)
+	check(
+		viewer,
+		"/view",
+		`"version":1,`,
+		`{"kind":"table","columns":["id"],"rows":[["1"]]}`,
+	)
 	check(
 		owner,
 		"/preview",
+		"",
 		`{"kind":"line","label":"id","points":[{"x":"1","position":0,"y":1}]}`,
 	)
 }

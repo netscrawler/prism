@@ -52,7 +52,27 @@ func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch path.Base(r.Pattern) {
 			case dashboardPreviewPath, "view":
-				input := decodeReportActionBody[dashboardFilters](w, r, maxBody)
+				var input *service.DashboardQuery
+
+				if path.Base(r.Pattern) == dashboardPreviewPath {
+					filters := decodeReportActionBody[dashboardFilters](
+						w,
+						r,
+						maxBody,
+					)
+					if filters == nil {
+						return
+					}
+
+					input = &service.DashboardQuery{Values: filters.Values}
+				} else {
+					input = decodeReportActionBody[service.DashboardQuery](
+						w,
+						r,
+						maxBody,
+					)
+				}
+
 				if input != nil {
 					ctx := context.WithValue(
 						r.Context(),

@@ -17,8 +17,7 @@ main:has(> .viewer[data-tv]) {
   font-size: 18px;
 }
 
-.viewer p,
-.panel h3 {
+.viewer p {
   padding: 8px 12px;
 }
 
@@ -80,5 +79,49 @@ main:has(> .viewer[data-tv]) {
   .tabs button,
   .group summary {
     min-height: 44px;
+  }
+}
+
+.heading,
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.heading :is(h2, h3) {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.controls,
+.heading time {
+  color: var(--second);
+  font-size: 12px;
+}
+.controls select {
+  font: inherit;
+  min-height: 30px;
+  color: var(--fg);
+  background: var(--bg2);
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  padding-inline: 6px;
+}
+.viewer > .heading button {
+  background: var(--cta);
+  color: var(--ink);
+}
+.panel .heading {
+  padding: 6px 12px;
+}
+.panel .controls button {
+  min-width: 30px;
+  padding: 0;
+}
+@media (max-width: 767px) {
+  .controls select,
+  .panel .controls button {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

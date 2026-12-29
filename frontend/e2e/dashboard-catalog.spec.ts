@@ -16,7 +16,15 @@ test('Дашборды — возврат к странице и выбранн�
   });
   await page.route(api + '/' + id + '/view', (r) =>
     r.fulfill({
-      json: { name: 'Продажи', items: [], tabs: [], panels: {}, options: {}, option_warnings: {} },
+      json: {
+        version: 1,
+        name: 'Продажи',
+        items: [],
+        tabs: [],
+        panels: {},
+        options: {},
+        option_warnings: {},
+      },
     }),
   );
   await page.goto(path);

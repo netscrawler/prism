@@ -1,8 +1,8 @@
 import { Tabs } from '@mantine/core';
 import { useFullscreen, useHotkeys } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, Maximize, Minimize, Tv } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Maximize, Minimize, RefreshCw, Tv } from 'lucide-react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
@@ -10,36 +10,40 @@ import {
   readError,
   viewDashboard,
   type DashboardItems,
-  type DashboardResult,
+  type ViewDashboardResponse,
 } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { usePageError } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Failure } from '../../../shared/ui/Failure';
 import { Visualization } from '../../../shared/ui/Visualization';
+import { usePanels } from '../api/usePanels';
 import css from './Viewer.module.css';
 
 export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | null }) {
-  const { state } = useLocation();
+  const { state, search } = useLocation();
+  const client = useQueryClient();
   const { version, state: session, clearFailure } = useSessionState();
   const path = '/api/v1/dashboards/' + id + '/view';
   const denied = session.failure?.path === path;
-  const { data, error, refetch } = useSourceQuery(
-    ['dashboard', version, id],
-    !denied,
-    async (signal) => {
-      const result = await viewDashboard({ path: { id }, body: {}, signal });
-      if (!result.data) throw readError(result);
-      return result.data;
-    },
-  );
+  const queryKey = ['dashboard', version, id, search];
+  const { data, error, refetch, isFetching } = useSourceQuery(queryKey, !denied, async (signal) => {
+    const result = await viewDashboard({ path: { id }, body: { panels: [] }, signal });
+    if (!result.data) throw readError(result);
+    return result.data;
+  });
   usePageError(error, denied);
+  // Снимок нужен только на время перепроверки сессии. После отказа повтор начинается с нуля.
+  useLayoutEffect(() => {
+    if (denied || error || (data && !isFetching))
+      client.removeQueries({ queryKey: ['dashboard-selection'] });
+  }, [client, denied, error, data, isFetching]);
   const back = (
     <Link to="/dashboards" state={state}>
       <ArrowLeft size={15} aria-hidden />К дашбордам
     </Link>
   );
-  if (denied || error || !data)
+  if (denied || error || !data || isFetching)
     return (
       <>
         <ActionBar>{back}</ActionBar>
@@ -61,26 +65,98 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
           </>,
           trail,
         )}
-      <Board result={data} back={back} />
+      <Board
+        key={JSON.stringify([...queryKey, data.version])}
+        id={id}
+        result={data}
+        back={back}
+        restart={(failure) => {
+          if (failure) client.setQueryData(queryKey, failure);
+          else void refetch();
+        }}
+      />
     </>
   );
 }
 
-type Selection = { tv: boolean; tab: string | null; groups: Map<string, boolean> };
+type Selection = {
+  tv: boolean;
+  tab: string | null;
+  groups: Map<string, boolean>;
+  intervals: Map<string, number>;
+  panels: ReturnType<typeof usePanels>['panels'];
+};
 
-function Board({ result, back }: { result: DashboardResult; back: React.ReactNode }) {
+function Board({
+  id,
+  result,
+  back,
+  restart,
+}: {
+  id: string;
+  result: ViewDashboardResponse;
+  back: React.ReactNode;
+  restart: (failure?: Error) => void;
+}) {
   const { ref, toggle, fullscreen } = useFullscreen<HTMLElement>();
   const [unavailable, setUnavailable] = useState(false);
-  const { name, items, tabs, panels } = result;
+  const { name, items, tabs } = result;
   const { version } = useSessionState();
-  const { pathname, key } = useLocation();
+  const { pathname, key, search } = useLocation();
   const client = useQueryClient();
-  const entry = ['dashboard-selection', version, pathname, key];
+  const entry = ['dashboard-selection', version, pathname, key, search, result.version];
   const [saved] = useState(() => client.getQueryData<Selection>(entry));
   const [tv, setTv] = useState(saved?.tv ?? false);
   const [tab, setTab] = useState(tabs.find((t) => t.id === saved?.tab)?.id ?? tabs[0]?.id ?? null);
   const [groups, setGroups] = useState(() => saved?.groups ?? new Map<string, boolean>());
-  useBeforeSessionCheck(() => client.setQueryData(entry, { tv, tab, groups }));
+  const [intervals, setIntervals] = useState(() => saved?.intervals ?? new Map<string, number>());
+  const { panels, observe, refresh } = usePanels(
+    id,
+    result.version,
+    intervals,
+    restart,
+    saved?.panels,
+  );
+  useBeforeSessionCheck(() => client.setQueryData(entry, { tv, tab, groups, intervals, panels }));
+  function controls(key = '') {
+    if (tv) return null;
+    const suffix = key ? ' ' + key : '';
+    return (
+      <div className={css.controls}>
+        <label>
+          {!key && 'Автообновление '}
+          <select
+            aria-label={'Автообновление' + suffix}
+            value={intervals.get(key) ?? (key ? -1 : 0)}
+            onChange={(event) => {
+              const next = new Map(intervals);
+              const minutes = Number(event.target.value);
+              if (minutes === -1) next.delete(key);
+              else next.set(key, minutes);
+              setIntervals(next);
+            }}
+          >
+            {key && <option value="-1">Общий</option>}
+            <option value="0">Выкл.</option>
+            {[1, 5, 15, 30, 60].map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes} мин
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          aria-label={'Обновить' + suffix}
+          title={'Обновить' + suffix}
+          disabled={panels.get(key)?.loading}
+          onClick={() => refresh(key)}
+        >
+          <RefreshCw size={15} aria-hidden />
+          {!key && 'Обновить'}
+        </button>
+      </div>
+    );
+  }
   function toggleGroup(id: string, open: boolean) {
     setGroups((prev) => (prev.get(id) === open ? prev : new Map(prev).set(id, open)));
   }
@@ -91,7 +167,42 @@ function Board({ result, back }: { result: DashboardResult; back: React.ReactNod
   }
   useHotkeys(tv ? [['Escape', exitTv]] : []);
   const FullscreenIcon = fullscreen ? Minimize : Maximize;
-  const grid = { panels, groups, toggleGroup };
+  function panel(key: string) {
+    const current = panels.get(key);
+    const result = current?.result;
+    return (
+      <article
+        className={css.panel}
+        ref={observe}
+        data-panel={key}
+        key={key}
+        aria-busy={current?.loading}
+      >
+        <div className={css.heading}>
+          <h3>{key}</h3>
+          {current?.received && (
+            <time
+              dateTime={current.received.toISOString()}
+              title={current.received.toLocaleString('ru-RU')}
+            >
+              {current.received.toLocaleTimeString('ru-RU')}
+            </time>
+          )}
+          {controls(key)}
+        </div>
+        {current?.error && <p role="alert">{current.error}</p>}
+        {result?.warning && <p role="status">{result.warning}</p>}
+        {result?.visualization ? (
+          <Visualization view={result.visualization} data={result.data} />
+        ) : result ? (
+          <p role="status">Нет данных</p>
+        ) : (
+          !current?.error && <p role="status">Загружаем панель…</p>
+        )}
+      </article>
+    );
+  }
+  const grid = { panel, groups, toggleGroup };
   return (
     <section ref={ref} className={css.viewer} data-tv={tv || undefined}>
       <ActionBar>
@@ -113,7 +224,10 @@ function Board({ result, back }: { result: DashboardResult; back: React.ReactNod
         </button>
       </ActionBar>
       {unavailable && !tv && <p role="alert">Полноэкранный режим недоступен в этом браузере.</p>}
-      <h2>{name}</h2>
+      <div className={css.heading}>
+        <h2>{name}</h2>
+        {controls()}
+      </div>
       {(!!items.length || !tabs.length) && <Grid items={items} {...grid} />}
       {tabs[0] && (
         <Tabs unstyled value={tab} onChange={setTab} keepMounted={false}>
@@ -137,31 +251,15 @@ function Board({ result, back }: { result: DashboardResult; back: React.ReactNod
 
 function Grid({
   items,
-  panels,
+  panel,
   groups,
   toggleGroup,
 }: {
   items: DashboardItems;
-  panels: DashboardResult['panels'];
+  panel: (key: string) => React.ReactNode;
   groups: Selection['groups'];
   toggleGroup: (id: string, open: boolean) => void;
 }) {
-  function panel(id: string) {
-    const result = panels[id];
-    return (
-      <article className={css.panel} key={id}>
-        <h3>{id}</h3>
-        {result?.warning && <p role="status">{result.warning}</p>}
-        {result?.error ? (
-          <p role="alert">{result.error}</p>
-        ) : result?.visualization ? (
-          <Visualization view={result.visualization} data={result.data} />
-        ) : (
-          <p role="status">Нет данных</p>
-        )}
-      </article>
-    );
-  }
   if (!items.length) return <p role="status">Нет панелей.</p>;
   return (
     <div className={css.grid}>

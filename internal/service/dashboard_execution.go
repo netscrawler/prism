@@ -47,7 +47,7 @@ func (m *DashboardManager) Execute(
 	ctx context.Context,
 	id uuid.UUID,
 ) (map[string]DashboardPanelResult, error) {
-	result, err := m.ExecuteFiltered(ctx, id, nil)
+	result, err := m.ExecuteFiltered(ctx, id, DashboardQuery{})
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +57,7 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
+	Version        int64                           `json:"version,omitzero"`
 	Name           string                          `json:"name"`
 	Items          []dsl.DashboardItem             `json:"items"`
 	Tabs           []dsl.DashboardTab              `json:"tabs"`
@@ -83,13 +84,19 @@ func (r *DashboardResult) JSON() ([]byte, error) {
 	return jsonv2.Marshal(r, durations)
 }
 
+// DashboardQuery задаёт фильтры и панели просмотра. nil выбирает все панели, пустой список — только макет.
+type DashboardQuery struct {
+	Values map[string]json.RawMessage `json:"values"`
+	Panels []string                   `json:"panels"`
+}
+
 // ExecuteFiltered применяет выбор зрителя к таблицам сохранённого дашборда.
 func (m *DashboardManager) ExecuteFiltered(
 	ctx context.Context,
 	id uuid.UUID,
-	values map[string]json.RawMessage,
+	query DashboardQuery,
 ) (*DashboardResult, error) {
-	result, err := m.executeDashboard(ctx, id, values, false)
+	result, err := m.executeDashboard(ctx, id, query, false)
 	if errors.Is(err, auth.ErrPermissionDenied) {
 		return nil, m.AuditDenied(ctx, "dashboard.view")
 	}
@@ -101,11 +108,11 @@ func (m *DashboardManager) ExecuteFiltered(
 func (m *DashboardManager) Preview(
 	ctx context.Context,
 	id uuid.UUID,
-	values map[string]json.RawMessage,
+	query DashboardQuery,
 ) (*DashboardResult, error) {
 	const action = "dashboard.preview"
 
-	result, err := m.executeDashboard(ctx, id, values, true)
+	result, err := m.executeDashboard(ctx, id, query, true)
 	if errors.Is(err, auth.ErrPermissionDenied) {
 		return nil, m.AuditDenied(ctx, action)
 	}
@@ -126,7 +133,7 @@ func (m *DashboardManager) Preview(
 func (m *DashboardManager) executeDashboard(
 	ctx context.Context,
 	id uuid.UUID,
-	values map[string]json.RawMessage,
+	query DashboardQuery,
 	preview bool,
 ) (*DashboardResult, error) {
 	var (
@@ -154,19 +161,25 @@ func (m *DashboardManager) executeDashboard(
 			return err
 		}
 
-		if err := checkDashboardSources(ctx, q, id, doc); err != nil {
-			return err
+		if sourceErr := checkDashboardSources(
+			ctx,
+			q,
+			id,
+			doc,
+		); sourceErr != nil {
+			return sourceErr
 		}
 
-		graphs = prepareDashboardGraphs(
+		graphs, err = prepareDashboardGraphs(
 			ctx,
 			q,
 			m.datasets.snapshots,
 			doc,
+			query.Panels,
 			results,
 		)
 
-		return nil
+		return err
 	})
 	if planErr != nil {
 		return nil, planErr
@@ -182,11 +195,15 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	selectPanels := func() (*DashboardResult, error) {
+		if query.Panels != nil && len(query.Panels) == 0 {
+			return &DashboardResult{}, nil
+		}
+
 		return dashboardSelection(
 			ctx,
 			m.datasets.snapshots.Location,
 			doc,
-			values,
+			query.Values,
 			results,
 		)
 	}
@@ -256,8 +273,39 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	result.Name, result.Items, result.Tabs = name, doc.Items, doc.Tabs
+	if !preview {
+		result.Version = revision
+	}
 
 	return result, nil
+}
+
+func selectedDashboardPanels(
+	panels []dsl.DashboardPanel,
+	ids []string,
+) ([]dsl.DashboardPanel, error) {
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+
+	var selected []dsl.DashboardPanel
+
+	for _, panel := range panels {
+		if want[panel.ID] {
+			selected = append(selected, panel)
+		}
+	}
+
+	if len(selected) != len(want) {
+		return nil, &auth.ValidationError{
+			Field:   "panels",
+			Code:    "invalid_panel",
+			Message: "Неизвестная панель дашборда.",
+		}
+	}
+
+	return selected, nil
 }
 
 // Повторяем только отбор, если во время расчёта или проверки прав истёк last_success.
@@ -367,8 +415,22 @@ func prepareDashboardGraphs(
 	q *sqlcgen.Queries,
 	snapshots store.RunSnapshots,
 	doc dsl.Dashboard,
+	ids []string,
 	results map[string]DashboardPanelResult,
-) []dashboardGraph {
+) ([]dashboardGraph, error) {
+	if ids != nil {
+		if len(ids) == 0 {
+			return nil, nil
+		}
+
+		selected, err := selectedDashboardPanels(doc.Panels, ids)
+		if err != nil {
+			return nil, err
+		}
+
+		doc.Panels = selected
+	}
+
 	var (
 		shared []dsl.DashboardPanel
 		graphs []dashboardGraph
@@ -417,7 +479,7 @@ func prepareDashboardGraphs(
 		prepare(doc.Nodes, shared)
 	}
 
-	return graphs
+	return graphs, nil
 }
 
 func (g *dashboardGraph) prepare(

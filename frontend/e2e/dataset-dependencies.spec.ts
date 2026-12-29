@@ -107,6 +107,7 @@ test('Зависимости — открытие дашборда, провер
     r.fulfill({
       json: {
         name: dashboard.name,
+        version: 1,
         items: [],
         tabs: [],
         panels: {},

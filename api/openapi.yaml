@@ -4284,14 +4284,28 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/DashboardFilters"
+              type: object
+              additionalProperties: false
+              properties:
+                values:
+                  $ref: "#/components/schemas/DashboardFilters/properties/values"
+                panels:
+                  type: [array, "null"]
+                  description: Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив возвращает только макет без расчёта панелей и вариантов фильтров. Неизвестный идентификатор приводит к 422.
+                  items: {type: string}
       responses:
         "200":
           description: Данные панелей и варианты фильтров без исходных графов
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DashboardResult"
+                allOf:
+                  - $ref: "#/components/schemas/DashboardResult"
+                  - type: object
+                    required: [version]
+                    properties:
+                      version:
+                        $ref: "#/components/schemas/DashboardResult/properties/version"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -9475,6 +9489,7 @@ components:
       additionalProperties: false
       required: [name, items, tabs, panels, options, option_warnings]
       properties:
+        version: {type: integer, format: int64, minimum: 1, description: Номер публикации. Отсутствует в предпросмотре.}
         name: {type: string, minLength: 1}
         items:
           $ref: "#/components/schemas/DashboardItems"

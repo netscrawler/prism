@@ -90,13 +90,15 @@ func TestPrepareDashboardGraphs(t *testing.T) {
 		},
 	}
 	results := make(map[string]DashboardPanelResult)
-	graphs := prepareDashboardGraphs(
+	graphs, err := prepareDashboardGraphs(
 		t.Context(),
 		nil,
 		store.RunSnapshots{},
 		doc,
+		nil,
 		results,
 	)
+	require.NoError(t, err)
 	require.Len(t, graphs, 1)
 	require.Len(t, graphs[0].panels, 2)
 	require.Equal(

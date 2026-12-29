@@ -9,6 +9,7 @@ import (
 	"prism/internal/api/http/common"
 	"prism/internal/auth"
 	"prism/internal/pkg/httplib"
+	"prism/internal/service"
 )
 
 type dashboardFilters struct {
@@ -22,7 +23,7 @@ func (h *DashboardsHandler) Execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	input, ok := r.Context().Value(dashboardFiltersKey{}).(*dashboardFilters)
+	input, ok := r.Context().Value(dashboardFiltersKey{}).(*service.DashboardQuery)
 	if !ok {
 		httplib.ErrInternal.WriteCtx(w, r)
 
@@ -34,7 +35,7 @@ func (h *DashboardsHandler) Execute(w http.ResponseWriter, r *http.Request) {
 		run = h.manager.Preview
 	}
 
-	result, err := run(r.Context(), id, input.Values)
+	result, err := run(r.Context(), id, *input)
 	if err != nil {
 		h.fail(w, r, id, err)
 
