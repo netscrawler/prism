@@ -2554,7 +2554,7 @@ export type ExplorationSqlEntry = {
 export type ExplorationExecution = {
     id: string;
     exploration_id?: string;
-    kind: 'postgres' | 'duckdb' | 'dataset' | 'run' | 'dashboard' | 'jira' | 'metabase' | 'appmetrica';
+    kind: 'postgres' | 'duckdb' | 'dataset' | 'run' | 'dashboard' | 'jira' | 'metabase' | 'appmetrica' | 'prometheus' | 'grafana' | 'zabbix' | 'http';
     dashboard_id?: string;
     panel_id?: DashboardIdentifier;
     filters?: {
@@ -5045,6 +5045,62 @@ export type ExecuteExplorationData = {
             date1: string;
             date2: string;
             [key: string]: string | string | string | string;
+        };
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'prometheus';
+        connection: string;
+        /**
+         * PromQL. Для интервала нужны start, end и step вместо time.
+         */
+        table: string;
+        params?: {
+            [key: string]: string;
+        };
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'grafana';
+        connection: string;
+        /**
+         * Режим чтения оповещений.
+         */
+        table: 'active' | 'rules' | 'history';
+        params?: {
+            [key: string]: string;
+        };
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'zabbix';
+        connection: string;
+        /**
+         * JSON с методом *.get и параметрами метода.
+         */
+        table: string;
+        params?: {
+            [key: string]: string;
+        };
+    } | {
+        /**
+         * Требуется право выполнения исследования и собственное право на источник.
+         */
+        exploration_id?: string;
+        kind: 'http';
+        connection: string;
+        /**
+         * Путь GET внутри базового адреса без строки запроса и фрагмента.
+         */
+        table: string;
+        params?: {
+            [key: string]: string;
         };
     } | {
         /**

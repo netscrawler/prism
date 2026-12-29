@@ -4,6 +4,14 @@ import type { ApplicationKind } from '../model/tabs';
 import { execute, type Props } from './PrismTable';
 import css from './Exploration.module.css';
 
+const queries = {
+  jira: ['JQL', 'project = SUPPORT'],
+  metabase: ['UUID карточки', 'UUID публичной карточки'],
+  http: ['Путь GET', '/v1/orders'],
+  prometheus: ['PromQL', 'up{job="${job}"}'],
+  zabbix: ['Запрос Zabbix · JSON', '{"method":"problem.get","params":{"limit":"${n}"}}'],
+} as const;
+
 const reportFields = [
   ['ids', 'ID приложений'],
   ['metrics', 'Метрики'],
@@ -15,6 +23,15 @@ function text(value: unknown) {
   return typeof value === 'string' ? value : '';
 }
 
+function parameterHint(kind: ApplicationKind, table: string) {
+  if (kind === 'prometheus') return 'имя=значение · time или start, end и step';
+  if (kind === 'grafana')
+    return table === 'history'
+      ? 'from, to, limit, alertname · имя=значение'
+      : 'folder, group, state, alertname · имя=значение';
+  return 'имя=значение, по одному на строку';
+}
+
 export function Application({
   kind,
   settings,
@@ -24,7 +41,10 @@ export function Application({
 }: Props & { kind: ApplicationKind }) {
   const connection = text(settings.connection);
   const report = kind === 'appmetrica';
-  const table = report ? 'data' : text(settings.table);
+  const [query, setQuery] = useState(text(settings.table) || (kind === 'grafana' ? 'active' : ''));
+  const table = report ? 'data' : query;
+  const badPath = (value: string) =>
+    kind === 'http' && /[?#%:;\t\\]|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(value);
   const fields = report ? reportFields : [];
   const saved = settings.params && typeof settings.params === 'object' ? settings.params : {};
   const [extra, setExtra] = useState(() => {
@@ -72,9 +92,19 @@ export function Application({
     }
     return { params: Object.fromEntries(values), error };
   }
-  const { params, error } = parse(extra);
+  const { params, error: paramError } = parse(extra);
+  const error = badPath(table)
+    ? 'Укажите путь внутри подключения. Параметры GET вводите отдельно.'
+    : paramError;
   function edit(patch: Record<string, unknown>) {
-    change({ connection, table, params, ...patch });
+    change({ connection, table: badPath(table) ? '' : table, params, ...patch });
+  }
+  function changeQuery(value: string) {
+    setQuery(value);
+    if (kind === 'grafana' && (value === 'history' || table === 'history')) {
+      setExtra('');
+      edit({ table: value, params: {} });
+    } else edit({ table: badPath(value) ? '' : value });
   }
   const valid =
     connection.trim() && table.trim() && fields.every(([key]) => params[key]?.trim()) && !error;
@@ -97,18 +127,39 @@ export function Application({
             <option value="data">Таблица · data</option>
           </select>
         </label>
+      ) : kind === 'grafana' ? (
+        <label>
+          Оповещения
+          <select value={table} onChange={(e) => changeQuery(e.target.value)}>
+            <option value="active">Активные</option>
+            <option value="rules">Правила</option>
+            <option value="history">История</option>
+          </select>
+        </label>
       ) : (
         <label className={css.run}>
-          {kind === 'jira' ? 'JQL' : 'UUID карточки'}
-          <input
-            required
-            value={table}
-            placeholder={kind === 'jira' ? 'project = SUPPORT' : 'UUID публичной карточки'}
-            pattern={
-              kind === 'metabase' ? '[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}' : undefined
-            }
-            onChange={(e) => edit({ table: e.target.value })}
-          />
+          {queries[kind][0]}
+          {kind === 'zabbix' || kind === 'prometheus' ? (
+            <textarea
+              required
+              rows={2}
+              value={table}
+              placeholder={queries[kind][1]}
+              onChange={(e) => changeQuery(e.target.value)}
+            />
+          ) : (
+            <input
+              required
+              value={table}
+              placeholder={queries[kind][1]}
+              pattern={
+                kind === 'metabase'
+                  ? '[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}'
+                  : undefined
+              }
+              onChange={(e) => changeQuery(e.target.value)}
+            />
+          )}
         </label>
       )}
       {fields.map(([name, label]) => (
@@ -129,7 +180,7 @@ export function Application({
         Параметры
         <textarea
           rows={2}
-          placeholder="имя=значение, по одному на строку"
+          placeholder={parameterHint(kind, table)}
           value={extra}
           onChange={(e) => {
             setExtra(e.target.value);

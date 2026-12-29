@@ -1,9 +1,18 @@
 import type { ExplorationDsl } from '../../../shared/api';
 
-export type ApplicationKind = 'jira' | 'metabase' | 'appmetrica';
+export const applications = [
+  'jira',
+  'metabase',
+  'appmetrica',
+  'prometheus',
+  'grafana',
+  'zabbix',
+  'http',
+] as const;
+export type ApplicationKind = (typeof applications)[number];
 
 export function isApplication(kind: unknown): kind is ApplicationKind {
-  return kind === 'jira' || kind === 'metabase' || kind === 'appmetrica';
+  return applications.some((value) => value === kind);
 }
 
 type Tab = ExplorationDsl['tabs'][number];

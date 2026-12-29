@@ -433,6 +433,26 @@ func TestFetchSourceErrors(t *testing.T) {
 	_, err = c.FetchSource(t.Context(), req)
 	require.ErrorContains(t, err, "HTTP 401")
 	require.ErrorContains(t, err, "invalid API key")
+
+	req = newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(
+			w,
+			`{"status":"success","data":{"resultType":"vector","result":null}}`,
+		)
+	})
+	_, err = c.FetchSource(t.Context(), req)
+	require.ErrorContains(t, err, "result array")
+
+	req = newTestSource(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+
+		_, _ = io.WriteString(
+			w,
+			`{"status":"success","data":{"resultType":"vector","result":[]}}`,
+		)
+	})
+	_, err = c.FetchSource(t.Context(), req)
+	require.ErrorContains(t, err, "HTTP 403")
 }
 
 // TestFetchSourceAuth проверяет передачу настроек авторизации в HTTP-запросе.

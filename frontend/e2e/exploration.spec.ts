@@ -846,6 +846,33 @@ test('Панель из каталога и действие второго по
 
 for (const source of [
   {
+    name: 'Prometheus',
+    fields: { PromQL: 'up{job="${job}"}', Параметры: 'job=api\nstart=100\nend=200\nstep=15' },
+    table: 'up{job="${job}"}',
+    params: { job: 'api', start: '100', end: '200', step: '15' },
+  },
+  {
+    name: 'Grafana',
+    fields: { Оповещения: 'history', Параметры: 'limit=10' },
+    table: 'history',
+    params: { limit: '10' },
+  },
+  {
+    name: 'Zabbix',
+    fields: {
+      'Запрос Zabbix': '{"method":"problem.get","params":{"limit":"${n}"}}',
+      Параметры: 'n=5',
+    },
+    table: '{"method":"problem.get","params":{"limit":"${n}"}}',
+    params: { n: '5' },
+  },
+  {
+    name: 'HTTP',
+    fields: { 'Путь GET': '/v1/orders', Параметры: 'page=1' },
+    table: '/v1/orders',
+    params: { page: '1' },
+  },
+  {
     name: 'Jira',
     fields: { JQL: 'project = SLA', Параметры: 'fields=summary,status\nstartAt=10' },
     table: 'project = SLA',
@@ -931,7 +958,22 @@ for (const source of [
     await button(query.connection).press('Enter');
     await expect(button('warehouse')).toHaveCount(0);
     await expect(field('Подключение')).toHaveValue(query.connection);
-    for (const [label, value] of Object.entries(source.fields)) await field(label).fill(value);
+    if (name === 'HTTP') {
+      await field('Путь GET').fill('https://example.test/?token=private-input');
+      await expect(button('Выполнить')).toBeDisabled();
+    }
+    for (const [label, value] of Object.entries(source.fields)) {
+      if (label === 'Оповещения') await field(label).selectOption(value);
+      else await field(label).fill(value);
+    }
+    if (name === 'Prometheus') {
+      await button('Grafana').click();
+      await expect(field('Подключение')).toHaveValue('');
+      await expect(field('Параметры')).toHaveValue('');
+      await expect(field('Оповещения')).toHaveValue('active');
+      await button(name).click();
+      await expect(field('Параметры')).toHaveValue(source.fields.Параметры);
+    }
     await field('Параметры').fill('token=private-input');
     await expect(button('Выполнить')).toBeDisabled();
     await expect(page.getByText('Сохраняем…')).toHaveCount(0);
@@ -945,7 +987,10 @@ for (const source of [
     await expect(page.getByText('В таблице нет строк.')).toBeVisible();
     await button('Выполнить').click();
     await expect(cell).toBeVisible();
-    await checkThemes(page, '6613' + name);
+    await checkThemes(
+      page,
+      (['Jira', 'Metabase', 'AppMetrica'].includes(name) ? '6613' : '6614') + name,
+    );
     await button('На весь экран').click();
     await page.keyboard.press('Escape');
     await expect(button('На весь экран')).toBeFocused();

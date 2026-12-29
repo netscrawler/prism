@@ -128,6 +128,10 @@ it('восстанавливает выбранную панель и повто
 });
 
 it.each<Pick<ExplorationExecution, 'kind' | 'table' | 'params'>>([
+  { kind: 'prometheus', table: 'up', params: { start: '1', end: '10', step: '1' } },
+  { kind: 'grafana', table: 'history', params: { limit: '100' } },
+  { kind: 'zabbix', table: '{"method":"host.get"}', params: {} },
+  { kind: 'http', table: 'v1/orders', params: { page: '1' } },
   { kind: 'jira', table: 'project = DEV', params: { fields: 'summary' } },
   { kind: 'metabase', table: 'aa5aa2db-ab57-45e0-bd76-5eb63676a053', params: { team: 'A=B' } },
   {

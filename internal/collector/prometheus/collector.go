@@ -4,6 +4,7 @@ package prometheus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -30,12 +31,14 @@ type Collector struct {
 
 // New создаёт сборщик для прямых источников Prometheus и источников через Grafana.
 func New(log *slog.Logger) *Collector {
-	return &Collector{
-		client: &http.Client{
-			Transport: retry.NewRoundTripper(http.DefaultTransport),
-		},
-		log: log,
-	}
+	return NewWithClient(&http.Client{
+		Transport: retry.NewRoundTripper(http.DefaultTransport),
+	}, log)
+}
+
+// NewWithClient использует переданную политику перенаправлений.
+func NewWithClient(client *http.Client, log *slog.Logger) *Collector {
+	return &Collector{client: client, log: log}
 }
 
 // apiResponse содержит статус, данные и предупреждения ответа Prometheus API.
@@ -204,6 +207,14 @@ func (c *Collector) fetch(
 		)
 	}
 
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf(
+			"prometheus %s: HTTP %d",
+			target,
+			resp.StatusCode,
+		)
+	}
+
 	if len(r.Warnings) != 0 {
 		c.log.WarnContext(ctx, "prometheus returned warnings",
 			slog.Int("count", len(r.Warnings)),
@@ -232,6 +243,10 @@ func toRows(
 
 	if err := json.Unmarshal(raw, &series); err != nil {
 		return nil, fmt.Errorf("parse result: %w", err)
+	}
+
+	if series == nil {
+		return nil, errors.New("missing result array")
 	}
 
 	rows := make([]map[string]any, 0, len(series))

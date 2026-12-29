@@ -73,12 +73,14 @@ type Collector struct {
 
 // New создаёт сборщик для настроенных серверов Grafana.
 func New(log *slog.Logger) *Collector {
-	return &Collector{
-		client: &http.Client{
-			Transport: retry.NewRoundTripper(http.DefaultTransport),
-		},
-		log: log,
-	}
+	return NewWithClient(&http.Client{
+		Transport: retry.NewRoundTripper(http.DefaultTransport),
+	}, log)
+}
+
+// NewWithClient использует переданную политику перенаправлений.
+func NewWithClient(client *http.Client, log *slog.Logger) *Collector {
+	return &Collector{client: client, log: log}
 }
 
 // rulesResponse описывает ответ Grafana со сгруппированными правилами.
@@ -237,27 +239,26 @@ func buildSource(cfg connection.GrafanaConfig) source {
 	}
 }
 
-func (c *Collector) fetch(
-	ctx context.Context,
-	src source,
-	target, mode string,
-	params map[string]string,
-	order *collector.ColumnOrder,
-) ([]map[string]any, error) {
+// ValidateQuery проверяет режим и фильтры без обращения к Grafana.
+func ValidateQuery(mode string, params map[string]string) error {
+	_, err := requestPath(mode, params)
+
+	return err
+}
+
+func requestPath(mode string, params map[string]string) (string, error) {
 	keys, ok := allowed[mode]
 	if !ok {
-		return nil, fmt.Errorf(
-			"grafana %s: unknown mode %q (active, rules, history)",
-			target,
+		return "", fmt.Errorf(
+			"unknown mode %q (active, rules, history)",
 			mode,
 		)
 	}
 
 	for k := range params {
 		if !slices.Contains(keys, k) {
-			return nil, fmt.Errorf(
-				"grafana %s: parameter %q is not allowed for mode %s",
-				target,
+			return "", fmt.Errorf(
+				"parameter %q is not allowed for mode %s",
 				k,
 				mode,
 			)
@@ -269,10 +270,25 @@ func (c *Collector) fetch(
 	if mode == modeHistory {
 		q, err := historyQuery(params)
 		if err != nil {
-			return nil, fmt.Errorf("grafana %s: %w", target, err)
+			return "", err
 		}
 
 		path = "/api/annotations?" + q
+	}
+
+	return path, nil
+}
+
+func (c *Collector) fetch(
+	ctx context.Context,
+	src source,
+	target, mode string,
+	params map[string]string,
+	order *collector.ColumnOrder,
+) ([]map[string]any, error) {
+	path, err := requestPath(mode, params)
+	if err != nil {
+		return nil, fmt.Errorf("grafana %s: %w", target, err)
 	}
 
 	c.log.DebugContext(
@@ -418,6 +434,10 @@ func historyRows(
 		)
 	}
 
+	if as == nil {
+		return nil, fmt.Errorf("HTTP %d, response is not a JSON array", code)
+	}
+
 	rows := make([]map[string]any, 0, len(as))
 	for _, a := range as {
 		rows = append(rows, map[string]any{
@@ -460,7 +480,7 @@ func ruleRows(
 	switch {
 	case jerr == nil && r.Status != "":
 		// Prometheus-формат разбираем и при 4xx/5xx: в нём есть текст ошибки.
-		if r.Status != "success" {
+		if r.Status != "success" || !ok2xx(code) {
 			return nil, fmt.Errorf(
 				"HTTP %d: %s: %s: %.200s",
 				code,
@@ -480,6 +500,10 @@ func ruleRows(
 			code,
 			secret.RedactValues(string(body), token),
 		)
+	}
+
+	if r.Data.Groups == nil {
+		return nil, fmt.Errorf("HTTP %d, missing groups array", code)
 	}
 
 	var rows []map[string]any

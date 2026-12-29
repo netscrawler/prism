@@ -77,7 +77,8 @@ func explorationTable(
 
 		return req, header.ExplorationID, req.Valid()
 
-	case connection.Jira, connection.Metabase, connection.AppMetrica:
+	case connection.Jira, connection.Metabase, connection.AppMetrica,
+		connection.Prometheus, connection.Grafana, connection.Zabbix, connection.HTTP:
 		var input struct {
 			tableInput
 

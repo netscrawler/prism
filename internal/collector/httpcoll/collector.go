@@ -79,13 +79,15 @@ type options struct {
 
 // New создаёт HTTP-сборщик для запросов графа.
 func New(secrets SecretGetter) *Collector {
-	return &Collector{
-		secrets: secrets,
-		client: &http.Client{
-			Transport:     retry.NewRoundTripper(http.DefaultTransport),
-			CheckRedirect: httplib.SameHostRedirect,
-		},
-	}
+	return NewWithClient(&http.Client{
+		Transport:     retry.NewRoundTripper(http.DefaultTransport),
+		CheckRedirect: httplib.SameHostRedirect,
+	}, secrets)
+}
+
+// NewWithClient использует переданную политику перенаправлений.
+func NewWithClient(client *http.Client, secrets SecretGetter) *Collector {
+	return &Collector{client: client, secrets: secrets}
 }
 
 // parseOptions строго разбирает настройки узла и проверяет формат, авторизацию, разделитель и тайм-аут.
@@ -336,11 +338,22 @@ func (c *Collector) download(
 }
 
 func namedURL(cfg Config, name, query string) (*url.URL, error) {
-	base := strings.TrimRight(cfg.BaseURL, "/")
+	base, _, _ := strings.Cut(cfg.BaseURL, "#")
+	base, defaults, _ := strings.Cut(base, "?")
+
+	base = strings.TrimRight(base, "/")
 
 	u, err := url.Parse(base + "/" + strings.TrimLeft(query, "/"))
 	if err != nil {
 		return nil, fmt.Errorf("source %q: invalid url: %w", name, err)
+	}
+
+	if defaults != "" {
+		if u.RawQuery != "" {
+			defaults += "&"
+		}
+
+		u.RawQuery = defaults + u.RawQuery
 	}
 
 	return u, nil

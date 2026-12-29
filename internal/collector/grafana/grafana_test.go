@@ -321,6 +321,44 @@ func TestHTTPError(t *testing.T) {
 	}
 }
 
+func TestResponseShape(t *testing.T) {
+	t.Parallel()
+
+	c := New(slog.Default())
+	for _, tc := range []struct {
+		mode  string
+		code  int
+		body  string
+		valid bool
+	}{
+		{"history", 200, "null", false},
+		{"history", 200, "[]", true},
+		{"rules", 200, `{"status":"success","data":{}}`, false},
+		{"rules", 200, `{"status":"success","data":{"groups":[]}}`, true},
+		{"rules", 403, `{"status":"success","data":{"groups":[]}}`, false},
+	} {
+		req, _ := newTestSource(
+			t,
+			func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.code)
+
+				_, _ = w.Write([]byte(tc.body))
+			},
+		)
+
+		req.Query = tc.mode
+
+		data, err := c.FetchSource(t.Context(), req)
+
+		if tc.valid {
+			require.NoError(t, err)
+			require.Empty(t, data.Rows)
+		} else {
+			require.Error(t, err, tc.body)
+		}
+	}
+}
+
 // TestStatusError проверяет ошибку, возвращённую Grafana API.
 func TestStatusError(t *testing.T) {
 	c := New(slog.Default())

@@ -61,3 +61,19 @@ func buildRequest(
 		)
 	}
 }
+
+// ValidQuery проверяет подстановки и взаимоисключающие параметры времени.
+func ValidQuery(query string, params map[string]string) bool {
+	_, values, err := buildRequest(query, params)
+	if err != nil || strings.TrimSpace(values.Get("query")) == "" {
+		return false
+	}
+
+	for _, key := range []string{"time", "start", "end", "step"} {
+		if v, ok := params[key]; ok && strings.TrimSpace(v) == "" {
+			return false
+		}
+	}
+
+	return params["time"] == "" || params["start"] == ""
+}

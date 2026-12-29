@@ -184,6 +184,7 @@ func newWebDeps(
 			history,
 			storage,
 			sources,
+			cipher,
 			datasets,
 			dashboards,
 			artifacts,

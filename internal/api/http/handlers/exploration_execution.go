@@ -16,6 +16,7 @@ import (
 	"prism/internal/exploration"
 	"prism/internal/models"
 	"prism/internal/pkg/httplib"
+	"prism/internal/pkg/secret"
 	"prism/internal/service"
 	"prism/internal/store"
 
@@ -28,6 +29,7 @@ func ExecuteExploration(
 	history exploration.History,
 	storage exploration.Storage,
 	sources connection.Provider,
+	cipher *secret.Cipher,
 	datasets *service.DatasetManager,
 	dashboards *service.DashboardManager,
 	artifacts *artifact.Store,
@@ -85,6 +87,7 @@ func ExecuteExploration(
 				artifacts,
 				actor,
 			)
+			req.Cipher = cipher
 		}
 
 		if r.URL.RawQuery != "" || !valid {

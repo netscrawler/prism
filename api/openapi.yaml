@@ -1635,6 +1635,50 @@ paths:
                       additionalProperties: {type: string}
                 - type: object
                   additionalProperties: false
+                  required: [kind, connection, table]
+                  properties:
+                    exploration_id: *executionContext
+                    kind: {type: string, enum: [prometheus]}
+                    connection: {type: string, minLength: 1}
+                    table: {type: string, minLength: 1, description: "PromQL. Для интервала нужны start, end и step вместо time."}
+                    params:
+                      type: object
+                      additionalProperties: {type: string}
+                - type: object
+                  additionalProperties: false
+                  required: [kind, connection, table]
+                  properties:
+                    exploration_id: *executionContext
+                    kind: {type: string, enum: [grafana]}
+                    connection: {type: string, minLength: 1}
+                    table: {type: string, enum: [active, rules, history], description: "Режим чтения оповещений."}
+                    params:
+                      type: object
+                      additionalProperties: {type: string}
+                - type: object
+                  additionalProperties: false
+                  required: [kind, connection, table]
+                  properties:
+                    exploration_id: *executionContext
+                    kind: {type: string, enum: [zabbix]}
+                    connection: {type: string, minLength: 1}
+                    table: {type: string, minLength: 1, description: "JSON с методом *.get и параметрами метода."}
+                    params:
+                      type: object
+                      additionalProperties: {type: string}
+                - type: object
+                  additionalProperties: false
+                  required: [kind, connection, table]
+                  properties:
+                    exploration_id: *executionContext
+                    kind: {type: string, enum: [http]}
+                    connection: {type: string, minLength: 1}
+                    table: {type: string, minLength: 1, description: "Путь GET внутри базового адреса без строки запроса и фрагмента."}
+                    params:
+                      type: object
+                      additionalProperties: {type: string}
+                - type: object
+                  additionalProperties: false
                   required: [kind, dataset_id, version, table]
                   properties:
                     exploration_id: *executionContext
@@ -13838,7 +13882,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         exploration_id: {type: string, format: uuid}
-        kind: {type: string, enum: [postgres, duckdb, dataset, run, dashboard, jira, metabase, appmetrica]}
+        kind: {type: string, enum: [postgres, duckdb, dataset, run, dashboard, jira, metabase, appmetrica, prometheus, grafana, zabbix, http]}
         dashboard_id: {type: string, format: uuid}
         panel_id:
           $ref: "#/components/schemas/DashboardIdentifier"

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router';
 import { panelActionKey } from '../../../features/dashboard-filters';
 import { can, useSessionState } from '../../../entities/session';
-import { availableConnections } from '../../../features/connection-form';
+import { availableConnections, kindNames } from '../../../features/connection-form';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { Confirm } from '../../../shared/ui/Confirm';
 import type { ExplorationExecution, ExplorationSqlEntry } from '../../../shared/api';
@@ -12,7 +12,14 @@ import { explorationId, restore, panelSettings, type PanelRequest } from '../mod
 import { History } from './History';
 import { useDraft } from '../model/draft';
 import { useExecution } from '../model/session';
-import { changeSource, changeTable, isApplication, nextId, selection } from '../model/tabs';
+import {
+  applications,
+  changeSource,
+  changeTable,
+  isApplication,
+  nextId,
+  selection,
+} from '../model/tabs';
 import { Navigator } from './Navigator';
 import { Sql } from './Sql';
 import { Application } from './Application';
@@ -26,9 +33,7 @@ const sources = [
   ['dataset', 'Набор данных'],
   ['run', 'Запуск отчёта'],
   ['dashboard', 'Панель дашборда'],
-  ['jira', 'Jira'],
-  ['metabase', 'Metabase'],
-  ['appmetrica', 'AppMetrica'],
+  ...applications.map((kind) => [kind, kindNames[kind]] as const),
 ] as const;
 
 const fields = [

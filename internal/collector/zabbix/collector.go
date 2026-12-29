@@ -57,7 +57,12 @@ type Collector struct {
 
 // New создаёт клиент JSON-RPC API Zabbix.
 func New(log *slog.Logger) *Collector {
-	return &Collector{client: &http.Client{}, log: log}
+	return NewWithClient(&http.Client{}, log)
+}
+
+// NewWithClient использует переданную политику перенаправлений.
+func NewWithClient(client *http.Client, log *slog.Logger) *Collector {
+	return &Collector{client: client, log: log}
 }
 
 // request содержит имя метода и параметры JSON-RPC запроса.
@@ -116,12 +121,7 @@ func (c *Collector) fetch(
 	params map[string]string,
 	cfg Config,
 ) (json.RawMessage, error) {
-	req, err := checkedQuery(query)
-	if err != nil {
-		return nil, fmt.Errorf("zabbix %s: %w", target, err)
-	}
-
-	p, err := substitute(req.Params, params)
+	req, err := resolveQuery(query, params)
 	if err != nil {
 		return nil, fmt.Errorf("zabbix %s: %w", target, err)
 	}
@@ -139,7 +139,7 @@ func (c *Collector) fetch(
 		timeout:  cmp.Or(cfg.Timeout, defaultTimeout),
 	}
 
-	raw, err := c.call(ctx, src, req.Method, p)
+	raw, err := c.call(ctx, src, req.Method, req.Params)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"zabbix %s: %w",
@@ -156,6 +156,24 @@ func ValidateQuery(query string) error {
 	_, err := checkedQuery(query)
 
 	return err
+}
+
+// ValidateRequest проверяет метод и наличие всех параметров запуска.
+func ValidateRequest(query string, params map[string]string) error {
+	_, err := resolveQuery(query, params)
+
+	return err
+}
+
+func resolveQuery(query string, params map[string]string) (request, error) {
+	req, err := checkedQuery(query)
+	if err != nil {
+		return req, err
+	}
+
+	req.Params, err = substitute(req.Params, params)
+
+	return req, err
 }
 
 func checkedQuery(query string) (request, error) {

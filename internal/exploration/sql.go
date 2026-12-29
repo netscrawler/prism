@@ -9,6 +9,7 @@ import (
 	"prism/internal/connection"
 	"prism/internal/db/sqlcgen"
 	"prism/internal/export/table"
+	"prism/internal/pkg/secret"
 	"prism/internal/processor/duck"
 	"prism/internal/service"
 
@@ -28,6 +29,7 @@ type TableData struct {
 type SQLRequest struct {
 	TableRequest
 
+	Cipher        *secret.Cipher `json:"-"`
 	ReadTable     func(context.Context, int64) (TableData, error)
 	DatasetParams map[string]json.RawMessage
 	ExplorationID *uuid.UUID

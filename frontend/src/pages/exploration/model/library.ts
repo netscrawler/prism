@@ -4,7 +4,7 @@ import type {
   ExplorationExecution,
   ExplorationSqlEntry,
 } from '../../../shared/api';
-import { changeSource, changeTable, type ApplicationKind } from './tabs';
+import { changeSource, changeTable, isApplication, type ApplicationKind } from './tabs';
 import { splitSQL } from './sql';
 
 type Tab = ExplorationDsl['tabs'][number];
@@ -41,6 +41,11 @@ export function applicationRequest(
   table: string,
   params: Record<string, string>,
 ) {
+  if (kind === 'grafana') {
+    if (table !== 'active' && table !== 'rules' && table !== 'history')
+      throw new Error('В записи нет режима чтения Grafana.');
+    return { kind, connection, table, params } as const;
+  }
   if (kind !== 'appmetrica') return { kind, connection, table, params };
   const { ids, metrics, date1, date2 } = params;
   if (table !== 'data' || !ids || !metrics || !date1 || !date2)
@@ -107,7 +112,7 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
   const params = Object.fromEntries(
     Object.entries(entry.params ?? {}).filter(([key]) => !sensitive.test(key)),
   );
-  if (entry.kind === 'jira' || entry.kind === 'metabase' || entry.kind === 'appmetrica') {
+  if (history && isApplication(entry.kind)) {
     const source = { connection: entry.connection, table: entry.table, params };
     return {
       tab: changeTable(tab, entry.kind, source),
@@ -126,7 +131,8 @@ export function restore(id: string, entry: ExplorationSqlEntry | ExplorationExec
     };
   }
   const { kind, sql } = entry;
-  if (!kind || !sql) throw new Error('В записи нет SQL-запроса.');
+  if ((kind !== 'postgres' && kind !== 'duckdb') || !sql)
+    throw new Error('В записи нет SQL-запроса.');
   const postgres = kind === 'postgres';
   const connection = postgres ? entry.connection : undefined;
   tab.state = { ...tab.state, sql: true, sqlStep: 'sql1', sqlParams: params };

@@ -89,11 +89,8 @@ func newAuthCallWithServices(
 	deps.ExplorationSessions = handlers.ExplorationSessions(research, log)
 
 	queries := sqlcgen.New(pool)
-	sources, err := connection.NewProvider(
-		t.Context(),
-		queries,
-		explorationTestKey(t),
-	)
+	cipher := explorationTestKey(t)
+	sources, err := connection.NewProvider(t.Context(), queries, cipher)
 	require.NoError(t, err)
 
 	history := exploration.History{Pool: pool}
@@ -107,6 +104,7 @@ func newAuthCallWithServices(
 		history,
 		storage,
 		sources,
+		cipher,
 		datasets,
 		service.NewDashboardManager(pool, log, datasets, nil),
 		artifacts,

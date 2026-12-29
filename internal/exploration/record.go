@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 var sensitiveParam = regexp.MustCompile(
@@ -132,9 +131,9 @@ func (m *Sessions) Execute(
 			return data, dependencies{}, localErr
 		}
 
-		data, source, readErr := req.read(ctx, owner, q, sources, rows)
+		data, connections, readErr := req.read(ctx, owner, q, sources, rows)
 
-		ids.connections = []pgtype.UUID{source}
+		ids.connections = connections
 
 		return data, ids, readErr
 	}
