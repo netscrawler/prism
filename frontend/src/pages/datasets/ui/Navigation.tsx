@@ -19,7 +19,15 @@ export function Actions({ children }: { children?: ReactNode }) {
   );
 }
 
-export function Tabs({ id, canView = true }: { id: string; canView?: boolean }) {
+export function Tabs({
+  id,
+  canView = true,
+  author = true,
+}: {
+  id: string;
+  canView?: boolean;
+  author?: boolean;
+}) {
   const { state } = useLocation();
   return (
     <nav className={css.tabs} aria-label="Разделы набора данных">
@@ -48,6 +56,14 @@ export function Tabs({ id, canView = true }: { id: string; canView?: boolean }) 
           <NavLink to={linkTo('/datasets/:id/history', { id })} state={state}>
             История
           </NavLink>
+          <NavLink to={linkTo('/datasets/:id/runs', { id })} state={state}>
+            Запуски
+          </NavLink>
+          {author && (
+            <NavLink to={linkTo('/datasets/:id/access', { id })} state={state}>
+              Доступ
+            </NavLink>
+          )}
         </>
       )}
     </nav>

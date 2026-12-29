@@ -7091,6 +7091,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - name: dataset_id
+          in: query
+          description: Только запуски указанного набора данных.
+          schema: {type: string, format: uuid}
         - name: report_id
           in: query
           style: form

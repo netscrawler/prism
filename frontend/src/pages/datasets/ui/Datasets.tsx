@@ -8,10 +8,13 @@ import {
   useListReturn,
   useSessionState,
 } from '../../../entities/session';
-import { pageParams, type DatasetLevel } from '../../../shared/api';
+import { pageParams } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { datasetDraftId, linkTo, usePageError } from '../../../shared/routes';
 import { Dependencies } from './Dependencies';
+import { levels } from '../model/levels';
+import { Runs } from './Runs';
+import { Access } from './Access';
 import { History } from './History';
 import { Actions, Paging, Tabs } from './Navigation';
 import styles from '../../../shared/ui/Resource.module.css';
@@ -20,13 +23,6 @@ import { Data } from './Data';
 import { DraftEditor } from './DraftEditor';
 import { Overview, Parameters, ReadonlyGraph, ReadonlyRefresh } from './Overview';
 import css from './Datasets.module.css';
-
-const access: Record<DatasetLevel, string> = {
-  use: 'Использование',
-  view: 'Просмотр',
-  edit: 'Редактирование',
-  manage: 'Управление',
-};
 
 export type WorkspaceProps = {
   text: string;
@@ -160,7 +156,7 @@ function Catalog() {
                 {item.connection_warning && <Warning />}
               </td>
               <td>{item.description || '—'}</td>
-              <td>{access[item.level]}</td>
+              <td>{levels[item.level]}</td>
             </tr>
           ))}
         </tbody>
@@ -183,8 +179,9 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
   const result = useSourceQuery(['dataset', version, id], true, (signal) =>
     readDataset(id, signal),
   );
+  const [updatingWarning, setUpdatingWarning] = useState(false);
   const item = result.data;
-  if (!item || result.error || result.isFetching)
+  if (!item || result.error || (result.isFetching && !updatingWarning))
     return (
       <>
         <Actions />
@@ -199,7 +196,8 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
   const canView = item.level !== 'use';
   const editor = linkTo('/datasets/:id/edit', { id });
   const canEdit = author && (item.level === 'edit' || item.level === 'manage');
-  if (!canView && !data && pathname !== overview)
+  const access = pathname === linkTo('/datasets/:id/access', { id });
+  if ((!canView && !data && pathname !== overview) || (access && !author))
     return <Navigate to={overview} replace state={state} />;
   return (
     <>
@@ -224,12 +222,24 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
         <>
           <Actions />
           <h2>{item.name}</h2>
-          <Tabs id={id} canView={canView} />
+          <Tabs id={id} canView={canView} author={author} />
           {data &&
             (item.published ? <Data id={id} /> : <p role="status">Набор ещё не опубликован.</p>)}
           {pathname === linkTo('/datasets/:id/dependencies', { id }) && <Dependencies id={id} />}
           {pathname === linkTo('/datasets/:id/history', { id }) && (
             <History id={id} canEdit={canEdit} etag={item.etag} reload={result.refetch} />
+          )}
+          {pathname === linkTo('/datasets/:id/runs', { id }) && <Runs id={id} />}
+          {access && (
+            <Access
+              item={item}
+              reload={result.refetch}
+              updateWarning={async () => {
+                setUpdatingWarning(true);
+                await result.refetch();
+                setUpdatingWarning(false);
+              }}
+            />
           )}
           {refresh && <ReadonlyRefresh item={item} />}
           {pathname === parameters && <Parameters graph={item.graph} />}

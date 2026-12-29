@@ -11385,6 +11385,10 @@ export type ListRunsData = {
          * Смещение
          */
         offset?: number;
+        /**
+         * Только запуски указанного набора данных.
+         */
+        dataset_id?: string;
         report_id?: Array<string>;
         actor_id?: Array<string>;
         type?: RunKind;

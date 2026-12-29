@@ -166,21 +166,22 @@ with visible as (
     where ($1::uuid is null or j.id = $1::uuid)
       and (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= $2::timestamptz)
-      and (coalesce(cardinality($3::uuid[]), 0) = 0 or j.report_id = any($3::uuid[]))
-      and (coalesce(cardinality($4::uuid[]), 0) = 0 or j.author_id = any($4::uuid[]))
-      and ($5::text is null or j.kind = $5::text)
-      and ($6::text is null or j.state = $6::text)
-      and ($7::timestamptz is null or j.created_at >= $7::timestamptz)
-      and ($8::timestamptz is null or j.created_at < $8::timestamptz)
-      and case when j.kind='dataset' then dataset_permission(j.dataset_id,$9::uuid) in ('view','edit','manage')
-               else journal_run_visible(j.report_id,j.author_id,j.kind,$9::uuid,$10::boolean) end
+      and ($3::uuid is null or j.dataset_id = $3::uuid)
+      and (coalesce(cardinality($4::uuid[]), 0) = 0 or j.report_id = any($4::uuid[]))
+      and (coalesce(cardinality($5::uuid[]), 0) = 0 or j.author_id = any($5::uuid[]))
+      and ($6::text is null or j.kind = $6::text)
+      and ($7::text is null or j.state = $7::text)
+      and ($8::timestamptz is null or j.created_at >= $8::timestamptz)
+      and ($9::timestamptz is null or j.created_at < $9::timestamptz)
+      and case when j.kind='dataset' then dataset_permission(j.dataset_id,$10::uuid) in ('view','edit','manage')
+               else journal_run_visible(j.report_id,j.author_id,j.kind,$10::uuid,$11::boolean) end
 ), page as (
     select id, created_at from visible
     order by created_at desc, id desc
-    limit $12::bigint offset $11::bigint
+    limit $13::bigint offset $12::bigint
 ), projected as (
     select j.id, j.report_id, j.dataset_id, j.dataset_version, j.dataset_name,
-           (j.report_id is not null and (report_permissions(j.report_id,$9::uuid) & 5)<>5) as restricted,
+           (j.report_id is not null and (report_permissions(j.report_id,$10::uuid) & 5)<>5) as restricted,
            case when j.kind = 'test' and (j.snapshot ? 'draft_dsl' or j.snapshot ? 'draft_title')
                 then coalesce(nullif(j.snapshot ->> 'draft_title', ''), j.report_name)
                 else coalesce(nullif(j.snapshot #>> '{dsl,title}', ''),
@@ -197,12 +198,12 @@ with visible as (
                else 'unknown'
            end as document_source,
            case when j.kind = 'preview' then nullif(j.snapshot ->> 'preview_node', '') end as preview_node,
-           case when $1::uuid is not null and $10::boolean
-                    and j.author_id = $9::uuid and j.kind = 'test'
+           case when $1::uuid is not null and $11::boolean
+                    and j.author_id = $10::uuid and j.kind = 'test'
                     and jsonb_typeof(j.snapshot -> 'draft_dsl') = 'string'
                     and j.snapshot -> 'file_only' = 'true'::jsonb and j.snapshot ->> 'telegram_chat_id' is null
                     and j.snapshot ->> 'report_id' is not distinct from j.report_id::text
-                    and (j.report_id is null or (not r.archived and (report_permissions(j.report_id,$9::uuid) & 5)=5))
+                    and (j.report_id is null or (not r.archived and (report_permissions(j.report_id,$10::uuid) & 5)=5))
                then j.snapshot ->> 'draft_dsl'
            end as draft_dsl,
            nullif(j.snapshot ->> 'report_version', '0')::integer as report_version,
@@ -215,7 +216,7 @@ with visible as (
            end as period,
            files.artifacts, files.artifacts_expired,
            case
-               when $10::boolean and $1::uuid is not null
+               when $11::boolean and $1::uuid is not null
                then coalesce((
                    select jsonb_agg(to_jsonb(d) order by d.created_at, d.id)
                    from (
@@ -228,7 +229,7 @@ with visible as (
                                   then error_code
                               end as error_code
                        from delivery_intents where run_id = j.id
-                         and (j.report_id is null or (report_permissions(j.report_id,$9::uuid) & 5)=5)
+                         and (j.report_id is null or (report_permissions(j.report_id,$10::uuid) & 5)=5)
                    ) d
                ), '[]'::jsonb)
            end as deliveries,
@@ -248,11 +249,11 @@ with visible as (
         from (
             select id, export_node, format, name, content_type, size_bytes, expires_at
             from artifacts
-            where run_id = j.id and j.author_id = $9::uuid
+            where run_id = j.id and j.author_id = $10::uuid
               and j.kind <> 'view'
               and j.state not in ('queued', 'running', 'skipped')
-              and case when j.kind = 'preview' then $10::boolean and j.state = 'succeeded'
-                       when j.kind = 'test' and j.report_id is null then $10::boolean
+              and case when j.kind = 'preview' then $11::boolean and j.state = 'succeeded'
+                       when j.kind = 'test' and j.report_id is null then $11::boolean
                        else r.id is not null and not r.archived
                   end
         ) f
@@ -266,6 +267,7 @@ from projected
 type ListRunJournalParams struct {
 	RunID           pgtype.UUID
 	RetentionCutoff pgtype.Timestamptz
+	DatasetID       pgtype.UUID
 	ReportIds       []pgtype.UUID
 	ActorIds        []pgtype.UUID
 	Kind            *string
@@ -287,6 +289,7 @@ func (q *Queries) ListRunJournal(ctx context.Context, arg ListRunJournalParams) 
 	row := q.db.QueryRow(ctx, listRunJournal,
 		arg.RunID,
 		arg.RetentionCutoff,
+		arg.DatasetID,
 		arg.ReportIds,
 		arg.ActorIds,
 		arg.Kind,

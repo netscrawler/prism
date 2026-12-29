@@ -67,6 +67,8 @@ it.each([
   '/datasets/00000000-0000-4000-8000-000000000002/refresh',
   '/datasets/00000000-0000-4000-8000-000000000002/dependencies',
   '/datasets/00000000-0000-4000-8000-000000000002/history',
+  '/datasets/00000000-0000-4000-8000-000000000002/runs',
+  '/datasets/00000000-0000-4000-8000-000000000002/access',
 ])('открывает %s всем вошедшим', (path) => {
   expect(sessionPage(path, { status: 'guest' })).toBe('login');
   expect(sessionPage(path, { status: 'authenticated', me: { ...local, role: 'viewer' } })).toBe(
@@ -162,6 +164,8 @@ it.each([
   '/datasets/42/refresh',
   '/datasets/42/dependencies',
   '/datasets/42/history',
+  '/datasets/42/runs',
+  '/datasets/42/access',
   '/reports/42%2Fedit',
   '/reports/42/../profile',
   '/profile//',

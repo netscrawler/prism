@@ -42,6 +42,7 @@ with visible as (
     where (sqlc.narg(run_id)::uuid is null or j.id = sqlc.narg(run_id)::uuid)
       and (j.state in ('queued', 'running') or j.finished_at is null
            or j.finished_at >= sqlc.arg(retention_cutoff)::timestamptz)
+      and (sqlc.narg(dataset_id)::uuid is null or j.dataset_id = sqlc.narg(dataset_id)::uuid)
       and (coalesce(cardinality(sqlc.arg(report_ids)::uuid[]), 0) = 0 or j.report_id = any(sqlc.arg(report_ids)::uuid[]))
       and (coalesce(cardinality(sqlc.arg(actor_ids)::uuid[]), 0) = 0 or j.author_id = any(sqlc.arg(actor_ids)::uuid[]))
       and (sqlc.narg(kind)::text is null or j.kind = sqlc.narg(kind)::text)

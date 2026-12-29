@@ -58,3 +58,14 @@
 .history td button {
   white-space: nowrap;
 }
+
+.access {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 12px;
+}
+.access > section + section {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+}

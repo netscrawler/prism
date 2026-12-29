@@ -1,4 +1,6 @@
 import {
+  archiveDataset,
+  deleteDataset,
   getDataset,
   listDatasetConsumers,
   listDatasets,
@@ -32,4 +34,10 @@ export async function readConsumers(
   if (!result.data) throw readError(result);
   const items: DatasetConsumer[] = result.data.items;
   return { items, total: result.data.total };
+}
+
+export async function removeDataset(id: string, etag: string, archive: boolean) {
+  const operation = archive ? archiveDataset : deleteDataset;
+  const result = await operation({ path: { id }, headers: { 'If-Match': etag } });
+  if (!result.response?.ok) throw readError(result);
 }

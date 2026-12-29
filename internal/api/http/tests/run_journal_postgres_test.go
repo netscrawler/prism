@@ -694,3 +694,78 @@ func TestPostgresRunDraftContext(t *testing.T) {
 	)
 	require.Contains(t, detail(author), `"document_source":"unknown"`)
 }
+
+func TestPostgresRunJournalDatasetFilter(t *testing.T) {
+	f := newWebRunFixture(t, 10)
+	viewer, token := f.account(t, auth.RoleViewer)
+	dataset, other := uuid.New(), uuid.New()
+	execArtifactSQL(
+		t,
+		f,
+		`insert into datasets(id,name,description,draft) values
+		($1,'A','','{}'),($2,'B','','{}')`,
+		dataset,
+		other,
+	)
+	execArtifactSQL(
+		t,
+		f,
+		`insert into dataset_grants(dataset_id,level) select id,'view' from datasets`,
+	)
+	execArtifactSQL(
+		t,
+		f,
+		`insert into runs(id,kind,state,dataset_id,dataset_version,dataset_name)
+		values ($1,'dataset','failed',$5,1,'A'),($2,'dataset','failed',$5,2,'A'),
+		($3,'dataset','succeeded',$5,3,'A'),($4,'dataset','failed',$6,1,'B')`,
+		uuid.New(),
+		uuid.New(),
+		uuid.New(),
+		uuid.New(),
+		dataset,
+		other,
+	)
+	execArtifactSQL(t, f, `insert into runs(id,kind,state,author_id,report_id)
+		values ($1,'web','failed',$2,$3)`, uuid.New(), viewer, f.report(t, "csv", true, false))
+
+	const path = "/api/v1/runs?dataset_id="
+
+	query := path + dataset.String()
+
+	for _, invalid := range []string{path, path + "bad", query + "&dataset_id=" + other.String()} {
+		readArtifact(t, f, token, invalid, http.StatusBadRequest, "")
+	}
+
+	rec := readArtifact(
+		t,
+		f,
+		token,
+		query+"&state=failed&limit=1&offset=1",
+		http.StatusOK,
+		"",
+	)
+
+	var page struct {
+		Total int `json:"total"`
+		Items []struct {
+			DatasetID uuid.UUID `json:"dataset_id"`
+			State     string    `json:"state"`
+		} `json:"items"`
+	}
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
+	require.Equal(t, 2, page.Total)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, dataset, page.Items[0].DatasetID)
+	require.Equal(t, "failed", page.Items[0].State)
+
+	execArtifactSQL(
+		t,
+		f,
+		"update dataset_grants set level='use' where dataset_id=$1",
+		dataset,
+	)
+
+	rec = readArtifact(t, f, token, query, http.StatusOK, "")
+	require.JSONEq(t, `{"items":[],"total":0}`, rec.Body.String())
+}

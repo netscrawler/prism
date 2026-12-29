@@ -175,7 +175,7 @@ func parseRunJournalFilters(
 		)
 	}
 
-	names := []string{"type", "state", "from", "to"}
+	names := []string{"type", "state", "from", "to", "dataset_id"}
 
 	page, herr := httplib.ParsePage(
 		r,
@@ -191,6 +191,17 @@ func parseRunJournalFilters(
 				"Expected one non-empty value for " + name,
 			)
 		}
+	}
+
+	if raw := query.Get("dataset_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return filter, invalidRunJournalFilter(
+				"Expected UUID for dataset_id",
+			)
+		}
+
+		filter.DatasetID = pgtype.UUID{Bytes: id, Valid: true}
 	}
 
 	for name, target := range map[string]*[]pgtype.UUID{

@@ -25,6 +25,8 @@ function explanation(status: number | undefined, error: string | undefined): str
       if (error === 'version_conflict')
         return 'Сравните изменения с актуальной версией и перенесите свои правки.';
       if (error === 'result_not_ready') return 'Результат ещё не готов. Продолжите ожидание.';
+      if (error === 'dataset_in_use')
+        return 'Набор используется. Уберите зависимости перед архивацией или удалением. Часть зависимостей может быть скрыта.';
       if (error === 'resource_in_use')
         return 'Объект используется. Список доступных зависимостей может быть неполным.';
       break;
