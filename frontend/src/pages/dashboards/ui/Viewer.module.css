@@ -76,7 +76,10 @@ main:has(> .viewer[data-tv]) {
   padding: 8px 12px;
   border-bottom: 1px solid var(--rule);
 }
-@media (max-width: 767px) {
+@media (width < 768px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .tabs button,
   .group summary {
     min-height: 44px;

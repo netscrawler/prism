@@ -1,5 +1,5 @@
 import { Tabs } from '@mantine/core';
-import { useFullscreen, useHotkeys } from '@mantine/hooks';
+import { useFullscreen, useHotkeys, useMediaQuery } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronRight, Maximize, Minimize, RefreshCw, Tv } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ import { Failure } from '../../../shared/ui/Failure';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { usePanels } from '../api/usePanels';
 import { validFilters, type Values } from '../model/filters';
-import { gridRows } from '../model/grid';
+import { gridRows, type Device } from '../model/grid';
 import { GridRows } from './GridRows';
 import { Filters } from './Filters';
 import css from './Viewer.module.css';
@@ -238,7 +238,17 @@ function Board({
       </article>
     );
   }
-  const grid = { panel, groups, toggleGroup, layout: result.layout };
+  const phone = useMediaQuery('(width < 768px)', undefined, { getInitialValueInEffect: false });
+  const compact = useMediaQuery('(width < 1051px)', undefined, { getInitialValueInEffect: false });
+  const device: Device = phone ? 'phone' : compact ? 'tablet' : 'desktop';
+  const grid = {
+    panel,
+    groups,
+    toggleGroup,
+    layout: result.layout,
+    responsive: result.responsive,
+    device,
+  };
   return (
     <section ref={ref} className={css.viewer} data-tv={tv || undefined}>
       <ActionBar>
@@ -300,17 +310,20 @@ function Board({
 function Grid({
   items,
   layout,
+  device,
+  responsive,
   panel,
   groups,
   toggleGroup,
 }: {
   items: DashboardItems;
   layout: ViewDashboardResponse['layout'];
+  device: Device;
+  responsive: ViewDashboardResponse['responsive'];
   panel: (key: string) => React.ReactNode;
   groups: Selection['groups'];
   toggleGroup: (id: string, open: boolean) => void;
 }) {
-  if (!items.length) return <p role="status">Нет панелей.</p>;
   function groupBlock(
     group: NonNullable<DashboardItems[number]['group']>,
     children: React.ReactNode,
@@ -327,14 +340,16 @@ function Grid({
       </details>
     );
   }
-  if (layout && Object.keys(layout).length)
-    return <GridRows rows={gridRows(items, layout)} panel={panel} group={groupBlock} />;
+  const rows = gridRows(items, layout, device, responsive).filter((row) => row.ids.length);
+  if (!rows.length) return <p role="status">Нет панелей.</p>;
+  if (rows.some((row) => row.hasLayout))
+    return <GridRows rows={rows} panel={panel} group={groupBlock} />;
   return (
     <div className={css.grid}>
-      {items.map(({ group, panel: id }) =>
+      {rows.map(({ group, ids }) =>
         group
-          ? groupBlock(group, <div className={css.grid}>{group.panels.map(panel)}</div>)
-          : panel(id!),
+          ? groupBlock(group, <div className={css.grid}>{ids.map(panel)}</div>)
+          : ids.map(panel),
       )}
     </div>
   );

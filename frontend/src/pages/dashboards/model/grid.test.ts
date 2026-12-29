@@ -40,9 +40,14 @@ it('освобождает выбранную позицию, не смещая 
     items,
     panels: Object.entries(layout).map(([id, layout]) => ({ id, layout })),
   };
-  const [row] = gridRows(items, layout);
-  const moved = position(def, row!, 'b', cell);
-  expect(moved.panels.map((p) => p.layout)).toEqual([{ ...cell, y: 4 }, cell, cell]);
+  const [row] = gridRows(items, layout, 'tablet', undefined);
+  const moved = position(def, row!, 'b', cell, 'tablet');
+  expect(moved.panels.map((p) => p.responsive?.tablet?.layout)).toEqual([
+    { ...cell, y: 4 },
+    cell,
+    undefined,
+  ]);
+  expect(moved.panels.map((p) => p.layout)).toEqual(Object.values(layout));
 });
 
 it('перенос не нарушает исключения из фильтров группы и вкладки', () => {
@@ -53,4 +58,25 @@ it('перенос не нарушает исключения из фильтр�
   expect(allowsPlacement([tab], 'sales', '')).toBe(false);
   expect(allowsPlacement([group], 'sales', 'week')).toBe(false);
   expect(allowsPlacement([group], 'other', 'week')).toBe(true);
+});
+
+it('применяет порядок внутри групп, исключает скрытые и оставляет автоматическую колонку телефона', () => {
+  const items = [{ panel: 'a' }, { group: { id: 'g', panels: ['b', 'c', 'd', 'e'] } }];
+  const cell = { x: 2, y: 0, w: 5, h: 2 };
+  const responsive = {
+    a: { phone: { hidden: true } },
+    b: { tablet: { hidden: true }, phone: { order: 2 } },
+    c: { tablet: { layout: cell }, phone: { order: 1 } },
+    d: { tablet: { layout: cell }, phone: { order: 1 } },
+  };
+  const [direct, group] = gridRows(items, { b: cell }, 'phone', responsive);
+  expect(direct?.hidden).toEqual(['a']);
+  expect(direct?.ids).toEqual([]);
+  expect(group?.hasLayout).toBe(false);
+  expect(group?.ids).toEqual(['e', 'c', 'd', 'b']);
+  expect(group?.cells.get('b')).toEqual({ x: 0, y: 12, w: 12, h: 4 });
+  const tablet = gridRows(items, { b: cell }, 'tablet', responsive)[1]!;
+  expect(tablet.ids).toEqual(['c', 'd', 'e']);
+  expect(tablet.cells.get('c')).toEqual(cell);
+  expect(tablet.cells.get('d')).toEqual({ ...cell, y: 2 });
 });

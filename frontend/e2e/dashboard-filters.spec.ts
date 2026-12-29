@@ -76,6 +76,8 @@ test('Отбор, обновление, ссылка и личные набор�
   const result = page.getByText(JSON.stringify(values), { exact: true });
   await expect(result).toBeVisible();
   await expect(field('Автообновление')).toHaveValue('5');
+  const received = page.locator('article time');
+  const previous = await received.getAttribute('datetime');
   const refreshed = page.waitForRequest(
     (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
   );
@@ -84,6 +86,7 @@ test('Отбор, обновление, ссылка и личные набор�
   const automatic = page.waitForRequest(
     (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
   );
+  await expect(received).not.toHaveAttribute('datetime', previous!);
   await expect(page.getByRole('button', { name: 'Обновить orders' })).toBeEnabled();
   await page.clock.fastForward(301000);
   expect((await automatic).postDataJSON().values).toEqual(values);

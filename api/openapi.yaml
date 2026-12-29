@@ -9305,6 +9305,24 @@ components:
         y: {type: integer, minimum: 0, maximum: 999}
         w: {type: integer, minimum: 1, maximum: 12}
         h: {type: integer, minimum: 1, maximum: 100}
+    DashboardDeviceLayout:
+      type: object
+      additionalProperties: false
+      properties:
+        layout:
+          $ref: "#/components/schemas/DashboardLayout"
+        hidden: {type: boolean}
+        order: {type: integer, minimum: 0, maximum: 999}
+    DashboardResponsive:
+      type: object
+      additionalProperties: false
+      properties:
+        desktop:
+          $ref: "#/components/schemas/DashboardDeviceLayout"
+        tablet:
+          $ref: "#/components/schemas/DashboardDeviceLayout"
+        phone:
+          $ref: "#/components/schemas/DashboardDeviceLayout"
     DashboardItems:
       type: array
       items:
@@ -9370,6 +9388,8 @@ components:
                     $ref: "#/components/schemas/DashboardIdentifier"
                   layout:
                     $ref: "#/components/schemas/DashboardLayout"
+                  responsive:
+                    $ref: "#/components/schemas/DashboardResponsive"
                   visualization:
                     description: Без настройки для панели с источником используется таблица.
                     oneOf:
@@ -9538,6 +9558,11 @@ components:
           description: Заданные позиции и размеры по идентификаторам панелей выбранного документа.
           additionalProperties:
             $ref: "#/components/schemas/DashboardLayout"
+        responsive:
+          type: object
+          description: Настройки отображения по устройствам для каждой панели выбранного документа.
+          additionalProperties:
+            $ref: "#/components/schemas/DashboardResponsive"
         filters:
           type: array
           description: Описание фильтров при запросе макета публикации.

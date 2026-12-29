@@ -57,16 +57,17 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
-	DraftRevision  int64                           `json:"-"`
-	Layout         map[string]dsl.DashboardLayout  `json:"layout,omitempty"`
-	Version        int64                           `json:"version,omitzero"`
-	Name           string                          `json:"name"`
-	Items          []dsl.DashboardItem             `json:"items"`
-	Tabs           []dsl.DashboardTab              `json:"tabs"`
-	Filters        []DashboardFilterField          `json:"filters,omitempty"`
-	Panels         map[string]DashboardPanelResult `json:"panels"`
-	Options        map[string][]string             `json:"options"`
-	OptionWarnings map[string]string               `json:"option_warnings"`
+	DraftRevision  int64                              `json:"-"`
+	Layout         map[string]dsl.DashboardLayout     `json:"layout,omitempty"`
+	Responsive     map[string]dsl.DashboardResponsive `json:"responsive,omitempty"`
+	Version        int64                              `json:"version,omitzero"`
+	Name           string                             `json:"name"`
+	Items          []dsl.DashboardItem                `json:"items"`
+	Tabs           []dsl.DashboardTab                 `json:"tabs"`
+	Filters        []DashboardFilterField             `json:"filters,omitempty"`
+	Panels         map[string]DashboardPanelResult    `json:"panels"`
+	Options        map[string][]string                `json:"options"`
+	OptionWarnings map[string]string                  `json:"option_warnings"`
 }
 
 // JSON изолирует несовместимые с JSON значения (например, NaN) в пределах одной панели.
@@ -283,7 +284,7 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	result.Name, result.Items, result.Tabs = name, doc.Items, doc.Tabs
-	result.Layout = dashboardLayout(doc.Panels)
+	result.setLayout(doc.Panels)
 
 	if preview {
 		result.DraftRevision = revision
@@ -294,17 +295,19 @@ func (m *DashboardManager) executeDashboard(
 	return result, nil
 }
 
-func dashboardLayout(
-	panels []dsl.DashboardPanel,
-) map[string]dsl.DashboardLayout {
-	layout := make(map[string]dsl.DashboardLayout)
+func (r *DashboardResult) setLayout(panels []dsl.DashboardPanel) {
+	r.Layout = make(map[string]dsl.DashboardLayout)
+	r.Responsive = make(map[string]dsl.DashboardResponsive)
+
 	for _, panel := range panels {
 		if panel.Layout != nil {
-			layout[panel.ID] = *panel.Layout
+			r.Layout[panel.ID] = *panel.Layout
+		}
+
+		if len(panel.Responsive) != 0 {
+			r.Responsive[panel.ID] = panel.Responsive
 		}
 	}
-
-	return layout
 }
 
 func selectedDashboardPanels(

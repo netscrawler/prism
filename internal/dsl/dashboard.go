@@ -25,9 +25,20 @@ type Dashboard struct {
 type DashboardPanel struct {
 	ID            string                  `json:"id"`
 	Layout        *DashboardLayout        `json:"layout,omitempty"`
+	Responsive    DashboardResponsive     `json:"responsive,omitempty"`
 	Nodes         []Node                  `json:"nodes,omitempty"`
 	Source        *DashboardSource        `json:"source,omitempty"`
 	Visualization *DashboardVisualization `json:"visualization,omitempty"`
+}
+
+// DashboardResponsive хранит индивидуальные настройки панели по устройствам.
+type DashboardResponsive map[string]DashboardDeviceLayout
+
+// DashboardDeviceLayout переопределяет представление панели для одного устройства.
+type DashboardDeviceLayout struct {
+	Layout *DashboardLayout `json:"layout,omitempty"`
+	Hidden *bool            `json:"hidden,omitempty"`
+	Order  *int             `json:"order,omitempty"`
 }
 
 // DashboardLayout задаёт позицию от нуля и размеры панели в ячейках сетки.
@@ -128,29 +139,44 @@ var dashboardSchemas = sync.OnceValues(
 		visualization["then"] = schema{requiredKey: []string{"x", "y"}}
 		visualization["else"] = schema{"maxProperties": 1}
 
+		layout := objectSchema(schema{
+			"x": schema{
+				typeKey:    integerType,
+				minimumKey: 0,
+				maximumKey: dashboardColumns - 1,
+			},
+			"y": schema{
+				typeKey:    integerType,
+				minimumKey: 0,
+				maximumKey: 999,
+			},
+			"w": schema{
+				typeKey:    integerType,
+				minimumKey: 1,
+				maximumKey: dashboardColumns,
+			},
+			"h": schema{
+				typeKey:    integerType,
+				minimumKey: 1,
+				maximumKey: 100,
+			},
+		}, "x", "y", "w", "h")
+		device := objectSchema(schema{
+			"layout": layout,
+			"hidden": schema{typeKey: booleanType},
+			"order": schema{
+				typeKey:    integerType,
+				minimumKey: 0,
+				maximumKey: 999,
+			},
+		})
 		_, panel := compileSchema(objectSchema(schema{
-			"layout": objectSchema(schema{
-				"x": schema{
-					typeKey:    integerType,
-					minimumKey: 0,
-					maximumKey: dashboardColumns - 1,
-				},
-				"y": schema{
-					typeKey:    integerType,
-					minimumKey: 0,
-					maximumKey: 999,
-				},
-				"w": schema{
-					typeKey:    integerType,
-					minimumKey: 1,
-					maximumKey: dashboardColumns,
-				},
-				"h": schema{
-					typeKey:    integerType,
-					minimumKey: 1,
-					maximumKey: 100,
-				},
-			}, "x", "y", "w", "h"),
+			"layout": layout,
+			"responsive": objectSchema(schema{
+				"desktop": device,
+				"tablet":  device,
+				"phone":   device,
+			}),
 			"visualization": visualization,
 			idKey:           id,
 			nodesKey:        nodes,
@@ -204,13 +230,12 @@ func ValidateDashboard(
 
 		if len(localIssues) == 0 {
 			localIssues = panel.graphIssues(&shared, ctx)
-			if box := panel.Layout; box != nil &&
-				box.X+box.W > dashboardColumns {
-				localIssues = addIssue(
+			localIssues = panel.Layout.checkWidth(localIssues, "/layout/w")
+
+			for device, settings := range panel.Responsive {
+				localIssues = settings.Layout.checkWidth(
 					localIssues,
-					"/layout/w",
-					"invalid_schema",
-					"Панель выходит за границу сетки.",
+					jsontext.Pointer("/responsive/"+device+"/layout/w"),
 				)
 			}
 		}
@@ -296,6 +321,22 @@ func (g *graph) checkDashboardSource(
 			"/source/table",
 			"unknown_output_table",
 			"Узел не объявляет такую таблицу.",
+		)
+	}
+
+	return issues
+}
+
+func (box *DashboardLayout) checkWidth(
+	issues []FieldError,
+	path jsontext.Pointer,
+) []FieldError {
+	if box != nil && box.X+box.W > dashboardColumns {
+		return addIssue(
+			issues,
+			path,
+			"invalid_schema",
+			"Панель выходит за границу сетки.",
 		)
 	}
 

@@ -481,6 +481,18 @@ export type DashboardLayout = {
     h: number;
 };
 
+export type DashboardDeviceLayout = {
+    layout?: DashboardLayout;
+    hidden?: boolean;
+    order?: number;
+};
+
+export type DashboardResponsive = {
+    desktop?: DashboardDeviceLayout;
+    tablet?: DashboardDeviceLayout;
+    phone?: DashboardDeviceLayout;
+};
+
 export type DashboardItems = Array<{
     panel?: DashboardIdentifier;
     group?: {
@@ -509,6 +521,7 @@ export type DashboardDraft = {
         panels: Array<{
             id: DashboardIdentifier;
             layout?: DashboardLayout;
+            responsive?: DashboardResponsive;
             /**
              * Без настройки для панели с источником используется таблица.
              */
@@ -566,6 +579,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
         panels: Array<{
             id: DashboardIdentifier;
             layout?: DashboardLayout;
+            responsive?: DashboardResponsive;
             /**
              * Без настройки для панели с источником используется таблица.
              */
@@ -650,6 +664,12 @@ export type DashboardResult = {
      */
     layout?: {
         [key: string]: DashboardLayout;
+    };
+    /**
+     * Настройки отображения по устройствам для каждой панели выбранного документа.
+     */
+    responsive?: {
+        [key: string]: DashboardResponsive;
     };
     /**
      * Описание фильтров при запросе макета публикации.

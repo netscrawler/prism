@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { DashboardDraft } from '../src/shared/api';
 import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
 
@@ -76,7 +77,7 @@ test('сетка и предпросмотр сохранённого черно
   await editor(page);
   let rev = 1;
   const tag = () => '"' + rev + '"';
-  let doc = {
+  let doc: DashboardDraft = {
     name: card.name,
     definition: {
       schema_version: 2,
@@ -122,13 +123,15 @@ test('сетка и предпросмотр сохранённого черно
   await handle.press('Enter');
   await page.getByLabel('Ширина', { exact: true }).fill('5');
   await expect(page.getByText(saved)).toBeVisible();
-  expect(doc.definition.panels[0]!.layout.w).toBe(5);
+  const desktop = () => doc.definition.panels[0]!.responsive?.desktop?.layout;
+  expect(desktop()?.w).toBe(5);
+  expect(doc.definition.panels[0]!.layout?.w).toBe(6);
   const box = (await handle.boundingBox())!;
   await page.mouse.move(box.x + 6, box.y + 6);
   await page.mouse.down();
   await page.mouse.move(box.x + 125, box.y + 6, { steps: 10 });
   await page.mouse.up();
-  await expect.poll(() => doc.definition.panels[0]!.layout.x).toBeGreaterThan(0);
+  await expect.poll(() => desktop()?.x).toBeGreaterThan(0);
   await button('Добавить вкладку').click();
   await button('Добавить группу').click();
   await button('Дашборд').click();
@@ -153,6 +156,57 @@ test('сетка и предпросмотр сохранённого черно
   await button('Предпросмотр').click();
   await expect(page.getByText(/Не удалось получить ответ/)).toBeVisible();
   await expect(page.getByText('Восток')).toHaveCount(0);
+});
+
+test('макеты устройств сохраняются независимо, скрытые панели можно вернуть с клавиатуры', async ({
+  page,
+}) => {
+  await editor(page);
+  let doc: DashboardDraft = {
+    name: card.name,
+    definition: {
+      schema_version: 2,
+      panels: [{ id: 'sales' }, { id: 'orders' }],
+      items: [{ panel: 'sales' }, { panel: 'orders' }],
+    },
+  };
+  let rev = 1;
+  await page.route(api + '/draft', (r) => {
+    if (r.request().method() === 'PUT') {
+      doc = r.request().postDataJSON();
+      return r.fulfill({ status: 204, headers: { ETag: '"' + ++rev + '"' } });
+    }
+    return r.fulfill({ json: doc, headers: { ETag: '"' + rev + '"' } });
+  });
+  await page.goto(path + '?edit=1');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const handles = page.getByRole('button', { name: /^Переместить / });
+  await button('Телефон').press('Enter');
+  await page.getByLabel('Порядок', { exact: true }).fill('2');
+  await expect(handles).toHaveText(['orders', 'sales']);
+  await page.getByLabel('Ширина', { exact: true }).fill('8');
+  await page.getByLabel('Столбец', { exact: true }).fill('3');
+  await button('Планшет').press('Enter');
+  await button('Скрыть sales').press('Enter');
+  await button('Скрыть orders').press('Enter');
+  await expect(handles).toHaveCount(0);
+  await button('Показать sales').press('Enter');
+  await expect(handles).toHaveText(['sales']);
+  await expect(page.getByText(saved)).toBeVisible();
+  expect(doc.definition.panels[0]?.responsive?.phone).toMatchObject({
+    order: 2,
+    layout: { x: 2, w: 8 },
+  });
+  await page.reload();
+  await expect(handles).toHaveText(['sales', 'orders']);
+  await button('Планшет').click();
+  await expect(handles).toHaveText(['sales']);
+  await expect(button('Показать orders')).toBeVisible();
+  await button('Телефон').click();
+  await expect(handles).toHaveText(['orders', 'sales']);
+  await button('Переместить sales').click();
+  await expect(page.getByLabel('Столбец', { exact: true })).toHaveValue('3');
+  await expect(page.getByLabel('Ширина', { exact: true })).toHaveValue('8');
 });
 
 test('устаревшая ошибка валидации не мешает сохранить исправление', async ({ page }) => {
@@ -241,7 +295,9 @@ test('публикация применяет сетку и перестраив
   expect(box.width).toBeGreaterThan(other.width);
   expect(box.height).toBeGreaterThan(other.height);
   await page.setViewportSize({ width: 390, height: 844 });
-  expect((await left.boundingBox())!.y).toBeGreaterThan((await right.boundingBox())!.y);
+  await expect(async () => {
+    expect((await left.boundingBox())!.y).toBeGreaterThan((await right.boundingBox())!.y);
+  }).toPass({ timeout: 5000 });
 });
 
 test('после CSRF ввод остаётся для ручного повтора, 404 скрывает название и документ', async ({

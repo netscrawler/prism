@@ -6,9 +6,11 @@ import { Visualization } from '../../../shared/ui/Visualization';
 import {
   allowsPlacement,
   gridRows,
+  patchDevice,
   placePanel,
   position,
   type Definition,
+  type Device,
   type Panel,
 } from '../model/grid';
 import { GridRows } from './GridRows';
@@ -21,9 +23,11 @@ type Props = {
 };
 
 const kinds = { panel: 'панель', group: 'группу', tab: 'вкладку' };
+const devices = { desktop: 'Компьютер', tablet: 'Планшет', phone: 'Телефон' };
 
 export function GridEditor({ definition, change, preview }: Props) {
   const { panels, tabs = [], variables = [] } = definition;
+  const [device, setDevice] = useState<Device>('desktop');
   const [active, setActive] = useState('');
   const [picked, pick] = useState('');
   const [newId, setId] = useState('');
@@ -42,7 +46,11 @@ export function GridEditor({ definition, change, preview }: Props) {
     ];
   });
   const layout = Object.fromEntries(panels.flatMap((p) => (p.layout ? [[p.id, p.layout]] : [])));
-  const rows = gridRows(items, layout);
+  const responsive = Object.fromEntries(
+    panels.flatMap((p) => (p.responsive ? [[p.id, p.responsive]] : [])),
+  );
+  const rows = gridRows(items, layout, device, responsive);
+  const hidden = rows.flatMap((row) => row.hidden);
   const selected = rows.find((row) => row.cells.has(picked)) ?? rows.find((row) => row.ids.length);
   const id = selected?.cells.has(picked) ? picked : selected?.ids[0];
   const panel = panels.find((p) => p.id === id);
@@ -79,7 +87,14 @@ export function GridEditor({ definition, change, preview }: Props) {
   }
   function resize(key: string, next: DashboardLayout) {
     const row = rows.find((row) => row.cells.has(key))!;
-    change(position(definition, row, key, next));
+    change(position(definition, row, key, next, device));
+  }
+  function configure(key: string, patch: { order?: number; hidden?: boolean }) {
+    pick(key);
+    change({
+      ...definition,
+      panels: panels.map((p) => (p.id === key ? patchDevice(p, device, patch) : p)),
+    });
   }
   function move(destination: string) {
     if (!id) return;
@@ -138,6 +153,13 @@ export function GridEditor({ definition, change, preview }: Props) {
         ))}
       </aside>
       <section>
+        <div className={css.pages} role="group" aria-label="Макет устройства">
+          {(Object.keys(devices) as Device[]).map((key) => (
+            <button key={key} aria-pressed={device === key} onClick={() => setDevice(key)}>
+              {devices[key]}
+            </button>
+          ))}
+        </div>
         <div className={css.pages}>
           {pages.map((t) => (
             <button key={t.id} aria-pressed={t.id === page.id} onClick={() => setActive(t.id)}>
@@ -157,6 +179,15 @@ export function GridEditor({ definition, change, preview }: Props) {
               </button>
             )}
         </div>
+        {!!hidden.length && (
+          <div className={css.pages} role="group" aria-label="Скрытые панели">
+            {hidden.map((key) => (
+              <button key={key} onClick={() => configure(key, { hidden: false })}>
+                Показать {key}
+              </button>
+            ))}
+          </div>
+        )}
         {!items.length && <p>Добавьте панель или группу.</p>}
         <GridRows
           rows={rows}
@@ -248,7 +279,14 @@ export function GridEditor({ definition, change, preview }: Props) {
             {locations.some((loc) => !allowsPlacement(variables, panel.id, loc.value)) && (
               <p>Перенос ограничен исключениями из фильтров.</p>
             )}
-            <Size key={id} cell={cell} set={(layout) => resize(panel.id, layout)} />
+            <Size
+              key={device + ':' + id}
+              cell={cell}
+              set={(layout) => resize(panel.id, layout)}
+              order={panel.responsive?.[device]?.order ?? 0}
+              reorder={(order) => configure(panel.id, { order })}
+            />
+            <button onClick={() => configure(panel.id, { hidden: true })}>Скрыть {panel.id}</button>
             {panel.source && (
               <Settings
                 panel={panel}
@@ -294,24 +332,37 @@ export function GridEditor({ definition, change, preview }: Props) {
   );
 }
 
-function Size({ cell, set }: { cell: DashboardLayout; set: (next: DashboardLayout) => void }) {
-  const [empty, clear] = useState<keyof DashboardLayout>();
-  function field(key: keyof DashboardLayout, label: string, max: number) {
+function Size({
+  cell,
+  set,
+  order,
+  reorder,
+}: {
+  cell: DashboardLayout;
+  set: (next: DashboardLayout) => void;
+  order: number;
+  reorder: (order: number) => void;
+}) {
+  const [empty, clear] = useState<keyof DashboardLayout | 'order'>();
+  function field(key: keyof DashboardLayout | 'order', label: string, max: number) {
+    const min = key === 'order' ? 0 : 1;
     const offset = key === 'x' || key === 'y' ? 1 : 0;
+    const current = key === 'order' ? order : cell[key] + offset;
     return (
       <label>
         {label}
         <input
           type="number"
-          min={1}
+          min={min}
           max={max}
-          value={empty === key ? '' : cell[key] + offset}
+          value={empty === key ? '' : current}
           onBlur={() => clear(undefined)}
           onChange={(e) => {
             clear(e.target.value ? undefined : key);
             const value = e.target.valueAsNumber;
-            if (Number.isInteger(value) && value >= 1 && value <= max)
-              set({ ...cell, [key]: value - offset });
+            if (!Number.isInteger(value) || value < min || value > max) return;
+            if (key === 'order') reorder(value);
+            else set({ ...cell, [key]: value - offset });
           }}
         />
       </label>
@@ -323,6 +374,7 @@ function Size({ cell, set }: { cell: DashboardLayout; set: (next: DashboardLayou
       {field('y', 'Строка', 1000)}
       {field('w', 'Ширина', 12 - cell.x)}
       {field('h', 'Высота', 100)}
+      {field('order', 'Порядок', 999)}
     </div>
   );
 }

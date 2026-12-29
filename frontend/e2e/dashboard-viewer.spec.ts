@@ -250,3 +250,60 @@ test('После отзыва прав запоздалый результат �
   await expect(old).toHaveCount(0);
   await expect(orders.locator('time')).toHaveCount(0);
 });
+
+test('смена устройства сохраняет вкладку и не запрашивает скрытые панели', async ({ page }) => {
+  const loaded = new Set<string>();
+  const responsive = {
+    orders: {
+      phone: { hidden: true },
+      tablet: { layout: { x: 0, y: 0, w: 8, h: 4 } },
+      desktop: { order: 1 },
+    },
+    pending: { tablet: { hidden: true } },
+  };
+  await page.route(api, (r) => {
+    const ids: string[] = r.request().postDataJSON().panels;
+    ids.forEach((id) => loaded.add(id));
+    return r.fulfill({
+      json: {
+        ...result,
+        items: [{ panel: 'orders' }, { panel: 'pending' }],
+        responsive,
+        panels: Object.fromEntries(ids.map((id) => [id, {}])),
+      },
+    });
+  });
+  const resize = (width: number) => page.setViewportSize({ width, height: 960 });
+  const headings = page.getByRole('heading', { level: 3 });
+  await resize(767);
+  await page.goto(path);
+  await expect(headings).toHaveText(['pending', 'summary']);
+  await expect.poll(() => loaded.has('pending')).toBe(true);
+  await page.getByRole('tab', { name: 'month' }).click();
+  await expect.poll(() => loaded.has('trend')).toBe(true);
+  expect(loaded.has('orders')).toBe(false);
+  await resize(768);
+  await expect(headings).toHaveText(['orders', 'trend']);
+  await expect.poll(() => loaded.has('orders')).toBe(true);
+  const cell = page.locator('[data-panel="orders"]').locator('..');
+  await expect(cell).toHaveCSS('grid-column-end', 'span 8');
+  // Явная сетка в корне не меняет автоматическую ширину панели вкладки.
+  const trend = page.locator('[data-panel="trend"]');
+  await expect
+    .poll(() =>
+      trend.evaluate(
+        (el) => el.clientWidth / el.closest<HTMLElement>('[role=tabpanel]')!.clientWidth,
+      ),
+    )
+    .toBeGreaterThan(0.9);
+  loaded.clear();
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await expect.poll(() => loaded.has('orders')).toBe(true);
+  expect(loaded.has('pending')).toBe(false);
+  await resize(1051);
+  await expect(headings).toHaveText(['pending', 'orders', 'trend']);
+  await resize(390);
+  await expect(headings).toHaveText(['pending', 'trend']);
+  await expect(page.getByRole('tab', { name: 'month', selected: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});

@@ -13,15 +13,6 @@
   height: 100%;
   overflow: auto;
 }
-@media (max-width: 767px) {
-  .row {
-    display: block;
-  }
-  .cell > article {
-    margin-top: 10px;
-    height: auto;
-  }
-}
 .editor {
   display: grid;
   grid-template-columns: 144px minmax(0, 1fr) 320px;

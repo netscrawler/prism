@@ -11,6 +11,7 @@ type Props = {
 
 export function GridRows({ rows, panel, group }: Props) {
   return rows.map(({ ids, cells, group: item }) => {
+    if (!ids.length && !item) return null;
     const row = ids.length ? (
       <div className={css.row}>
         {ids.map((id) => {

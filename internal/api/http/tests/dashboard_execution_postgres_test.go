@@ -220,7 +220,8 @@ func TestPostgresDashboardLayout(t *testing.T) {
 	t.Parallel()
 
 	const body = `{"name":"Sales","definition":{"schema_version":2,
- "panels":[{"id":"a","layout":{"x":0,"y":0,"w":12,"h":3}},{"id":"b"}],
+ "panels":[{"id":"a","layout":{"x":0,"y":0,"w":12,"h":3}},
+ {"id":"b","responsive":{"phone":{"hidden":true,"order":0}}}],
  "items":[{"panel":"a"},{"panel":"b"}]}}`
 
 	f := newScriptHTTPFixture(t)
@@ -234,12 +235,10 @@ func TestPostgresDashboardLayout(t *testing.T) {
 		owner,
 		http.MethodPut,
 		url+"/draft",
-		strings.Replace(
-			body,
-			`"h":3`,
-			`"h":6`,
-			1,
-		),
+		strings.NewReplacer(
+			`"h":3`, `"h":6`,
+			`"order":0`, `"order":1`,
+		).Replace(body),
 		draft.Header().Get(httplib.HeaderETag),
 		204,
 	)
@@ -261,6 +260,11 @@ func TestPostgresDashboardLayout(t *testing.T) {
 	require.Empty(t, published.Panels)
 	require.Equal(
 		t,
+		dsl.DashboardDeviceLayout{Hidden: new(true), Order: new(0)},
+		published.Responsive["b"]["phone"],
+	)
+	require.Equal(
+		t,
 		map[string]dsl.DashboardLayout{"a": {W: 12, H: 3}},
 		published.Layout,
 	)
@@ -274,6 +278,11 @@ func TestPostgresDashboardLayout(t *testing.T) {
 		rec.Header().Get(httplib.HeaderETag),
 	)
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &preview))
+	require.Equal(
+		t,
+		dsl.DashboardDeviceLayout{Hidden: new(true), Order: new(1)},
+		preview.Responsive["b"]["phone"],
+	)
 	require.Equal(
 		t,
 		map[string]dsl.DashboardLayout{"a": {W: 12, H: 6}},

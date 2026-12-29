@@ -14,6 +14,10 @@ func TestDashboardLayout(t *testing.T) {
 	t.Parallel()
 
 	for _, raw := range []string{
+		`{"schema_version":2,"panels":[{"id":"a","responsive":{
+            "desktop":{"order":0,"hidden":false},
+            "tablet":{"layout":{"x":8,"y":999,"w":4,"h":100}},
+            "phone":{"order":999,"hidden":true}}}],"items":[{"panel":"a"}]}`,
 		`{"schema_version":2,"panels":[{"id":"a"}],"items":[{"panel":"a"}]}`,
 		`{"schema_version":2,"panels":[{"id":"a","layout":{"x":8,"y":999,"w":4,"h":100}},{"id":"b"}],"items":[{"panel":"a"},{"panel":"b"}]}`,
 		`{"schema_version":2,"panels":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"},{"id":"e"},{"id":"f"}],
@@ -26,6 +30,24 @@ func TestDashboardLayout(t *testing.T) {
 		encoded, err := json.Marshal(d)
 		require.NoError(t, err)
 		require.JSONEq(t, raw, string(encoded))
+	}
+}
+
+func TestDashboardInvalidResponsive(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ raw, path string }{
+		{`{"watch":{}}`, "watch"},
+		{`{"desktop":{"order":-1}}`, "desktop/order"},
+		{`{"desktop":{"order":1000}}`, "desktop/order"},
+		{`{"tablet":{"order":1.5}}`, "tablet/order"},
+		{`{"tablet":{"hidden":1}}`, "tablet/hidden"},
+		{`{"phone":{"layout":{"x":10,"y":0,"w":3,"h":1}}}`, "phone/layout/w"},
+	} {
+		raw := `{"schema_version":2,"panels":[{"id":"a","responsive":` + tc.raw + `}],"items":[{"panel":"a"}]}`
+		_, result := dsl.ValidateDashboard([]byte(raw), dsl.ValidationContext{})
+		require.NotEmpty(t, result.Fields, tc.raw)
+		require.Equal(t, "/panels/0/responsive/"+tc.path, result.Fields[0].Path)
 	}
 }
 

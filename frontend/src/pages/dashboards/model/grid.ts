@@ -7,6 +7,7 @@ import type {
 
 export type Definition = DashboardDraft['definition'];
 export type Panel = Definition['panels'][number];
+export type Device = 'desktop' | 'tablet' | 'phone';
 export type Group = NonNullable<DashboardItems[number]['group']>;
 
 export function placePanel(def: Definition, id: string, destination?: string): Definition {
@@ -31,7 +32,7 @@ export function placePanel(def: Definition, id: string, destination?: string): D
 }
 
 // Сначала резервируем заданные позиции, затем заполняем сетку панелями без координат.
-export function arrange(ids: string[], layout: DashboardResult['layout']) {
+export function arrange(ids: string[], layout: DashboardResult['layout'], phone = false) {
   const cells = new Map<string, DashboardLayout>();
   function put(id: string, cell: DashboardLayout) {
     let { y } = cell;
@@ -47,27 +48,63 @@ export function arrange(ids: string[], layout: DashboardResult['layout']) {
     if (layout && Object.hasOwn(layout, id)) put(id, layout[id]!);
   }
   for (const [index, id] of ids.entries()) {
-    if (!cells.has(id)) put(id, { x: (index % 2) * 6, y: 0, w: 6, h: 4 });
+    if (!cells.has(id)) put(id, { x: phone ? 0 : (index % 2) * 6, y: 0, w: phone ? 12 : 6, h: 4 });
   }
   return cells;
 }
 
-export function gridRows(items: DashboardItems, layout: DashboardResult['layout']) {
-  const rows: { group?: Group; ids: string[]; cells: ReturnType<typeof arrange> }[] = [];
+export function gridRows(
+  items: DashboardItems,
+  layout: DashboardResult['layout'],
+  device: Device,
+  responsive: DashboardResult['responsive'],
+) {
+  function row(panels: string[], group?: Group) {
+    const settings = (id: string) => responsive?.[id]?.[device];
+    const hidden = panels.filter((id) => settings(id)?.hidden);
+    const ids = panels.filter((id) => !settings(id)?.hidden);
+    ids.sort((a, b) => (settings(a)?.order ?? 0) - (settings(b)?.order ?? 0));
+    const phone = device === 'phone';
+    const positions = Object.fromEntries(
+      ids.flatMap((id) => {
+        const base = !phone && layout && Object.hasOwn(layout, id) ? layout[id] : undefined;
+        const cell = settings(id)?.layout ?? base;
+        return cell ? [[id, cell]] : [];
+      }),
+    );
+    return {
+      group,
+      ids,
+      hidden,
+      cells: arrange(ids, positions, phone),
+      hasLayout: Object.keys(positions).length > 0,
+    };
+  }
+  const rows: ReturnType<typeof row>[] = [];
   let direct: string[] = [];
   function flush() {
-    if (direct.length) rows.push({ ids: direct, cells: arrange(direct, layout) });
+    if (direct.length) rows.push(row(direct));
     direct = [];
   }
   for (const item of items) {
     if (item.group) {
       flush();
-      const ids = item.group.panels;
-      rows.push({ group: item.group, ids, cells: arrange(ids, layout) });
+      rows.push(row(item.group.panels, item.group));
     } else if (item.panel) direct.push(item.panel);
   }
   flush();
   return rows;
+}
+
+export function patchDevice(
+  panel: Panel,
+  device: Device,
+  patch: NonNullable<Panel['responsive']>[Device],
+): Panel {
+  return {
+    ...panel,
+    responsive: { ...panel.responsive, [device]: { ...panel.responsive?.[device], ...patch } },
+  };
 }
 
 // Перетаскиваемая панель занимает выбранное место первой, сдвигая соседей вниз.
@@ -76,6 +113,7 @@ export function position(
   row: ReturnType<typeof gridRows>[number],
   id: string,
   next: DashboardLayout,
+  device: Device,
 ) {
   const layouts = Object.fromEntries(row.cells);
   layouts[id] = next;
@@ -85,7 +123,7 @@ export function position(
     panels: def.panels.map((panel) => {
       const cell = cells.get(panel.id);
       if (!cell || (panel.id !== id && row.cells.get(panel.id)?.y === cell.y)) return panel;
-      return { ...panel, layout: { ...cell, y: Math.min(999, cell.y) } };
+      return patchDevice(panel, device, { layout: { ...cell, y: Math.min(999, cell.y) } });
     }),
   };
 }
