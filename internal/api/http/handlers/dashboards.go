@@ -45,6 +45,7 @@ func NewDashboardsHandler(
 }
 
 type (
+	dashboardLinkKey    struct{}
 	dashboardDraftKey   struct{}
 	dashboardFiltersKey struct{}
 )
@@ -87,7 +88,24 @@ func DecodeDashboardBody(maxBody int64) httplib.Middleware {
 
 				return
 
-			case "archive",
+			case "links":
+				input := decodeReportActionBody[service.DashboardLinkCreate](
+					w,
+					r,
+					maxBody,
+				)
+				if input != nil {
+					ctx := context.WithValue(
+						r.Context(),
+						dashboardLinkKey{},
+						input,
+					)
+					next.ServeHTTP(w, r.WithContext(ctx))
+				}
+
+				return
+
+			case "{link_id}", "archive",
 				"publish",
 				"rollback",
 				dashboardDuplicatePath,

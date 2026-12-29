@@ -68,6 +68,18 @@ var routeRoles = map[string]map[string]bool{
 	"POST /api/v1/dashboards/{id}/view": {
 		auth.RoleAdmin: true, auth.RoleEditor: true, auth.RoleViewer: true,
 	},
+	"POST /api/v1/dashboards/{id}/links": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"GET /api/v1/dashboards/{id}/links": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
+	"DELETE /api/v1/dashboards/{id}/links/{link_id}": {
+		auth.RoleAdmin:  true,
+		auth.RoleEditor: true,
+	},
 	"POST /api/v1/dashboards/{id}/preview": {
 		auth.RoleAdmin: true, auth.RoleEditor: true,
 	},
@@ -637,10 +649,11 @@ func TestRoutes_RoleMatrix(t *testing.T) {
 	}
 
 	publicStatus := map[string]int{
-		"GET /api/v1/openapi.yaml":          http.StatusOK,
-		"GET /api/v1/public/report/{token}": http.StatusNotFound,
-		"POST /api/v1/auth/login":           http.StatusBadRequest,
-		"POST /api/v1/auth/logout":          http.StatusNoContent,
+		"POST /api/v1/public/dashboards/{token}/view": http.StatusNotFound,
+		"GET /api/v1/openapi.yaml":                    http.StatusOK,
+		"GET /api/v1/public/report/{token}":           http.StatusNotFound,
+		"POST /api/v1/auth/login":                     http.StatusBadRequest,
+		"POST /api/v1/auth/logout":                    http.StatusNoContent,
 	}
 	personas := []struct {
 		name  string
@@ -733,7 +746,9 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 	switch operation {
 	case "GET /api/v1/public/report/{token}":
 		path = strings.ReplaceAll(pattern, "{token}", strings.Repeat("A", 43))
-	case "POST /api/v1/auth/login", "POST /api/v1/dashboards/{id}/archive",
+	case "DELETE /api/v1/dashboards/{id}/links/{link_id}",
+		"POST /api/v1/auth/login",
+		"POST /api/v1/dashboards/{id}/archive",
 		"POST /api/v1/dashboards/{id}/publish",
 		"POST /api/v1/dashboards/{id}/duplicate",
 		"POST /api/v1/dashboards/{id}/versions/{version}/rollback",
@@ -743,7 +758,8 @@ func matrixRequest(t *testing.T, operation string) *http.Request {
 		"DELETE /api/v1/dashboards/{id}/datasets/{dataset_id}",
 		"POST /api/v1/datasets/{id}/publish",
 		"POST /api/v1/datasets/{id}/refresh",
-		"POST /api/v1/datasets/{id}/archive", "DELETE /api/v1/datasets/{id}":
+		"POST /api/v1/datasets/{id}/archive",
+		"DELETE /api/v1/datasets/{id}":
 		body = ""
 	case "POST /api/v1/home/visits":
 		body = `{"report_id":"00000000-0000-0000-0000-000000000001"}`

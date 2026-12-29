@@ -4,8 +4,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { isBrowserSession } from '../../../entities/session';
 import { apiError, changePassword, type Me } from '../../../shared/api';
 import { validateConfirmation, validateNewPassword } from '../model/password';
-import { AuthInput } from './AuthInput';
-import authStyles from './AuthForm.module.css';
+import { AuthInput } from '../../../shared/ui/AuthInput';
+import authStyles from '../../../shared/ui/AuthForm.module.css';
 import styles from './Password.module.css';
 
 const initialValues = { current_password: '', new_password: '', confirmation: '' };

@@ -139,6 +139,16 @@ type AccountGroup struct {
 	GroupID   pgtype.UUID
 }
 
+type ActiveDashboardLink struct {
+	ID           pgtype.UUID
+	DashboardID  pgtype.UUID
+	Version      int64
+	TokenHash    []byte
+	PasswordHash *string
+	ExpiresAt    pgtype.Timestamptz
+	Policy       []byte
+}
+
 type AlertRule struct {
 	ID              pgtype.UUID
 	Name            string
@@ -260,6 +270,16 @@ type DashboardGrant struct {
 	AccountID   pgtype.UUID
 	GroupID     pgtype.UUID
 	Level       DashboardLevel
+}
+
+type DashboardLink struct {
+	ID           pgtype.UUID
+	DashboardID  pgtype.UUID
+	Version      int64
+	TokenHash    []byte
+	PasswordHash *string
+	ExpiresAt    pgtype.Timestamptz
+	Policy       []byte
 }
 
 type DashboardPublication struct {

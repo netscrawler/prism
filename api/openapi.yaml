@@ -4558,6 +4558,210 @@ paths:
           $ref: "#/components/responses/Internal"
         "503":
           $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/links:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: listDashboardLinks
+      summary: Действующие ссылки текущей публикации с уровня publish
+      security:
+        - cookieAuth: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Активные ссылки без токенов, паролей и параметров
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, version, protected]
+                      properties:
+                        id: {type: string, format: uuid}
+                        version: {type: integer, format: int64}
+                        protected: {type: boolean}
+                        expires_at: {type: string, format: date-time}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+    post:
+      operationId: createDashboardLink
+      summary: Выпустить публичную ссылку с уровня publish
+      description: Пустые списки вкладок и панелей разрешают все. При указании обоих применяется пересечение. Пустой список сайтов запрещает iframe. Новая публикация прекращает доступ.
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: {type: integer, format: int64, minimum: 1}
+                password: {type: string, minLength: 12, maxLength: 128, writeOnly: true}
+                expires_at: {type: string, format: date-time}
+                tabs: {type: array, items: {type: string}}
+                panels: {type: array, items: {type: string}}
+                fixed_params: {type: object, additionalProperties: true}
+                allow_export: {type: boolean, default: false}
+                allow_drilldown: {type: boolean, default: false}
+                frame_ancestors:
+                  type: array
+                  description: Точные HTTPS-источники без путей и масок
+                  items: {type: string}
+      responses:
+        "201":
+          description: Относительный адрес /shared/dashboards/{token} доступен только при создании
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url: {type: string}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/dashboards/{id}/links/{link_id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: link_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    delete:
+      operationId: revokeDashboardLink
+      summary: Отозвать ссылку с уровня publish
+      security:
+        - cookieAuth: []
+          csrfToken: []
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Ссылка отозвана
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/LDAPUnavailable"
+  /api/v1/public/dashboards/{token}/view:
+    parameters:
+      - name: token
+        in: path
+        required: true
+        schema: {type: string}
+    post:
+      operationId: viewPublicDashboard
+      summary: Открыть ограниченную публикацию без входа
+      description: Для защищённой ссылки пароль требуется при каждом запросе. Отсутствующий или неверный пароль даёт 401, недействующая ссылка — 404.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                password: {type: string, writeOnly: true}
+                values:
+                  $ref: "#/components/schemas/DashboardFilters/properties/values"
+                panels:
+                  type: [array, "null"]
+                  description: Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив по умолчанию возвращает только макет с описанием фильтров без вычислений. Неизвестный идентификатор приводит к 422.
+                  items: {type: string}
+                repeat:
+                  type: object
+                  description: Для расчёта панелей применить один вариант single или multi после проверки общих фильтров. Значение должно входить в актуальный список и в явно заданный выбор. С пустым массивом panels недоступно.
+                  additionalProperties: false
+                  required: [id, value]
+                  properties:
+                    id:
+                      $ref: "#/components/schemas/DashboardIdentifier"
+                    value: {type: string}
+                options_only:
+                  type: boolean
+                  description: При true вычислить только варианты фильтров с учётом values. Требуется пустой массив panels, иначе 422.
+      responses:
+        "200":
+          description: Данные панелей и варианты фильтров без исходных графов
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/DashboardResult"
+                  - type: object
+                    required: [version]
+                    properties:
+                      version:
+                        $ref: "#/components/schemas/DashboardResult/properties/version"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/v1/dashboards/{id}/view:
     parameters:
       - name: id
@@ -10237,6 +10441,7 @@ components:
       additionalProperties: false
       required: [name, items, tabs, panels, options, option_warnings]
       properties:
+        allow_export: {type: boolean, description: Разрешение на экспорт по публичной ссылке}
         version: {type: integer, format: int64, minimum: 1, description: Номер публикации. Отсутствует в предпросмотре.}
         name: {type: string, minLength: 1}
         items:

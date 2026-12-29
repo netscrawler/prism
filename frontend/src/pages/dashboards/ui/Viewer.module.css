@@ -192,3 +192,7 @@ main:has(> .viewer[data-tv]) {
 .detail form {
   text-align: right;
 }
+
+.password {
+  margin: 15vh auto 0;
+}

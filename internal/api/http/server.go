@@ -101,13 +101,7 @@ func New(
 
 	router.Get("/api/v1/openapi.yaml", serveOpenAPI(log))
 
-	router.Group("/api/v1/public", func(r *httplib.Router) {
-		r.Use(mw.NoStore)
-		r.Get(
-			"/report/{token}",
-			reportHandler.GetGeneratedReportByToken(webDeps.Trusted),
-		)
-	})
+	registerPublicRoutes(router, mw, webDeps, reportHandler, cfg.MaxBodyBytes)
 
 	// Ресурсы и вход включаются через web.enabled. Обработчики неизвестных
 	// маршрутов всегда возвращают JSON, request ID и Cache-Control: no-store.
@@ -502,6 +496,7 @@ func registerDashboardRoutes(
 		r.Get(panel+"/access", auth.PermReportsWrite, h.LibraryGet)
 		r.Get(draft, auth.PermReportsWrite, h.Get)
 		r.Get(access, auth.PermReportsWrite, h.Get)
+		r.Get(detail+"/links", auth.PermReportsWrite, h.Links)
 		r.Get(detail+"/versions", auth.PermReportsWrite, h.History)
 		r.Get(detail+"/versions/{version}", auth.PermReportsWrite, h.History)
 		r.Get(detail+"/compare", auth.PermReportsWrite, h.History)
@@ -517,6 +512,8 @@ func registerDashboardRoutes(
 		r.Use(h.AuditDenied)
 		r.Post(list, auth.PermReportsWrite, h.Create)
 		r.Put(draft, auth.PermReportsWrite, h.Update)
+		r.Post(detail+"/links", auth.PermReportsWrite, h.Links)
+		r.Delete(detail+"/links/{link_id}", auth.PermReportsWrite, h.Links)
 		r.Post(detail+"/preview", auth.PermReportsWrite, h.Execute)
 		r.Post(detail+"/publish", auth.PermReportsWrite, h.Update)
 		r.Post(detail+"/duplicate", auth.PermReportsWrite, h.Update)
@@ -714,4 +711,26 @@ func (s *Server) Start() {
 // Shutdown корректно останавливает HTTP-сервер с заданным контекстом.
 func (s *Server) Shutdown(ctx context.Context) error {
 	return s.srv.Shutdown(ctx)
+}
+
+func registerPublicRoutes(
+	router *httplib.Router,
+	mw *middlewares.MW,
+	webDeps WebDeps,
+	reportHandler *handlers.Handler,
+	maxBody int64,
+) {
+	router.Mux().
+		HandleFunc("GET /shared/dashboards/{token}", webDeps.Dashboards.SharedPage)
+	router.Group("/api/v1/public", func(r *httplib.Router) {
+		r.Use(mw.NoStore)
+		r.Post(
+			"/dashboards/{token}/view",
+			webDeps.Dashboards.PublicView(maxBody),
+		)
+		r.Get(
+			"/report/{token}",
+			reportHandler.GetGeneratedReportByToken(webDeps.Trusted),
+		)
+	})
 }

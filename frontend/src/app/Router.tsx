@@ -36,6 +36,9 @@ export const Catalog = lazy(async () => ({
 export const DatasetWorkspace = lazy(async () => ({
   default: (await import('../pages/report-editor')).DatasetWorkspace,
 }));
+export const PublicViewer = lazy(async () => ({
+  default: (await import('../pages/dashboards')).PublicViewer,
+}));
 export const Dashboards = lazy(async () => ({
   default: (await import('../pages/dashboards')).Dashboards,
 }));

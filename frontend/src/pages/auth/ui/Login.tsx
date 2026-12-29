@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useSessionState } from '../../../entities/session';
 import type { LoginRequest } from '../../../shared/api';
 import { signIn } from '../api/signIn';
-import { AuthInput } from './AuthInput';
-import styles from './AuthForm.module.css';
+import { AuthInput } from '../../../shared/ui/AuthInput';
+import styles from '../../../shared/ui/AuthForm.module.css';
 
 const labels = { login: 'Логин', password: 'Пароль' } as const;
 

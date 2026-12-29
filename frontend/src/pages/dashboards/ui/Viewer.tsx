@@ -130,7 +130,7 @@ type Selection = {
   panels: ReturnType<typeof usePanels>['panels'];
 };
 
-function Board({
+export function Board({
   id,
   result,
   values,
@@ -166,7 +166,7 @@ function Board({
     result.filters ?? [],
     values,
     restart,
-    true,
+    repeated,
     repeated ? intervals.get('') : undefined,
   );
   const list =
@@ -245,6 +245,7 @@ function Board({
     row: Record<string, string | number | null>,
   ) {
     const { target, kind } = action;
+    if (!id && ['dashboard', 'report', 'explore'].includes(kind)) return;
     const title = heading(key);
     const failed = () =>
       setDetail({ title, message: 'Действие недоступно. Проверьте поля и параметры перехода.' });
@@ -423,7 +424,7 @@ function Board({
       </div>
       {!!result.filters?.length && (
         <Filters
-          key={search}
+          key={id ? search : JSON.stringify(values)}
           id={id}
           fields={result.filters}
           version={result.version}

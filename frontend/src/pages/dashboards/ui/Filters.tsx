@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useBeforeSessionCheck, useSession } from '../../../entities/session';
+import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import type { DashboardFilterField } from '../../../shared/api';
 import { useOptions } from '../api/useOptions';
 import { Failure } from '../../../shared/ui/Failure';
@@ -31,7 +31,9 @@ export function Filters({
   apply: (values: Values) => void;
   restart: (error?: Error) => void;
 }) {
-  const key = 'dashboard-filters:' + useSession().id + ':' + id;
+  const { state } = useSessionState();
+  const key =
+    state.status === 'authenticated' && id ? 'dashboard-filters:' + state.me.id + ':' + id : '';
   const client = useQueryClient();
   const snapshot = [...entry, 'filters'];
   const [saved] = useState(() =>
@@ -44,7 +46,7 @@ export function Filters({
   useBeforeSessionCheck(() => client.setQueryData(snapshot, { draft, name, open }));
   const [sets, setSets] = useState(() => {
     try {
-      return readSets(key);
+      return key ? readSets(key) : null;
     } catch {
       return null;
     }
@@ -119,57 +121,59 @@ export function Filters({
         </div>
       </form>
       {error && <Failure error={error} retry={() => refetch()} />}
-      <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary>Личные наборы в этом браузере</summary>
-        {sets ? (
-          <div className={css.controls}>
-            {sets.size > 0 && (
-              <label>
-                Набор{' '}
-                <select
-                  aria-label="Набор"
-                  value=""
-                  onChange={(event) => {
-                    const values = sets.get(event.target.value);
-                    if (validFilters(fields, values)) {
-                      setDraft(values);
-                      setInvalid(false);
-                      apply(values);
-                      setMessage('');
-                    } else setMessage('Набор не подходит для этой публикации.');
-                  }}
-                >
-                  <option value="" disabled>
-                    Выберите набор
-                  </option>
-                  {[...sets.keys()].map((label) => (
-                    <option value={label} key={label}>
-                      {label}
+      {key && (
+        <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+          <summary>Личные наборы в этом браузере</summary>
+          {sets ? (
+            <div className={css.controls}>
+              {sets.size > 0 && (
+                <label>
+                  Набор{' '}
+                  <select
+                    aria-label="Набор"
+                    value=""
+                    onChange={(event) => {
+                      const values = sets.get(event.target.value);
+                      if (validFilters(fields, values)) {
+                        setDraft(values);
+                        setInvalid(false);
+                        apply(values);
+                        setMessage('');
+                      } else setMessage('Набор не подходит для этой публикации.');
+                    }}
+                  >
+                    <option value="" disabled>
+                      Выберите набор
                     </option>
-                  ))}
-                </select>
+                    {[...sets.keys()].map((label) => (
+                      <option value={label} key={label}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                Название <input value={name} onChange={(event) => setName(event.target.value)} />
               </label>
-            )}
-            <label>
-              Название <input value={name} onChange={(event) => setName(event.target.value)} />
-            </label>
-            <button
-              disabled={
-                !name.trim() ||
-                stale ||
-                loading ||
-                JSON.stringify(draft) !== JSON.stringify(applied)
-              }
-              onClick={save}
-            >
-              Сохранить применённые фильтры
-            </button>
-            {message && <span role="status">{message}</span>}
-          </div>
-        ) : (
-          <p role="alert">Хранилище наборов недоступно.</p>
-        )}
-      </details>
+              <button
+                disabled={
+                  !name.trim() ||
+                  stale ||
+                  loading ||
+                  JSON.stringify(draft) !== JSON.stringify(applied)
+                }
+                onClick={save}
+              >
+                Сохранить применённые фильтры
+              </button>
+              {message && <span role="status">{message}</span>}
+            </div>
+          ) : (
+            <p role="alert">Хранилище наборов недоступно.</p>
+          )}
+        </details>
+      )}
     </div>
   );
 }

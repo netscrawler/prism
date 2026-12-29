@@ -1063,6 +1063,10 @@ export type DashboardFilterField = {
 
 export type DashboardResult = {
     /**
+     * Разрешение на экспорт по публичной ссылке
+     */
+    allow_export?: boolean;
+    /**
      * Номер публикации. Отсутствует в предпросмотре.
      */
     version?: number;
@@ -9198,6 +9202,275 @@ export type SaveDashboardAccessResponses = {
 };
 
 export type SaveDashboardAccessResponse = SaveDashboardAccessResponses[keyof SaveDashboardAccessResponses];
+
+export type ListDashboardLinksData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/links';
+};
+
+export type ListDashboardLinksErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type ListDashboardLinksError = ListDashboardLinksErrors[keyof ListDashboardLinksErrors];
+
+export type ListDashboardLinksResponses = {
+    /**
+     * Активные ссылки без токенов, паролей и параметров
+     */
+    200: {
+        items: Array<{
+            id: string;
+            version: number;
+            protected: boolean;
+            expires_at?: string;
+        }>;
+    };
+};
+
+export type ListDashboardLinksResponse = ListDashboardLinksResponses[keyof ListDashboardLinksResponses];
+
+export type CreateDashboardLinkData = {
+    body: {
+        version: number;
+        password?: string;
+        expires_at?: string;
+        tabs?: Array<string>;
+        panels?: Array<string>;
+        fixed_params?: {
+            [key: string]: unknown;
+        };
+        allow_export?: boolean;
+        allow_drilldown?: boolean;
+        /**
+         * Точные HTTPS-источники без путей и масок
+         */
+        frame_ancestors?: Array<string>;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/links';
+};
+
+export type CreateDashboardLinkErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type CreateDashboardLinkError = CreateDashboardLinkErrors[keyof CreateDashboardLinkErrors];
+
+export type CreateDashboardLinkResponses = {
+    /**
+     * Относительный адрес /shared/dashboards/{token} доступен только при создании
+     */
+    201: {
+        url: string;
+    };
+};
+
+export type CreateDashboardLinkResponse = CreateDashboardLinkResponses[keyof CreateDashboardLinkResponses];
+
+export type RevokeDashboardLinkData = {
+    body?: never;
+    path: {
+        id: string;
+        link_id: string;
+    };
+    query?: never;
+    url: '/api/v1/dashboards/{id}/links/{link_id}';
+};
+
+export type RevokeDashboardLinkErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+    /**
+     * LDAP недоступен (ldap_unavailable)
+     */
+    503: Error;
+};
+
+export type RevokeDashboardLinkError = RevokeDashboardLinkErrors[keyof RevokeDashboardLinkErrors];
+
+export type RevokeDashboardLinkResponses = {
+    /**
+     * Ссылка отозвана
+     */
+    204: void;
+};
+
+export type RevokeDashboardLinkResponse = RevokeDashboardLinkResponses[keyof RevokeDashboardLinkResponses];
+
+export type ViewPublicDashboardData = {
+    body: {
+        password?: string;
+        /**
+         * Значения по идентификаторам переменных. Отсутствие или null означает отсутствие фильтров.
+         */
+        values?: {
+            [key: string]: unknown;
+        } | null;
+        /**
+         * Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив по умолчанию возвращает только макет с описанием фильтров без вычислений. Неизвестный идентификатор приводит к 422.
+         */
+        panels?: Array<string> | null;
+        /**
+         * Для расчёта панелей применить один вариант single или multi после проверки общих фильтров. Значение должно входить в актуальный список и в явно заданный выбор. С пустым массивом panels недоступно.
+         */
+        repeat?: {
+            id: DashboardIdentifier;
+            value: string;
+        };
+        /**
+         * При true вычислить только варианты фильтров с учётом values. Требуется пустой массив panels, иначе 422.
+         */
+        options_only?: boolean;
+    };
+    path: {
+        token: string;
+    };
+    query?: never;
+    url: '/api/v1/public/dashboards/{token}/view';
+};
+
+export type ViewPublicDashboardErrors = {
+    /**
+     * Некорректный запрос
+     */
+    400: Error;
+    /**
+     * Нет действующей аутентификации (unauthorized: нет, истекла или завершена сессия) или неверные учётные данные при входе (invalid_credentials: ответ одинаков для неизвестного логина, неверного пароля, блокировки и отключённой учётки).
+     */
+    401: Error;
+    /**
+     * Запрещено (permission_denied — недостаточно прав; csrf_failed — чужой Origin или неверный CSRF-токен; session_required — операция недоступна API-токену)
+     */
+    403: Error;
+    /**
+     * Не найдено
+     */
+    404: Error;
+    /**
+     * Конфликт: ресурс изменён другим запросом (version_conflict, в теле текущие revision и etag, если известны) или конфликт предметной области
+     */
+    409: Error;
+    /**
+     * Тело запроса слишком большое (body_too_large)
+     */
+    413: Error;
+    /**
+     * Неподдерживаемый Content-Type (unsupported_media_type)
+     */
+    415: Error;
+    /**
+     * Ошибка валидации (validation_failed, поля в fields)
+     */
+    422: Error;
+    /**
+     * Внутренняя ошибка
+     */
+    500: Error;
+};
+
+export type ViewPublicDashboardError = ViewPublicDashboardErrors[keyof ViewPublicDashboardErrors];
+
+export type ViewPublicDashboardResponses = {
+    /**
+     * Данные панелей и варианты фильтров без исходных графов
+     */
+    200: DashboardResult & {
+        /**
+         * Номер публикации. Отсутствует в предпросмотре.
+         */
+        version: number;
+    };
+};
+
+export type ViewPublicDashboardResponse = ViewPublicDashboardResponses[keyof ViewPublicDashboardResponses];
 
 export type ViewDashboardData = {
     body: {

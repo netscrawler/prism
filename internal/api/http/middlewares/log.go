@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	publicReportPrefix = "/api/v1/public/report/"
+	publicDashboardPrefix = "/api/v1/public/dashboards/"
+	publicReportPrefix    = "/api/v1/public/report/"
 )
 
 // isProtectedAPIPath выделяет запросы, которые могут содержать конфиденциальные данные.
@@ -26,10 +27,15 @@ func isProtectedAPIPath(path string) bool {
 // hasNoBodyLog определяет маршруты, тело которых нельзя записывать в журнал.
 func hasNoBodyLog(path string) bool {
 	return isProtectedAPIPath(path) ||
-		strings.HasPrefix(path, publicReportPrefix)
+		strings.HasPrefix(path, publicReportPrefix) ||
+		strings.HasPrefix(path, publicDashboardPrefix)
 }
 
 func requestLogURL(r *http.Request) string {
+	if strings.HasPrefix(r.URL.Path, publicDashboardPrefix) {
+		return publicDashboardPrefix + "{token}"
+	}
+
 	if strings.HasPrefix(r.URL.Path, publicReportPrefix) {
 		return publicReportPrefix + "{token}"
 	}

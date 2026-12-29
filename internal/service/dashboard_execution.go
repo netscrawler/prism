@@ -59,6 +59,7 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
+	AllowExport    bool                               `json:"allow_export,omitzero"`
 	Titles         map[string]string                  `json:"titles,omitempty"`
 	Repeat         map[string]string                  `json:"repeat,omitempty"`
 	DraftRevision  int64                              `json:"-"`
@@ -116,7 +117,7 @@ func (m *DashboardManager) ExecuteFiltered(
 	id uuid.UUID,
 	query DashboardQuery,
 ) (*DashboardResult, error) {
-	result, err := m.executeDashboard(ctx, id, query, false)
+	result, err := m.executeDashboard(ctx, id, query, false, nil)
 	if errors.Is(err, auth.ErrPermissionDenied) {
 		return nil, m.AuditDenied(ctx, "dashboard.view")
 	}
@@ -132,7 +133,7 @@ func (m *DashboardManager) Preview(
 ) (*DashboardResult, error) {
 	const action = "dashboard.preview"
 
-	result, err := m.executeDashboard(ctx, id, query, true)
+	result, err := m.executeDashboard(ctx, id, query, true, nil)
 	if errors.Is(err, auth.ErrPermissionDenied) {
 		return nil, m.AuditDenied(ctx, action)
 	}
@@ -155,8 +156,10 @@ func (m *DashboardManager) executeDashboard(
 	id uuid.UUID,
 	query DashboardQuery,
 	preview bool,
+	link *dashboardLink,
 ) (*DashboardResult, error) {
 	var (
+		policy   dashboardPolicy
 		doc      dsl.Dashboard
 		revision int64
 		graphs   []dashboardGraph
@@ -164,8 +167,16 @@ func (m *DashboardManager) executeDashboard(
 
 	results := make(map[string]DashboardPanelResult)
 
+	read := func(q *sqlcgen.Queries, draft bool) (sqlcgen.GetDashboardRow, error) {
+		if link != nil {
+			return sqlcgen.GetDashboardRow{}, link.check(ctx, q)
+		}
+
+		return readDashboard(ctx, q, id, draft)
+	}
+
 	planErr := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-		row, err := readDashboard(ctx, q, id, preview)
+		row, err := read(q, preview)
 		if err != nil {
 			return err
 		}
@@ -179,6 +190,20 @@ func (m *DashboardManager) executeDashboard(
 
 		if err != nil {
 			return err
+		}
+
+		if link != nil {
+			if revision != link.Version {
+				return models.ErrNotFound
+			}
+
+			policy.DashboardLinkInput = link.DashboardLinkInput
+			if restrictionErr := policy.restrict(
+				&doc,
+				&query,
+			); restrictionErr != nil {
+				return restrictionErr
+			}
 		}
 
 		if sourceErr := checkDashboardSources(
@@ -234,7 +259,7 @@ func (m *DashboardManager) executeDashboard(
 	var name string
 
 	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
-		row, err := readDashboard(ctx, q, id, false)
+		row, err := read(q, false)
 		if err != nil {
 			return err
 		}
@@ -256,6 +281,10 @@ func (m *DashboardManager) executeDashboard(
 		}
 
 		if current != revision {
+			if link != nil {
+				return models.ErrNotFound
+			}
+
 			return &models.VersionConflictError{Current: row.Revision}
 		}
 
@@ -263,21 +292,7 @@ func (m *DashboardManager) executeDashboard(
 			return err
 		}
 
-		for _, graph := range graphs {
-			for _, entry := range graph.snap.Connections {
-				if err := checkConnectionStamp(ctx, q, entry); err != nil {
-					return err
-				}
-			}
-
-			for _, run := range graph.datasets {
-				if err := run.checkSources(ctx, q); err != nil {
-					return err
-				}
-			}
-		}
-
-		return nil
+		return checkDashboardInputs(ctx, q, graphs)
 	})
 	if err != nil {
 		return nil, err
@@ -297,6 +312,10 @@ func (m *DashboardManager) executeDashboard(
 	result.Name, result.Items, result.Tabs = name, doc.Items, doc.Tabs
 	result.setLayout(doc.Panels)
 
+	if link != nil {
+		policy.sanitize(result)
+	}
+
 	if preview {
 		result.DraftRevision = revision
 	} else {
@@ -304,6 +323,28 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	return result, nil
+}
+
+func checkDashboardInputs(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	graphs []dashboardGraph,
+) error {
+	for _, graph := range graphs {
+		for _, entry := range graph.snap.Connections {
+			if err := checkConnectionStamp(ctx, q, entry); err != nil {
+				return err
+			}
+		}
+
+		for _, run := range graph.datasets {
+			if err := run.checkSources(ctx, q); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 func (r *DashboardResult) setLayout(panels []dsl.DashboardPanel) {

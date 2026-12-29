@@ -1,11 +1,7 @@
+import { useDashboardRequest } from './useDashboardRequest';
 import { useDocumentVisibility } from '@mantine/hooks';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  isTemporaryReadError,
-  readError,
-  viewDashboard,
-  type DashboardResult,
-} from '../../../shared/api';
+import { isTemporaryReadError, readError, type DashboardResult } from '../../../shared/api';
 import type { Instance } from '../model/repeat';
 import type { Values } from '../model/filters';
 
@@ -49,6 +45,7 @@ export function usePanels(
   instances: Map<string, Instance>,
   saved?: Map<string, Panel>,
 ) {
+  const { requestDashboard, isPublic } = useDashboardRequest(id);
   const [panels, setPanels] = useState(() => {
     const initial = new Map(saved);
     initial.forEach((panel, key) => {
@@ -127,8 +124,7 @@ export function usePanels(
     const repeat = instances.get(ids[0]!)?.repeat;
     const pending = Symbol();
     update(ids, (item) => ({ ...item, loading: pending }));
-    const response = await viewDashboard({
-      path: { id },
+    const response = await requestDashboard({
       parseAs: 'text',
       body: { panels: ids.map((key) => instances.get(key)?.id ?? key), values, repeat },
       signal: request.signal,
@@ -142,6 +138,8 @@ export function usePanels(
       failure.fields.some((field) => field.field === 'repeat' && field.code === 'invalid_variable');
     if (failure && !rejectedCopy && !isTemporaryReadError(failure)) {
       request.abort();
+      // Ссылка привязана к одной публикации. Перечитывание макета не исправит её параметры.
+      if (isPublic) return restart(failure);
       const reload =
         failure.status === 409 ||
         (failure.status === 422 &&

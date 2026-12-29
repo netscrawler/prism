@@ -1,3 +1,4 @@
+import { DashboardLinks } from './DashboardLinks';
 import { findNodeAtLocation } from 'jsonc-parser';
 import { Fragment, useState } from 'react';
 import { parseSource, reviewReport } from '../../../entities/report-draft';
@@ -42,6 +43,7 @@ export function History({ id, reload, rollback, blocked }: Props) {
   ));
   return (
     <section>
+      {rollback && <DashboardLinks id={id} blocked={blocked} />}
       {versions.length > 1 && (
         <form
           className={styles.filters}

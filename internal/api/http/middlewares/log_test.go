@@ -65,3 +65,23 @@ func TestLogRequestWriteError(t *testing.T) {
 	handler.ServeHTTP(shortWriter{httptest.NewRecorder()}, req)
 	assert.Contains(t, log.String(), "response_body_size=3 ")
 }
+
+func TestDashboardLinkLog(t *testing.T) {
+	t.Parallel()
+
+	var log bytes.Buffer
+
+	mw := NewMiddleware(slog.New(slog.NewTextHandler(&log, nil)), 1024)
+	handler := mw.LogRequest(http.NotFoundHandler())
+
+	for _, url := range []string{"/api/v1/public/dashboards/private-token/view?password=private", "/api/v1/dashboards/id/links"} {
+		req := httptest.NewRequest(
+			http.MethodPost,
+			url,
+			bytes.NewBufferString(`{"password":"private"}`),
+		)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	assert.NotContains(t, log.String(), "private")
+}

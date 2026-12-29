@@ -9,7 +9,7 @@ import { setCsrfProvider, setSessionObserver } from '../../shared/api';
 export function SessionProvider({
   children,
   router,
-}: PropsWithChildren<{ router: ReturnType<typeof createBrowserRouter> }>) {
+}: PropsWithChildren<{ router?: ReturnType<typeof createBrowserRouter> }>) {
   const [queries] = useState(
     () =>
       new QueryClient({
@@ -31,6 +31,7 @@ export function SessionProvider({
   );
 
   useLayoutEffect(() => {
+    if (!router) return;
     setCsrfProvider(session.readCsrf);
     setSessionObserver(session);
     void session.check();

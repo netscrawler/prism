@@ -118,24 +118,8 @@ func AppHandler(bundle fs.FS) http.Handler {
 			}
 		}
 
-		w.Header().Set(httplib.ContentType, "text/html; charset=utf-8")
-		w.Header().Set(httplib.XContentTypeOptions, "nosniff")
-		w.Header().Set(httplib.ContentSecurityPolicy, shellCSP)
 		w.Header().Set(httplib.CacheControl, "no-cache")
-
-		if !known {
-			w.WriteHeader(http.StatusNotFound)
-		}
-
-		if r.Method == http.MethodGet {
-			if _, err := w.Write(index); err != nil {
-				slog.DebugContext(
-					r.Context(),
-					"write embedded page",
-					slog.Any("error", err),
-				)
-			}
-		}
+		writeShell(w, r, index, shellCSP, known)
 	})
 }
 
@@ -148,4 +132,53 @@ func isUnknownPage(r *http.Request, name string) bool {
 
 	return path.Ext(strings.TrimSuffix(name, "/")) == "" &&
 		strings.Contains(r.Header.Get(httplib.Accept), "text/html")
+}
+
+// SharedDashboard отдаёт только оболочку с проверенным списком сайтов для встраивания.
+func SharedDashboard(w http.ResponseWriter, r *http.Request, origins []string) {
+	index, err := embeddedWeb.ReadFile("dist/site/index.html")
+	if err != nil {
+		http.NotFound(w, r)
+
+		return
+	}
+
+	policy := shellCSP
+	if len(origins) > 0 {
+		policy = strings.Replace(
+			shellCSP,
+			"frame-ancestors 'none'",
+			"frame-ancestors "+strings.Join(origins, " "),
+			1,
+		)
+	}
+
+	writeShell(w, r, index, policy, true)
+}
+
+func writeShell(
+	w http.ResponseWriter,
+	r *http.Request,
+	index []byte,
+	policy string,
+	known bool,
+) {
+	w.Header().Set(httplib.ContentType, "text/html; charset=utf-8")
+	w.Header().Set(httplib.ContentSecurityPolicy, policy)
+	w.Header().Set(httplib.XContentTypeOptions, "nosniff")
+
+	if !known {
+		w.WriteHeader(http.StatusNotFound)
+	}
+
+	if r.Method == http.MethodGet {
+		if _, err := w.Write(index); err != nil {
+			slog.DebugContext(
+				r.Context(),
+				"write embedded page",
+				"error",
+				err,
+			)
+		}
+	}
 }

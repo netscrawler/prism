@@ -32,6 +32,7 @@ import {
   Access,
   Catalog,
   Dashboards,
+  PublicViewer,
   Datasets,
   DatasetWorkspace,
   Home,
@@ -560,7 +561,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   );
 }
 
-export function Shell() {
+export function Shell({ token }: { token?: string }) {
   const [mode, setMode] = useState(() => themeMode.get('dark'));
   const system = useColorScheme(undefined, { getInitialValueInEffect: false });
   const scheme = mode === 'auto' ? system : mode;
@@ -610,7 +611,21 @@ export function Shell() {
     >
       <div className={styles.shell}>
         <PageBoundary>
-          <SessionPage mode={mode} setMode={chooseMode} />
+          {token ? (
+            <>
+              <header className={styles.header}>
+                {brand}
+                <AccountMenu me={undefined} mode={mode} setMode={chooseMode} onLogout={() => {}} />
+              </header>
+              <main className={styles.main} data-wide>
+                <Suspense fallback={<p role="status">Загружаем дашборд…</p>}>
+                  <PublicViewer key={token} token={token} />
+                </Suspense>
+              </main>
+            </>
+          ) : (
+            <SessionPage mode={mode} setMode={chooseMode} />
+          )}
         </PageBoundary>
         {updateAvailable && (
           <section

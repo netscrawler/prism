@@ -10,6 +10,8 @@ import (
 	"prism/internal/auth"
 	"prism/internal/pkg/httplib"
 	"prism/internal/service"
+
+	"github.com/google/uuid"
 )
 
 type dashboardFilters struct {
@@ -42,6 +44,15 @@ func (h *DashboardsHandler) Execute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.writeResult(w, r, id, result)
+}
+
+func (h *DashboardsHandler) writeResult(
+	w http.ResponseWriter,
+	r *http.Request,
+	id uuid.UUID,
+	result *service.DashboardResult,
+) {
 	body, err := result.JSON()
 	if err != nil {
 		httplib.ErrInternal.WriteCtx(w, r)
@@ -54,7 +65,9 @@ func (h *DashboardsHandler) Execute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set(httplib.ContentType, "application/json")
+	w.Header().Set(httplib.XContentTypeOptions, "nosniff")
 
+	//nolint:gosec // Сериализованный JSON с nosniff, без HTML.
 	if _, err := w.Write(body); err != nil {
 		h.log.WarnContext(r.Context(), "write dashboard result", "error", err)
 	}
