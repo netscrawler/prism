@@ -608,3 +608,17 @@ it('@D11.16.3 № 037 · ошибка unit ведёт к выбору части
     { path, label: 'Узел part · Часть даты' },
   ]);
 });
+
+it('@D11.16.4 № 037 · ошибки разности дат ведут к полям и единице времени', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'diff', component: 'xf.dt.diff' }] });
+  for (const [key, label] of Object.entries({
+    start_column: 'Начальное поле',
+    end_column: 'Конечное поле',
+    unit: 'Единица времени',
+  })) {
+    const path = '/dsl/nodes/0/properties/' + key;
+    expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+      { path, label: 'Узел diff · ' + label },
+    ]);
+  }
+});

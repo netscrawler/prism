@@ -1049,3 +1049,20 @@ it('@D11.16.3 № 037 · часть даты и нумерация дней не
     'decade · недоступно',
   );
 });
+
+it('@D11.16.4 № 037 · два поля даты и единицы разности', () => {
+  const values = { table: 'orders', start_column: 'opened', end_column: 'closed' };
+  const form = renderColumn('xf.dt.diff', values);
+  expect(form).toContain('name="/properties/start_column"');
+  expect(form).toContain('name="/properties/end_column"');
+  expect(form).toContain('value="day" selected="">Дни');
+  for (const key of ['dayofweek', 'isodow', 'dayofyear'])
+    expect(form).toContain('value="' + key + '">Дни (' + key + ')');
+  expect(form).toContain('value="epoch">Секунды (epoch)');
+  expect(form).toContain('UTC');
+  expect(form).toContain('placeholder="date_diff"');
+  expect(form).not.toContain('заменит');
+  expect(renderColumn('xf.dt.diff', { ...values, unit: 'decade' })).toContain(
+    'decade · недоступно',
+  );
+});

@@ -195,6 +195,11 @@ func TestFieldListFailures(t *testing.T) {
 		{input, "xf.text.match", `{"table":"orders","column":"id","needle":"sensitive","mode":"unknown"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.text.match", `{"table":"orders","column":"id","needle":".","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: []table.Column{{Name: "id"}, {Name: "ID_CONTAINS"}}}, "xf.text.match", `{"table":"orders","column":"id","needle":"."}`, "duplicate_field"},
+		{input, "xf.dt.diff", `{"table":"orders","start_column":"ID","end_column":"id"}`, "field_not_found"},
+		{input, "xf.dt.diff", `{"table":"orders","start_column":"id","end_column":"ID"}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.diff", `{"table":"orders","start_column":"id","end_column":"id"}`, "string_failed"},
+		{input, "xf.dt.diff", `{"table":"orders","start_column":"id","end_column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: []table.Column{{Name: "DATE_DIFF", Type: table.Date}}}, "xf.dt.diff", `{"table":"orders","start_column":"DATE_DIFF","end_column":"DATE_DIFF"}`, "duplicate_field"},
 		{input, "xf.text.similarity", `{"table":"Orders","left_column":"id","right_column":"id"}`, "table_not_found"},
 		{input, "xf.text.similarity", `{"table":"orders","left_column":"ID","right_column":"id"}`, "field_not_found"},
 		{input, "xf.text.similarity", `{"table":"orders","left_column":"id","right_column":"ID"}`, "field_not_found"},
@@ -1769,5 +1774,51 @@ func TestDateTimeExtract(t *testing.T) {
 			[][]any{{tc.sqlType, tc.want}},
 			run.FinalTables["next"].Rows,
 		)
+	}
+}
+
+// @D11.16.4 № 037.
+func TestDateDiff(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot(
+		"xf.dt.diff",
+		`{"table":"tickets","start_column":"opened","end_column":"closed"}`,
+	)
+
+	snap.DSL.Nodes[0] = sqlNode("src", "tickets", `SELECT * FROM (VALUES
+		(DATE '2024-01-01', DATE '2024-01-11'),
+		(DATE '2024-01-11', DATE '2024-01-01'),
+		(DATE '2024-01-01', DATE '2024-01-01'),
+		(NULL, DATE '2024-01-11'),
+		(DATE '2024-01-01', NULL)) t(opened,closed)`)
+	snap.DSL.Nodes[2] = sqlNode(
+		"next",
+		"",
+		"SELECT typeof(first(date_diff)) FROM result",
+		"fields",
+	)
+	require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+	preview, err := r.Preview(ctx, snap, "fields")
+	require.NoError(t, err)
+
+	run, err := r.Run(ctx, snap)
+	require.NoError(t, err)
+
+	in := run.Nodes["src"].Tables["tickets"]
+	out := run.Nodes["fields"].Tables["result"]
+	require.Equal(t, out.Columns, preview.Tables[1].Columns)
+	require.Equal(t, out.Rows, preview.Tables[1].Rows)
+	require.Equal(t, in.Columns, out.Columns[:2])
+	require.Equal(t, "date_diff", out.Columns[2].Name)
+	require.Equal(t, "BIGINT", run.FinalTables["next"].Rows[0][0])
+	require.Len(t, out.Rows, 5)
+
+	for i, want := range []any{int64(10), int64(-10), int64(0), nil, nil} {
+		require.Equal(t, in.Rows[i], out.Rows[i][:2])
+		require.Equal(t, want, out.Rows[i][2])
 	}
 }

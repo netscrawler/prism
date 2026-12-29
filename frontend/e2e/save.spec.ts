@@ -3044,3 +3044,75 @@ test('@D11.16.3 № 037 · день недели ISO, проба и повтор
   await expect(unit).toHaveValue('isodow');
   await expect(result).toHaveValue('weekday');
 });
+
+test('@D11.16.4 № 037 · разность дат в минутах, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'diff',
+    component: 'xf.dt.diff',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', start_column: 'opened', end_column: 'opened' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select TIMESTAMPTZ '2024-02-01 00:30:00+03' as opened, DATE '2024-02-01' as closed",
+  );
+  const start = page.getByRole('combobox', { name: 'Начальное поле', exact: true });
+  const end = page.getByRole('combobox', { name: 'Конечное поле', exact: true });
+  const list = await start.getAttribute('list');
+  expect(list).toBeTruthy();
+  await expect(end).toHaveAttribute('list', list!);
+  const fields = [{ path: '/nodes/1/properties/end_column', code: 'invalid_schema' }];
+  await page.route('**/reports/42/validate', (r) => r.fulfill({ status: 422, json: { fields } }), {
+    times: 1,
+  });
+  await button(page, 'Проверить').click();
+  await page.locator('ol button').filter({ hasText: 'Конечное поле' }).press('Enter');
+  await expect(end).toBeFocused();
+  await end.fill('closed');
+  await end.press('Tab');
+  const unit = page.getByRole('combobox', { name: 'Единица времени', exact: true });
+  await expect(unit).toBeFocused();
+  await expect(unit).toHaveAccessibleDescription(/UTC/);
+  await unit.selectOption({ label: 'Минуты' });
+  const result = field(page, 'Имя результата');
+  await expect(result).toHaveAttribute('placeholder', 'date_diff');
+  await result.fill('minutes');
+  const expected = {
+    ...operation,
+    properties: {
+      ...operation.properties,
+      end_column: 'closed',
+      unit: 'minute',
+      output_column: 'minutes',
+    },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'opened', type: 'datetime' },
+          { name: 'closed', type: 'date' },
+          { name: 'minutes', type: 'integer' },
+        ],
+        rows: [['2024-01-31T21:30:00Z', '2024-02-01', 150]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: '150', exact: true })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(start).toHaveValue('opened');
+  await expect(end).toHaveValue('closed');
+  await expect(unit).toHaveValue('minute');
+  await expect(result).toHaveValue('minutes');
+});

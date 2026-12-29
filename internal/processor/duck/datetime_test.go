@@ -194,3 +194,84 @@ func TestDateTimeExtract(t *testing.T) {
 	_, err = s.TransformString(ctx, "bad", "orders", rule)
 	require.Error(t, err)
 }
+
+// @D11.16.4 № 037.
+func TestDateTimeDiff(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	const query = `SELECT TIMESTAMP '2023-12-31 23:59:59' AS "начало""",
+		DATE '2024-01-08' AS "end", TIMESTAMPTZ '2024-01-08 00:30:00+03:00' AS moment`
+
+	_, err = s.Materialize(ctx, "tickets", query)
+	require.NoError(t, err)
+
+	rule := duck.DateDiffRule{
+		StartColumn:  `начало"`,
+		EndColumn:    "end",
+		OutputColumn: `итог"`,
+	}
+	for _, tc := range []struct {
+		unit string
+		want int64
+	}{
+		{"year", 1},
+		{"quarter", 1},
+		{"month", 1},
+		{"week", 1},
+		{"day", 8},
+		{"hour", 169},
+		{"minute", 10081},
+		{"second", 604801},
+		{"dayofweek", 8},
+		{"isodow", 8},
+		{"dayofyear", 8},
+		{"epoch", 604801},
+	} {
+		rule.Unit = tc.unit
+
+		out, diffErr := s.DateDiff(ctx, tc.unit, "tickets", rule)
+		require.NoError(t, diffErr)
+		require.Equal(t, rule.OutputColumn, out.Columns[3].Name)
+		require.Equal(t, tc.want, out.Rows[0][3], tc.unit)
+	}
+
+	rule.StartColumn, rule.Unit = "moment", "minute"
+
+	out, err := s.DateDiff(ctx, "minutes", "tickets", rule)
+	require.NoError(t, err)
+	require.Equal(t, int64(150), out.Rows[0][3])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.DateDiff(cancelled, "cancelled", "tickets", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = s.Materialize(
+		ctx,
+		"empty",
+		query+`, 1 AS id, '2024-01-08' AS raw WHERE false`,
+	)
+	require.NoError(t, err)
+
+	out, err = s.DateDiff(ctx, "empty_result", "empty", rule)
+	require.NoError(t, err)
+	require.Empty(t, out.Rows)
+	require.Equal(t, rule.OutputColumn, out.Columns[5].Name)
+	require.Equal(t, table.Integer, out.Columns[5].Type)
+
+	for _, invalid := range []duck.DateDiffRule{
+		{StartColumn: "id", EndColumn: "end"},
+		{StartColumn: "moment", EndColumn: "raw"},
+		{StartColumn: "moment", EndColumn: "end", Unit: "decade"},
+	} {
+		_, err = s.DateDiff(ctx, "bad", "empty", invalid)
+		require.Error(t, err, invalid)
+	}
+}

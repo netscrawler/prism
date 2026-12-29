@@ -387,7 +387,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.text.repeat",
 		"xf.dt.parse",
 		"xf.dt.format",
-		"xf.dt.extract",
+		"xf.dt.extract", "xf.dt.diff",
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",
@@ -404,6 +404,8 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			Pattern       string              `json:"pattern"`
 			Replacement   string              `json:"replacement"`
 			Separator     string              `json:"separator"`
+			StartColumn   string              `json:"start_column"`
+			EndColumn     string              `json:"end_column"`
 			LeftColumn    string              `json:"left_column"`
 			RightColumn   string              `json:"right_column"`
 			TimeColumn    string              `json:"time_column"`
@@ -423,6 +425,17 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		fieldsPath := path.AppendToken(propertiesKey)
 
 		switch node.Component {
+		case "xf.dt.diff":
+			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
+			g.checkFieldName(
+				fieldsPath.AppendToken("start_column"),
+				props.StartColumn,
+			)
+			g.checkFieldName(
+				fieldsPath.AppendToken("end_column"),
+				props.EndColumn,
+			)
+
 		case "xf.text.similarity":
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
 			g.checkFieldName(
@@ -485,29 +498,23 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 				props.TimeColumn,
 			)
 
-			if props.SessionColumn != "" {
-				g.checkFieldName(
-					fieldsPath.AppendToken("session_column"),
-					props.SessionColumn,
-				)
-			}
+			g.checkOptionalFieldName(
+				fieldsPath.AppendToken("session_column"),
+				props.SessionColumn,
+			)
 
-			if props.SeqColumn != "" {
-				g.checkFieldName(
-					fieldsPath.AppendToken("seq_column"),
-					props.SeqColumn,
-				)
-			}
+			g.checkOptionalFieldName(
+				fieldsPath.AppendToken("seq_column"),
+				props.SeqColumn,
+			)
 
 			g.checkFieldList(fieldsPath.AppendToken("group_by"), props.GroupBy)
 		}
 
-		if props.OutputColumn != "" {
-			g.checkFieldName(
-				fieldsPath.AppendToken("output_column"),
-				props.OutputColumn,
-			)
-		}
+		g.checkOptionalFieldName(
+			fieldsPath.AppendToken("output_column"),
+			props.OutputColumn,
+		)
 
 		if node.Component == "xf.uuid" || node.Component == "xf.surrogatekey" {
 			g.checkFieldName(fieldsPath.AppendToken("column"), props.Column)
@@ -721,6 +728,12 @@ func (g *graph) checkSetTables(index int, path jsontext.Pointer) {
 func (g *graph) checkFieldList(path jsontext.Pointer, fields []string) {
 	for i, field := range fields {
 		g.checkFieldName(path.AppendToken(strconv.Itoa(i)), field)
+	}
+}
+
+func (g *graph) checkOptionalFieldName(path jsontext.Pointer, value string) {
+	if value != "" {
+		g.checkFieldName(path, value)
 	}
 }
 

@@ -357,6 +357,7 @@ function StringOperation(props: ListProps & { component: string }) {
   const outputHint = useId();
   const split = component === 'xf.split';
   const extract = component === 'xf.regex.extract';
+  const dateDiff = component === 'xf.dt.diff';
   const datePart = component === 'xf.dt.extract';
   const formatDate = component === 'xf.dt.format';
   const dateTime = formatDate || component === 'xf.dt.parse';
@@ -373,6 +374,7 @@ function StringOperation(props: ListProps & { component: string }) {
   if (url) suffix = String(properties.kind ?? 'host');
   let placeholder =
     suffix && properties.column ? String(properties.column) + '_' + suffix : undefined;
+  if (dateDiff) placeholder = 'date_diff';
   if (similarity && properties.left_column && properties.right_column)
     placeholder = [
       properties.left_column,
@@ -432,7 +434,9 @@ function StringOperation(props: ListProps & { component: string }) {
           name={'/properties/' + key}
           value={current}
           aria-describedby={
-            datePart || dateTime || hash || url || similarity || base64 ? hint : undefined
+            dateDiff || datePart || dateTime || hash || url || similarity || base64
+              ? hint
+              : undefined
           }
           onChange={(e) => onChange(key, e.target.value)}
         >
@@ -473,7 +477,8 @@ function StringOperation(props: ListProps & { component: string }) {
     );
   return (
     <>
-      {similarity ? (
+      {!similarity && !dateDiff && <SourceColumn {...props} />}
+      {similarity && (
         <>
           <SourceColumn {...props} field="left_column" label="Левое поле" />
           <SourceColumn {...props} field="right_column" label="Правое поле" />
@@ -490,8 +495,30 @@ function StringOperation(props: ListProps & { component: string }) {
             Оба поля должны быть текстовыми, до 1024 символов в каждом значении.
           </p>
         </>
-      ) : (
-        <SourceColumn {...props} />
+      )}
+      {dateDiff && (
+        <>
+          <SourceColumn {...props} field="start_column" label="Начальное поле" />
+          <SourceColumn {...props} field="end_column" label="Конечное поле" />
+          {choice('unit', 'Единица времени', {
+            day: 'Дни',
+            year: 'Годы',
+            quarter: 'Кварталы',
+            month: 'Месяцы',
+            week: 'Недели',
+            hour: 'Часы',
+            minute: 'Минуты',
+            second: 'Секунды',
+            dayofweek: 'Дни (dayofweek)',
+            isodow: 'Дни (isodow)',
+            dayofyear: 'Дни (dayofyear)',
+            epoch: 'Секунды (epoch)',
+          })}
+          <p className={styles.help} id={hint}>
+            Из конечной даты вычитается начальная. Переход через полночь считается за день. Для
+            моментов используется UTC.
+          </p>
+        </>
       )}
       {split &&
         text(
@@ -774,7 +801,9 @@ function StringOperation(props: ListProps & { component: string }) {
         />
       </label>
       <p className={styles.help} id={outputHint}>
-        {similarity ? (
+        {dateDiff ? (
+          'Разность добавится справа в поле date_diff, если не указать другое имя. Если одна из дат равна NULL, результат тоже NULL.'
+        ) : similarity ? (
           'Справа добавится число. По умолчанию имя состоит из имён полей, алгоритма и слова score через подчёркивания. NULL останется NULL.'
         ) : match || url || base64 ? (
           <>

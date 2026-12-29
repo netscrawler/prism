@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	dateDiff      = "xf.dt.diff"
 	regexReplace  = "xf.regex"
 	regexExtract  = "xf.regex.extract"
 	groupWindow   = "xf.aggwin"
@@ -455,7 +456,7 @@ func DateTimeFormats() []string {
 	}
 }
 
-// DateTimeUnits перечисляет части даты для xf.dt.extract. Первая используется по умолчанию.
+// DateTimeUnits перечисляет единицы для xf.dt.extract и xf.dt.diff. Первая используется по умолчанию.
 func DateTimeUnits() []string {
 	return []string{
 		"day", "year", "quarter", "month", "week", "hour", "minute", "second",
@@ -470,13 +471,27 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
-	case "xf.dt.extract":
+	case "xf.dt.extract", dateDiff:
 		units := DateTimeUnits()
 
 		props["unit"] = map[string]any{
 			schemaType:    schemaString,
 			schemaEnum:    units,
 			schemaDefault: units[0],
+		}
+
+		if name == dateDiff {
+			delete(props, columnKey)
+
+			props["start_column"] = nonEmptyString()
+			props["end_column"] = nonEmptyString()
+
+			output := nonEmptyString()
+
+			output[schemaDefault] = "date_diff"
+			props[outputColKey] = output
+
+			return object(props, tableKey, "start_column", "end_column")
 		}
 
 	case "xf.dt.parse", "xf.dt.format":

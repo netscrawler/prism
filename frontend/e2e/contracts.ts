@@ -137,6 +137,23 @@ const expressionDefs = {
 };
 const card = { card_uuid: string, params: pairs };
 const query = { query: string, params: pairs };
+const dateUnit = {
+  enum: [
+    'year',
+    'quarter',
+    'month',
+    'week',
+    'day',
+    'hour',
+    'minute',
+    'second',
+    'dayofweek',
+    'isodow',
+    'dayofyear',
+    'epoch',
+  ],
+  default: 'day',
+};
 const dateTimeField = {
   ...textField,
   format: {
@@ -307,25 +324,13 @@ const properties: Record<string, object> = {
   'xf.text.reverse': textField,
   'xf.dt.parse': dateTimeField,
   'xf.dt.format': dateTimeField,
-  'xf.dt.extract': {
-    ...textField,
-    unit: {
-      enum: [
-        'year',
-        'quarter',
-        'month',
-        'week',
-        'day',
-        'hour',
-        'minute',
-        'second',
-        'dayofweek',
-        'isodow',
-        'dayofyear',
-        'epoch',
-      ],
-      default: 'day',
-    },
+  'xf.dt.extract': { ...textField, unit: dateUnit },
+  'xf.dt.diff': {
+    table: fieldList.table,
+    start_column: fieldList.table,
+    end_column: fieldList.table,
+    unit: dateUnit,
+    output_column: { ...fieldList.table, default: 'date_diff' },
   },
   'xf.text.slug': textField,
   'xf.text.strip_html': textField,
@@ -664,6 +669,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.dt.parse',
                       'xf.dt.format',
                       'xf.dt.extract',
+                      'xf.dt.diff',
                       'xf.text.slug',
                       'xf.text.strip_html',
                       'xf.text.repeat',

@@ -14,10 +14,15 @@ import (
 	"prism/internal/processor/duck"
 )
 
+const (
+	stringFailed = "string_failed"
+)
+
 type columnProperties struct {
 	duck.AddColumnRule
 	duck.FilterRule
 
+	dateDiff   duck.DateDiffRule
 	similarity duck.SimilarityRule
 	text       duck.StringRule
 	Fields     []string        `json:"fields"`
@@ -26,6 +31,16 @@ type columnProperties struct {
 
 func (props *columnProperties) decode(node dsl.Node) error {
 	switch node.Component {
+	case componentDTDiff:
+		err := json.Unmarshal(node.Properties, &props.dateDiff)
+
+		props.Table = props.dateDiff.Table
+		props.Column = props.dateDiff.AddedColumn()
+		props.Left = props.dateDiff.StartColumn
+		props.Right = props.dateDiff.EndColumn
+
+		return err
+
 	case componentSimilar:
 		err := json.Unmarshal(node.Properties, &props.similarity)
 
@@ -269,6 +284,14 @@ func executeColumns(
 	var output *table.Table
 
 	switch {
+	case node.Component == componentDTDiff:
+		output, err = r.session.DateDiff(
+			ctx,
+			physicalName(i),
+			source,
+			props.dateDiff,
+		)
+
 	case node.Component == componentSimilar:
 		output, err = r.session.Similarity(
 			ctx,
@@ -349,13 +372,15 @@ func stringTransformError(component string) (string, string) {
 		message = "Проверьте тип поля. Формат со смещением подходит только для момента времени."
 	}
 
-	return "string_failed", message
+	return stringFailed, message
 }
 
 func addColumnError(component string) (string, string) {
 	switch component {
+	case componentDTDiff:
+		return stringFailed, "Проверьте оба поля. Нужны даты, даты со временем или моменты времени."
 	case componentSimilar:
-		return "string_failed", "Проверьте, что оба поля текстовые и каждое значение содержит не более 1024 символов."
+		return stringFailed, "Проверьте, что оба поля текстовые и каждое значение содержит не более 1024 символов."
 	case componentCompare:
 		return "comparison_failed", "Не удалось сравнить поля. Проверьте совместимость типов."
 	default:

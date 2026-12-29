@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 84)
+	require.Len(t, definitions, 85)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1435,4 +1435,39 @@ func TestDateTimeExtract(t *testing.T) {
 		"day", "year", "quarter", "month", "week", "hour", "minute", "second",
 		"dayofweek", "isodow", "dayofyear", "epoch",
 	}, unit["enum"])
+}
+
+// @D11.16.4 № 037.
+func TestDateDiff(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.diff")
+	require.True(t, ok)
+	require.Equal(t, "Разность дат", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(
+		t,
+		[]string{"table", "start_column", "end_column"},
+		schema["required"],
+	)
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(
+		t,
+		map[string]any{
+			"type":    "string",
+			"enum":    component.DateTimeUnits(),
+			"default": "day",
+		},
+		props["unit"],
+	)
+	require.Subset(
+		t,
+		props["output_column"],
+		map[string]any{"default": "date_diff"},
+	)
 }

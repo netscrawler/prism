@@ -566,6 +566,7 @@ func TestFieldExpressions(t *testing.T) {
 		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
 		repeat   = `{"id":"pick","component":"xf.text.repeat","inputs":["a"],"properties":{"table":"archived","column":"body","count":0,"output_column":"repeated"}}`
+		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
 		dtFormat = `{"id":"pick","component":"xf.dt.format","inputs":["a"],"properties":{"table":"archived","column":"day","format":"%d.%m.%Y"}}`
 		parse    = `{"id":"pick","component":"xf.dt.parse","inputs":["a"],"properties":{"table":"archived","column":"body","format":"%d.%m.%Y","output_column":"result"}}`
@@ -768,6 +769,13 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.16.4.
+		{declared, dateDiff, ""},
+		{declared, strings.Replace(dateDiff, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(dateDiff, "week", "decade", 1), "unit invalid_schema"},
+		{lua, strings.Replace(dateDiff, `"start_column":"opened",`, "", 1), "start_column required_field"},
+		{lua, strings.Replace(dateDiff, `"end_column":"closed",`, "", 1), "end_column required_field"},
+		{lua, strings.Replace(dateDiff, "closed", `x\u0000`, 1), "end_column invalid_schema"},
 		// № 037 @D11.16.3.
 		{declared, datePart, ""},
 		{declared, strings.Replace(datePart, "archived", "orders", 1), "table unknown_table"},

@@ -263,21 +263,14 @@ func dateTimeFormat(format string) string {
 }
 
 func (rule StringRule) dateTimeExpression(field, typ string) string {
-	kind, _, err := outputType(typ, field)
-	if err != nil || (kind != table.Date && kind != table.DateTime) {
+	field = dateTimeOperand(field, typ)
+	if field == "" {
 		return ""
 	}
 
-	if typ == typeTimestampTZ {
-		// Преобразование через эпоху не зависит от часового пояса сессии.
-		field = "make_timestamp(epoch_us(" + field + "))"
-	}
-
 	if rule.Operation == "xf.dt.extract" {
-		units := component.DateTimeUnits()
-		unit := cmp.Or(rule.Unit, units[0])
-
-		if !slices.Contains(units, unit) {
+		unit := dateTimeUnit(rule.Unit)
+		if unit == "" {
 			return ""
 		}
 
