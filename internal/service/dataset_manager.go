@@ -75,6 +75,10 @@ type DatasetItem struct {
 	Description       string        `json:"description"`
 	Level             string        `json:"level"`
 	ConnectionWarning bool          `json:"connection_warning,omitzero"`
+	Published         *bool         `json:"published,omitzero"`
+	SizeBytes         int64         `json:"size_bytes,omitzero"`
+	LastUpdatedAt     time.Time     `json:"last_updated_at,omitzero"`
+	RefreshFailed     bool          `json:"refresh_failed,omitzero"`
 	Graph             *DatasetGraph `json:"graph,omitempty"`
 }
 
@@ -141,6 +145,10 @@ func (m *DatasetManager) Get(
 		Description:       row.Description,
 		Level:             row.Level,
 		ConnectionWarning: row.ConnectionWarning,
+		Published:         &row.Published,
+		SizeBytes:         row.SizeBytes,
+		LastUpdatedAt:     row.LastUpdatedAt.Time.UTC(),
+		RefreshFailed:     row.RefreshFailed,
 	}
 	if row.Graph != nil {
 		item.Graph, err = safeDatasetGraph(row.Graph)

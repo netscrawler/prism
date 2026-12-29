@@ -4071,7 +4071,7 @@ paths:
       operationId: getDataset
       summary: Карточка набора данных
       description: >-
-        Для всех вошедших с доступом к набору. При use возвращаются только поля каталога,
+        Для всех вошедших с доступом к набору. При use доступны поля каталога и сводка,
         начиная с view дополнительно доступен граф без секретов. Скрытый набор даёт 404.
       security:
         - cookieAuth: []
@@ -8358,13 +8358,29 @@ components:
     DatasetDetail:
       type: object
       additionalProperties: false
-      required: [id, name, description, level]
+      required: [id, name, description, level, published]
       properties:
         id: {type: string, format: uuid}
         name: {type: string}
         description: {type: string}
         level:
           $ref: "#/components/schemas/DatasetLevel"
+        published:
+          type: boolean
+          description: Есть опубликованная версия набора.
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Суммарный размер текущих файлов последней публикации, если известен для всех таблиц и комбинаций.
+        last_updated_at:
+          type: string
+          format: date-time
+          description: Самая поздняя дата данных среди текущих результатов последней публикации.
+        refresh_failed:
+          type: boolean
+          const: true
+          description: Есть ошибка обновления хотя бы одного текущего результата последней публикации.
         connection_warning:
           type: boolean
           const: true

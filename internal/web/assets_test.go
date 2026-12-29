@@ -29,6 +29,11 @@ func TestShellPageRoutes(t *testing.T) {
 		status int
 		body   string
 	}{
+		{http.MethodGet, "/datasets", http.StatusOK, shell},
+		{http.MethodGet, "/datasets/" + uuid, http.StatusOK, shell},
+		{http.MethodHead, "/datasets/" + uuid + "/parameters", http.StatusOK, ""},
+		{http.MethodGet, "/datasets/42", http.StatusNotFound, shell},
+		{http.MethodGet, "/datasets/" + uuid + "%2Fparameters", http.StatusNotFound, shell},
 		{http.MethodGet, "/chats", http.StatusOK, shell},
 		{http.MethodGet, "/chats/new", http.StatusNotFound, shell},
 		{http.MethodHead, "/chats/" + uuid, http.StatusOK, ""},

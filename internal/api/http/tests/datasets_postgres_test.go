@@ -134,7 +134,7 @@ func TestPostgresDatasetCatalog(t *testing.T) {
 	require.JSONEq(
 		t,
 		fmt.Sprintf(
-			`{"id":%q,"name":"A","description":"Sales","level":"use"}`,
+			`{"id":%q,"name":"A","description":"Sales","level":"use","published":false}`,
 			id,
 		),
 		use.Body.String(),
@@ -146,7 +146,7 @@ func TestPostgresDatasetCatalog(t *testing.T) {
 		require.JSONEq(
 			t,
 			fmt.Sprintf(
-				`{"id":%q,"name":"A","description":"Sales","level":%q,"graph":{
+				`{"id":%q,"name":"A","description":"Sales","level":%q,"published":false,"graph":{
   "schema_version":2,"parameters":[{"name":"city","type":"string","required":true}],
   "nodes":[{"id":"a","component":"src.postgres","connection":"pg"},{"id":"b","component":"xf.sql","inputs":["a"],"output":"sales"}],
   "outputs":[{"node":"b","table":"sales"}]}}`,
@@ -214,6 +214,63 @@ func TestPostgresDatasetCatalog(t *testing.T) {
 		`{"owner_id":null,"everyone":null,"users":[],"groups":[]}`,
 		orphan.Body.String(),
 	)
+}
+
+func TestPostgresDatasetOverview(t *testing.T) {
+	t.Parallel()
+
+	f := newScriptHTTPFixture(t)
+	ownerID, owner := f.account(t, auth.RoleEditor)
+	_, viewer := f.account(t, auth.RoleViewer)
+	path, _ := f.publishedDataset(t, owner, f.datasetConnection(t, ownerID))
+	f.call(t, viewer, http.MethodGet, path, "", "", 404)
+
+	exec := func(sql string) {
+		t.Helper()
+
+		_, err := f.pool.Exec(t.Context(), sql)
+		require.NoError(t, err)
+	}
+	exec(
+		`insert into dataset_grants(dataset_id,level) select id,'use' from datasets`,
+	)
+
+	check := func(extra string) {
+		t.Helper()
+
+		rec := f.call(t, viewer, http.MethodGet, path, "", "", 200)
+		validateOpenAPIResponse(t, "GET "+datasetPath+"/{id}", rec)
+		require.JSONEq(t, fmt.Sprintf(
+			`{"id":%q,"name":"Sales","description":"v1","level":"use","published":true%s}`,
+			path[len(datasetPath)+1:],
+			extra,
+		), rec.Body.String())
+	}
+	check("")
+	exec(
+		`insert into dataset_versions(dataset_id,version,name,description,definition)
+	select id,2,name,description,draft from datasets;
+	insert into dataset_results(dataset_id,version,table_name,plan_key,file_id,checksum,size_bytes,created_at,refresh_failed)
+	select d.id,r.v,r.tbl,r.key,md5(r.n::text)::uuid,'',r.bytes,r.ts::timestamptz,r.failed
+	from datasets d cross join (values
+	    (1,1,'sales','old',500,'2026-03-05Z',true),
+	    (2,2,'sales','a',400,'2026-03-04Z',true),
+	    (3,2,'sales','a',10,'2026-03-01Z',false),
+	    (4,2,'sales','b',20,'2026-03-03Z',false),
+	    (5,2,'orders','c',30,'2026-03-02Z',false)
+	) r(n,v,tbl,key,bytes,ts,failed) order by r.n`,
+	)
+
+	const updated = `,"last_updated_at":"2026-03-03T00:00:00Z"`
+
+	check(updated + `,"size_bytes":60`)
+	exec(`update dataset_results set refresh_failed=true where plan_key='c'`)
+	check(updated + `,"size_bytes":60,"refresh_failed":true`)
+	exec(
+		`update dataset_versions set definition='{"storage_connection":"pg"}' where version=2;
+	update dataset_results set size_bytes=0, refresh_failed=false where version=2`,
+	)
+	check(updated)
 }
 
 func TestPostgresDatasetInvalidAssignments(t *testing.T) {

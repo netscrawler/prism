@@ -54,6 +54,18 @@ it('показывает вход на закладке отчёта, а в по
 });
 
 it.each([
+  '/datasets',
+  '/datasets/00000000-0000-4000-8000-000000000002',
+  '/datasets/00000000-0000-4000-8000-000000000002/parameters',
+])('открывает %s всем вошедшим', (path) => {
+  expect(sessionPage(path, { status: 'guest' })).toBe('login');
+  expect(sessionPage(path, { status: 'authenticated', me: { ...local, role: 'viewer' } })).toBe(
+    'datasets',
+  );
+  expect(sessionReturnPath(path, local)).toBe(path);
+});
+
+it.each([
   ['/reports/new', 'edit_reports'],
   ['/reports/42/access', 'report_access'],
   ['/crons', 'crons'],
@@ -134,6 +146,8 @@ it('сверяет прямой путь и возврат с актуальны
 it.each([
   '//example.org/profile',
   '/%2fprofile',
+  '/datasets/42',
+  '/datasets/42/parameters',
   '/reports/42%2Fedit',
   '/reports/42/../profile',
   '/profile//',

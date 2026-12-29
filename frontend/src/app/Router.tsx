@@ -9,6 +9,7 @@ import {
   ScrollText,
   Activity,
   Files,
+  Database,
   House,
   History,
   ChevronRight,
@@ -30,6 +31,9 @@ export const Profile = lazy(async () => ({ default: (await import('../pages/prof
 export const Home = lazy(async () => ({ default: (await import('../pages/home')).Home }));
 export const Catalog = lazy(async () => ({
   default: (await import('../pages/report-catalog')).Catalog,
+}));
+export const Datasets = lazy(async () => ({
+  default: (await import('../pages/datasets')).Datasets,
 }));
 export const Report = lazy(async () => ({
   default: (await import('../pages/report-view')).Report,
@@ -119,6 +123,7 @@ export const workMenu: { label: string; items: MenuItem[] }[] = [
     items: [
       { path: '/', icon: House, label: 'Главная', action: 'reports' },
       { path: '/reports', icon: Files, label: 'Отчёты', action: 'reports' },
+      { path: '/datasets', icon: Database, label: 'Наборы данных', action: 'reports' },
       { path: '/runs', icon: History, label: 'Запуски', action: 'own_runs' },
     ],
   },
@@ -168,6 +173,8 @@ export const pages = [
   { path: '/chats/:id', label: 'Чат', action: 'read_delivery' },
   { path: '/scripts/new', label: 'Новый скрипт Lua', action: 'read_resources' },
   { path: '/scripts/:id', label: 'Скрипт Lua', action: 'read_resources' },
+  { path: '/datasets/:id', label: 'Набор данных', action: 'reports' },
+  { path: '/datasets/:id/parameters', label: 'Параметры набора', action: 'reports' },
   { path: '/reports/new', label: 'Новый отчёт', action: 'edit_reports' },
   { path: '/reports/:id/edit', label: 'Редактор отчёта', action: 'edit_reports' },
   { path: '/reports/:id/access', label: 'Доступ к отчёту', action: 'report_access' },

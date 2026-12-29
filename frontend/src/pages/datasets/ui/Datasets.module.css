@@ -1,0 +1,46 @@
+.catalog tbody td:first-child {
+  width: 35%;
+}
+
+.catalog td:last-child {
+  white-space: nowrap;
+}
+
+.parent {
+  color: var(--second);
+}
+
+@media (max-width: 600px) {
+  .parent {
+    display: none;
+  }
+}
+.warning {
+  color: var(--warn);
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tabs a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding-inline: 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--second);
+  font-size: 12px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.tabs a[aria-current] {
+  border-color: var(--orange);
+  color: var(--fg);
+}
+
+.tabs a:hover {
+  background: var(--bg2);
+}

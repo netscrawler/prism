@@ -1,5 +1,14 @@
 import type { ReportParameterViewer as Field, ReportRunPeriod } from '../../../shared/api';
 
+export const parameterTypes: Record<Field['type'], string> = {
+  string: 'Строка',
+  integer: 'Целое число',
+  number: 'Число',
+  boolean: 'Логический',
+  date: 'Дата',
+  datetime: 'Дата и время',
+};
+
 export type FieldValues = Record<string, string | undefined>;
 
 export function defaults(fields: Field[], input?: FieldValues): FieldValues {

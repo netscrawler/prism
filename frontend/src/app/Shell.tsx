@@ -31,6 +31,7 @@ import { AccountMenu, type ThemeMode } from './AccountMenu';
 import {
   Access,
   Catalog,
+  Datasets,
   Home,
   Connections,
   Secrets,
@@ -210,7 +211,8 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   const [, , objectId, , outputId, , runId] = pathname.split('/');
   const reportPage =
     page === 'report' || page === 'edit_reports' || page === 'versions' || page === 'report_access';
-  const collapsed = menu?.key === key ? menu.collapsed : reportPage;
+  const datasetCard = page === 'datasets' && !!objectId;
+  const collapsed = menu?.key === key ? menu.collapsed : reportPage || datasetCard;
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const account = state.status === 'restricted' && page !== 'leaving' ? state.me : me;
   const route = me ? permittedPage(path, me) : undefined;
@@ -337,7 +339,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
         )}
         {title && (
           <span className={styles.trail} data-library={page === 'scripts' || undefined}>
-            {page === 'report' ? <span ref={setTrail} /> : trailTitle}
+            {page === 'report' || datasetCard ? <span ref={setTrail} /> : trailTitle}
           </span>
         )}
         <AccountMenu
@@ -470,6 +472,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
             <Scripts key={key} id={objectId} />
           )}
           {page === 'home' && <Home key={key} />}
+          {page === 'datasets' && <Datasets key={key} id={objectId} trail={trail} />}
           {page === 'catalog' && (
             <Catalog key={key} copyDraft={copyDraft} archived={path === '/reports?archived=true'} />
           )}

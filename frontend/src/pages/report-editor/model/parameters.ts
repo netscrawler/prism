@@ -7,19 +7,11 @@ import {
   type Node,
 } from 'jsonc-parser';
 import { applyEdit, parseSource } from '../../../entities/report-draft';
-import { validateParameter } from '../../../features/report-parameters';
+import { parameterTypes as kinds, validateParameter } from '../../../features/report-parameters';
 import type { ReportParameterViewer } from '../../../shared/api';
 
+export { kinds };
 export type Kind = ReportParameterViewer['type'];
-export const kinds: Record<Kind, string> = {
-  string: 'Строка',
-  integer: 'Целое число',
-  number: 'Число',
-  boolean: 'Логический',
-  date: 'Дата',
-  datetime: 'Дата и время',
-};
-
 export function value(node: Node, path: JSONPath): string {
   return at(node, path)?.value ?? '';
 }

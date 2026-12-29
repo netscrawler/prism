@@ -23,6 +23,9 @@ var (
 	uuidPage   = regexp.MustCompile(
 		`^/(recipients|crons|alert-rules|users|groups|ldap-mappings)(/(new|` + routeUUID + `))?$`,
 	)
+	datasetPage = regexp.MustCompile(
+		`^/datasets(/` + routeUUID + `(/parameters)?)?$`,
+	)
 	chatPage      = regexp.MustCompile(`^/chats(/` + routeUUID + `)?$`)
 	scriptPage    = regexp.MustCompile(`^/scripts(/(new|` + routeID + `))?$`)
 	dashboardPage = regexp.MustCompile(
@@ -96,6 +99,7 @@ func AppHandler(bundle fs.FS) http.Handler {
 		default:
 			known = reportPage.MatchString(r.URL.Path) ||
 				uuidPage.MatchString(r.URL.EscapedPath()) ||
+				datasetPage.MatchString(r.URL.EscapedPath()) ||
 				chatPage.MatchString(r.URL.EscapedPath()) ||
 				scriptPage.MatchString(r.URL.EscapedPath()) ||
 				editorPage.MatchString(r.URL.EscapedPath()) ||

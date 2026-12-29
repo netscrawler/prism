@@ -1929,7 +1929,7 @@ export const deleteDataset = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * Карточка набора данных
  *
- * Для всех вошедших с доступом к набору. При use возвращаются только поля каталога, начиная с view дополнительно доступен граф без секретов. Скрытый набор даёт 404.
+ * Для всех вошедших с доступом к набору. При use доступны поля каталога и сводка, начиная с view дополнительно доступен граф без секретов. Скрытый набор даёт 404.
  */
 export const getDataset = <ThrowOnError extends boolean = false>(options: Options<GetDatasetData, ThrowOnError>): RequestResult<GetDatasetResponses, GetDatasetErrors, ThrowOnError> => (options.client ?? client).get<GetDatasetResponses, GetDatasetErrors, ThrowOnError>({
     security: [{
