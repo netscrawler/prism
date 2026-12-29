@@ -233,9 +233,9 @@ func TestPostgresDashboardRefresh(t *testing.T) {
  {"id":"c","nodes":[{"id":"other","component":"src.postgres","connection":"pg","properties":{"query":"select 3 as id"}}],
  "source":{"scope":"local","node":"other","table":"other"}}],
  "items":[{"panel":"a"},{"panel":"b"},{"panel":"c"}],
- "variables":[{"id":"store","type":"single","scope":"dashboard","column":"id",
+ "variables":[{"id":"store","type":"single","scope":"panel","target":"b","column":"id","depends_on":{"region":"id"},
  "source":{"scope":"shared","node":"orders","table":"orders"},"option_column":"id"},
- {"id":"region","type":"single","scope":"dashboard","column":"id","options":["1","2"]}]}}`,
+ {"id":"region","type":"single","scope":"dashboard","column":"id","exclude":["c"],"options":["1","2"]}]}}`,
 	)
 	view := func(body string, status int) service.DashboardResult {
 		t.Helper()
@@ -264,6 +264,23 @@ func TestPostgresDashboardRefresh(t *testing.T) {
 	require.Len(t, layout.Items, 3)
 	require.Empty(t, layout.Panels)
 	require.Empty(t, layout.Options)
+	require.Equal(t, []service.DashboardFilterField{
+		{
+			ID:        "store",
+			Type:      "single",
+			Scope:     "panel",
+			Target:    "b",
+			DependsOn: []string{"region"},
+		},
+		{
+			ID:      "region",
+			Type:    "single",
+			Scope:   "dashboard",
+			Exclude: []string{"c"},
+		},
+	}, layout.Filters)
+	view(`{"options_only":true}`, 422)
+	view(`{"panels":["a"],"options_only":true}`, 422)
 	view(`{"panels":["a","unknown"]}`, 422)
 	f.call(t, owner, http.MethodPost, url+"/preview", selected, "", 400)
 	require.Zero(t, sources.postgres.Load())
@@ -277,9 +294,27 @@ func TestPostgresDashboardRefresh(t *testing.T) {
 		require.Empty(t, got.Panels[id].Data.Rows)
 	}
 
-	require.Equal(t, []string{"1"}, got.Options["store"])
+	require.Empty(t, got.Options["store"])
 	require.EqualValues(t, 1, sources.postgres.Load())
 	require.Zero(t, sources.local.Load())
+
+	options := view(
+		`{"panels":[],"options_only":true,"values":{"region":"1"}}`,
+		200,
+	)
+	require.Equal(t, layout.Version, options.Version)
+	require.Empty(t, options.Panels)
+	require.Equal(
+		t,
+		map[string][]string{"region": {"1", "2"}, "store": {"1"}},
+		options.Options,
+	)
+	require.EqualValues(t, 2, sources.postgres.Load())
+	require.Zero(t, sources.local.Load())
+	view(
+		`{"panels":[],"options_only":true,"values":{"region":"2","store":"1"}}`,
+		422,
+	)
 }
 
 func TestPostgresDashboardExecutionDatasets(t *testing.T) {
@@ -346,15 +381,28 @@ func TestPostgresDashboardExecutionDatasets(t *testing.T) {
 
 func TestPostgresDashboardExecutionRevoked(t *testing.T) {
 	t.Parallel()
-	checkDashboardRevoked(t, false)
+	checkDashboardRevoked(t, false, service.DashboardQuery{})
+}
+
+func TestPostgresDashboardOptionsRevoked(t *testing.T) {
+	t.Parallel()
+	checkDashboardRevoked(
+		t,
+		false,
+		service.DashboardQuery{Panels: []string{}, OptionsOnly: true},
+	)
 }
 
 func TestPostgresDashboardPreviewRevoked(t *testing.T) {
 	t.Parallel()
-	checkDashboardRevoked(t, true)
+	checkDashboardRevoked(t, true, service.DashboardQuery{})
 }
 
-func checkDashboardRevoked(t *testing.T, preview bool) {
+func checkDashboardRevoked(
+	t *testing.T,
+	preview bool,
+	query service.DashboardQuery,
+) {
 	t.Helper()
 
 	sources := &dashboardSources{
@@ -424,7 +472,7 @@ func checkDashboardRevoked(t *testing.T, preview bool) {
 	go func() {
 		defer close(done)
 
-		got, err = execute(ctx, id, service.DashboardQuery{})
+		got, err = execute(ctx, id, query)
 	}()
 
 	select {

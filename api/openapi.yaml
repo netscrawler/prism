@@ -4291,8 +4291,11 @@ paths:
                   $ref: "#/components/schemas/DashboardFilters/properties/values"
                 panels:
                   type: [array, "null"]
-                  description: Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив возвращает только макет без расчёта панелей и вариантов фильтров. Неизвестный идентификатор приводит к 422.
+                  description: Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив по умолчанию возвращает только макет с описанием фильтров без вычислений. Неизвестный идентификатор приводит к 422.
                   items: {type: string}
+                options_only:
+                  type: boolean
+                  description: При true вычислить только варианты фильтров с учётом values. Требуется пустой массив panels, иначе 422.
       responses:
         "200":
           description: Данные панелей и варианты фильтров без исходных графов
@@ -9484,6 +9487,26 @@ components:
                   x: {type: string}
                   position: {type: integer, description: Индекс категории или время Unix в миллисекундах}
                   y: {type: [number, "null"]}
+    DashboardFilterField:
+      type: object
+      additionalProperties: false
+      required: [id, type, scope]
+      properties:
+        id:
+          $ref: "#/components/schemas/DashboardIdentifier"
+        type:
+          $ref: "#/components/schemas/DashboardVariable/properties/type"
+        scope:
+          $ref: "#/components/schemas/DashboardVariable/properties/scope"
+        target:
+          $ref: "#/components/schemas/DashboardIdentifier"
+        exclude:
+          $ref: "#/components/schemas/DashboardVariable/properties/exclude"
+        depends_on:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/DashboardIdentifier"
     DashboardResult:
       type: object
       additionalProperties: false
@@ -9495,6 +9518,11 @@ components:
           $ref: "#/components/schemas/DashboardItems"
         tabs:
           $ref: "#/components/schemas/DashboardTabs"
+        filters:
+          type: array
+          description: Описание фильтров при запросе макета публикации.
+          items:
+            $ref: "#/components/schemas/DashboardFilterField"
         panels:
           type: object
           additionalProperties:

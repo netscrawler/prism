@@ -61,6 +61,7 @@ type DashboardResult struct {
 	Name           string                          `json:"name"`
 	Items          []dsl.DashboardItem             `json:"items"`
 	Tabs           []dsl.DashboardTab              `json:"tabs"`
+	Filters        []DashboardFilterField          `json:"filters,omitempty"`
 	Panels         map[string]DashboardPanelResult `json:"panels"`
 	Options        map[string][]string             `json:"options"`
 	OptionWarnings map[string]string               `json:"option_warnings"`
@@ -84,10 +85,15 @@ func (r *DashboardResult) JSON() ([]byte, error) {
 	return jsonv2.Marshal(r, durations)
 }
 
-// DashboardQuery задаёт фильтры и панели просмотра. nil выбирает все панели, пустой список — только макет.
+// DashboardQuery задаёт фильтры и панели просмотра. Только при пустом списке можно запросить варианты вместо макета.
 type DashboardQuery struct {
-	Values map[string]json.RawMessage `json:"values"`
-	Panels []string                   `json:"panels"`
+	Values      map[string]json.RawMessage `json:"values"`
+	Panels      []string                   `json:"panels"`
+	OptionsOnly bool                       `json:"options_only"`
+}
+
+func (q DashboardQuery) layoutOnly() bool {
+	return q.Panels != nil && len(q.Panels) == 0 && !q.OptionsOnly
 }
 
 // ExecuteFiltered применяет выбор зрителя к таблицам сохранённого дашборда.
@@ -175,7 +181,7 @@ func (m *DashboardManager) executeDashboard(
 			q,
 			m.datasets.snapshots,
 			doc,
-			query.Panels,
+			query,
 			results,
 		)
 
@@ -195,8 +201,10 @@ func (m *DashboardManager) executeDashboard(
 	}
 
 	selectPanels := func() (*DashboardResult, error) {
-		if query.Panels != nil && len(query.Panels) == 0 {
-			return &DashboardResult{}, nil
+		if query.layoutOnly() {
+			return &DashboardResult{
+				Filters: dashboardFilterFields(doc.Variables),
+			}, nil
 		}
 
 		return dashboardSelection(
@@ -415,15 +423,24 @@ func prepareDashboardGraphs(
 	q *sqlcgen.Queries,
 	snapshots store.RunSnapshots,
 	doc dsl.Dashboard,
-	ids []string,
+	query DashboardQuery,
 	results map[string]DashboardPanelResult,
 ) ([]dashboardGraph, error) {
-	if ids != nil {
-		if len(ids) == 0 {
-			return nil, nil
-		}
+	if query.layoutOnly() {
+		return nil, nil
+	}
 
-		selected, err := selectedDashboardPanels(doc.Panels, ids)
+	if query.OptionsOnly &&
+		(query.Panels == nil || len(query.Panels) != 0) {
+		return nil, &auth.ValidationError{
+			Field:   "panels",
+			Code:    "invalid_panel",
+			Message: "Для загрузки вариантов передайте пустой список панелей.",
+		}
+	}
+
+	if query.Panels != nil {
+		selected, err := selectedDashboardPanels(doc.Panels, query.Panels)
 		if err != nil {
 			return nil, err
 		}

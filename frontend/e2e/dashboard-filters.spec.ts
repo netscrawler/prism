@@ -1,0 +1,286 @@
+import { expect, test } from '@playwright/test';
+import { accountAction } from './account-menu';
+import { id, session } from './lua-fixture';
+
+const path = '/dashboards/' + id;
+const api = '**/api/v1/dashboards/*/view';
+const fields = [
+  { id: 'region', type: 'single', scope: 'dashboard', exclude: ['total'] },
+  { id: 'city', type: 'multi', scope: 'panel', target: 'orders', depends_on: ['region'] },
+  ...['text', 'number', 'range', 'date', 'period', 'toggle'].map((type) => ({
+    id: type,
+    type,
+    scope: 'dashboard',
+  })),
+];
+const layout = {
+  name: 'Заявки',
+  version: 1,
+  items: [{ panel: 'orders' }],
+  tabs: [],
+  filters: fields,
+  panels: {},
+  options: {},
+  option_warnings: {},
+};
+const values = {
+  region: 'Запад',
+  city: ['А', 'Б'],
+  text: 'чай & кофе',
+  number: 0,
+  range: [-1, 2],
+  date: '2026-12-01',
+  period: ['2026-12-01', '2026-12-29'],
+  toggle: false,
+};
+
+test.beforeEach(async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(api, (route) => {
+    const { panels, options_only, values } = route.request().postDataJSON();
+    if (options_only) {
+      expect(panels).toEqual([]);
+      return route.fulfill({
+        json: {
+          ...layout,
+          options: {
+            region: ['Запад', 'Восток'],
+            city: values.region === 'Восток' ? ['В'] : ['А', 'Б'],
+          },
+        },
+      });
+    }
+    const visualization = { kind: 'table', columns: ['Отбор'], rows: [[JSON.stringify(values)]] };
+    return route.fulfill({
+      json: { ...layout, panels: panels.length ? { orders: { visualization } } : {} },
+    });
+  });
+});
+
+test('Отбор, обновление, ссылка и личные наборы', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(path + '?keep=1');
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await field('region').selectOption('Запад');
+  await field('city').selectOption(['А', 'Б']);
+  await field('text').fill(values.text);
+  await field('number').fill('0');
+  await field('range от').fill('-1');
+  await field('range до').fill('2');
+  await field('date').fill(values.date);
+  await field('period от').fill(values.period[0]!);
+  await field('period до').fill(values.period[1]!);
+  await field('toggle').selectOption('false');
+  await field('Автообновление').selectOption('5');
+  await page.getByRole('button', { name: 'Применить' }).click();
+  const result = page.getByText(JSON.stringify(values), { exact: true });
+  await expect(result).toBeVisible();
+  await expect(field('Автообновление')).toHaveValue('5');
+  const refreshed = page.waitForRequest(
+    (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
+  );
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  expect((await refreshed).postDataJSON().values).toEqual(values);
+  const automatic = page.waitForRequest(
+    (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
+  );
+  await expect(page.getByRole('button', { name: 'Обновить orders' })).toBeEnabled();
+  await page.clock.fastForward(301000);
+  expect((await automatic).postDataJSON().values).toEqual(values);
+  const url = new URL(page.url());
+  expect(url.searchParams.get('keep')).toBe('1');
+  expect(JSON.parse(url.searchParams.get('filters')!)).toEqual(values);
+  await page.reload();
+  await expect(result).toBeVisible();
+  await expect(field('city')).toHaveValues(['А', 'Б']);
+  await expect(field('toggle')).toHaveValue('false');
+  const sets = page.getByText('Личные наборы в этом браузере');
+  await sets.click();
+  await field('Название').fill('За  неделю');
+  await page.getByText('Сохранить применённые фильтры').click();
+  await expect(page.getByText('Набор сохранён.')).toBeVisible();
+  await page.getByText('Сбросить фильтры').click();
+  await expect(page.getByText('{}', { exact: true })).toBeVisible();
+  await expect(result).toHaveCount(0);
+  await page.reload();
+  await sets.click();
+  await field('Набор').selectOption({ value: 'За  неделю' });
+  await expect(result).toBeVisible();
+  await page.goto(path.replace(/2$/, '3'));
+  await sets.click();
+  await expect(field('Набор')).toHaveCount(0);
+  await page.route('**/api/v1/auth/me', async (route) => {
+    await route.fulfill({
+      json: {
+        id: 'other',
+        role: 'viewer',
+        login: 'test',
+        groups: [],
+        permissions: [],
+        csrf_token: 'csrf',
+        must_change_password: false,
+        display_name: 'Борис',
+        source: 'local',
+        telegram_linked: false,
+        email: '',
+        personal_delivery: { email: null, telegram: null },
+        report_timezone: 'Europe/Moscow',
+      },
+    });
+  });
+  await page.goto(path);
+  await sets.click();
+  await expect(field('Набор')).toHaveCount(0);
+});
+
+test('Поздние варианты при свёрнутых панелях не заменяют текущие', async ({ page }) => {
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(api, async (route) => {
+    const { panels, options_only, values } = route.request().postDataJSON();
+    expect(panels).toEqual([]);
+    if (options_only) {
+      if (values.region === 'Запад') await wait;
+      return route.fallback();
+    }
+    await route.fulfill({
+      json: { ...layout, items: [{ group: { id: 'sales', panels: ['orders'], collapsed: true } }] },
+    });
+  });
+  await page.goto(path);
+  const region = page.getByLabel('region', { exact: true });
+  const city = page.getByLabel('city', { exact: true });
+  await city.selectOption(['А']);
+  const requested = page.waitForRequest(
+    (r) => r.url().endsWith(path + '/view') && r.postDataJSON().values?.region === 'Запад',
+  );
+  await region.selectOption('Запад');
+  await requested;
+  await expect(city).toBeDisabled();
+  await region.selectOption('Восток');
+  await expect(city).toBeEnabled();
+  await expect(city).toHaveValues([]);
+  await city.selectOption(['В']);
+  finish();
+  await expect(city).toHaveValues(['В']);
+});
+
+test('Ошибки ссылки, недоступного хранилища и отказа сервера', async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new Error();
+      },
+    }),
+  );
+  await page.goto(path + '?filters=broken');
+  const reset = page.getByText('Сбросить фильтры');
+  await expect(page.getByRole('alert')).toContainText('Фильтры');
+  await reset.click();
+  await page.getByText('Личные наборы в этом браузере').click();
+  await expect(page.getByText('Хранилище наборов недоступно.')).toBeVisible();
+  await page.route(api, (route) =>
+    route.request().postDataJSON().values?.city
+      ? route.fulfill({ status: 422, json: {} })
+      : route.fallback(),
+  );
+  await page.goto(path + '?filters=' + encodeURIComponent(JSON.stringify({ city: ['X'] })));
+  await expect(page.getByText('Фильтры не подходят для этой публикации.')).toBeVisible();
+  await reset.click();
+  await expect(page.getByText('{}', { exact: true })).toBeVisible();
+});
+
+test('Поля с клавиатуры в обеих темах на широком экране и телефоне', async ({ page }) => {
+  await page.goto(path);
+  for (const theme of ['Тёмная', 'Светлая'] as const) {
+    await accountAction(page, theme);
+    for (const [width, height] of [
+      [1280, 720],
+      [1920, 1080],
+      [768, 1024],
+      [390, 840],
+      [360, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const field = page.getByLabel('region', { exact: true });
+      await field.focus();
+      await page.keyboard.press('Tab');
+      await expect(page.getByLabel('city', { exact: true })).toBeFocused();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  }
+});
+
+test('Пустой список, предупреждение и смена публикации при загрузке вариантов', async ({
+  page,
+}) => {
+  let changed = false;
+  await page.route(api, (route) => {
+    const { options_only } = route.request().postDataJSON();
+    if (changed) return route.fulfill({ json: { ...layout, version: 2, filters: [] } });
+    if (!options_only) return route.fallback();
+    return route.fulfill({
+      json: {
+        ...layout,
+        options: { region: ['Запад'], city: [] },
+        option_warnings: { city: 'Данные устарели' },
+      },
+    });
+  });
+  await page.goto(path + '?filters=' + encodeURIComponent(JSON.stringify({ text: 'отбор' })));
+  await expect(page.getByText('Данные устарели')).toBeVisible();
+  await expect(page.getByLabel('city', { exact: true })).toHaveText('Нет вариантов');
+  changed = true;
+  await page.getByLabel('region', { exact: true }).selectOption('Запад');
+  await expect(page.getByText('Фильтры не подходят для этой публикации.')).toBeVisible();
+  await page.getByText('Сбросить фильтры').click();
+  await expect(page.getByRole('heading', { name: 'orders' })).toBeVisible();
+  await expect(page.getByText('Данные устарели')).toHaveCount(0);
+});
+
+test('Замена панели в публикации сохраняет корректный отбор', async ({ page }) => {
+  let changed = false;
+  await page.route(api, (route) => {
+    const { panels, values } = route.request().postDataJSON();
+    if (panels.includes('orders')) {
+      changed = true;
+      return route.fulfill({
+        status: 422,
+        json: { fields: [{ code: 'invalid_panel', field: 'panels' }] },
+      });
+    }
+    if (!changed) return route.fallback();
+    if (panels.length) expect(values).toEqual({ text: 'Заказ' });
+    return route.fulfill({
+      json: {
+        ...layout,
+        version: 2,
+        items: [{ panel: 'new' }],
+        panels: panels.length ? { new: {} } : {},
+      },
+    });
+  });
+  await page.goto(path + '?filters=' + encodeURIComponent(JSON.stringify({ text: 'Заказ' })));
+  await expect(page.getByRole('heading', { name: 'new' })).toBeVisible();
+  await expect(page.getByLabel('text', { exact: true })).toHaveValue('Заказ');
+});
+
+test('Проверка сессии восстанавливает незавершённый ввод отдельно от применённых значений', async ({
+  page,
+}) => {
+  await page.goto(path);
+  const from = page.getByLabel('range от', { exact: true });
+  await from.fill('23');
+  await page.getByText('Личные наборы в этом браузере').click();
+  const name = page.getByLabel('Название', { exact: true });
+  await name.fill('Мой набор');
+  const response = page.waitForResponse(api);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await response;
+  await expect(name).toBeVisible();
+  await expect(name).toHaveValue('Мой набор');
+  await expect(from).toHaveValue('23');
+  await expect(page.getByText('{}', { exact: true })).toBeVisible();
+});

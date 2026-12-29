@@ -95,7 +95,7 @@ func TestPrepareDashboardGraphs(t *testing.T) {
 		nil,
 		store.RunSnapshots{},
 		doc,
-		nil,
+		DashboardQuery{},
 		results,
 	)
 	require.NoError(t, err)

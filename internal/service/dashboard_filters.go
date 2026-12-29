@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -18,6 +19,34 @@ import (
 const (
 	dashboardPeriod = "period"
 )
+
+// DashboardFilterField описывает поле зрителя без источников и имён колонок.
+type DashboardFilterField struct {
+	ID        string   `json:"id"`
+	Type      string   `json:"type"`
+	Scope     string   `json:"scope"`
+	Target    string   `json:"target,omitempty"`
+	Exclude   []string `json:"exclude,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
+}
+
+func dashboardFilterFields(
+	variables []dsl.DashboardVariable,
+) []DashboardFilterField {
+	fields := make([]DashboardFilterField, len(variables))
+	for i, v := range variables {
+		fields[i] = DashboardFilterField{
+			ID:        v.ID,
+			Type:      v.Type,
+			Scope:     v.Scope,
+			Target:    v.Target,
+			Exclude:   v.Exclude,
+			DependsOn: slices.Sorted(maps.Keys(v.DependsOn)),
+		}
+	}
+
+	return fields
+}
 
 type dashboardMatch func(any) bool
 

@@ -98,6 +98,7 @@ main:has(> .viewer[data-tv]) {
   color: var(--second);
   font-size: 12px;
 }
+.controls input,
 .controls select {
   font: inherit;
   min-height: 30px;
@@ -119,9 +120,36 @@ main:has(> .viewer[data-tv]) {
   padding: 0;
 }
 @media (max-width: 767px) {
+  .controls input,
   .controls select,
   .panel .controls button {
     min-height: 44px;
     min-width: 44px;
+  }
+}
+
+.viewer[data-tv] .filters {
+  display: none;
+}
+.filters {
+  margin-block: 10px;
+}
+.filters .controls {
+  margin-top: 6px;
+}
+.filters summary {
+  cursor: pointer;
+  color: var(--second);
+  padding-block: 6px;
+  width: fit-content;
+}
+.filters :is(label, select, input, button) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+  .filters summary {
+    min-height: 44px;
+    padding-block: 12px;
   }
 }

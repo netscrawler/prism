@@ -616,6 +616,15 @@ export type DashboardVisualization = {
     }>;
 };
 
+export type DashboardFilterField = {
+    id: DashboardIdentifier;
+    type: 'single' | 'multi' | 'text' | 'number' | 'range' | 'date' | 'period' | 'toggle';
+    scope: 'dashboard' | 'tab' | 'group' | 'panel';
+    target?: DashboardIdentifier;
+    exclude?: Array<DashboardIdentifier>;
+    depends_on?: Array<DashboardIdentifier>;
+};
+
 export type DashboardResult = {
     /**
      * Номер публикации. Отсутствует в предпросмотре.
@@ -624,6 +633,10 @@ export type DashboardResult = {
     name: string;
     items: DashboardItems;
     tabs: DashboardTabs;
+    /**
+     * Описание фильтров при запросе макета публикации.
+     */
+    filters?: Array<DashboardFilterField>;
     panels: {
         [key: string]: {
             visualization?: DashboardVisualization;
@@ -8320,9 +8333,13 @@ export type ViewDashboardData = {
             [key: string]: unknown;
         } | null;
         /**
-         * Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив возвращает только макет без расчёта панелей и вариантов фильтров. Неизвестный идентификатор приводит к 422.
+         * Идентификаторы панелей для расчёта. Отсутствие или null выбирает все панели, пустой массив по умолчанию возвращает только макет с описанием фильтров без вычислений. Неизвестный идентификатор приводит к 422.
          */
         panels?: Array<string> | null;
+        /**
+         * При true вычислить только варианты фильтров с учётом values. Требуется пустой массив panels, иначе 422.
+         */
+        options_only?: boolean;
     };
     path: {
         id: string;

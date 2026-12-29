@@ -2,9 +2,9 @@ import { Tabs } from '@mantine/core';
 import { useFullscreen, useHotkeys } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ChevronRight, Maximize, Minimize, RefreshCw, Tv } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import {
   readError,
@@ -18,15 +18,33 @@ import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Failure } from '../../../shared/ui/Failure';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { usePanels } from '../api/usePanels';
+import { validFilters, type Values } from '../model/filters';
+import { Filters } from './Filters';
 import css from './Viewer.module.css';
 
 export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | null }) {
-  const { state, search } = useLocation();
+  const { state } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const raw = params.get('filters');
+  const values = useMemo((): unknown => {
+    try {
+      return raw === null ? {} : JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }, [raw]);
+  const [rejected, setRejected] = useState<Values>();
+  function apply(next: Values) {
+    const search = new URLSearchParams(params);
+    if (Object.keys(next).length) search.set('filters', JSON.stringify(next));
+    else search.delete('filters');
+    setParams(search, { state });
+  }
   const client = useQueryClient();
   const { version, state: session, clearFailure } = useSessionState();
   const path = '/api/v1/dashboards/' + id + '/view';
   const denied = session.failure?.path === path;
-  const queryKey = ['dashboard', version, id, search];
+  const queryKey = ['dashboard', version, id];
   const { data, error, refetch, isFetching } = useSourceQuery(queryKey, !denied, async (signal) => {
     const result = await viewDashboard({ path: { id }, body: { panels: [] }, signal });
     if (!result.data) throw readError(result);
@@ -56,6 +74,14 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
         )}
       </>
     );
+  if (!validFilters(data.filters ?? [], values) || rejected === values)
+    return (
+      <>
+        <ActionBar>{back}</ActionBar>
+        <p role="alert">Фильтры не подходят для этой публикации.</p>
+        <button onClick={() => apply({})}>Сбросить фильтры</button>
+      </>
+    );
   return (
     <>
       {trail &&
@@ -69,9 +95,12 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
         key={JSON.stringify([...queryKey, data.version])}
         id={id}
         result={data}
+        values={values}
+        apply={apply}
         back={back}
         restart={(failure) => {
-          if (failure) client.setQueryData(queryKey, failure);
+          if (failure && 'status' in failure && failure.status === 422) setRejected(values);
+          else if (failure) client.setQueryData(queryKey, failure);
           else void refetch();
         }}
       />
@@ -90,11 +119,15 @@ type Selection = {
 function Board({
   id,
   result,
+  values,
+  apply,
   back,
   restart,
 }: {
   id: string;
   result: ViewDashboardResponse;
+  values: Values;
+  apply: (next: Values) => void;
   back: React.ReactNode;
   restart: (failure?: Error) => void;
 }) {
@@ -115,6 +148,7 @@ function Board({
     result.version,
     intervals,
     restart,
+    values,
     saved?.panels,
   );
   useBeforeSessionCheck(() => client.setQueryData(entry, { tv, tab, groups, intervals, panels }));
@@ -228,6 +262,18 @@ function Board({
         <h2>{name}</h2>
         {controls()}
       </div>
+      {!!result.filters?.length && (
+        <Filters
+          key={search}
+          id={id}
+          fields={result.filters}
+          version={result.version}
+          entry={entry}
+          applied={values}
+          apply={apply}
+          restart={restart}
+        />
+      )}
       {(!!items.length || !tabs.length) && <Grid items={items} {...grid} />}
       {tabs[0] && (
         <Tabs unstyled value={tab} onChange={setTab} keepMounted={false}>

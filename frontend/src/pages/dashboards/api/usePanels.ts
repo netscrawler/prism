@@ -6,6 +6,7 @@ import {
   viewDashboard,
   type DashboardResult,
 } from '../../../shared/api';
+import type { Values } from '../model/filters';
 
 type Panel = {
   result?: DashboardResult['panels'][string];
@@ -20,6 +21,7 @@ export function usePanels(
   version: number,
   intervals: Map<string, number>,
   restart: (error?: Error) => void,
+  values: Values,
   saved?: Map<string, Panel>,
 ) {
   const [panels, setPanels] = useState(() => {
@@ -29,6 +31,11 @@ export function usePanels(
     });
     return initial;
   });
+  const [selection, setSelection] = useState(values);
+  if (selection !== values) {
+    setSelection(values);
+    setPanels(new Map());
+  }
   const [visible, setVisible] = useState(new Set<string>());
   const visibility = useDocumentVisibility();
   const controller = useRef<AbortController>(null);
@@ -36,7 +43,7 @@ export function usePanels(
     const request = new AbortController();
     controller.current = request;
     return () => request.abort();
-  }, []);
+  }, [values]);
 
   const [observer] = useState(
     () =>
@@ -83,14 +90,19 @@ export function usePanels(
     update(ids, (item) => ({ ...item, loading: true }));
     const response = await viewDashboard({
       path: { id },
-      body: { panels: ids },
+      body: { panels: ids, values },
       signal: request.signal,
     });
     if (request.signal.aborted) return;
     const failure = response.data ? undefined : readError(response);
     if (failure && !isTemporaryReadError(failure)) {
       request.abort();
-      restart(failure.status === 409 || failure.status === 422 ? undefined : failure);
+      const reload =
+        failure.status === 409 ||
+        (failure.status === 422 &&
+          (!Object.keys(values).length ||
+            failure.fields.some((field) => field.code === 'invalid_panel')));
+      restart(reload ? undefined : failure);
       return;
     }
     if (response.data && response.data.version !== version) {

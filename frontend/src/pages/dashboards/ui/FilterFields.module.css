@@ -1,0 +1,49 @@
+.fields,
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fields {
+  width: 100%;
+  gap: 8px 12px;
+}
+.field {
+  min-width: 0;
+  flex: 0 1 176px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.field:has(input + input) {
+  flex-basis: 298px;
+}
+.field span {
+  color: var(--third);
+}
+.field [role='status'] {
+  color: var(--warn);
+}
+.controls {
+  margin-top: 4px;
+}
+.controls :is(input, select) {
+  min-width: 0;
+  flex: 1 1 136px;
+  width: 100%;
+  min-height: 30px;
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  background: var(--bg2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  padding-inline: 6px;
+}
+@media (max-width: 767px) {
+  .field {
+    flex-grow: 1;
+  }
+  .controls :is(input, select) {
+    min-height: 44px;
+  }
+}

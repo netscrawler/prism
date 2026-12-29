@@ -90,6 +90,17 @@ func TestPostgresDashboardVariables(t *testing.T) {
 	require.Len(t, got.Panels, 2)
 	require.Len(t, got.Panels["city"].Data.Rows, 1)
 
+	options, err := f.dashboards.ExecuteFiltered(
+		ctx,
+		id,
+		service.DashboardQuery{
+			Panels: []string{}, OptionsOnly: true, Values: query.Values,
+		},
+	)
+	require.NoError(t, err)
+	require.Empty(t, options.Panels)
+	require.Equal(t, got.Options, options.Options)
+
 	query.Values["country"] = []byte(`"2"`)
 	delete(query.Values, "city")
 
