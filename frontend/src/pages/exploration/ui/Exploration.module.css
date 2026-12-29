@@ -154,6 +154,7 @@
   margin-top: 8px;
 }
 .history {
+  overflow-wrap: anywhere;
   margin-bottom: 12px;
 }
 .entries {
@@ -230,4 +231,7 @@
   overflow-wrap: anywhere;
   background: var(--bg2);
   padding: 8px;
+}
+.history .bar {
+  margin-block: 8px;
 }

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { id, session } from './lua-fixture';
 import { accountAction } from './account-menu';
@@ -1860,4 +1861,110 @@ test('Графики одного результата сохраняют пол
   await button('Таблица').click();
   await expect(button('Колонка Город')).toBeVisible();
   expect(reads).toBe(3);
+});
+
+test('Сравнение снимков истории, периодов и экспорт различий', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  let runs = 0;
+  await page.route(sessions + '**', (r) => {
+    runs++;
+    return r.abort();
+  });
+  const history = '**/api/v1/exploration-history';
+  const entries = ['База', 'Итог', 'Отозвано', 'Истекло'].map((connection, i) => ({
+    id: id.slice(0, -1) + i,
+    connection,
+    kind: 'postgres',
+    sql: 'select private_column',
+    started_at: '2026-03-0' + (i + 1) + 'T10:00:00Z',
+    status: 'success',
+    rows: 2,
+    bytes: 88,
+    duration_ms: 2,
+    available: i !== 3,
+    error_code: '',
+  }));
+  await page.route(history + '*', (r) => {
+    const q = new URL(r.request().url()).searchParams.get('q') ?? '';
+    return r.fulfill({ json: entries.filter((e) => e.connection.includes(q)) });
+  });
+  const columns = [
+    { name: 'Город', type: 'string' },
+    { name: 'Дата', type: 'string' },
+    { name: 'Цена', type: 'integer' },
+    { name: ' Сумма ', type: 'integer' },
+  ];
+  const a = {
+    columns,
+    rows: [
+      ['Омск', '2026-01-01', 80, 0],
+      ['Пермь', '2026-01-02', 40, 0],
+    ],
+  };
+  const b = {
+    columns: [...columns, { name: 'Скидка', type: 'number' }],
+    rows: [
+      ['Омск', '2026-02-01', 60, 1000000000001, 1],
+      ['Тула', '2026-02-02', 50, 0, 2],
+    ],
+  };
+  await page.route(history + '/*/result', (r) => {
+    const url = r.request().url();
+    if (url.includes(entries[2]!.id))
+      return r.fulfill({ status: 404, json: { error: 'not_found' } });
+    return r.fulfill({ json: url.includes(entries[0]!.id) ? a : b });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await button('История').click();
+  await expect(button('Выбрать базой')).toHaveCount(3);
+  await button('Выбрать базой').first().press('Enter');
+  const search = page.getByLabel('Поиск в истории');
+  await search.fill('Итог');
+  const held = holdRequest(page, history + '/' + entries[1]!.id + '/result');
+  await button('Сравнить').click();
+  await expect(page.getByText('Загружаем снимки…')).toBeVisible();
+  await (await held).fulfill({ json: b });
+  await expect(page.getByText('Скидка', { exact: true })).toBeVisible();
+  const key = page.getByLabel('Добавить в ключ');
+  await key.selectOption('Город');
+  const rows = page.getByRole('table', { name: 'Различия строк' });
+  await expect(rows).toContainText('-25 %');
+  const metric = page.getByRole('combobox', { name: 'Показатель', exact: true });
+  await metric.selectOption(' Сумма ');
+  await expect(rows).toContainText('1 000 000 000 001');
+  await metric.selectOption('Цена');
+  await key.selectOption('Дата');
+  await expect(rows).not.toContainText('Изменена');
+  await button('Убрать из ключа Дата').click();
+  await page.getByLabel('Сравнить периоды').selectOption('Дата');
+  await expect(page.getByRole('img', { name: /База, Сравнение/ })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Сравнение периодов' })).toContainText('25 %');
+  const save = button('Скачать различия JSON');
+  await save.focus();
+  await expect(save).toBeFocused();
+  const pending = page.waitForEvent('download');
+  await save.press('Enter');
+  const file = await readFile(await (await pending).path(), 'utf8');
+  expect(file).not.toContain('private_column');
+  expect(JSON.parse(file)).toMatchObject({
+    keys: ['Город'],
+    schema: [{ name: 'Скидка' }],
+    rows: [{ kind: 'changed', delta: -20, percent: -25 }, { kind: 'removed' }, { kind: 'added' }],
+    periods: [
+      { before: 80, after: 60 },
+      { before: 40, after: 50 },
+    ],
+  });
+  await checkThemes(page, '6623');
+  await search.fill('Отозвано');
+  await button('Сравнить').click();
+  await expect(page.getByText(/Не удалось прочитать оба снимка/)).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+  await button('Сбросить выбор').click();
+  await search.fill('Другой');
+  await expect(page.getByText('Нет выполнений.')).toBeVisible();
+  expect(runs).toBe(0);
 });

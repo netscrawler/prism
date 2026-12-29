@@ -3,6 +3,7 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { listExplorationHistory, readError, type ExplorationExecution } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { preserveNumber } from '../model/numbers';
+import { Comparison } from './Comparison';
 import css from './Exploration.module.css';
 
 const status = {
@@ -37,6 +38,8 @@ export function History({
   busy: boolean;
   repeat: (entry: ExplorationExecution) => void;
 }) {
+  const [pair, setPair] = useState<ExplorationExecution[]>([]);
+  const [base, target] = pair;
   const [search, setSearch] = useState('');
   const [q] = useDebouncedValue(search, 250);
   const history = useSourceQuery(
@@ -52,6 +55,20 @@ export function History({
       return JSON.parse(await result.response.text(), preserveNumber) as ExplorationExecution[];
     },
   );
+  function choice(item: ExplorationExecution) {
+    const selected = pair.findIndex((entry) => entry.id === item.id);
+    if (selected !== -1)
+      return (
+        <button onClick={() => setPair(pair.filter((entry) => entry.id !== item.id))}>
+          {selected === 0 ? 'Убрать базу' : 'Убрать из сравнения'}
+        </button>
+      );
+    return (
+      <button onClick={() => setPair(base ? [base, item] : [item])}>
+        {base ? 'Сравнить' : 'Выбрать базой'}
+      </button>
+    );
+  }
   return (
     <section aria-label="История" className={css.history}>
       <label>
@@ -100,6 +117,7 @@ export function History({
                   {item.duration_ms} мс · Строки {item.rows} · Объём {item.bytes} Б
                 </small>
               </div>
+              {item.available && choice(item)}
               <button disabled={busy} onClick={() => repeat(item)}>
                 Повторить запуск
               </button>
@@ -107,6 +125,23 @@ export function History({
           ))}
         </ul>
       )}
+      {base && (
+        <div className={css.bar}>
+          <span>
+            {pair.map((entry, i) => (
+              <span key={entry.id}>
+                {i ? 'Сравнение' : 'База'} · {sourceName(entry)} ·{' '}
+                {new Date(entry.started_at).toLocaleString('ru-RU')} ·{' '}
+                {entry.table || entry.id.slice(-8)}
+                <br />
+              </span>
+            ))}
+            {!target && 'Выберите второе выполнение в истории.'}
+          </span>
+          <button onClick={() => setPair([])}>Сбросить выбор</button>
+        </div>
+      )}
+      {base && target && <Comparison account={account} base={base.id} target={target.id} />}
     </section>
   );
 }

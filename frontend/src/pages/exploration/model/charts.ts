@@ -19,7 +19,8 @@ function present(
   return value != null && value !== '';
 }
 
-function timestamp(text: string) {
+export function timestamp(text: string) {
+  if (!/^\d{4}-\d{2}-\d{2}(?:[T ].*)?$/.test(text)) return NaN;
   const local = /^\d{4}-\d{2}-\d{2}[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(text);
   return Date.parse(local ? text.replace(' ', 'T') + 'Z' : text);
 }
@@ -36,14 +37,7 @@ export function charts({ columns, rows }: Table): Chart[] {
     if (!values.length) continue;
     if (['integer', 'number', 'duration'].includes(columns[i]!.type)) {
       if (values.every(numeric)) numbers.push(name);
-    } else if (
-      values.every(
-        (value) =>
-          /^\d{4}-\d{2}-\d{2}(?:[T ].*)?$/.test(String(value)) &&
-          Number.isFinite(timestamp(String(value))),
-      )
-    )
-      dates.push(name);
+    } else if (values.every((value) => Number.isFinite(timestamp(String(value))))) dates.push(name);
     else categories.push(name);
   }
   if (!numbers.length) return [];

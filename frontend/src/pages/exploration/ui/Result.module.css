@@ -282,3 +282,11 @@ pre.scroll {
 dialog.panel .charts {
   --plot-height: max(234px, 60vh);
 }
+.scroll.comparisonGrid {
+  min-height: 0;
+  max-height: 45dvh;
+  flex: none;
+}
+.comparisonGrid td {
+  padding-block: 4px;
+}
