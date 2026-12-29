@@ -73,6 +73,9 @@ type DashboardVisualization struct {
 	Kind     string          `json:"kind"`
 	X        string          `json:"x,omitempty"`
 	Y        string          `json:"y,omitempty"`
+	Size     string          `json:"size,omitempty"`
+	Value    string          `json:"value,omitempty"`
+	Bins     int             `json:"bins,omitzero"`
 	Series   []layout.Series `json:"series,omitempty"`
 	Warning  *float64        `json:"warning,omitempty"`
 	Critical *float64        `json:"critical,omitempty"`
@@ -242,12 +245,22 @@ func dashboardVisualizationSchema() schema {
 	number := schema{typeKey: numberType}
 	indicators := []string{"stat", "kpi", "gauge", "bar_gauge", "sparkline"}
 	kinds := append(
-		[]string{tableKey, "line", "pie", "doughnut", "bar", "area", "combo"},
+		[]string{
+			tableKey, "line", "pie", "doughnut", "bar", "area", "combo",
+			"scatter", "bubble", "heatmap", "histogram", "boxplot",
+		},
 		indicators...)
 	view := objectSchema(schema{
-		kind:       schema{typeKey: stringType, enumKey: kinds},
-		"x":        column,
-		"y":        column,
+		kind:    schema{typeKey: stringType, enumKey: kinds},
+		"x":     column,
+		"y":     column,
+		"size":  column,
+		"value": column,
+		"bins": schema{
+			typeKey:    integerType,
+			minimumKey: 1,
+			maximumKey: 100,
+		},
 		series:     schema{typeKey: arrayType, minItems: 1, "maxItems": 20},
 		"warning":  number,
 		"critical": number,
@@ -268,6 +281,9 @@ func dashboardVisualizationSchema() schema {
 			propertiesKey: schema{series: schema{itemsKey: item}},
 		}
 	}
+	exact := func(fields ...string) schema {
+		return schema{requiredKey: fields, maxProperties: len(fields) + 1}
+	}
 	plain := objectSchema(schema{field: column}, field)
 	combo := objectSchema(schema{
 		field: column,
@@ -277,17 +293,18 @@ func dashboardVisualizationSchema() schema {
 
 	view["allOf"] = []schema{
 		when(schema{maxProperties: 1}, tableKey),
-		when(
-			schema{requiredKey: []string{"x", "y"}, maxProperties: 3},
-			"line",
-			"pie",
-			"doughnut",
-		),
+		when(exact("x", "y"), "line", "pie", "doughnut", "scatter", "boxplot"),
+		when(exact("x", "y", "size"), "bubble"),
+		when(exact("x", "y", "value"), "heatmap"),
+		when(exact("y", "bins"), "histogram"),
 		when(withSeries(plain), "bar", "area"),
 		when(withSeries(combo), "combo"),
 		when(schema{
-			requiredKey:   []string{"y"},
-			propertiesKey: schema{"x": forbidden, series: forbidden},
+			requiredKey: []string{"y"},
+			propertiesKey: schema{
+				"x": forbidden, series: forbidden,
+				"size": forbidden, "value": forbidden, "bins": forbidden,
+			},
 		}, indicators...),
 	}
 

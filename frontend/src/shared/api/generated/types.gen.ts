@@ -524,9 +524,23 @@ export type LibraryPanelContent = {
     visualization?: {
         kind: 'table';
     } | {
-        kind: 'line' | 'pie' | 'doughnut';
+        kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot';
         x: string;
         y: string;
+    } | {
+        kind: 'histogram';
+        y: string;
+        bins: number;
+    } | {
+        kind: 'heatmap';
+        x: string;
+        y: string;
+        value: string;
+    } | {
+        kind: 'bubble';
+        x: string;
+        y: string;
+        size: string;
     } | {
         kind: 'bar' | 'area';
         x: string;
@@ -608,9 +622,23 @@ export type DashboardDraft = {
             visualization?: {
                 kind: 'table';
             } | {
-                kind: 'line' | 'pie' | 'doughnut';
+                kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot';
                 x: string;
                 y: string;
+            } | {
+                kind: 'histogram';
+                y: string;
+                bins: number;
+            } | {
+                kind: 'heatmap';
+                x: string;
+                y: string;
+                value: string;
+            } | {
+                kind: 'bubble';
+                x: string;
+                y: string;
+                size: string;
             } | {
                 kind: 'bar' | 'area';
                 x: string;
@@ -697,9 +725,23 @@ export type DashboardPublication = DashboardPublicationMetadata & {
             visualization?: {
                 kind: 'table';
             } | {
-                kind: 'line' | 'pie' | 'doughnut';
+                kind: 'line' | 'pie' | 'doughnut' | 'scatter' | 'boxplot';
                 x: string;
                 y: string;
+            } | {
+                kind: 'histogram';
+                y: string;
+                bins: number;
+            } | {
+                kind: 'heatmap';
+                x: string;
+                y: string;
+                value: string;
+            } | {
+                kind: 'bubble';
+                x: string;
+                y: string;
+                size: string;
             } | {
                 kind: 'bar' | 'area';
                 x: string;
@@ -761,6 +803,13 @@ export type DashboardChartPoints = Array<{
  * В value, delta и элементах values показателей целые вне диапазона ±9007199254740991 передаются десятичными строками.
  */
 export type DashboardVisualization = {
+    kind: 'scatter' | 'bubble' | 'heatmap' | 'histogram' | 'boxplot';
+    columns: Array<string>;
+    /**
+     * По порядку колонок. Точки [x, y], пузыри [x, y, size], ячейки [x, y, сумма], интервалы [от, до, частота], группы [x, min, Q1, медиана, Q3, max].
+     */
+    samples: Array<Array<number | string>>;
+} | {
     kind: 'table';
     columns: Array<string>;
     rows: Array<Array<string>>;

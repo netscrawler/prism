@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
 
@@ -470,19 +470,84 @@ test('Графики сохраняют легенду и доступ к зна
     /Сектор.*Запад/,
   ]);
   await expect(page.locator('[data-panel] canvas')).toHaveCount(5);
+  await checkThemes(page, combo.getByRole('list'), '04017');
+  await combo.locator('summary').press('Enter');
+  await expect(combo.getByRole('cell')).toHaveText(['Восток', '1', '2', 'Запад', '3', '2']);
+});
+
+test('Распределения показывают интервалы и значения без наведения', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await showViews(page, {
+    histogram: {
+      kind: 'histogram',
+      columns: ['От', 'До', 'Частота'],
+      samples: [
+        [-2, 0, 1],
+        [0, 2, 3],
+      ],
+    },
+    scatter: {
+      kind: 'scatter',
+      columns: ['Дни', 'Заказы'],
+      samples: [
+        [0, 2],
+        [1, 5],
+        [10, 4],
+      ],
+    },
+    bubble: {
+      kind: 'bubble',
+      columns: ['Дни', 'Заказы', 'Сумма'],
+      samples: [
+        [0, 4, 0],
+        [1, 2, 5],
+        [10, 3, 12],
+      ],
+    },
+    heatmap: {
+      kind: 'heatmap',
+      columns: ['Месяц', 'Город', 'Заказы'],
+      samples: [
+        ['Май', 'Омск', 0],
+        ['Май', 'Пермь', 10],
+        ['Июнь', 'Омск', 4],
+      ],
+    },
+    boxplot: {
+      kind: 'boxplot',
+      columns: ['Город', 'Минимум', 'Q1', 'Медиана', 'Q3', 'Максимум'],
+      samples: [
+        ['Омск', 1, 2, 4, 5, 8],
+        ['Пермь', 0, 1, 2, 4, 6],
+      ],
+    },
+  });
+  await expect(page.locator('[data-panel] canvas')).toHaveCount(5);
+  const histogram = page.locator('[data-panel="histogram"]');
+  await checkThemes(page, histogram.getByRole('img'), '04018');
+  await histogram.locator('summary').press('Enter');
+  await expect(histogram.getByRole('cell')).toHaveText(['-2', '0', '1', '0', '2', '3']);
+  expect(errors).toEqual([]);
+});
+
+async function checkThemes(page: Page, target: Locator, cardNumber: string) {
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await accountAction(page, theme);
-    for (const width of process.env.PRISM_SCREENSHOTS ? [1920, 1280, 768, 360] : [1280, 360]) {
-      await page.setViewportSize({ width, height: 900 });
-      await expect(combo.getByRole('list')).toBeVisible();
+    for (const [width, height] of [
+      [1920, 1080],
+      [1280, 720],
+      [768, 1024],
+      [360, 800],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(target).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       if (process.env.PRISM_SCREENSHOTS)
         await page.screenshot({
-          path: '/tmp/04017viewer' + theme + width + '.png',
+          path: '/tmp/' + cardNumber + 'viewer' + theme + width + '.png',
           fullPage: true,
         });
     }
   }
-  await combo.locator('summary').press('Enter');
-  await expect(combo.getByRole('cell')).toHaveText(['Восток', '1', '2', 'Запад', '3', '2']);
-});
+}

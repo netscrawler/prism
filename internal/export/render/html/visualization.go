@@ -16,6 +16,8 @@ import (
 // VisualizationOptions задаёт вид панели, колонки и применимые пороги и границы.
 type VisualizationOptions struct {
 	Kind, X, Y        string
+	Size, Value       string
+	Bins              int
 	Series            []layout.Series
 	Warning, Critical *float64
 	Min, Max          *float64
@@ -31,6 +33,7 @@ type Visualization struct {
 	Max        *float64      `json:"max,omitzero"`
 	Kind       string        `json:"kind"`
 	Columns    []string      `json:"columns,omitzero"`
+	Samples    [][]any       `json:"samples,omitzero"`
 	Rows       [][]string    `json:"rows,omitzero"`
 	LimitNote  string        `json:"limit_note,omitempty"`
 	Label      string        `json:"label,omitempty"`
@@ -79,6 +82,29 @@ func RenderVisualization(
 			Kind: opts.Kind, Label: opts.Y, Indicator: indicator,
 			Warning: opts.Warning, Critical: opts.Critical,
 			Min: opts.Min, Max: opts.Max,
+		}, nil
+
+	case "scatter", "bubble", "heatmap", "histogram", "boxplot":
+		columns, samples, err := document.ResolveDistribution(
+			ctx,
+			data,
+			document.Distribution{
+				Kind:  opts.Kind,
+				X:     opts.X,
+				Y:     opts.Y,
+				Size:  opts.Size,
+				Value: opts.Value,
+				Bins:  opts.Bins,
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		return &Visualization{
+			Kind:    opts.Kind,
+			Columns: columns,
+			Samples: samples,
 		}, nil
 
 	case "", "table":

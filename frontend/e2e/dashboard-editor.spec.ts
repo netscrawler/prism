@@ -399,6 +399,69 @@ test('после CSRF ввод остаётся для ручного повто
   await expect(page.getByText(/Новая сводка/)).toHaveCount(0);
 });
 
+async function editorScreenshots(page: Page, cardNumber: string) {
+  if (process.env.PRISM_SCREENSHOTS) {
+    for (const theme of ['Тёмная', 'Светлая'] as const) {
+      await accountAction(page, theme);
+      for (const [width, height] of [
+        [1920, 1080],
+        [1280, 720],
+        [768, 1024],
+        [360, 800],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+        await page.screenshot({
+          path: '/tmp/' + cardNumber + 'editor' + theme + width + '.png',
+          fullPage: true,
+        });
+      }
+    }
+  }
+}
+
+test('Привязки распределений и интервалы гистограммы сохраняются при редактировании', async ({
+  page,
+}) => {
+  const definition = await salesEditor(page, {
+    kind: 'histogram',
+    columns: ['От', 'До', 'Частота'],
+    samples: [
+      [-2, 0, 1],
+      [0, 2, 3],
+    ],
+  });
+  const settings = () => definition().panels[0]!.visualization;
+  await page.getByRole('button', { name: 'Переместить sales' }).press('Enter');
+  const kind = page.getByLabel('Визуализация', { exact: true });
+  await kind.selectOption('scatter');
+  await kind.press('Tab');
+  await expect(page.getByLabel('Ось X')).toBeFocused();
+  await page.keyboard.type('price');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('total');
+  const axes = { x: 'price', y: 'total' };
+  await expect.poll(settings).toEqual({ kind: 'scatter', ...axes });
+  await kind.selectOption('bubble');
+  await page.getByLabel('Размер пузыря').fill('count');
+  await expect.poll(settings).toEqual({ kind: 'bubble', ...axes, size: 'count' });
+  await kind.selectOption('heatmap');
+  await page.getByLabel('Значение ячейки').fill('sales');
+  await expect.poll(settings).toEqual({ kind: 'heatmap', ...axes, value: 'sales' });
+  await kind.selectOption('boxplot');
+  await page.getByLabel('Колонка группировки').fill('city');
+  await expect.poll(settings).toEqual({ kind: 'boxplot', x: 'city', y: 'total' });
+  await kind.selectOption('histogram');
+  await expect(page.getByLabel('Предупреждение от')).toHaveCount(0);
+  await page.getByLabel('Число интервалов').fill('2');
+  await expect.poll(settings).toEqual({ kind: 'histogram', y: 'total', bins: 2 });
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+  await expect(page.getByRole('img', { name: /Гистограмма/ }).first()).toBeVisible();
+  await editorScreenshots(page, '04018');
+});
+
 test('Серии графика сохраняются при смене вида и видны в предпросмотре', async ({ page }) => {
   const definition = await salesEditor(page, {
     kind: 'combo',
@@ -450,21 +513,7 @@ test('Серии графика сохраняются при смене вид�
   await page.getByRole('article').filter({ hasText: 'sales' }).scrollIntoViewIfNeeded();
   const legend = page.getByRole('list', { name: 'Серии графика' });
   await expect(legend).toBeInViewport({ ratio: 1 });
-  if (process.env.PRISM_SCREENSHOTS) {
-    for (const theme of ['Тёмная', 'Светлая'] as const) {
-      await accountAction(page, theme);
-      for (const width of [360, 768, 1280, 1920]) {
-        await page.setViewportSize({ width, height: 900 });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-          width,
-        );
-        await page.screenshot({
-          path: '/tmp/04017editor' + theme + width + '.png',
-          fullPage: true,
-        });
-      }
-    }
-  }
+  await editorScreenshots(page, '04017');
   await kind.selectOption('area');
   await page.getByRole('button', { name: 'Удалить серию 1' }).click();
   await expect.poll(settings).toEqual({ kind: 'area', x: 'month', series: [{ field: 'Факт' }] });

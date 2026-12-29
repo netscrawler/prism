@@ -2,6 +2,7 @@ import { useComputedColorScheme, VisuallyHidden } from '@mantine/core';
 import { useEffect, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardResult, DashboardVisualization } from '../api';
+import { distribution, type DistributionView } from './distribution';
 import { Indicator } from './Indicator';
 import styles from './Visualization.module.css';
 
@@ -11,6 +12,9 @@ type Props = {
 };
 
 export function Visualization({ view, data }: Props) {
+  if ('samples' in view) {
+    return view.samples.length ? <Distribution view={view} /> : <p role="status">Нет данных</p>;
+  }
   if ('points' in view || 'series' in view) {
     const points = 'points' in view ? view.points : view.series[0]?.points;
     return points?.length ? <Chart view={view} /> : <p role="status">Нет данных</p>;
@@ -32,7 +36,7 @@ function Values({
   numeric,
 }: {
   columns: string[];
-  rows: string[][];
+  rows: (number | string)[][];
   numeric?: boolean[];
 }) {
   return (
@@ -66,6 +70,11 @@ function Values({
 type ChartView = Extract<DashboardVisualization, { points: unknown } | { series: unknown }>;
 
 const titles = {
+  scatter: 'Точечная диаграмма',
+  bubble: 'Пузырьковая диаграмма',
+  heatmap: 'Тепловая карта',
+  histogram: 'Гистограмма',
+  boxplot: 'Ящик с усами',
   line: 'Линейный график',
   bar: 'Столбчатый график',
   area: 'График с областями',
@@ -92,9 +101,76 @@ function timeLabels(zone: string, offset = 0, dateOnly = false) {
   }
 }
 
-function Chart({ view }: { view: ChartView }) {
+function usePlot(
+  view: ChartView | DistributionView,
+  options: (color: (name: string) => string) => object,
+) {
   const ref = useRef<HTMLDivElement>(null);
   const colorScheme = useComputedColorScheme('dark');
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    // Vite собирает UMD как CommonJS, dev-сервер загружает его напрямую.
+    const chart = (window.echarts ?? echarts).init(element);
+    // Mantine меняет атрибут темы после эффектов дочерних элементов.
+    const frame = requestAnimationFrame(() => {
+      const style = getComputedStyle(element);
+      const color = (name: string) => style.getPropertyValue(name).trim();
+
+      chart.setOption({
+        animation: false,
+        textStyle: { fontFamily: style.fontFamily },
+        ...options(color),
+      });
+    });
+    const observer = new ResizeObserver(() => chart.resize());
+    observer.observe(element);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      chart.dispose();
+    };
+  }, [view, colorScheme]);
+
+  return { ref, colorScheme };
+}
+
+function Distribution({ view }: { view: DistributionView }) {
+  const { ref } = usePlot(view, (color) => distribution(view, color));
+  const title = view.columns.join(', ');
+  const categories = view.kind === 'heatmap' ? 2 : Number(view.kind === 'boxplot');
+  const rounded =
+    view.kind !== 'histogram' &&
+    view.samples.some((row) =>
+      row.some(
+        (value, i) =>
+          i >= categories && typeof value === 'string' && String(Number(value)) !== value,
+      ),
+    );
+  return (
+    <>
+      <div
+        className={styles.plot}
+        ref={ref}
+        role="img"
+        aria-label={titles[view.kind] + ' «' + title + '»'}
+      />
+      <details className={styles.values}>
+        <summary>
+          {rounded && 'На графике числа округлены. '}Значения графика «{title}»
+        </summary>
+        {view.kind === 'histogram' && <p>Верхняя граница включена только в последний интервал.</p>}
+        <Values
+          columns={view.columns}
+          rows={view.samples}
+          numeric={view.columns.map((_, i) => i >= categories)}
+        />
+      </details>
+    </>
+  );
+}
+
+function Chart({ view }: { view: ChartView }) {
   const series = 'series' in view ? view.series : [{ ...view, as: 'line' as const }];
   const points = series[0]!.points;
   const slices =
@@ -113,80 +189,57 @@ function Chart({ view }: { view: ChartView }) {
       : `hsl(${(index * 137.5) % 360}, 65%, ${colorScheme === 'dark' ? 65 : 37}%)`;
   }
 
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    // Vite собирает UMD как CommonJS, dev-сервер загружает его напрямую.
-    const chart = (window.echarts ?? echarts).init(element);
-    // Mantine меняет атрибут темы после эффектов дочерних элементов.
-    const frame = requestAnimationFrame(() => {
-      const style = getComputedStyle(element);
-      const color = (name: string) => style.getPropertyValue(name).trim();
+  const { ref, colorScheme } = usePlot(view, (color) => {
+    if (slices) {
+      return {
+        series: [
+          {
+            type: 'pie',
+            radius: view.kind === 'pie' ? '90%' : ['54%', '90%'],
+            label: { show: false },
+            data: slices.map(({ x, y }, i) => ({
+              name: x,
+              value: y,
+              itemStyle: { color: paint(i, color) },
+            })),
+          },
+        ],
+      };
+    }
 
-      if (slices) {
-        chart.setOption({
-          animation: false,
-          series: [
-            {
-              type: 'pie',
-              radius: view.kind === 'pie' ? '90%' : ['54%', '90%'],
-              label: { show: false },
-              data: slices.map(({ x, y }, i) => ({
-                name: x,
-                value: y,
-                itemStyle: { color: paint(i, color) },
-              })),
-            },
-          ],
-        });
-        return;
-      }
-
-      const axisLabel = { color: color('--third'), fontSize: 11, hideOverlap: true };
-      const labelWidth = time_zone && !date_only ? 126 : 90;
-      const bars = series.some(({ as }) => as === 'bar');
-      const inset = bars && !time_zone ? 12 : labelWidth / 2;
-      const categories: string[] = [];
-      if (!time_zone) for (const point of points) categories[point.position] = point.x;
-      const formatter = time_zone
-        ? timeLabels(time_zone, time_offset_seconds, date_only)
-        : undefined;
-      chart.setOption({
-        useUTC: true,
-        animation: false,
-        textStyle: { fontFamily: style.fontFamily },
-        grid: {
-          top: 16,
-          bottom: 8,
-          left: inset,
-          right: inset,
-          containLabel: true,
-        },
-        xAxis: {
-          type: time_zone ? 'time' : 'category',
-          boundaryGap: bars,
-          data: time_zone ? undefined : categories,
-          axisLabel: { ...axisLabel, formatter, width: labelWidth, overflow: 'truncate' },
-          axisLine: { lineStyle: { color: color('--rule') } },
-        },
-        yAxis: { type: 'value', axisLabel, splitLine: { lineStyle: { color: color('--rule') } } },
-        series: series.map(({ label, as, points }, i) => ({
-          name: label,
-          type: as === 'bar' ? 'bar' : 'line',
-          areaStyle: as === 'area' ? { opacity: 0.22 } : undefined,
-          data: points.map(({ position, y }) => [position, y]),
-          color: paint(i, color),
-        })),
-      });
-    });
-    const observer = new ResizeObserver(() => chart.resize());
-    observer.observe(element);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      chart.dispose();
+    const axisLabel = { color: color('--third'), fontSize: 11, hideOverlap: true };
+    const labelWidth = time_zone && !date_only ? 126 : 90;
+    const bars = series.some(({ as }) => as === 'bar');
+    const inset = bars && !time_zone ? 12 : labelWidth / 2;
+    const categories: string[] = [];
+    if (!time_zone) for (const point of points) categories[point.position] = point.x;
+    const formatter = time_zone ? timeLabels(time_zone, time_offset_seconds, date_only) : undefined;
+    return {
+      useUTC: true,
+      grid: {
+        top: 16,
+        bottom: 8,
+        left: inset,
+        right: inset,
+        containLabel: true,
+      },
+      xAxis: {
+        type: time_zone ? 'time' : 'category',
+        boundaryGap: bars,
+        data: time_zone ? undefined : categories,
+        axisLabel: { ...axisLabel, formatter, width: labelWidth, overflow: 'truncate' },
+        axisLine: { lineStyle: { color: color('--rule') } },
+      },
+      yAxis: { type: 'value', axisLabel, splitLine: { lineStyle: { color: color('--rule') } } },
+      series: series.map(({ label, as, points }, i) => ({
+        name: label,
+        type: as === 'bar' ? 'bar' : 'line',
+        areaStyle: as === 'area' ? { opacity: 0.22 } : undefined,
+        data: points.map(({ position, y }) => [position, y]),
+        color: paint(i, color),
+      })),
     };
-  }, [view, colorScheme]);
+  });
 
   return (
     <>

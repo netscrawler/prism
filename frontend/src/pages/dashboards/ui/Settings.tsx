@@ -12,6 +12,11 @@ export const visualizationNames: Record<Kind, string> = {
   combo: 'Комбинированный',
   pie: 'Круговая диаграмма',
   doughnut: 'Кольцевая диаграмма',
+  scatter: 'Точечная диаграмма',
+  bubble: 'Пузырьковая диаграмма',
+  heatmap: 'Тепловая карта',
+  histogram: 'Гистограмма',
+  boxplot: 'Ящик с усами',
   stat: 'Stat',
   kpi: 'KPI',
   gauge: 'Gauge',
@@ -27,9 +32,11 @@ export function Settings({
   set: (view: Panel['visualization']) => void;
 }) {
   const view = panel.visualization;
-  const indicator = view && 'y' in view && !('x' in view) ? view : undefined;
+  const indicator =
+    view && 'y' in view && !('x' in view) && view.kind !== 'histogram' ? view : undefined;
   const chart = view && 'series' in view ? view : undefined;
   const circular = view?.kind === 'pie' || view?.kind === 'doughnut';
+  const category = circular ? 'Подпись сектора' : 'Ось X';
   const measure = circular ? 'Значение сектора' : 'Ось Y';
   const scale =
     indicator?.kind === 'gauge' || indicator?.kind === 'bar_gauge' ? indicator : undefined;
@@ -38,7 +45,17 @@ export function Settings({
     if (kind === 'table') return set({ kind });
     const x = view && 'x' in view ? view.x : '';
     const y = view && 'y' in view ? view.y : (chart?.series[0]?.field ?? '');
-    if (kind === 'line' || kind === 'pie' || kind === 'doughnut') return set({ kind, x, y });
+    if (kind === 'bubble') return set({ kind, x, y, size: '' });
+    if (kind === 'heatmap') return set({ kind, x, y, value: '' });
+    if (kind === 'histogram') return set({ kind, y, bins: 10 });
+    if (
+      kind === 'line' ||
+      kind === 'pie' ||
+      kind === 'doughnut' ||
+      kind === 'scatter' ||
+      kind === 'boxplot'
+    )
+      return set({ kind, x, y });
     if (kind === 'bar' || kind === 'area' || kind === 'combo') {
       const series = chart?.series.map(({ field }) => ({ field })) ?? [{ field: y }];
       if (kind !== 'combo') return set({ kind, x, series });
@@ -94,14 +111,47 @@ export function Settings({
       </label>
       {view && 'x' in view && (
         <label>
-          {circular ? 'Подпись сектора' : 'Ось X'}
+          {view.kind === 'boxplot' ? 'Колонка группировки' : category}
           <input required value={view.x} onChange={(e) => set({ ...view, x: e.target.value })} />
         </label>
       )}
       {view && 'y' in view && (
         <label>
-          {indicator ? 'Колонка' : measure}
+          {'x' in view ? measure : 'Колонка'}
           <input required value={view.y} onChange={(e) => set({ ...view, y: e.target.value })} />
+        </label>
+      )}
+      {view?.kind === 'bubble' && (
+        <label>
+          Размер пузыря
+          <input
+            required
+            value={view.size}
+            onChange={(e) => set({ ...view, size: e.target.value })}
+          />
+        </label>
+      )}
+      {view?.kind === 'heatmap' && (
+        <label>
+          Значение ячейки
+          <input
+            required
+            value={view.value}
+            onChange={(e) => set({ ...view, value: e.target.value })}
+          />
+        </label>
+      )}
+      {view?.kind === 'histogram' && (
+        <label>
+          Число интервалов
+          <input
+            required
+            type="number"
+            min={1}
+            max={100}
+            value={view.bins || ''}
+            onChange={(e) => set({ ...view, bins: Number(e.target.value) })}
+          />
         </label>
       )}
       {chart && <Series chart={chart} set={set} />}

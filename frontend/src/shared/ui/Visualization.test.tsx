@@ -180,3 +180,47 @@ it.each(['pie', 'doughnut'] as const)(
     expect(html.split('<summary>')[0]).not.toContain('Май');
   },
 );
+
+it('показывает границы, частоты и правило включения максимума в таблице гистограммы', () => {
+  const view = {
+    kind: 'histogram' as const,
+    columns: ['От', 'До', 'Частота'],
+    samples: [
+      [-2, 0, 1],
+      [0, 2, 3],
+    ],
+  };
+  const html = renderToStaticMarkup(
+    <MantineProvider>
+      <Visualization view={view} />
+    </MantineProvider>,
+  );
+  expect(html).toMatch(/aria-label="Гистограмма.*<summary>Значения графика/);
+  expect(html).toContain('Верхняя граница включена только в последний интервал');
+  expect(html).toMatch(
+    /От<\/th>.*До<\/th>.*Частота<\/th>.*>-2<\/td>.*>0<\/td>.*>1<\/td>.*>3<\/td>/,
+  );
+  expect(renderToStaticMarkup(<Visualization view={{ ...view, samples: [] }} />)).toContain(
+    'Нет данных',
+  );
+});
+
+it('предупреждает об округлении на графике и сохраняет точные размеры в таблице', () => {
+  const html = renderToStaticMarkup(
+    <MantineProvider>
+      <Visualization
+        view={{
+          kind: 'bubble',
+          columns: ['X', 'Y', 'Размер'],
+          samples: [
+            [1, 2, '9007199254740992'],
+            [3, 4, '9007199254740993'],
+          ],
+        }}
+      />
+    </MantineProvider>,
+  );
+  expect(html).toContain('На графике числа округлены');
+  expect(html).toContain('>9007199254740992</td>');
+  expect(html).toContain('>9007199254740993</td>');
+});

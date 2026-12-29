@@ -789,4 +789,34 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 	check(viewer, "/view", `"version":2,`, gauge)
 	publish()
 	check(viewer, "/view", `"version":3,`, combo)
+
+	const histogram = `{"kind":"histogram","columns":["От","До","Частота"],"samples":[[1,1,1]]}`
+
+	for _, tc := range []struct{ settings, expected string }{
+		{
+			`"kind":"scatter","x":"id","y":"id"`,
+			`{"kind":"scatter","columns":["id","id"],"samples":[[1,1]]}`,
+		},
+		{
+			`"kind":"bubble","x":"id","y":"id","size":"id"`,
+			`{"kind":"bubble","columns":["id","id","id"],"samples":[[1,1,1]]}`,
+		},
+		{
+			`"kind":"heatmap","x":"id","y":"id","value":"id"`,
+			`{"kind":"heatmap","columns":["id","id","id"],"samples":[["1","1",1]]}`,
+		},
+		{
+			`"kind":"boxplot","x":"id","y":"id"`,
+			`{"kind":"boxplot","columns":["id","Минимум","Q1","Медиана","Q3","Максимум"],"samples":[["1",1,1,1,1,1]]}`,
+		},
+		{`"kind":"histogram","y":"id","bins":2`, histogram},
+	} {
+		save(tc.settings)
+		check(owner, "/preview", "", tc.expected)
+	}
+
+	f.call(t, viewer, http.MethodPost, url+"/preview", "{}", "", 403)
+	check(viewer, "/view", `"version":3,`, combo)
+	publish()
+	check(viewer, "/view", `"version":4,`, histogram)
 }

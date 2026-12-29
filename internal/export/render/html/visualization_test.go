@@ -360,3 +360,129 @@ func TestVisualizationExactIntegers(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(-1), view.Delta)
 }
+
+func TestDistributionVisualization(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "group", Type: table.String},
+			{Name: "x", Type: table.Integer},
+			{Name: "y", Type: table.Number},
+		},
+		Rows: [][]any{
+			{"А", 0, 2.0},
+			{"Б", 1, 0.0},
+			{"А", 0, 3.0},
+			{"А", 10, -2.0},
+			{"А", 10, nil},
+		},
+	}
+	for _, tc := range []struct {
+		opts VisualizationOptions
+		want string
+	}{
+		{VisualizationOptions{Kind: "scatter", X: "x", Y: "y"}, `{"kind":"scatter","columns":["x","y"],"samples":[[0,2],[1,0],[0,3],[10,-2]]}`},
+		{VisualizationOptions{Kind: "bubble", X: "x", Y: "x", Size: "y"}, `{"kind":"bubble","columns":["x","x","y"],"samples":[[0,0,2],[1,1,0],[0,0,3],[10,10,-2]]}`},
+		{VisualizationOptions{Kind: "heatmap", X: "group", Y: "x", Value: "y"}, `{"kind":"heatmap","columns":["group","x","y"],"samples":[["А","0",5],["Б","1",0],["А","10",-2]]}`},
+		{VisualizationOptions{Kind: "boxplot", X: "group", Y: "y"}, `{"kind":"boxplot","columns":["group","Минимум","Q1","Медиана","Q3","Максимум"],"samples":[["А",-2,0,2,2.5,3],["Б",0,0,0,0,0]]}`},
+		{VisualizationOptions{Kind: "histogram", Y: "y", Bins: 5}, `{"kind":"histogram","columns":["От","До","Частота"],"samples":[[-2,-1,1],[-1,0,0],[0,1,1],[1,2,0],[2,3,2]]}`},
+	} {
+		view, err := RenderVisualization(t.Context(), data, tc.opts, nil)
+		require.NoError(t, err)
+
+		raw, err := json.Marshal(view)
+		require.NoError(t, err)
+		require.JSONEq(t, tc.want, string(raw))
+
+		empty := data
+
+		empty.Rows = data.Rows[4:]
+		view, err = RenderVisualization(t.Context(), empty, tc.opts, nil)
+		require.NoError(t, err)
+
+		raw, err = json.Marshal(view)
+		require.NoError(t, err)
+		require.Contains(t, string(raw), `"samples":[]`)
+	}
+}
+
+func TestHistogramBoundaries(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		rows [][]any
+		want string
+	}{
+		{[][]any{{-2.0}, {0.0}, {0.0}, {2.0}, {nil}}, `[[-2,0,1],[0,2,3]]`},
+		{[][]any{{0.1}, {0.3}, {0.5}}, `[[0.1,0.3,1],[0.3,0.5,2]]`},
+		{[][]any{{5.0}, {5.0}, {5.0}}, `[[5,5,3]]`},
+	} {
+		data := table.Table{
+			Columns: []table.Column{{Name: "v", Type: table.Number}},
+			Rows:    tc.rows,
+		}
+		view, err := RenderVisualization(
+			t.Context(),
+			data,
+			VisualizationOptions{Kind: "histogram", Y: "v", Bins: 2},
+			nil,
+		)
+		require.NoError(t, err)
+
+		raw, err := json.Marshal(view.Samples)
+		require.NoError(t, err)
+		require.JSONEq(t, tc.want, string(raw))
+	}
+}
+
+func TestDistributionErrors(t *testing.T) {
+	t.Parallel()
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "s", Type: table.String},
+			{Name: "v", Type: table.Number},
+		},
+		Rows: [][]any{{"a", math.MaxFloat64}, {"a", math.MaxFloat64}},
+	}
+	for _, opts := range []VisualizationOptions{
+		{Kind: "scatter", X: "s", Y: "v"},
+		{Kind: "bubble", X: "v", Y: "v", Size: "missing"},
+		{Kind: "histogram", Y: "v", Bins: 0},
+		{Kind: "heatmap", X: "s", Y: "s", Value: "v"},
+	} {
+		_, err := RenderVisualization(t.Context(), data, opts, nil)
+		require.Error(t, err)
+	}
+}
+
+func TestDistributionPrecision(t *testing.T) {
+	t.Parallel()
+
+	const first = int64(9007199254740992)
+
+	data := table.Table{
+		Columns: []table.Column{
+			{Name: "x", Type: table.Number},
+			{Name: "v", Type: table.Integer},
+		},
+		Rows: [][]any{{math.Copysign(0, -1), first}, {0.0, first + 1}},
+	}
+
+	for _, tc := range []struct {
+		opts VisualizationOptions
+		want string
+	}{
+		{VisualizationOptions{Kind: "histogram", Y: "v", Bins: 2}, `[["9007199254740992","9007199254740992.5",1],["9007199254740992.5","9007199254740993",1]]`},
+		{VisualizationOptions{Kind: "heatmap", X: "x", Y: "x", Value: "v"}, `[["0","0","18014398509481985"]]`},
+		{VisualizationOptions{Kind: "boxplot", X: "x", Y: "v"}, `[["0","9007199254740992","9007199254740992.25","9007199254740992.5","9007199254740992.75","9007199254740993"]]`},
+	} {
+		view, err := RenderVisualization(t.Context(), data, tc.opts, nil)
+		require.NoError(t, err)
+
+		raw, err := json.Marshal(view.Samples)
+		require.NoError(t, err)
+		require.JSONEq(t, tc.want, string(raw))
+	}
+}
