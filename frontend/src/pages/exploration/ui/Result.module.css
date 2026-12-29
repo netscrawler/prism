@@ -265,6 +265,7 @@ pre.scroll {
 }
 
 .charts {
+  overflow-wrap: anywhere;
   overflow: auto;
   min-height: 180px;
 }
@@ -274,7 +275,7 @@ pre.scroll {
   padding: 8px 12px;
   border-top: 0;
 }
-.charts select {
+.charts label select {
   display: block;
   width: 100%;
   margin-top: 4px;

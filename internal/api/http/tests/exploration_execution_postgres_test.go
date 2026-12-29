@@ -284,6 +284,7 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	namedBody := fmt.Sprintf(`{"exploration_id":%q,%s`, named.ID, body[1:])
 
 	sqlURL := path + "/" + session.ID.String() + "/sql"
+	exportURL := path + "/" + session.ID.String() + "/resume?export=true&exploration_id=" + named.ID.String()
 
 	const sqlBody = `{"kind":"postgres","connection":"analytics","sql":"select @x::text as msg, generate_series(1,5) as n","params":{"x":"ok","accessToken":"private"}}`
 
@@ -306,7 +307,9 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	matches := list("?q=GENERATE_series")
 	require.Len(t, matches, 1)
 	require.Equal(t, &named.ID, matches[0].ExplorationID)
+	call(user, http.MethodPost, exportURL, "", http.StatusOK)
 	grant("view")
+	call(user, http.MethodPost, exportURL, "", http.StatusNotFound)
 	call(user, http.MethodPost, sqlURL, namedSQL, http.StatusNotFound)
 	call(user, http.MethodPost, url, namedBody, http.StatusNotFound)
 	grant("execute")
@@ -398,6 +401,7 @@ func TestPostgresExplorationExecution(t *testing.T) {
 
 	call(user, http.MethodGet, item, "", http.StatusNotFound)
 
+	call(user, http.MethodPost, exportURL, "", http.StatusNotFound)
 	call(user, http.MethodPost, sqlURL, local, http.StatusNotFound)
 	call(user, http.MethodPost, sqlURL, sqlBody, http.StatusNotFound)
 	call(user, http.MethodGet, derived, "", http.StatusNotFound)

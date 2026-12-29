@@ -39,6 +39,59 @@ func publicParams[T any](values map[string]T) map[string]T {
 	return params
 }
 
+func (h History) checkSources(
+	ctx context.Context,
+	owner uuid.UUID,
+	ids dependencies,
+) error {
+	q := sqlcgen.New(h.Pool)
+	datasets, versions := ids.publications()
+
+	allowed, err := q.CanReadExplorationSources(
+		ctx,
+		sqlcgen.CanReadExplorationSourcesParams{
+			SourceIds:       ids.connections,
+			DatasetIds:      datasets,
+			DatasetVersions: versions,
+			ArtifactIds:     ids.artifacts,
+			OwnerID:         pgID(owner),
+			Cutoff:          h.cutoff(),
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	if !allowed {
+		return connection.ErrNotFound
+	}
+
+	return dashboardAccess{}.check(ctx, q, ids.dashboards)
+}
+
+// CheckExport проверяет права после ожидания текущей операции в личной сессии.
+func (m *Sessions) CheckExport(
+	ctx context.Context,
+	owner, id uuid.UUID,
+	history History,
+	explorationID *uuid.UUID,
+) error {
+	return m.use(ctx, owner, id, 0, func(s *session) error {
+		if explorationID != nil {
+			storage := Storage{Pool: history.Pool}
+			if err := storage.CheckExecute(
+				ctx,
+				owner,
+				*explorationID,
+			); err != nil {
+				return err
+			}
+		}
+
+		return history.checkSources(ctx, owner, s.sources)
+	})
+}
+
 // Execute загружает результат в личную DuckDB и записывает итог независимо от срока жизни сессии.
 func (m *Sessions) Execute(
 	ctx context.Context,
@@ -113,30 +166,8 @@ func (m *Sessions) Execute(
 		if req.Kind == "duckdb" {
 			ids = s.sources
 
-			datasets, versions := ids.publications()
-
-			allowed, checkErr := q.CanReadExplorationSources(
-				ctx,
-				sqlcgen.CanReadExplorationSourcesParams{
-					SourceIds:       ids.connections,
-					DatasetIds:      datasets,
-					DatasetVersions: versions,
-					ArtifactIds:     ids.artifacts,
-					OwnerID:         pgID(owner),
-					Cutoff:          history.cutoff(),
-				},
-			)
-			if checkErr != nil {
-				return nil, dependencies{}, checkErr
-			}
-
-			if !allowed {
-				return nil, dependencies{}, connection.ErrNotFound
-			}
-
-			dashboardErr := dashboardAccess{}.check(ctx, q, ids.dashboards)
-			if dashboardErr != nil {
-				return nil, dependencies{}, dashboardErr
+			if err := history.checkSources(ctx, owner, ids); err != nil {
+				return nil, dependencies{}, err
 			}
 
 			data, localErr := req.local(ctx, s.db, rows)

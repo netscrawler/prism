@@ -455,6 +455,7 @@ function Workspace({
           <Result
             key={`result:${tab.id}`}
             results={results}
+            checkExport={execution.checkExport}
             sql={sql || builder || pipeline}
             view={
               resultView === 'drilldown' ||

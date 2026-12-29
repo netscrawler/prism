@@ -60,6 +60,30 @@ func TestPostgresExplorationSessions(t *testing.T) {
 	require.NotEqual(t, uuid.Nil, result["id"])
 
 	item := path + "/" + result["id"].String()
+	export := item + "/resume?export=true"
+	call(other, http.MethodPost, export, "", http.StatusNotFound)
+
+	for _, invalid := range []string{
+		"export=yes", "export=true&export=false", "export=true&other=x",
+		"export=true&exploration_id=bad", "exploration_id=" + uuid.NewString(),
+	} {
+		call(
+			owner,
+			http.MethodPost,
+			item+"/resume?"+invalid,
+			"",
+			http.StatusBadRequest,
+		)
+	}
+
+	call(owner, http.MethodPost, path+"?export=true", "", http.StatusBadRequest)
+	call(
+		owner,
+		http.MethodDelete,
+		item+"?export=true",
+		"",
+		http.StatusBadRequest,
+	)
 	call(other, http.MethodPost, item+"/resume", "", http.StatusNotFound)
 	call(other, http.MethodDelete, item, "", http.StatusNotFound)
 	call(owner, http.MethodPost, "logout", "", http.StatusNoContent)
@@ -69,10 +93,14 @@ func TestPostgresExplorationSessions(t *testing.T) {
 	resumed := call(owner, http.MethodPost, item+"/resume", "", http.StatusOK)
 	validateOpenAPIResponse(t, "POST "+path+"/{session_id}/resume", resumed)
 	require.JSONEq(t, created.Body.String(), resumed.Body.String())
+
+	checked := call(owner, http.MethodPost, export, "", http.StatusOK)
+	require.JSONEq(t, created.Body.String(), checked.Body.String())
 	call(owner, http.MethodPost, path, "", http.StatusCreated)
 	call(owner, http.MethodPost, path, "", http.StatusTooManyRequests)
 	call(owner, http.MethodDelete, item, "", http.StatusNoContent)
 	call(owner, http.MethodPost, item+"/resume", "", http.StatusNotFound)
+	call(owner, http.MethodPost, export, "", http.StatusNotFound)
 	call(owner, http.MethodDelete, item, "", http.StatusNotFound)
 	call(owner, http.MethodPost, path, "", http.StatusCreated)
 }

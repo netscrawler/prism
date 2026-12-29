@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { charts } from '../model/charts';
+import { Export, type CheckExport } from './Export';
 import css from './Result.module.css';
 
 type Config = { kind: string; names: string[] };
@@ -34,7 +35,13 @@ export type ChartSettings = {
   save: (value: Saved) => void;
 };
 
-export function Charts({ data, saved, save }: ChartSettings & { data: Table }) {
+export function Charts({
+  data,
+  saved,
+  save,
+  checkExport,
+}: ChartSettings & { data: Table; checkExport: CheckExport }) {
+  const chart = useRef<HTMLDivElement>(null);
   const choices = useMemo(() => charts(data), [data]);
   const first = choices[0];
   if (!data.rows.length) return <p role="status">В таблице нет строк.</p>;
@@ -128,9 +135,22 @@ export function Charts({ data, saved, save }: ChartSettings & { data: Table }) {
             Удалить график
           </button>
         )}
+        {view && (
+          <Export
+            key={JSON.stringify([active, current])}
+            data={data}
+            checkExport={checkExport}
+            chart={chart}
+          />
+        )}
       </div>
       {view ? (
-        <Visualization view={view} />
+        <div ref={chart}>
+          <p>
+            {choice?.title} · {current.names.join(' · ')}
+          </p>
+          <Visualization view={view} />
+        </div>
       ) : (
         <p role="status">График недоступен. Проверьте вид и выбранные колонки.</p>
       )}

@@ -2298,3 +2298,97 @@ test('Управляющий снимает собственное назнач�
   await expect(rights).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Сохранить версию' })).toHaveCount(0);
 });
+
+test('Экспорт выборки и графика проверяет доступ перед скачиванием', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  let status = 200;
+  let checks = 0;
+  let hold = false;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(sessions + '/' + id + '/resume?export=true', async (r) => {
+    checks++;
+    expect(r.request().postData()).toBeNull();
+    if (hold) await waiting;
+    await r.fulfill({ status, json: status === 200 ? { id } : {} });
+  });
+  const rows = Array.from({ length: 55 }, (_, i) => ['Омск', i, i, 'лишнее']);
+  await page.route(sessions + '/' + id + '/execute', (r) =>
+    r.fulfill({
+      json: {
+        name: 'orders',
+        columns: [
+          { name: 'Город', type: 'string' },
+          { name: 'Цена', type: 'integer' },
+          { name: 'Тариф', type: 'integer' },
+          { name: 'Примечание', type: 'string' },
+        ],
+        rows,
+      },
+    }),
+  );
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  await button('Выполнить').click();
+  for (const [field, action] of [
+    ['Примечание', 'hide'],
+    ['Цена', 'desc'],
+  ] as const) {
+    await button('Колонка ' + field).click();
+    await page.getByRole('combobox', { name: 'Действие', exact: true }).selectOption(action);
+    await button('Применить').click();
+  }
+  let count = 0;
+  page.on('download', () => count++);
+  async function file(format: string) {
+    await page.getByLabel('Формат файла').selectOption({ label: format });
+    const pending = page.waitForEvent('download');
+    await button('Скачать').press('Enter');
+    const item = await pending;
+    expect(item.suggestedFilename()).toMatch(new RegExp('\\.' + format.toLowerCase() + '$'));
+    if (process.env.PRISM_SCREENSHOTS)
+      await item.saveAs(process.env.TMPDIR + '/result26.' + format.toLowerCase());
+    return readFile(await item.path());
+  }
+  const json = JSON.parse((await file('JSON')).toString());
+  expect(json.rows).toEqual(rows.map(([, i]) => ['Омск', String(i), String(i)]).reverse());
+  expect(json.columns.map((c: { name: string }) => c.name)).toEqual(['Город', 'Цена', 'Тариф']);
+  expect((await file('CSV')).toString()).toContain('Город;Цена;Тариф\r\nОмск;54;54');
+  expect((await file('XLSX')).toString('ascii', 0, 2)).toBe('PK');
+  expect((await file('PARQUET')).toString('ascii', 0, 4)).toBe('PAR1');
+  await button('График').click();
+  await button('Добавить график').click();
+  await page.getByLabel('Вид графика').selectOption('histogram');
+  await button('На весь экран').click();
+  await expect(page.getByRole('img', { name: /Гистограмма/ })).toBeVisible();
+  const first = await file('PNG');
+  await page.getByRole('combobox', { name: 'Показатель', exact: true }).selectOption('Тариф');
+  await expect(page.getByText('Гистограмма · Тариф')).toBeVisible();
+  const png = await file('PNG');
+  expect(png.equals(first)).toBe(false);
+  expect(png.toString('ascii', 1, 4)).toBe('PNG');
+  expect(png.length).toBeGreaterThan(5000);
+  expect((await file('PDF')).toString('ascii', 0, 4)).toBe('%PDF');
+  expect(checks).toBe(7);
+  await page.keyboard.press('Escape');
+  await checkThemes(page, 'export26');
+  for (status of [404, 500]) {
+    await button('Скачать').click();
+    await expect(page.getByText(/Не удалось подтвердить доступ/)).toBeVisible();
+  }
+  status = 200;
+  hold = true;
+  await button('Скачать').click();
+  await expect.poll(() => checks).toBe(10);
+  await expect(button('Готовим файл…')).toBeDisabled();
+  await button('Таблица').click();
+  release();
+  await expect(button('Скачать')).toBeEnabled();
+  expect(count).toBe(7);
+});

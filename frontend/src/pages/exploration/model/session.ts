@@ -315,12 +315,23 @@ export function createExecution(
     }
   }
 
+  async function checkExport(signal: AbortSignal) {
+    if (!id || operation) return false;
+    const result = await resumeExplorationSession({
+      path: { session_id: id },
+      query: { export: true, exploration_id: exploration },
+      signal,
+    });
+    return result.data?.id === id && !operation;
+  }
+
   function end() {
     if (id && !operation) return session('end');
   }
 
   return {
     start,
+    checkExport,
     unavailable,
     run,
     clear,
@@ -346,6 +357,6 @@ export function useExecution(account: string, exploration?: string) {
     [account, client, exploration],
   );
   useEffect(() => (account ? model.start() : undefined), [model, account]);
-  const { run, clear, cancel, end, unavailable } = model;
-  return { ...model.getState(), run, clear, cancel, end, unavailable };
+  const { run, clear, cancel, end, unavailable, checkExport } = model;
+  return { ...model.getState(), run, clear, cancel, end, unavailable, checkExport };
 }

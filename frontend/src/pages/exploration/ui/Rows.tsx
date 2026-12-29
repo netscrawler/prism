@@ -6,6 +6,7 @@ import { removeStep, transform, type Step } from '../model/columns';
 import { ColumnAction, labels } from './ColumnAction';
 import { ChevronDown, Pin } from 'lucide-react';
 import { Drilldown, type DrillState } from './Drilldown';
+import { Export, type CheckExport } from './Export';
 import { Charts, type ChartSettings } from './Charts';
 import { Statistics, type Analysis } from './Statistics';
 import css from './Result.module.css';
@@ -192,12 +193,14 @@ const histories = new WeakMap<
 >();
 export function Rows({
   data: source,
+  checkExport,
   drill,
   statistics,
   chart,
   page,
   setPage,
 }: Pick<GridProps, 'data' | 'page' | 'setPage'> & {
+  checkExport: CheckExport;
   drill: boolean;
   statistics: boolean;
   chart?: ChartSettings;
@@ -236,7 +239,7 @@ export function Rows({
         {(records) => <Records data={records} />}
       </Drilldown>
     );
-  if (chart) return <Charts data={data} {...chart} />;
+  if (chart) return <Charts checkExport={checkExport} data={data} {...chart} />;
   if (statistics) {
     return (
       <Statistics
@@ -296,6 +299,9 @@ export function Rows({
           </button>
         </div>
       )}
+      <div className={css.tools}>
+        <Export data={data} checkExport={checkExport} />
+      </div>
       {!rows.length && (
         <p role="status">{steps.length ? 'Нет подходящих строк.' : 'В таблице нет строк.'}</p>
       )}

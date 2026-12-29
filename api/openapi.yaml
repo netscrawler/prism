@@ -1540,6 +1540,18 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: export
+          in: query
+          description: При true проверить доступ ко всем источникам личной сессии перед скачиванием результата. При отзыве доступа вернуть 404.
+          schema:
+            type: boolean
+            default: false
+        - name: exploration_id
+          in: query
+          description: Только при export=true. Для именованного исследования проверить право выполнения, при отсутствии права вернуть 404.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Идентификатор личной сессии в текущем процессе Prism

@@ -154,6 +154,11 @@ func TestSessionExpiration(t *testing.T) {
 		synctest.Wait()
 		require.NoDirExists(t, path)
 		require.ErrorIs(t, m.Resume(owner, id), ErrNotFound)
+		require.ErrorIs(
+			t,
+			m.CheckExport(t.Context(), owner, id, History{}, nil),
+			ErrNotFound,
+		)
 	})
 }
 

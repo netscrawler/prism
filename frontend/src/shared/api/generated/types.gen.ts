@@ -4971,7 +4971,16 @@ export type ResumeExplorationSessionData = {
     path: {
         session_id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * При true проверить доступ ко всем источникам личной сессии перед скачиванием результата. При отзыве доступа вернуть 404.
+         */
+        export?: boolean;
+        /**
+         * Только при export=true. Для именованного исследования проверить право выполнения, при отсутствии права вернуть 404.
+         */
+        exploration_id?: string;
+    };
     url: '/api/v1/exploration-sessions/{session_id}/resume';
 };
 

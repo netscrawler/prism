@@ -1,5 +1,6 @@
 import { CircleAlert, LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { CheckExport } from './Export';
 import { Rows } from './Rows';
 import css from './Result.module.css';
 
@@ -8,6 +9,7 @@ import type { ExecutionResult } from '../model/session';
 type View = 'drilldown' | 'table' | 'chart' | 'statistics' | 'json';
 
 type Props = {
+  checkExport: CheckExport;
   results?: ExecutionResult[];
   sql: boolean;
   view: View;
@@ -21,7 +23,16 @@ function showResult(dialog: HTMLDialogElement | null) {
   dialog?.showModal();
 }
 
-export function Result({ results, sql, view, state, change, height, onHeight }: Props) {
+export function Result({
+  checkExport,
+  results,
+  sql,
+  view,
+  state,
+  change,
+  height,
+  onHeight,
+}: Props) {
   const [selected, select] = useState<ExecutionResult>();
   if (selected && !results?.includes(selected)) select(undefined);
   const result = selected ?? results?.at(-1);
@@ -86,6 +97,7 @@ export function Result({ results, sql, view, state, change, height, onHeight }: 
         ) : (
           <Rows
             key={index}
+            checkExport={checkExport}
             chart={
               view === 'chart'
                 ? { saved: state?.[chartKey], save: (value) => change({ [chartKey]: value }) }

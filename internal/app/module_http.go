@@ -171,9 +171,13 @@ func newWebDeps(
 			maxBody,
 			log,
 		),
-		Explorations:        apihandlers.NewExplorationsHandler(storage, log),
-		ExplorationSessions: apihandlers.ExplorationSessions(research, log),
-		ExplorationHistory:  apihandlers.ExplorationHistory(history, log),
+		Explorations: apihandlers.NewExplorationsHandler(storage, log),
+		ExplorationSessions: apihandlers.ExplorationSessions(
+			research,
+			history,
+			log,
+		),
+		ExplorationHistory: apihandlers.ExplorationHistory(history, log),
 		ExplorationCatalog: apihandlers.ExplorationCatalog(
 			queries,
 			sources,

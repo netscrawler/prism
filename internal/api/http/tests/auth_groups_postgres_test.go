@@ -87,8 +87,6 @@ func newAuthCallWithServices(
 	research := exploration.NewSessions(limits.Effective, time.Hour, log)
 	t.Cleanup(func() { require.NoError(t, research.Close()) })
 
-	deps.ExplorationSessions = handlers.ExplorationSessions(research, log)
-
 	queries := sqlcgen.New(pool)
 	cipher := explorationTestKey(t)
 	sources, err := connection.NewProvider(t.Context(), queries, cipher)
@@ -97,6 +95,11 @@ func newAuthCallWithServices(
 	history := exploration.History{Pool: pool}
 	storage := exploration.Storage{Pool: pool}
 
+	deps.ExplorationSessions = handlers.ExplorationSessions(
+		research,
+		history,
+		log,
+	)
 	deps.Explorations = handlers.NewExplorationsHandler(storage, log)
 	deps.ExplorationHistory = handlers.ExplorationHistory(history, log)
 	deps.ExplorationCatalog = handlers.ExplorationCatalog(queries, sources, log)
