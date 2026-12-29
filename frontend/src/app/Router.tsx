@@ -10,6 +10,7 @@ import {
   Activity,
   Files,
   Database,
+  LayoutDashboard,
   House,
   History,
   ChevronRight,
@@ -34,6 +35,9 @@ export const Catalog = lazy(async () => ({
 }));
 export const DatasetWorkspace = lazy(async () => ({
   default: (await import('../pages/report-editor')).DatasetWorkspace,
+}));
+export const Dashboards = lazy(async () => ({
+  default: (await import('../pages/dashboards')).Dashboards,
 }));
 export const Datasets = lazy(async () => ({
   default: (await import('../pages/datasets')).Datasets,
@@ -126,6 +130,7 @@ export const workMenu: { label: string; items: MenuItem[] }[] = [
     items: [
       { path: '/', icon: House, label: 'Главная', action: 'reports' },
       { path: '/reports', icon: Files, label: 'Отчёты', action: 'reports' },
+      { path: '/dashboards', icon: LayoutDashboard, label: 'Дашборды', action: 'reports' },
       { path: '/datasets', icon: Database, label: 'Наборы данных', action: 'reports' },
       { path: '/runs', icon: History, label: 'Запуски', action: 'own_runs' },
     ],
@@ -176,6 +181,7 @@ export const pages = [
   { path: '/chats/:id', label: 'Чат', action: 'read_delivery' },
   { path: '/scripts/new', label: 'Новый скрипт Lua', action: 'read_resources' },
   { path: '/scripts/:id', label: 'Скрипт Lua', action: 'read_resources' },
+  { path: '/dashboards/:id', label: 'Дашборд', action: 'reports' },
   { path: '/datasets/new', label: 'Новый набор данных', action: 'edit_reports' },
   { path: '/datasets/:id/edit', label: 'Редактор набора', action: 'reports' },
   { path: '/datasets/:id', label: 'Набор данных', action: 'reports' },

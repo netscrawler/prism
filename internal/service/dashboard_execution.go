@@ -57,6 +57,9 @@ func (m *DashboardManager) Execute(
 
 // DashboardResult содержит результаты панелей и только разрешённые варианты выбора.
 type DashboardResult struct {
+	Name           string                          `json:"name"`
+	Items          []dsl.DashboardItem             `json:"items"`
+	Tabs           []dsl.DashboardTab              `json:"tabs"`
 	Panels         map[string]DashboardPanelResult `json:"panels"`
 	Options        map[string][]string             `json:"options"`
 	OptionWarnings map[string]string               `json:"option_warnings"`
@@ -189,6 +192,8 @@ func (m *DashboardManager) executeDashboard(
 	}
 	result, filterErr := selectPanels()
 
+	var name string
+
 	err := m.datasets.datasetTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := readDashboard(ctx, q, id, false)
 		if err != nil {
@@ -197,14 +202,18 @@ func (m *DashboardManager) executeDashboard(
 
 		current := row.Revision
 		if preview {
+			name = row.Name
+
 			if !canWriteDashboard(row.Level, dashboardDraftAction) {
 				return auth.ErrPermissionDenied
 			}
 		} else {
-			current, err = q.CurrentDashboardVersion(ctx, accessUUID(id))
-			if err != nil {
-				return err
+			published, readErr := q.CurrentDashboardVersion(ctx, accessUUID(id))
+			if readErr != nil {
+				return readErr
 			}
+
+			current, name = published.Version, published.Name
 		}
 
 		if current != revision {
@@ -235,7 +244,20 @@ func (m *DashboardManager) executeDashboard(
 		return nil, err
 	}
 
-	return finishDashboard(selectPanels, results, expires, result, filterErr)
+	result, err = finishDashboard(
+		selectPanels,
+		results,
+		expires,
+		result,
+		filterErr,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	result.Name, result.Items, result.Tabs = name, doc.Items, doc.Tabs
+
+	return result, nil
 }
 
 // Повторяем только отбор, если во время расчёта или проверки прав истёк last_success.

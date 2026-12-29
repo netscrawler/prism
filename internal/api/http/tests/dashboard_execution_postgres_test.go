@@ -475,7 +475,7 @@ func TestPostgresDashboardVisualization(t *testing.T) {
 		validateOpenAPIResponse(t, "POST "+dashboardList+"/{id}"+suffix, rec)
 		require.JSONEq(
 			t,
-			`{"panels":{"sales":{"data":{"columns":[{"name":"id","type":"integer"}],"rows":[[1]]},
+			`{"name":"Sales","items":[{"panel":"sales"}],"tabs":[],"panels":{"sales":{"data":{"columns":[{"name":"id","type":"integer"}],"rows":[[1]]},
  "visualization":`+expected+`}},"options":{},"option_warnings":{}}`,
 			rec.Body.String(),
 		)

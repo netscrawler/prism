@@ -9297,6 +9297,17 @@ components:
                 type: array
                 items:
                   $ref: "#/components/schemas/DashboardIdentifier"
+    DashboardTabs:
+      type: array
+      items:
+        type: object
+        required: [id]
+        additionalProperties: false
+        properties:
+          id:
+            $ref: "#/components/schemas/DashboardIdentifier"
+          items:
+            $ref: "#/components/schemas/DashboardItems"
     DashboardNodes:
       type: array
       description: Узлы общего или локального графа по схеме компонентов DSL v2.
@@ -9356,16 +9367,7 @@ components:
             items:
               $ref: "#/components/schemas/DashboardItems"
             tabs:
-              type: array
-              items:
-                type: object
-                required: [id]
-                additionalProperties: false
-                properties:
-                  id:
-                    $ref: "#/components/schemas/DashboardIdentifier"
-                  items:
-                    $ref: "#/components/schemas/DashboardItems"
+              $ref: "#/components/schemas/DashboardTabs"
             variables:
               type: array
               items:
@@ -9471,8 +9473,13 @@ components:
     DashboardResult:
       type: object
       additionalProperties: false
-      required: [panels, options, option_warnings]
+      required: [name, items, tabs, panels, options, option_warnings]
       properties:
+        name: {type: string, minLength: 1}
+        items:
+          $ref: "#/components/schemas/DashboardItems"
+        tabs:
+          $ref: "#/components/schemas/DashboardTabs"
         panels:
           type: object
           additionalProperties:

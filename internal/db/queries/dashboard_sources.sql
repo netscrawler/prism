@@ -25,4 +25,4 @@ select exists(select from dashboard_sources
 delete from dashboard_sources where connection_id=$1;
 
 -- name: CurrentDashboardVersion :one
-select version from dashboard_publications where dashboard_id=$1 order by version desc limit 1;
+select version, name from dashboard_publications where dashboard_id=$1 order by version desc limit 1;

@@ -13,7 +13,7 @@ const kinds = { dataset: 'Набор данных', report: 'Отчёт', dashbo
 
 function validLink({ href, kind, id }: DatasetConsumer) {
   const pattern = routePattern(href);
-  if (kind === 'dashboard') return pattern === '/reports/:id/dashboards/:node';
+  if (kind === 'dashboard') return pattern === '/dashboards/:id' && href === '/dashboards/' + id;
   return (
     pattern === (kind === 'dataset' ? '/datasets/:id' : '/reports/:id') && href.endsWith('/' + id)
   );

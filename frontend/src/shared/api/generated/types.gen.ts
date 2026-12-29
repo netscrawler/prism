@@ -480,6 +480,11 @@ export type DashboardItems = Array<{
     };
 }>;
 
+export type DashboardTabs = Array<{
+    id: DashboardIdentifier;
+    items?: DashboardItems;
+}>;
+
 /**
  * Узлы общего или локального графа по схеме компонентов DSL v2.
  */
@@ -511,10 +516,7 @@ export type DashboardDraft = {
             };
         }>;
         items?: DashboardItems;
-        tabs?: Array<{
-            id: DashboardIdentifier;
-            items?: DashboardItems;
-        }>;
+        tabs?: DashboardTabs;
         variables?: Array<DashboardVariable>;
     };
 };
@@ -570,10 +572,7 @@ export type DashboardPublication = DashboardPublicationMetadata & {
             };
         }>;
         items?: DashboardItems;
-        tabs?: Array<{
-            id: DashboardIdentifier;
-            items?: DashboardItems;
-        }>;
+        tabs?: DashboardTabs;
         variables?: Array<DashboardVariable>;
     };
 };
@@ -618,6 +617,9 @@ export type DashboardVisualization = {
 };
 
 export type DashboardResult = {
+    name: string;
+    items: DashboardItems;
+    tabs: DashboardTabs;
     panels: {
         [key: string]: {
             visualization?: DashboardVisualization;

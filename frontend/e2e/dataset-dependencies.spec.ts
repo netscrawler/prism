@@ -72,7 +72,7 @@ test('Зависимости — загрузка, сбой и безопасн�
     kind: 'dashboard',
     id: other,
     name: 'Сводка',
-    href: report.href + '/dashboards/total',
+    href: '/dashboards/' + other,
   };
   const items = [dashboard, { ...dataset, href: 'https://example.org' + dataset.href }];
   await page.route(api + '/consumers?*', (r) =>
@@ -94,4 +94,35 @@ test('Зависимости — загрузка, сбой и безопасн�
   );
   await expect(page.getByText(dataset.name)).toBeVisible();
   await expect(page.getByRole('link', { name: dataset.name })).toHaveCount(0);
+});
+
+test('Зависимости — открытие дашборда, проверка UUID и отзыв доступа', async ({ page }) => {
+  const href = '/dashboards/' + other;
+  const dashboard = { kind: 'dashboard', id: other, name: 'Сводка', href };
+  const items = [dashboard, { ...dashboard, id, name: 'Чужая ссылка' }];
+  await page.route(api + '/consumers?*', (r) =>
+    r.fulfill({ json: { items, total: items.length } }),
+  );
+  await page.route('**/api/v1' + href + '/view', (r) =>
+    r.fulfill({
+      json: {
+        name: dashboard.name,
+        items: [],
+        tabs: [],
+        panels: {},
+        options: {},
+        option_warnings: {},
+      },
+    }),
+  );
+  await page.goto(path + '/dependencies');
+  await expect(page.getByText('Чужая ссылка')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Чужая ссылка' })).toHaveCount(0);
+  await page.getByRole('link', { name: dashboard.name }).click();
+  await expect(page).toHaveURL(href);
+  await expect(page.getByRole('heading', { name: dashboard.name })).toBeVisible();
+  items.length = 0;
+  await page.goBack();
+  await expect(page.getByText('Нет доступных потребителей.')).toBeVisible();
+  await expect(page.getByRole('link', { name: dashboard.name })).toHaveCount(0);
 });

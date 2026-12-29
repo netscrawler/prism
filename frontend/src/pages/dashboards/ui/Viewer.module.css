@@ -1,0 +1,84 @@
+.viewer:fullscreen {
+  background: var(--bg0);
+  overflow: auto;
+  padding: 12px;
+}
+
+main:has(> .viewer[data-tv]) {
+  grid-column: 1 / -1;
+  padding: 10px;
+}
+
+:has(> main > .viewer:is([data-tv], :fullscreen)) > :is(header, nav) {
+  display: none;
+}
+
+.viewer h2 {
+  font-size: 18px;
+}
+
+.viewer p,
+.panel h3 {
+  padding: 8px 12px;
+}
+
+.viewer [role='alert'] {
+  color: var(--bad);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tabs button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding-inline: 10px;
+  min-height: 40px;
+  max-width: 100%;
+  color: var(--second);
+}
+.tabs button:hover,
+.group summary:hover {
+  background: var(--bg2);
+}
+.tabs button[aria-selected='true'] {
+  border-color: var(--orange);
+  color: var(--fg);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  align-items: start;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.panel {
+  background: var(--bg1);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+
+:global(html[data-mantine-color-scheme='light']) .panel {
+  background: var(--raised);
+}
+
+.group summary {
+  cursor: pointer;
+  font-weight: 550;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
+}
+@media (max-width: 767px) {
+  .tabs button,
+  .group summary {
+    min-height: 44px;
+  }
+}

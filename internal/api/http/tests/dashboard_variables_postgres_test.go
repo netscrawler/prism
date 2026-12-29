@@ -108,7 +108,9 @@ func TestPostgresDashboardPreview(t *testing.T) {
 	f := newScriptHTTPFixture(t)
 	_, owner := f.account(t, auth.RoleEditor)
 
-	const body = `{"name":"Sales","definition":{"schema_version":2,"panels":[{"id":"%[1]s"}],"items":[{"panel":"%[1]s"}],"variables":[{"id":"region","type":"single","scope":"dashboard","column":"id","options":["%[1]s"]}]}}`
+	const body = `{"name":"Sales %[1]s","definition":{"schema_version":2,"panels":[{"id":"%[1]s"}],
+ "tabs":[{"id":"%[1]s","items":[{"group":{"id":"%[1]s","collapsed":true,"panels":["%[1]s"]}}]}],
+ "variables":[{"id":"region","type":"single","scope":"dashboard","column":"id","options":["%[1]s"]}]}}`
 
 	created := f.call(
 		t,
@@ -154,7 +156,8 @@ func TestPostgresDashboardPreview(t *testing.T) {
 		require.JSONEq(
 			t,
 			fmt.Sprintf(
-				`{"panels":{"%[1]s":{}},"options":{"region":["%[1]s"]},"option_warnings":{}}`,
+				`{"name":"Sales %[1]s","items":[],"tabs":[{"id":"%[1]s","items":[{"group":{"id":"%[1]s","collapsed":true,"panels":["%[1]s"]}}]}],
+ "panels":{"%[1]s":{}},"options":{"region":["%[1]s"]},"option_warnings":{}}`,
 				want,
 			),
 			run(suffix, 200),

@@ -31,6 +31,7 @@ import { AccountMenu, type ThemeMode } from './AccountMenu';
 import {
   Access,
   Catalog,
+  Dashboards,
   Datasets,
   DatasetWorkspace,
   Home,
@@ -212,8 +213,9 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   const [, , objectId, , outputId, , runId] = pathname.split('/');
   const reportPage =
     page === 'report' || page === 'edit_reports' || page === 'versions' || page === 'report_access';
+  const dashboardCard = page === 'dashboards' && !!objectId;
   const datasetCard = page === 'datasets' && !!objectId;
-  const collapsed = menu?.key === key ? menu.collapsed : reportPage || datasetCard;
+  const collapsed = menu?.key === key ? menu.collapsed : reportPage || dashboardCard || datasetCard;
   const me = state.status === 'authenticated' && page !== 'leaving' ? state.me : undefined;
   const account = state.status === 'restricted' && page !== 'leaving' ? state.me : me;
   const route = me ? permittedPage(path, me) : undefined;
@@ -340,7 +342,11 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
         )}
         {title && (
           <span className={styles.trail} data-library={page === 'scripts' || undefined}>
-            {page === 'report' || datasetCard ? <span ref={setTrail} /> : trailTitle}
+            {page === 'report' || dashboardCard || datasetCard ? (
+              <span ref={setTrail} />
+            ) : (
+              trailTitle
+            )}
           </span>
         )}
         <AccountMenu
@@ -366,6 +372,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
       <main
         data-wide={
           reportPage ||
+          dashboardCard ||
           (datasetCard && (objectId === 'new' || pathname.endsWith('/edit'))) ||
           undefined
         }
@@ -477,6 +484,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
             <Scripts key={key} id={objectId} />
           )}
           {page === 'home' && <Home key={key} />}
+          {page === 'dashboards' && <Dashboards key={objectId} id={objectId} trail={trail} />}
           {page === 'datasets' && (
             <Datasets key={objectId} id={objectId} trail={trail} Workspace={DatasetWorkspace} />
           )}

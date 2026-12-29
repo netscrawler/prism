@@ -171,6 +171,7 @@ for (const [role, permissions] of roles) {
     await expect(menu.getByRole('link')).toHaveText([
       'Главная',
       'Отчёты',
+      'Дашборды',
       'Наборы данных',
       'Запуски',
       ...(edit ? ['Подключения'] : []),

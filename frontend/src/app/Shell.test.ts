@@ -53,6 +53,16 @@ it('показывает вход на закладке отчёта, а в по
   expect(sessionReturnPath('/', local)).toBe('/');
 });
 
+it.each(['/dashboards', '/dashboards/00000000-0000-4000-8000-000000000002'])(
+  'возвращает зрителя на %s после входа',
+  (path) => {
+    const me = { ...local, role: 'viewer' } as const;
+    expect(sessionPage(path, { status: 'guest' })).toBe('login');
+    expect(sessionPage(path, { status: 'authenticated', me })).toBe('dashboards');
+    expect(sessionReturnPath(path, me)).toBe(path);
+  },
+);
+
 it('создание набора доступно только авторам', () => {
   expect(sessionReturnPath('/datasets/new', local)).toBe('/datasets/new');
   expect(sessionReturnPath('/datasets/new', { ...local, role: 'viewer' })).toBeUndefined();
@@ -158,6 +168,8 @@ it('сверяет прямой путь и возврат с актуальны
 it.each([
   '//example.org/profile',
   '/%2fprofile',
+  '/dashboards/42',
+  '/dashboards/new',
   '/datasets/42',
   '/datasets/42/parameters',
   '/datasets/42/data',

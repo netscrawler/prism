@@ -44,14 +44,19 @@ func (q *Queries) CurrentDashboardGraph(ctx context.Context, dashboardID pgtype.
 }
 
 const currentDashboardVersion = `-- name: CurrentDashboardVersion :one
-select version from dashboard_publications where dashboard_id=$1 order by version desc limit 1
+select version, name from dashboard_publications where dashboard_id=$1 order by version desc limit 1
 `
 
-func (q *Queries) CurrentDashboardVersion(ctx context.Context, dashboardID pgtype.UUID) (int64, error) {
+type CurrentDashboardVersionRow struct {
+	Version int64
+	Name    string
+}
+
+func (q *Queries) CurrentDashboardVersion(ctx context.Context, dashboardID pgtype.UUID) (CurrentDashboardVersionRow, error) {
 	row := q.db.QueryRow(ctx, currentDashboardVersion, dashboardID)
-	var version int64
-	err := row.Scan(&version)
-	return version, err
+	var i CurrentDashboardVersionRow
+	err := row.Scan(&i.Version, &i.Name)
+	return i, err
 }
 
 const dashboardSourceApproved = `-- name: DashboardSourceApproved :one

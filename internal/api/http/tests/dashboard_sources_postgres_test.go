@@ -428,5 +428,30 @@ func TestPostgresDashboardPublishedSources(t *testing.T) {
 	draft := f.call(t, owner, http.MethodGet, url+"/draft", "", "", 200)
 	require.Equal(t, tag, draft.Header().Get(httplib.HeaderETag))
 	require.Contains(t, draft.Body.String(), "Private")
-	require.Contains(t, consumers(b), "Private")
+
+	visible := consumers(b)
+	require.Contains(t, visible, "Private")
+	require.Contains(t, visible, "/dashboards/"+path.Base(url))
+
+	_, err = f.pool.Exec(
+		t.Context(),
+		"delete from dashboard_grants where dashboard_id=$1",
+		path.Base(url),
+	)
+	require.NoError(t, err)
+	require.JSONEq(t, emptyConsumers, consumers(b))
+	require.JSONEq(
+		t,
+		emptyConsumers,
+		f.call(
+			t,
+			viewer,
+			http.MethodGet,
+			dashboardList,
+			"",
+			"",
+			200,
+		).Body.String(),
+	)
+	f.call(t, viewer, http.MethodPost, url+"/view", "{}", "", 404)
 }
