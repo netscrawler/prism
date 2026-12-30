@@ -3337,3 +3337,51 @@ test('@D11.16.8 № 037 · интервал в семь часов, проба �
   await expect(unit).toHaveValue('hour');
   await expect(result).toHaveValue('slot');
 });
+
+test('@D11.16.9 № 037 · момент расчёта, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'stamped',
+    component: 'xf.dt.now',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'loaded_at' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    'select 1 as id',
+  );
+  const column = field(page, 'Новое поле');
+  await field(page, 'Входная таблица').press('Tab');
+  await expect(column).toBeFocused();
+  await column.fill('');
+  await expect(page.getByText('Укажите имя нового поля.')).toBeVisible();
+  await column.pressSequentially('processed_at');
+  const expected = { ...operation, properties: { table: 'raw', column: 'processed_at' } };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'processed_at', type: 'datetime' },
+        ],
+        rows: [[1, '2026-12-29T12:15:00Z']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: /2026-12-29|29\.12\.2026/ })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(column).toHaveValue('processed_at');
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
+});

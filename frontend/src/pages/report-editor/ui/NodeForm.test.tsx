@@ -531,17 +531,23 @@ it('@D11.07 · подсказки ключей и полей зависят от
   expect(html).toContain('Задайте разные имена полей результата.');
 });
 
-it('@D11.08.1 № 037 · UUID поясняет повторный расчёт и показывает ошибку пустого имени', () => {
-  const form = renderColumn('xf.uuid', { table: 'orders', column: 'event_id' });
-  expect(form).toContain('при каждой пробе и запуске');
-  expect(form).toMatch(/name="\/properties\/column".*value="event_id"/);
-  expect(form).not.toContain('role="alert"');
-  for (const column of ['', '  ']) {
-    const invalid = renderColumn('xf.uuid', { table: 'orders', column });
-    expect(invalid).toContain('aria-invalid="true"');
-    expect(invalid).toContain('Укажите имя нового поля.');
-  }
-});
+it.each([
+  ['xf.uuid', 'при каждой пробе и запуске'],
+  ['xf.dt.now', 'одно время расчёта в UTC'],
+])(
+  '@D11.08.1 @D11.16.9 № 037 · %s поясняет расчёт и показывает ошибку пустого имени',
+  (name, hint) => {
+    const form = renderColumn(name, { table: 'orders', column: 'event_id' });
+    expect(form).toContain(hint);
+    expect(form).toMatch(/name="\/properties\/column".*value="event_id"/);
+    expect(form).not.toContain('role="alert"');
+    for (const column of ['', '  ']) {
+      const invalid = renderColumn(name, { table: 'orders', column });
+      expect(invalid).toContain('aria-invalid="true"');
+      expect(invalid).toContain('Укажите имя нового поля.');
+    }
+  },
+);
 
 it('@D11.08.2 № 037 · ключ объясняет режим и проверяет поля', () => {
   const values = { table: 'orders', column: 'sk', fields: ['amount', 'id'] };

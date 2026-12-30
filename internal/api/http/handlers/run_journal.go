@@ -409,6 +409,10 @@ func projectRun(
 		switch {
 		case node.Code == "":
 			node.Message = ""
+		case node.Component == "xf.dt.now" && slices.Contains(
+			[]string{"duplicate_field", "table_not_found", "expression_failed"}, node.Code,
+		):
+			node.Message = "Calculation timestamp failed"
 		case node.Component == "xf.text.base64" && (node.Code == "invalid_base64" || node.Code == "invalid_utf8"):
 			node.Message = stringErrors[node.Component]
 		case stringErrors[node.Component] != "" && slices.Contains(

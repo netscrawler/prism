@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	components "prism/internal/component"
 	"prism/internal/dsl"
@@ -141,6 +142,22 @@ func (props *columnProperties) originalColumns(
 	return original, nil
 }
 
+func (props *columnProperties) setGenerator(
+	component string,
+	runTime time.Time,
+) bool {
+	switch component {
+	case componentUUID:
+		props.UUID = true
+	case componentDTNow:
+		props.RunTime = runTime
+	default:
+		return false
+	}
+
+	return true
+}
+
 func executeColumns(
 	ctx context.Context,
 	r *execution,
@@ -221,6 +238,7 @@ func executeColumns(
 		return nodeOutput{}, err
 	}
 
+	generated := props.setGenerator(node.Component, r.runTime)
 	code := "cast_failed"
 	message := "Не удалось изменить типы полей. Проверьте значения и настройки."
 
@@ -234,8 +252,7 @@ func executeColumns(
 			return fail("duplicate_field", "Имя нового поля уже занято.")
 		}
 
-		props.UUID = node.Component == componentUUID
-		if !props.UUID && node.Component != componentSurrogate &&
+		if !generated && node.Component != componentSurrogate &&
 			!knownOperands(props.AddColumnRule, lookup) {
 			return fail(
 				"field_not_found",
@@ -262,14 +279,14 @@ func executeColumns(
 		}
 	}
 
-	if props.UUID && len(columns) == 0 {
-		output, uuidErr := r.session.UUIDOnly(
+	if generated && len(columns) == 0 {
+		output, generateErr := r.session.GeneratedOnly(
 			ctx,
 			physicalName(i),
-			props.Column,
+			props.AddColumnRule,
 			len(input.table.Rows),
 		)
-		if uuidErr != nil {
+		if generateErr != nil {
 			return fail(code, message)
 		}
 

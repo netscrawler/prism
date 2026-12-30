@@ -331,6 +331,7 @@ func (r *execution) physicalInput(
 		componentCast,
 		componentAddColumn,
 		componentUUID,
+		componentDTNow,
 		componentSurrogate,
 		componentCoalesce,
 		componentCompare, componentFilter, componentDistinct,

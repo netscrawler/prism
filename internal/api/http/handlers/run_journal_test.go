@@ -56,6 +56,7 @@ func TestStringFieldJournal(t *testing.T) {
 		"xf.dt.format":       "Date and time formatting failed",
 		"xf.dt.add":          "Date shift failed",
 		"xf.dt.trunc":        "Date truncation failed",
+		"xf.dt.now":          "Calculation timestamp failed",
 		"xf.dt.bin":          "Time binning failed",
 		"xf.dt.tz":           "Time zone conversion failed",
 		"xf.dt.diff":         "Date difference failed",
@@ -80,6 +81,14 @@ func TestStringFieldJournal(t *testing.T) {
 			"table_not_found",
 			"string_failed",
 		}
+		if component == "xf.dt.now" {
+			codes = []string{
+				"duplicate_field",
+				"table_not_found",
+				"expression_failed",
+			}
+		}
+
 		if component == "xf.text.base64" {
 			codes = append(codes, "invalid_base64", "invalid_utf8")
 		}

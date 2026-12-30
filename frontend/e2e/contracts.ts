@@ -239,6 +239,7 @@ const properties: Record<string, object> = {
     mode: { enum: ['hash', 'sequence'], default: 'hash' },
     column: { ...fieldList.table, default: 'surrogate_key' },
   },
+  'xf.dt.now': { table: fieldList.table, column: { ...fieldList.table, default: 'loaded_at' } },
   'xf.uuid': { table: fieldList.table, column: { ...fieldList.table, default: 'row_id' } },
   'xf.groupby': group,
   'xf.rollup': subtotal,

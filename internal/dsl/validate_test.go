@@ -569,6 +569,7 @@ func TestFieldExpressions(t *testing.T) {
 		dateAdd  = `{"id":"pick","component":"xf.dt.add","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week","amount":-1}}`
 		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
+		dtNow    = `{"id":"pick","component":"xf.dt.now","inputs":["a"],"properties":{"table":"archived","column":"loaded_at"}}`
 		dtBin    = `{"id":"pick","component":"xf.dt.bin","inputs":["a"],"properties":{"table":"archived","column":"day","count":7,"unit":"hour"}}`
 		dtZone   = `{"id":"pick","component":"xf.dt.tz","inputs":["a"],"properties":{"table":"archived","column":"day","timezone":"Europe/Moscow"}}`
 		dtTrunc  = `{"id":"pick","component":"xf.dt.trunc","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
@@ -773,6 +774,15 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.16.9.
+		{declared, dtNow, ""},
+		{declared, strings.Replace(dtNow, "archived", "orders", 1), "table unknown_table"},
+		{lua, dtNow, ""},
+		{lua, strings.Replace(dtNow, "archived", "  ", 1), "table invalid_schema"},
+		{lua, strings.Replace(dtNow, `,"column":"loaded_at"`, "", 1), "column required_field"},
+		{lua, strings.Replace(dtNow, "loaded_at", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(dtNow, "loaded_at", `x\u0000y`, 1), "column invalid_schema"},
+		{lua, strings.Replace(dtNow, `"column"`, `"output_column":"extra","column"`, 1), "output_column unknown_field"},
 		// № 037 @D11.16.8.
 		{declared, dtBin, ""},
 		{declared, strings.Replace(dtBin, "archived", "orders", 1), "table unknown_table"},

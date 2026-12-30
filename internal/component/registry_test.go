@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 89)
+	require.Len(t, definitions, 90)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -317,16 +317,29 @@ func TestFieldExpressions(t *testing.T) {
 func TestUUID(t *testing.T) {
 	t.Parallel()
 
-	def, ok := component.Lookup("xf.uuid")
+	checkGeneratedColumn(t, "xf.uuid", "Добавить UUID", "row_id")
+}
+
+// № 037 @D11.16.9.
+func TestDateTimeNow(t *testing.T) {
+	t.Parallel()
+
+	checkGeneratedColumn(t, "xf.dt.now", "Момент расчёта", "loaded_at")
+}
+
+func checkGeneratedColumn(t *testing.T, name, title, column string) {
+	t.Helper()
+
+	def, ok := component.Lookup(name)
 	require.True(t, ok)
-	require.Equal(t, "Добавить UUID", def.Title)
+	require.Equal(t, title, def.Title)
 	require.Equal(t, component.Transform, def.Kind)
 	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
 	require.Equal(t, 1, def.Outputs)
 	require.Zero(t, def.Connection)
 
 	schema := compileSchema(t, def)
-	require.Equal(t, "row_id", *schema.Properties["column"].Default)
+	require.Equal(t, column, *schema.Properties["column"].Default)
 
 	props := map[string]any{"table": "orders", "column": "event_id"}
 	require.NoError(t, schema.Validate(props))

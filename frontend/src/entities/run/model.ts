@@ -144,6 +144,8 @@ export function nodeOutcome(node: RunJournalNode) {
         ? node.message
         : 'Лимит в 100 000 пар превышен. Сократите входные таблицы.';
     }
+    if (node.component === 'xf.dt.now' && node.code === 'expression_failed')
+      return 'Не удалось добавить время расчёта. Проверьте входную таблицу и имя нового поля.';
     if (
       [
         'xf.text.similarity',
@@ -159,6 +161,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.dt.extract',
         'xf.dt.diff',
         'xf.dt.bin',
+        'xf.dt.now',
         'xf.dt.tz',
         'xf.dt.trunc',
         'xf.dt.add',

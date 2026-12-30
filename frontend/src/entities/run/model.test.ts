@@ -9,6 +9,12 @@ test('Причина отказа и действие не зависят от �
     duration_ms: 2,
     message: 'private-marker',
   } as const;
+  const now = { ...failed, component: 'xf.dt.now' };
+  expect(nodeOutcome({ ...now, code: 'expression_failed' })).toBe(
+    'Не удалось добавить время расчёта. Проверьте входную таблицу и имя нового поля.',
+  );
+  expect(nodeOutcome({ ...now, code: 'duplicate_field' })).toContain('Имена полей совпадают.');
+  expect(nodeOutcome({ ...now, code: 'table_not_found' })).toContain('Таблица не найдена.');
   const hash = { ...failed, component: 'xf.hash' };
   expect(nodeOutcome({ ...failed, component: 'xf.dt.bin', code: 'string_failed' })).toBe(
     'Не удалось определить начало интервала. Проверьте тип поля и размер интервала.',

@@ -101,6 +101,7 @@ export const fieldLists = new Set([
   'xf.cast',
   'xf.addcol',
   'xf.uuid',
+  'xf.dt.now',
   'xf.surrogatekey',
   'xf.compare',
   'xf.filter',

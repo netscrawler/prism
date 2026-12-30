@@ -932,10 +932,10 @@ func coalesceSchema() map[string]any {
 	return object(props, tableKey, columnKey, "target_type", valuesKey)
 }
 
-func uuidSchema() map[string]any {
+func generatedColumnSchema(name string) map[string]any {
 	column := nonEmptyString()
 
-	column[schemaDefault] = "row_id"
+	column[schemaDefault] = name
 
 	return object(map[string]any{
 		tableKey:  nonEmptyString(),

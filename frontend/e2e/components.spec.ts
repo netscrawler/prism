@@ -122,6 +122,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.count': { table: 'orders' },
   'xf.surrogatekey': { table: 'orders', fields: ['id'], column: 'surrogate_key' },
   'xf.uuid': { table: 'orders', column: 'row_id' },
+  'xf.dt.now': { table: 'orders', column: 'loaded_at' },
   'xf.sort': { table: 'orders', order_by: [{ column: 'amount' }] },
   'xf.fill_forward': { table: 'orders', column: 'amount', order_by: [{ column: 'id' }] },
   'xf.fill_backward': { table: 'orders', column: 'amount', order_by: [{ column: 'id' }] },
@@ -252,7 +253,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 @D11.16.5 @D11.16.6 @D11.16.7 @D11.16.8 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 @D11.16.5 @D11.16.6 @D11.16.7 @D11.16.8 @D11.16.9 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -406,6 +407,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.count': ['Входная таблица', 'Выходная таблица'],
       'xf.surrogatekey': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.uuid': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
+      'xf.dt.now': ['Входная таблица', 'Новое поле', 'Выходная таблица'],
       'xf.sort': ['Входная таблица', 'Выходная таблица'],
       'xf.fill_forward': fill,
       'xf.fill_backward': fill,
@@ -529,6 +531,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       );
       await expect(form.getByText('Укажите поля ключа.')).toBeVisible();
     }
+    if (component.name === 'xf.dt.now') await expect(field('Новое поле')).toHaveValue('loaded_at');
     if (component.name === 'xf.uuid') await expect(field('Новое поле')).toHaveValue('row_id');
     if (component.name === 'xf.rank.filter') {
       await expect(field('Количество строк')).toHaveValue('10');

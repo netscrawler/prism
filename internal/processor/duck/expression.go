@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"time"
 
 	"prism/internal/export/table"
 
@@ -20,6 +21,7 @@ type AddColumnRule struct {
 	Table      string       `json:"table"`
 	Column     string       `json:"column"`
 	UUID       bool         `json:"-"`
+	RunTime    time.Time    `json:"-"`
 	TargetType string       `json:"target_type"`
 	Rounding   string       `json:"rounding"`
 	OnError    string       `json:"on_error"`
@@ -40,17 +42,29 @@ type Expression struct {
 	Right  *Expression `json:"right"`
 }
 
-const (
-	uuidSQL = "uuid()::VARCHAR"
-)
+func (rule AddColumnRule) generatedSQL() string {
+	if rule.UUID {
+		return "uuid()::VARCHAR"
+	}
 
-// UUIDOnly сохраняет число строк Lua, если у входа нет столбцов для регистрации в DuckDB.
-func (s *Session) UUIDOnly(
+	if !rule.RunTime.IsZero() {
+		micros := strconv.FormatInt(rule.RunTime.UnixMicro(), 10)
+
+		return "make_timestamp(" + micros + ")"
+	}
+
+	return ""
+}
+
+// GeneratedOnly сохраняет число строк Lua, если у входа нет столбцов для регистрации в DuckDB.
+func (s *Session) GeneratedOnly(
 	ctx context.Context,
-	name, column string,
+	name string,
+	rule AddColumnRule,
 	rows int,
 ) (*table.Table, error) {
-	query := "SELECT " + uuidSQL + " AS " + quoteIdentifier(column) +
+	column := quoteIdentifier(rule.Column)
+	query := "SELECT " + rule.generatedSQL() + " AS " + column +
 		" FROM range(" + strconv.Itoa(rows) + ")"
 
 	return s.materialize(ctx, name, query, nil, true)
@@ -85,8 +99,8 @@ func (s *Session) columnSQL(
 	source string,
 	rule AddColumnRule,
 ) (string, error) {
-	if rule.UUID {
-		return uuidSQL, nil
+	if expr := rule.generatedSQL(); expr != "" {
+		return expr, nil
 	}
 
 	if rule.Left != "" {

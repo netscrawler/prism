@@ -562,3 +562,25 @@ func TestDateTimeBin(t *testing.T) {
 	_, err = s.TransformString(ctx, "bad", "sales", rule)
 	require.Error(t, err)
 }
+
+// @D11.16.9 № 037.
+func TestDateTimeNow(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	require.NoError(t, s.Exec(ctx, "SET TimeZone = 'Asia/Tokyo'"))
+
+	_, err = s.Materialize(ctx, "src", "SELECT 1 AS id")
+	require.NoError(t, err)
+
+	out, err := s.AddColumn(ctx, "stamped", "src", duck.AddColumnRule{
+		Column: `loaded"at`, RunTime: time.Unix(0, -1),
+	})
+	require.NoError(t, err)
+	require.Equal(t, time.UnixMicro(-1).UTC(), out.Rows[0][1])
+}

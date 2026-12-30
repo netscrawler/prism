@@ -95,7 +95,7 @@ export function FieldList(props: FieldListProps) {
   let Fields: ComponentType<ListProps & { component: string }> = Names;
   if (['xf.sort', 'xf.topn', 'xf.skip', 'xf.sample'].includes(component)) Fields = RowOrder;
   if (orderedFills.has(component) || component === 'xf.fill_constant') Fields = Fill;
-  if (component === 'xf.uuid') Fields = UUID;
+  if (component === 'xf.uuid' || component === 'xf.dt.now') Fields = GeneratedColumn;
   if (component === 'xf.surrogatekey') Fields = SurrogateKey;
   if (component === 'xf.count') Fields = Count;
   if (component === 'xf.groupby' || subtotals.has(component)) Fields = Group;
@@ -194,8 +194,12 @@ function Compare({
 
 type ListProps = Pick<FieldListProps, 'properties' | 'onChange'> & { columns: string };
 
-function UUID(props: ListProps) {
-  return <ColumnName {...props} help="Строки получают новые UUID при каждой пробе и запуске." />;
+function GeneratedColumn({ component, ...props }: ListProps & { component: string }) {
+  const help =
+    component === 'xf.dt.now'
+      ? 'У всех строк одно время расчёта в UTC.'
+      : 'Строки получают новые UUID при каждой пробе и запуске.';
+  return <ColumnName {...props} help={help} />;
 }
 
 function SurrogateKey(props: ListProps) {

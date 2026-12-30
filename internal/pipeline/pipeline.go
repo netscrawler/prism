@@ -157,6 +157,7 @@ const (
 	componentCast      = "xf.cast"
 	componentAddColumn = "xf.addcol"
 	componentUUID      = "xf.uuid"
+	componentDTNow     = "xf.dt.now"
 	componentSurrogate = "xf.surrogatekey"
 	componentCoalesce  = "xf.coalesce"
 	componentCompare   = "xf.compare"
@@ -278,6 +279,7 @@ func New(
 		componentCast:      executeColumns,
 		componentAddColumn: executeColumns,
 		componentUUID:      executeColumns,
+		componentDTNow:     executeColumns,
 		componentSurrogate: executeColumns,
 		componentCoalesce:  executeColumns,
 		componentCompare:   executeColumns,
@@ -386,6 +388,7 @@ type execution struct {
 	decls        []params.Decl
 	runner       *Runner
 	runID        uuid.UUID
+	runTime      time.Time
 	nodes        []graphNode
 	session      *duck.Session
 	connections  connection.Provider
@@ -530,6 +533,7 @@ func (r *Runner) run(
 		decls:        snap.DSL.Parameters,
 		runner:       r,
 		runID:        snap.RunID,
+		runTime:      snap.RunTime,
 		nodes:        nodes,
 		session:      session,
 		period:       snap.Period,
