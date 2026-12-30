@@ -4,10 +4,9 @@ import { useLayoutEffect, type ComponentProps } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
 import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
-import type { DashboardVersionMetadata } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { readVersions, type ShowAction } from '../model/filters';
-import { historyPeriod } from '../model/period';
+import { Caption } from './Caption';
 import { Frame, checkFrame } from './Frame';
 import { Receive } from './Receive';
 import { useVersionFile } from './useVersionFile';
@@ -22,24 +21,6 @@ type Props = {
   showAction: ShowAction;
   onUnavailable: (error: Error) => void;
 };
-
-function Caption({ item }: { item: DashboardVersionMetadata }) {
-  const { created_at, period, params } = item;
-  return (
-    <>
-      <time dateTime={created_at}>{runDate(created_at, period?.timezone)}</time>
-      <span>
-        {item.report_revision ? 'Редакция ' + item.report_revision : 'Редакция неизвестна'}
-      </span>
-      <span>{historyPeriod(period)}</span>
-      {Object.entries(params).map(([name, value]) => (
-        <span key={name}>
-          {name} = {String(value)}
-        </span>
-      ))}
-    </>
-  );
-}
 
 export function History({ id, node, title, runId, receive, onUnavailable, showAction }: Props) {
   const { key, state } = useLocation();
@@ -98,12 +79,18 @@ export function History({ id, node, title, runId, receive, onUnavailable, showAc
     run: !error && !missing && !pending ? run_id : undefined,
     onUnavailable,
     standalone: !receive,
+    history: selected && { title, created: selected.item.created_at },
   });
   if (!runId && selected) return <Navigate replace to={selected.href} state={state} />;
   return (
     <section className={styles.history} aria-label="Готовые отчёты">
-      {receive ? (
-        <Receive key={key} {...receive} readyFile={readyFile} />
+      {receive && (readyFile || (rows?.length === 0 && !runId)) ? (
+        <Receive
+          key={key + receive.revision}
+          {...receive}
+          readyFile={readyFile}
+          snapshot={selected?.item}
+        />
       ) : (
         <>
           {readyFile?.button}
@@ -183,7 +170,12 @@ export function History({ id, node, title, runId, receive, onUnavailable, showAc
         <Frame
           key={selected.href + ':' + listQuery.dataUpdatedAt}
           src={'/api/v1' + selected.href}
-          title={title + ' · ' + runDate(selected.item.created_at, selected.item.period?.timezone)}
+          title={
+            'Текущее название выхода · ' +
+            title +
+            ' · ' +
+            runDate(selected.item.created_at, selected.item.period?.timezone)
+          }
           id={id}
           node={node}
           onUnavailable={onUnavailable}

@@ -112,7 +112,10 @@ for (const source of [version, dashboard]) {
       );
       await page.goto(source);
       await expect(page.locator('iframe')).toBeVisible();
-      if (saved) await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+      if (saved) {
+        await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+        await page.getByRole('button', { name: /^Пересчитать по текущему/ }).click();
+      }
       await page.getByLabel('Город').fill('Черновик');
       await page.getByRole('combobox', { name: 'Период', exact: true }).selectOption('week');
       if (saved) await page.keyboard.press('Escape');

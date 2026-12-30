@@ -599,6 +599,8 @@ body { margin: 0 }
 }
 #prism-demo .pageActions { justify-content:space-between; padding:5px 12px; border-bottom:1px solid var(--rule) }
 #prism-demo .resultTools { grid-column:1/-1; gap:8px }
+#prism-demo #sb-download .action { background:var(--cta); color:var(--ink) }
+#prism-demo #sb-download summary { cursor:pointer; padding:8px; min-height:44px }
 #prism-demo .resultTools .menu { position:fixed; inset:anchor(bottom) auto auto max(8px, min(anchor(left), 100vw - 240px)); margin:5px 0 0; color:var(--fg) }
 @media (max-width:960px) { #prism-demo .resultTools button { min-height:44px } }
 #prism-demo .pageActions .menu { position:fixed; inset:anchor(bottom) 12px auto auto; margin:5px 0 0; color:var(--fg) }
@@ -898,9 +900,15 @@ SOFTWARE.
     <div class="row wrap resultTools">
       <button class="control" popovertarget="sb-download">Скачать</button>
       <div class="menu" id="sb-download" popover>
-        <button data-demo="HTML выбранной версии">HTML выбранной версии</button>
-        <strong>По текущему описанию · HTML, PDF</strong>
-        <button data-demo="Начато формирование">Сформировать заново</button>
+        <button class="action" data-demo="HTML выбранной версии">Скачать эту версию</button>
+        <details>
+          <summary>Пересчитать по текущему описанию</summary>
+          <strong>Снимок · редакция 2 · 18 декабря</strong>
+          <strong>Текущая редакция 3 · HTML, PDF</strong>
+          <button data-demo="Выбраны условия снимка">Условия снимка</button>
+          <button data-demo="Выбраны текущие значения">Текущие значения по умолчанию</button>
+          <button data-demo="Начато формирование">Сформировать заново</button>
+        </details>
       </div>
       <button class="control" popovertarget="sb-send-to-self">Отправить себе</button>
       <div class="menu" id="sb-send-to-self" popover>

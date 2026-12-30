@@ -26,7 +26,9 @@ export async function readVersions(
   const path = { id, node_id: node };
   const list = await listDashboardVersions({ path, signal, parseAs: 'stream' });
   if (!list.response?.ok) throw readError(list);
-  const items = await readPrecise(list.response).catch(() => null);
+  const items = await readPrecise(list.response, (source) =>
+    /^-?\d+$/.test(source) ? BigInt(source) : Number(source),
+  ).catch(() => null);
   if (!Array.isArray(items)) throw new Error('Не удалось прочитать историю.');
   for (const item of items) {
     if (

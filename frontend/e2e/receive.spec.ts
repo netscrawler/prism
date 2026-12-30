@@ -46,7 +46,7 @@ const output = '**/api/v1' + path + '/outputs/north/view';
 const generated_at = '2026-12-27T03:00:00Z';
 const ready = { status: 'ready', revision: report.revision, generated_at, cached: false };
 
-async function receive(page: Page) {
+async function trackRuns(page: Page) {
   const requests: Request[] = [];
   await page.route(runs, (route) => {
     requests.push(route.request());
@@ -70,6 +70,11 @@ async function receive(page: Page) {
       },
     }),
   );
+  return requests;
+}
+
+async function receive(page: Page) {
+  const requests = await trackRuns(page);
   await page.goto(path);
   await openReceipt(page);
   return requests;
@@ -677,7 +682,13 @@ for (const [action, city, preset] of [
   });
 }
 
-async function checkFiles(page: Page, requests: Request[], city: string, preset: string) {
+async function checkFiles(
+  page: Page,
+  requests: Request[],
+  city: string,
+  expected: string | { from: string; to: string },
+) {
+  const day = typeof expected === 'string' ? expected : expected.from;
   const files = ['csv', 'text'].map((format, i) => {
     const id = '00000000-0000-4000-8000-00000000000' + (i + 3);
     return {
@@ -692,9 +703,8 @@ async function checkFiles(page: Page, requests: Request[], city: string, preset:
   });
   function content(format: string) {
     const { params, period } = requests[0]!.postDataJSON();
-    return format === 'csv'
-      ? `${params.city},${period.preset}`
-      : `${params.city} · ${period.preset}`;
+    const start = period.preset ?? period.from;
+    return format === 'csv' ? `${params.city},${start}` : `${params.city} · ${start}`;
   }
   await page.route('**' + statusUrl, (r) =>
     r.fulfill({
@@ -721,13 +731,13 @@ async function checkFiles(page: Page, requests: Request[], city: string, preset:
     report_revision: report.revision,
     export_nodes: ['north'],
     params: { city },
-    period: { preset },
+    period: typeof expected === 'string' ? { preset: expected } : expected,
   });
   for (const f of files) {
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: new RegExp('Скачать.*' + f.name) }).click();
     expect(await readFile(await (await download).path(), 'utf8')).toBe(
-      f.format === 'csv' ? `${city},${preset}` : `${city} · ${preset}`,
+      f.format === 'csv' ? `${city},${day}` : `${city} · ${day}`,
     );
   }
 }
@@ -803,3 +813,127 @@ for (const viaOther of [false, true]) {
     },
   );
 }
+
+async function openSaved(page: Page, preset = 'today', city: string | null = 'Самара') {
+  const requests = await trackRuns(page);
+  const versions = path + '/dashboards/north/versions';
+  const saved = '00000000-0000-4000-8000-000000000009';
+  const period =
+    preset === 'today'
+      ? { from: '2026-12-27T00:00:00+03:00', to: '2026-12-28T00:00:00+03:00' }
+      : { from: '2026-12-26T00:00:00+03:00', to: '2026-12-27T00:00:00+03:00' };
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({
+      json: {
+        ...report,
+        uses_period: true,
+        period_presets: ['today', 'yesterday'],
+        parameters: [
+          { name: 'city', title: 'Город', type: 'string', default: 'Все', enum: ['Все', 'Самара'] },
+        ],
+        outputs: [{ ...report.outputs[0], formats: ['html', 'csv', 'text'] }, report.outputs[1]],
+      },
+    }),
+  );
+  await page.route('**/api/v1' + versions, (r) =>
+    r.fulfill({
+      json: [
+        {
+          run_id: saved,
+          report_revision: 1,
+          created_at: generated_at,
+          params: city ? { city } : {},
+          period: { ...period, preset, timezone: me.report_timezone },
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1' + versions + '/' + saved, (r) =>
+    r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>Продажи</p>' }),
+  );
+  await page.goto(versions + '/' + saved);
+  await expect(page.locator('iframe')).toBeVisible();
+  return { requests, period };
+}
+
+async function openRecalculation(page: Page) {
+  await openReceipt(page);
+  await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeHidden();
+  await page.getByRole('button', { name: /^Пересчитать по текущему/ }).click();
+}
+
+for (const preset of ['today', 'yesterday']) {
+  test(`@UX01.06 Самара и точный период снимка в CSV · ${preset}`, async ({ page }) => {
+    const { requests, period } = await openSaved(page, preset);
+    await openRecalculation(page);
+    await expect(page.getByLabel('Город')).toHaveValue('=Самара');
+    await expect(page.getByLabel('Период', { exact: true })).toHaveValue('custom');
+    expect(requests).toHaveLength(0);
+    await checkFiles(page, requests, 'Самара', period);
+  });
+}
+
+test('@UX01.06 отправка себе по условиям снимка', async ({ page }) => {
+  const { requests, period } = await openSaved(page, 'yesterday');
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  await expect(page.getByLabel('Город')).toHaveValue('=Самара');
+  expect(requests).toHaveLength(0);
+  await page.getByRole('button', { name: 'На мою почту' }).click();
+  await expect(page).toHaveURL('/runs/' + runId);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]!.postDataJSON()).toMatchObject({
+    mode: 'email',
+    report_revision: report.revision,
+    export_nodes: ['north'],
+    params: { city: 'Самара' },
+    period,
+  });
+});
+
+test('@UX01.06 вся сеть только после выбора текущих значений', async ({ page }) => {
+  const { requests } = await openSaved(page, 'yesterday');
+  await openRecalculation(page);
+  const defaults = page.getByRole('button', { name: 'Текущие значения по умолчанию' });
+  await defaults.click();
+  await expect(page.getByLabel('Город')).toHaveValue('=Все');
+  await page.getByRole('button', { name: 'Условия снимка' }).click();
+  await expect(page.getByLabel('Город')).toHaveValue('=Самара');
+  await defaults.click();
+  expect(requests).toHaveLength(0);
+  await checkFiles(page, requests, 'Все', 'today');
+});
+
+for (const city of [null, 'Уфа']) {
+  test(`@UX01.06 город снимка ${city ? 'исключён из списка' : 'неизвестен'}`, async ({ page }) => {
+    const { requests, period } = await openSaved(page, 'today', city);
+    await openRecalculation(page);
+    await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeDisabled();
+    await page.getByLabel('Город').selectOption({ label: 'Самара' });
+    expect(requests).toHaveLength(0);
+    await checkFiles(page, requests, 'Самара', period);
+  });
+}
+
+test('@UX01.06 удалённый параметр блокирует повтор до явной смены условий', async ({ page }) => {
+  const { requests } = await openSaved(page);
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({
+      json: {
+        ...report,
+        uses_period: true,
+        period_presets: ['today'],
+        outputs: [{ ...report.outputs[0], formats: ['html', 'csv'] }, report.outputs[1]],
+      },
+    }),
+  );
+  await page.reload();
+  await openRecalculation(page);
+  await expect(page.getByRole('alert')).toContainText('city');
+  const submit = page.getByRole('button', { name: 'Сформировать заново' });
+  await expect(submit).toBeDisabled();
+  await page.getByRole('button', { name: 'Текущие значения по умолчанию' }).click();
+  await expect(submit).toBeEnabled();
+  await page.getByRole('button', { name: 'Условия снимка' }).click();
+  await expect(submit).toBeDisabled();
+  expect(requests).toHaveLength(0);
+});

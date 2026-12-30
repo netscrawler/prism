@@ -4,10 +4,16 @@ import { CircleAlert, FileDown, Send } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useSession, useSessionState } from '../../../entities/session';
-import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
+import {
+  parameterDraft,
+  Parameters,
+  type ParameterDraft,
+} from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import { linkTo } from '../../../shared/routes';
-import type { readError, ReportOutputViewer } from '../../../shared/api';
+import { recalculate } from '../model/recalculate';
+import { Caption } from './Caption';
+import type { DashboardVersionMetadata, readError, ReportOutputViewer } from '../../../shared/api';
 import type { useVersionFile } from './useVersionFile';
 import { AppliedConditions, type Applied } from './AppliedConditions';
 import styles from './Report.module.css';
@@ -41,6 +47,7 @@ type Props = {
   revision: string;
   applied?: Applied;
   viewBlocked?: string;
+  snapshot?: DashboardVersionMetadata;
   readyFile?: ReturnType<typeof useVersionFile>;
 };
 
@@ -50,6 +57,7 @@ export function Receive({
   outputs,
   revision,
   readyFile,
+  snapshot,
   applied,
   viewBlocked,
 }: Props) {
@@ -65,6 +73,11 @@ export function Receive({
   );
   const { nodes, personal, error, sent, until } = receipt;
   const [open, setOpen] = useState(!!error);
+  const [expanded, setExpanded] = useState(!!error);
+  const [useDefaults, setUseDefaults] = useState(false);
+  const saved = snapshot && recalculate(form, snapshot);
+  const fromSnapshot = saved && !useDefaults;
+  const blocked = fromSnapshot && saved.removed.length > 0;
   const panel = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   function toggle(sendToSelf: boolean) {
@@ -102,7 +115,8 @@ export function Receive({
   const needsLink = personal && !linked;
   const retryBlocked = receipt.retry && (receipt.retry.mode !== 'file') !== personal;
   function disabled(mode: Mode) {
-    if (pending || until || !draft || !formats.size || changed || viewBlocked) return true;
+    if (blocked || pending || until || !draft || !formats.size || changed || viewBlocked)
+      return true;
     if (mode === 'file') return false;
     if (!personal_delivery[mode]) return true;
     return mode === 'email' ? !email.trim() : !linked || (excluded && formats.size === 1);
@@ -209,6 +223,9 @@ export function Receive({
   const parameters = (
     <Parameters
       {...form}
+      initial={saved?.input ?? form.initial}
+      fields={fromSnapshot ? saved.fields : form.fields}
+      hideReset={!!saved}
       ref={restore}
       onApply={onApply}
       errors={failure?.fields?.length ? failure.fields : form.errors}
@@ -223,7 +240,7 @@ export function Receive({
     return (
       <button
         type="button"
-        className={mode === 'file' && !changed ? styles.primary : undefined}
+        className={mode === 'file' && !snapshot && !changed ? styles.primary : undefined}
         disabled={disabled(mode)}
         onClick={(event) => {
           if (event.detail < 2) void send(mode);
@@ -417,9 +434,62 @@ export function Receive({
                 {readyFile.error}
               </div>
             )}
-            <p>Новое формирование по текущему описанию</p>
-            {!onApply && parameters}
-            {controls}
+            {snapshot && !personal && (
+              <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                Пересчитать по текущему описанию
+              </button>
+            )}
+            <div
+              className={snapshot ? styles.recalculate : undefined}
+              hidden={!!snapshot && !personal && !expanded}
+            >
+              {snapshot && saved ? (
+                <>
+                  <div className={styles.caption}>
+                    <strong>Снимок</strong>
+                    <Caption item={snapshot} />
+                  </div>
+                  <p>Новый расчёт · текущая редакция {revision}. Данные могут измениться.</p>
+                  <div className={styles.triggers}>
+                    <button
+                      type="button"
+                      disabled={!!pending}
+                      onClick={() => {
+                        setUseDefaults(false);
+                        restore.current?.(saved.input);
+                      }}
+                    >
+                      Условия снимка
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!pending}
+                      onClick={() => {
+                        setUseDefaults(true);
+                        restore.current?.(parameterDraft(form));
+                      }}
+                    >
+                      Текущие значения по умолчанию
+                    </button>
+                  </div>
+                  {blocked && (
+                    <p role="alert">
+                      Больше не используются · {saved.removed.join(', ')}. Выберите текущие значения
+                      по умолчанию.
+                    </p>
+                  )}
+                  {fromSnapshot && saved.missing.length > 0 && (
+                    <p role="status">
+                      В снимке нет подходящих значений · {saved.missing.join(', ')}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p>Новое формирование по текущему описанию</p>
+              )}
+              {!onApply && parameters}
+              {controls}
+            </div>
           </Popover.Dropdown>
         </Popover>
         {(!open || personal) && readyFile?.error}

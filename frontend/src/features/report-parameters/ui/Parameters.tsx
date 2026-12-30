@@ -9,6 +9,7 @@ import { Options } from './Options';
 import styles from './Parameters.module.css';
 
 type Props = {
+  hideReset?: boolean;
   ref?: Ref<(input: ParameterDraft) => void>;
   initial?: Partial<ParameterDraft>;
   remember?: (input: ParameterDraft) => void;
@@ -29,6 +30,7 @@ type Props = {
 
 export function Parameters({
   ref,
+  hideReset,
   initial,
   remember,
   onUnavailable,
@@ -219,15 +221,17 @@ export function Parameters({
           );
         })}
         <div className={styles.actions}>
-          <button
-            type="button"
-            onClick={() => {
-              update(reset());
-            }}
-          >
-            <RotateCcw size={15} aria-hidden />
-            Сбросить
-          </button>
+          {!hideReset && (
+            <button
+              type="button"
+              onClick={() => {
+                update(reset());
+              }}
+            >
+              <RotateCcw size={15} aria-hidden />
+              Сбросить
+            </button>
+          )}
           {onApply && (
             <button type="submit" disabled={!valid || locked}>
               Применить

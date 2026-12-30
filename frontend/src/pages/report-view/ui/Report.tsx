@@ -414,7 +414,7 @@ export function Report({
             <History
               id={id}
               node={selected.node_id}
-              title={'Текущее название выхода · ' + selected.title}
+              title={selected.title}
               runId={runId}
               receive={
                 form && canReceive

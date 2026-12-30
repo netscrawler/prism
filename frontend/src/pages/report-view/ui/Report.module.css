@@ -100,6 +100,13 @@
   padding: 10px 12px;
   box-shadow: var(--shadow);
 }
+.recalculate:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
 .version {
   padding-bottom: 8px;
   margin-bottom: 8px;

@@ -4,16 +4,18 @@ import { can, useSession } from '../../../entities/session';
 import { download } from '../../../shared/download';
 import { linkTo } from '../../../shared/routes';
 import { readFrame } from './Frame';
+import styles from './Report.module.css';
 
 type Props = {
   id: string;
   node: string;
   run?: string;
   standalone: boolean;
+  history?: { title: string; created: string };
   onUnavailable: (error: Error) => void;
 };
 
-export function useVersionFile({ id, node, run, standalone, onUnavailable }: Props) {
+export function useVersionFile({ id, node, run, standalone, history, onUnavailable }: Props) {
   const full = can(useSession(), 'edit_reports');
   const active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,7 +52,18 @@ export function useVersionFile({ id, node, run, standalone, onUnavailable }: Pro
       if (signal.aborted) return;
       if (!response) return setError('Версия недоступна.');
       const blob = await response.blob();
-      if (!signal.aborted) download(blob, node + '-' + run + '.html');
+      if (signal.aborted) return;
+      const name = history
+        ? [
+            history.title
+              .replace(/[^\p{L}\p{N} _-]/gu, '_')
+              .trim()
+              .slice(0, 40),
+            node,
+            history.created.replace(/[^0-9TZ.]/g, '-'),
+          ].join('-')
+        : node + '-' + run;
+      download(blob, name + '.html');
     } catch (reason) {
       if (signal.aborted) return;
       if (reason instanceof Error && 'status' in reason) {
@@ -68,13 +81,20 @@ export function useVersionFile({ id, node, run, standalone, onUnavailable }: Pro
 
   return {
     button: (
-      <button type="button" aria-disabled={busy} onClick={() => void save(run)}>
+      <button
+        type="button"
+        className={history ? styles.primary : undefined}
+        aria-disabled={busy}
+        onClick={() => void save(run)}
+      >
         <Download size={15} aria-hidden />
         {busy
           ? 'Скачиваем…'
-          : standalone
-            ? 'Скачать HTML выбранной версии'
-            : 'HTML выбранной версии'}
+          : history
+            ? 'Скачать эту версию'
+            : standalone
+              ? 'Скачать HTML выбранной версии'
+              : 'HTML выбранной версии'}
       </button>
     ),
     error: error && <p role="alert">{error}</p>,
