@@ -183,6 +183,7 @@ const (
 	componentDTDiff    = "xf.dt.diff"
 	componentDTExtract = "xf.dt.extract"
 	componentDTTrunc   = "xf.dt.trunc"
+	componentDTTZ      = "xf.dt.tz"
 	componentToColumns = "xf.text.tocolumns"
 	componentConcat    = "xf.concat"
 	componentFormat    = "xf.format"
@@ -303,6 +304,7 @@ func New(
 		componentDTDiff:    executeColumns,
 		componentDTExtract: executeColumns,
 		componentDTTrunc:   executeColumns,
+		componentDTTZ:      executeColumns,
 		componentToColumns: executeColumns,
 		componentConcat:    executeColumns,
 		componentFormat:    executeColumns,

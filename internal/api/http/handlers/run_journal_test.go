@@ -56,6 +56,7 @@ func TestStringFieldJournal(t *testing.T) {
 		"xf.dt.format":       "Date and time formatting failed",
 		"xf.dt.add":          "Date shift failed",
 		"xf.dt.trunc":        "Date truncation failed",
+		"xf.dt.tz":           "Time zone conversion failed",
 		"xf.dt.diff":         "Date difference failed",
 		"xf.dt.extract":      "Date part extraction failed",
 		"xf.text.slug":       "Slug conversion failed",

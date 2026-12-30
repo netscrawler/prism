@@ -387,7 +387,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.text.repeat",
 		"xf.dt.parse",
 		"xf.dt.format",
-		"xf.dt.extract", "xf.dt.diff", "xf.dt.add", "xf.dt.trunc",
+		"xf.dt.extract", "xf.dt.diff", "xf.dt.add", "xf.dt.trunc", "xf.dt.tz",
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",
@@ -408,6 +408,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			EndColumn     string              `json:"end_column"`
 			LeftColumn    string              `json:"left_column"`
 			RightColumn   string              `json:"right_column"`
+			Timezone      string              `json:"timezone"`
 			TimeColumn    string              `json:"time_column"`
 			SessionColumn string              `json:"session_column"`
 			SeqColumn     string              `json:"seq_column"`
@@ -457,6 +458,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"xf.dt.extract",
 			"xf.dt.add",
 			"xf.dt.trunc",
+			"xf.dt.tz",
 			"xf.text.slug",
 			"xf.text.strip_html",
 			"xf.text.tocolumns",
@@ -482,15 +484,11 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 				props.GroupIndex, props.GroupNames,
 			)
 
-			g.checkLiteral(
-				fieldsPath.AppendToken("suffix"),
+			g.checkTransformLiterals(
+				fieldsPath,
 				props.Suffix,
-				"В суффиксе недопустим нулевой символ.",
-			)
-			g.checkLiteral(
-				fieldsPath.AppendToken("separator"),
 				props.Separator,
-				"В разделителе недопустим нулевой символ.",
+				props.Timezone,
 			)
 
 		case "xf.sessionize":
@@ -554,6 +552,29 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			issue.Path = string(path.AppendToken(propertiesKey)) + issue.Path
 			g.issues = append(g.issues, issue)
 		}
+	}
+}
+
+func (g *graph) checkTransformLiterals(
+	fields jsontext.Pointer,
+	suffix, separator, timezone string,
+) {
+	g.checkLiteral(
+		fields.AppendToken("suffix"),
+		suffix,
+		"В суффиксе недопустим нулевой символ.",
+	)
+	g.checkLiteral(
+		fields.AppendToken("separator"),
+		separator,
+		"В разделителе недопустим нулевой символ.",
+	)
+
+	if timezone != "" && !component.ValidTimeZone(timezone) {
+		g.issues = addIssue(
+			g.issues, fields.AppendToken("timezone"), "invalid_schema",
+			"Укажите часовой пояс из базы IANA, например Europe/Moscow.",
+		)
 	}
 }
 

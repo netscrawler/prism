@@ -471,3 +471,10 @@
 - **WHEN** редактор запрашивает схему xf.dt.trunc
 - **THEN** обязательны table и column, необязательны unit, output_column и output
 - **AND** unit допускает только year, quarter, month, week, day, hour, minute, second, dayofweek, isodow, dayofyear и epoch, по умолчанию day
+
+### Requirement: Компонент преобразования часового пояса
+Каталог SHALL предоставлять xf.dt.tz в «Обработке» с одним прямым входом и одной выходной таблицей под output либо ID узла.
+
+#### Scenario: Свойства узла
+- **WHEN** редактор запрашивает схему xf.dt.tz
+- **THEN** обязательны table, column и строка timezone с именем часового пояса, необязательны output_column и output

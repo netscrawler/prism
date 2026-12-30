@@ -3222,3 +3222,61 @@ test('@D11.16.6 № 037 · начало недели, проба и повтор
   await expect(unit).toHaveValue('week');
   await expect(result).toHaveValue('monday');
 });
+
+test('@D11.16.7 № 037 · местное время заказа, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'local',
+    component: 'xf.dt.tz',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'sold', timezone: 'UTC' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select TIMESTAMPTZ '2024-01-01 01:00:00+00' as sold",
+  );
+  const column = field(page, 'Поле');
+  const zone = field(page, 'Часовой пояс');
+  const result = field(page, 'Имя результата');
+  await expect(zone).toHaveValue('UTC');
+  await column.press('Tab');
+  await expect(zone).toBeFocused();
+  await zone.fill('America/New_York');
+  await result.fill('local_time');
+  const expected = {
+    ...operation,
+    properties: {
+      ...operation.properties,
+      timezone: 'America/New_York',
+      output_column: 'local_time',
+    },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'sold', type: 'datetime' },
+          { name: 'local_time', type: 'datetime' },
+        ],
+        rows: [['2024-01-01T01:00:00Z', '2023-12-31T20:00:00Z']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: /2023-12-31|31\.12\.2023/ })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(column).toHaveValue('sold');
+  await expect(zone).toHaveValue('America/New_York');
+  await expect(result).toHaveValue('local_time');
+});

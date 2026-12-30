@@ -90,7 +90,27 @@ func checkedDateTime(expr, typ string) string {
 	return expr
 }
 
-func truncOperand(field, typ string) string {
+func (rule StringRule) dateTimeZone(field, typ string) string {
+	if !component.ValidTimeZone(rule.Timezone) ||
+		dateTimeOperand(field, typ) == "" {
+		return ""
+	}
+
+	zone := " AT TIME ZONE " + quoteLiteral(rule.Timezone)
+	if typ == typeTimestampTZ {
+		return checkedDateTime("("+field+")"+zone, "TIMESTAMP")
+	}
+
+	// Для DATE DuckDB неявно выбирает TIMESTAMPTZ_NS с узким диапазоном.
+	instant := "(" + field + ")::TIMESTAMP" + zone
+
+	return checkedDateTime(
+		dateTimeOperand(instant, typeTimestampTZ),
+		typeTimestampTZ,
+	)
+}
+
+func finiteDateTime(field, typ string) string {
 	value := field
 	if typ == typeTimestampNS {
 		// Приведение к TIMESTAMP округляет до ближайшей микросекунды, нужна нижняя граница.

@@ -1095,3 +1095,18 @@ it('@D11.16.6 № 037 · начало периода и обозначения �
     'decade · недоступно',
   );
 });
+
+it('@D11.16.7 № 037 · направление перевода времени зависит от типа поля', () => {
+  const values = { table: 'orders', column: 'sold' };
+  const form = renderColumn('xf.dt.tz', values);
+  expect(form).toContain('Часовой пояс');
+  expect(form).toContain('name="/properties/timezone"');
+  expect(form).toContain('placeholder="America/New_York"');
+  expect(form).toContain('полночь');
+  expect(form).toContain('в момент');
+  expect(form).toContain('в местное время');
+  expect(form).toContain('Без имени он заменит');
+  expect(renderColumn('xf.dt.tz', { ...values, timezone: 'Europe/Moscow' })).toContain(
+    'value="Europe/Moscow"',
+  );
+});

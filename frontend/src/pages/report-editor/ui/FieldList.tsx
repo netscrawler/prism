@@ -517,6 +517,25 @@ function StringOperation(props: ListProps & { component: string }) {
           </p>
         </>
       )}
+      {component === 'xf.dt.tz' && (
+        <>
+          <label>
+            Часовой пояс
+            <input
+              name="/properties/timezone"
+              required
+              placeholder="America/New_York"
+              aria-describedby={hint}
+              value={String(properties.timezone ?? '')}
+              onChange={(e) => onChange('timezone', e.target.value)}
+            />
+          </label>
+          <p className={styles.help} id={hint}>
+            Дата означает полночь. Узел переводит местное время в момент, а момент — в местное время
+            выбранного пояса. Часовой пояс отчёта не меняется.
+          </p>
+        </>
+      )}
       {dateTrunc && (
         <>
           {choice('unit', 'Период', {

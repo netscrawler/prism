@@ -2,8 +2,10 @@ package component
 
 import (
 	"encoding/json"
+	"io/fs"
 	"math"
 	"strings"
+	"time"
 
 	"prism/internal/collector/httpcoll"
 	"prism/internal/collector/zabbix"
@@ -15,6 +17,7 @@ import (
 const (
 	dateAdd       = "xf.dt.add"
 	dateTrunc     = "xf.dt.trunc"
+	dateZone      = "xf.dt.tz"
 	dateDiff      = "xf.dt.diff"
 	regexReplace  = "xf.regex"
 	regexExtract  = "xf.regex.extract"
@@ -483,6 +486,20 @@ func DateTimeUnits() []string {
 	)
 }
 
+// ValidTimeZone проверяет имя зоны IANA без системных путей и локальных настроек.
+func ValidTimeZone(name string) bool {
+	if !fs.ValidPath(name) || name == "Local" || name == "localtime" ||
+		name == "posixrules" ||
+		strings.HasPrefix(name, "posix/") ||
+		strings.HasPrefix(name, "right/") {
+		return false
+	}
+
+	_, err := time.LoadLocation(name)
+
+	return err == nil
+}
+
 func stringTransformSchema(name string) map[string]any {
 	props := map[string]any{
 		tableKey:     nonEmptyString(),
@@ -490,6 +507,11 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
+	case dateZone:
+		props["timezone"] = nonEmptyString()
+
+		return object(props, tableKey, columnKey, "timezone")
+
 	case "xf.dt.extract", dateDiff, dateAdd, dateTrunc:
 		units := DateTimeUnits()
 		if name == dateAdd {

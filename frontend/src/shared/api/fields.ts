@@ -2,6 +2,7 @@ import type { FieldError } from './generated';
 
 const labels: Record<string, string> = {
   code: 'Код Lua',
+  timezone: 'Часовой пояс',
   period: 'Период',
   display_name: 'Отображаемое имя',
   permissions: 'Полномочия',

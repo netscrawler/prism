@@ -21,6 +21,7 @@ const (
 	urlHost       = "host"
 	padLeft       = "left"
 	dateTrunc     = "xf.dt.trunc"
+	dateZone      = "xf.dt.tz"
 )
 
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
@@ -44,6 +45,7 @@ type StringRule struct {
 	Side         string   `json:"side"`
 	Fill         string   `json:"fill"`
 	Unit         string   `json:"unit"`
+	Timezone     string   `json:"timezone"`
 	Amount       *float64 `json:"amount"`
 	Count        *float64 `json:"count"`
 	Start        *float64 `json:"start"`
@@ -117,7 +119,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case "xf.dt.format", "xf.dt.extract", "xf.dt.add", dateTrunc:
+	case "xf.dt.format", "xf.dt.extract", "xf.dt.add", dateTrunc, dateZone:
 		typ, err := s.physicalType(
 			ctx,
 			"memory.main."+quoteIdentifier(source),
@@ -265,8 +267,12 @@ func dateTimeFormat(format string) string {
 }
 
 func (rule StringRule) dateTimeExpression(field, typ string) string {
-	if rule.Operation == dateTrunc {
-		field = truncOperand(field, typ)
+	if rule.Operation == dateTrunc || rule.Operation == dateZone {
+		field = finiteDateTime(field, typ)
+	}
+
+	if rule.Operation == dateZone {
+		return rule.dateTimeZone(field, typ)
 	}
 
 	field = dateTimeOperand(field, typ)

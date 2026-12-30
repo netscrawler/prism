@@ -52,7 +52,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 		return err
 
 	case componentSplit, componentToColumns, componentDTParse,
-		componentDTFormat, componentDTExtract, componentDTAdd, componentDTTrunc,
+		componentDTFormat, componentDTExtract, componentDTAdd, componentDTTrunc, componentDTTZ,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
 		componentStripHTML, componentURLParse, componentHash, componentConcat,
@@ -368,6 +368,8 @@ func stringTransformError(component string) (string, string) {
 	switch component {
 	case componentDTAdd:
 		message = "Проверьте тип поля и величину сдвига. Результат должен помещаться в диапазон дат."
+	case componentDTTZ:
+		message = "Проверьте тип поля и часовой пояс. Год результата должен быть от 0000 до 9999."
 	case componentDTTrunc:
 		message = "Проверьте тип поля и период. Год начала периода должен быть от 0000 до 9999."
 	case componentDTExtract:

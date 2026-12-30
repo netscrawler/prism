@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 87)
+	require.Len(t, definitions, 88)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1525,4 +1525,46 @@ func TestDateTimeTrunc(t *testing.T) {
 		"enum":    component.DateTimeUnits(),
 		"default": "day",
 	}, props["unit"])
+}
+
+// № 037 @D11.16.7.
+func TestDateTimeZone(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.tz")
+	require.True(t, ok)
+	require.Equal(t, "Часовой пояс", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(
+		t,
+		[]string{"table", "column", "timezone"},
+		schema["required"],
+	)
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, props, "output_column")
+	require.Equal(
+		t,
+		map[string]any{"type": "string", "minLength": 1},
+		props["timezone"],
+	)
+}
+
+func TestValidTimeZone(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"UTC", "America/New_York", "Etc/GMT+1"} {
+		require.True(t, component.ValidTimeZone(name), name)
+	}
+
+	for _, name := range []string{
+		"", "Local", "localtime", "posixrules", "posix/UTC", "right/UTC",
+		"Europe//Moscow", "Europe/../UTC", "/UTC", "Unknown/Zone",
+	} {
+		require.False(t, component.ValidTimeZone(name), name)
+	}
 }

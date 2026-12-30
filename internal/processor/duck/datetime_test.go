@@ -429,3 +429,77 @@ func TestDateTimeTruncBoundaries(t *testing.T) {
 		require.Equal(t, tc.want, out.Rows[0][6], tc.column)
 	}
 }
+
+// @D11.16.7 № 037.
+func TestDateTimeZone(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	require.NoError(t, s.Exec(ctx, "SET TimeZone = 'Asia/Tokyo'"))
+
+	_, err = s.Materialize(ctx, "sales", `SELECT DATE 'infinity' AS d,
+		TIMESTAMP '-infinity' AS ts, TIMESTAMPTZ 'infinity' AS tz,
+		DATE '0000-01-01' AS early_date,
+		TIMESTAMPTZ '9999-12-31 23:00:00+00' AS late_instant,
+		TIMESTAMP_NS '1969-12-31 23:59:59.999999999' AS before_epoch,
+		TIMESTAMP '9999-12-31 23:00:00' AS valid_end,
+		TIMESTAMP '2024-03-10 02:30:00' AS spring,
+		TIMESTAMP '2024-11-03 01:30:00' AS autumn,
+		TIMESTAMPTZ '2024-01-01 01:00:00+00' AS instant`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.dt.tz", Timezone: "Europe/Moscow"}
+	for _, column := range []string{"d", "ts", "tz", "early_date", "late_instant"} {
+		rule.Column = column
+
+		_, zoneErr := s.TransformString(ctx, "bad_"+column, "sales", rule)
+		require.Error(t, zoneErr, column)
+	}
+
+	for _, tc := range []struct {
+		index              int
+		column, zone, want string
+	}{
+		{5, "before_epoch", "UTC", "1969-12-31 23:59:59.999999"},
+		{6, "valid_end", "UTC", "9999-12-31 23:00:00"},
+		{7, "spring", "America/New_York", "2024-03-10 07:30:00"},
+		{8, "autumn", "America/New_York", "2024-11-03 06:30:00"},
+		{9, "instant", "America/New_York", "2023-12-31 20:00:00"},
+	} {
+		rule.Column, rule.Timezone = tc.column, tc.zone
+
+		out, zoneErr := s.TransformString(
+			ctx,
+			"result_"+tc.column,
+			"sales",
+			rule,
+		)
+		require.NoError(t, zoneErr)
+
+		want, parseErr := time.Parse(time.DateTime, tc.want)
+		require.NoError(t, parseErr)
+		require.Equal(t, want, out.Rows[0][tc.index], tc.column)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = s.Materialize(
+		ctx,
+		"empty_sales",
+		"SELECT instant FROM sales WHERE false",
+	)
+	require.NoError(t, err)
+
+	rule.Timezone = "Bad/Zone"
+	_, err = s.TransformString(ctx, "bad", "empty_sales", rule)
+	require.Error(t, err)
+}

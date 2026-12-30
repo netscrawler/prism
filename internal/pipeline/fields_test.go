@@ -161,6 +161,10 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{minDate, "xf.dt.tz", `{"table":"orders","column":"id","timezone":"Europe/Moscow"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.tz", `{"table":"orders","column":"id","timezone":"UTC"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.tz", `{"table":"orders","column":"ID","timezone":"UTC"}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.tz", `{"table":"orders","column":"id","output_column":"ID","timezone":"UTC"}`, "duplicate_field"},
 		{minDate, "xf.dt.trunc", `{"table":"orders","column":"id","unit":"week"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.trunc", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.trunc", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -1535,6 +1539,11 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.dt.tz", "(1, TIMESTAMPTZ '2024-01-01 01:00:00+00'), (2, NULL)", `,"timezone":"America/New_York","output_column":"local_time"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.DateTime}, {Name: "local_time", Type: table.DateTime}},
+			[][]any{{int64(1), time.Date(2024, 1, 1, 1, 0, 0, 0, time.UTC), time.Date(2023, 12, 31, 20, 0, 0, 0, time.UTC)}, {int64(2), nil, nil}},
+		},
+		{
 			"xf.dt.trunc", "(1, TIMESTAMP '2024-05-05 13:15:55.989'), (2, NULL)", `,"unit":"week","output_column":"monday"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.DateTime}, {Name: "monday", Type: table.DateTime}},
 			[][]any{{int64(1), time.Date(2024, 5, 5, 13, 15, 55, 989000000, time.UTC), time.Date(2024, 4, 29, 0, 0, 0, 0, time.UTC)}, {int64(2), nil, nil}},
@@ -1773,6 +1782,9 @@ func TestDateTimeTransforms(t *testing.T) {
 		{"xf.dt.add", `,"amount":-1,"unit":"second"`, stamp, "TIMESTAMP", time.Date(2024, 2, 29, 23, 59, 59, 500000000, time.UTC)},
 		{"xf.dt.add", `,"amount":0`, stamp, "TIMESTAMP", time.Date(2024, 3, 1, 0, 0, 0, 500000000, time.UTC)},
 		{"xf.dt.add", `,"unit":"month"`, "TIMESTAMPTZ '2024-02-01 00:30:00+03'", "TIMESTAMP WITH TIME ZONE", time.Date(2024, 2, 29, 21, 30, 0, 0, time.UTC)},
+		{"xf.dt.tz", `,"timezone":"Europe/Moscow"`, "DATE '2024-01-01'", "TIMESTAMP WITH TIME ZONE", time.Date(2023, 12, 31, 21, 0, 0, 0, time.UTC)},
+		{"xf.dt.tz", `,"timezone":"Europe/Moscow"`, "TIMESTAMP '2024-01-01 01:30:00'", "TIMESTAMP WITH TIME ZONE", time.Date(2023, 12, 31, 22, 30, 0, 0, time.UTC)},
+		{"xf.dt.tz", `,"timezone":"America/New_York"`, "TIMESTAMPTZ '2024-01-01 01:00:00+00'", "TIMESTAMP", time.Date(2023, 12, 31, 20, 0, 0, 0, time.UTC)},
 		{"xf.dt.trunc", "", stamp, "TIMESTAMP", time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)},
 		{"xf.dt.trunc", `,"unit":"week"`, "DATE '2021-01-01'", "TIMESTAMP", time.Date(2020, 12, 28, 0, 0, 0, 0, time.UTC)},
 		{"xf.dt.trunc", `,"unit":"month"`, "TIMESTAMPTZ '2024-02-01 00:30:00+03'", "TIMESTAMP WITH TIME ZONE", time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)},

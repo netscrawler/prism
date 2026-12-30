@@ -640,3 +640,11 @@ it('@D11.16.6 № 037 · ошибка unit ведёт к выбору перио
     { path, label: 'Узел monday · Период' },
   ]);
 });
+
+it('@D11.16.7 № 037 · ошибка зоны ведёт к полю часового пояса', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'local', component: 'xf.dt.tz' }] });
+  const path = '/dsl/nodes/0/properties/timezone';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел local · Часовой пояс' },
+  ]);
+});
