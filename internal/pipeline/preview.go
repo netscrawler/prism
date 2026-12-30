@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
 
 	"prism/internal/export/render/html"
@@ -70,7 +71,7 @@ func (r *Runner) Preview(
 				Name:     name,
 				Columns:  data.Columns,
 				RowCount: len(data.Rows),
-				Rows:     slices.Clone(previewRows(data.Rows, previewRowLimit)),
+				Rows:     publicPreviewRows(data.Rows),
 			}
 
 			if index == 0 {
@@ -103,4 +104,28 @@ func previewRows(rows [][]any, limit int) [][]any {
 	}
 
 	return rows[:min(len(rows), limit)]
+}
+
+// JSON не представляет NaN и бесконечности. Выборку для расчёта оставляем без изменений.
+func publicPreviewRows(rows [][]any) [][]any {
+	out := slices.Clone(previewRows(rows, previewRowLimit))
+	for i, row := range out {
+		var cleaned []any
+
+		for j, cell := range row {
+			n, ok := table.ValueKey(cell).(float64)
+			if !ok || (!math.IsNaN(n) && !math.IsInf(n, 0)) {
+				continue
+			}
+
+			if cleaned == nil {
+				cleaned = slices.Clone(row)
+				out[i] = cleaned
+			}
+
+			cleaned[j] = nil
+		}
+	}
+
+	return out
 }

@@ -53,6 +53,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 		return err
 
 	case componentSplit, componentToColumns, componentDTParse,
+		componentNumRound,
 		componentDTFormat, componentDTEpoch, componentDTExtract, componentDTAdd, componentDTBin, componentDTTrunc, componentDTTZ,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
@@ -391,6 +392,8 @@ func stringTransformError(component string) (string, string) {
 		message = "Проверьте тип поля и часовой пояс. Год результата должен быть от 0000 до 9999."
 	case componentDTTrunc:
 		message = "Проверьте тип поля и период. Год начала периода должен быть от 0000 до 9999."
+	case componentNumRound:
+		message = "Для округления выберите числовое поле."
 	case componentDTEpoch:
 		message = "Проверьте тип поля и направление. Год результата должен быть от 0000 до 9999."
 	case componentDTExtract:

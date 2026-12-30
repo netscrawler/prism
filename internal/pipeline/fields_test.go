@@ -161,6 +161,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.num.round", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.num.round", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{input, "xf.num.round", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.epoch", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.epoch", `{"table":"orders","column":"id","mode":"from"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.epoch", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
@@ -1546,6 +1549,16 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.num.round", "(1, 15.00), (2, -25.00), (3, NULL)", `,"decimals":-1,"output_column":"rounded"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "rounded", Type: table.String}},
+			[][]any{{int64(1), 15.0, "20"}, {int64(2), -25.0, "-30"}, {int64(3), nil, nil}},
+		},
+		{
+			"xf.num.round", "(1, 2.5), (2, -2.5), (3, NULL)", "",
+			[]table.Column{columns[0], {Name: "code", Type: table.String}},
+			[][]any{{int64(1), "3"}, {int64(2), "-3"}, {int64(3), nil}},
+		},
+		{
 			"xf.dt.epoch", "(1, -0.125), (2, NULL)", `,"mode":"from","output_column":"ts"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "ts", Type: table.DateTime}},
 			[][]any{{int64(1), -0.125, time.UnixMicro(-125000).UTC()}, {int64(2), nil, nil}},
@@ -1780,8 +1793,8 @@ func TestDateTimeParse(t *testing.T) {
 	}
 }
 
-// @D11.16.3 @D11.16.5 @D11.16.6 @D11.16.8 @D11.16.10 № 037.
-func TestDateTimeTransforms(t *testing.T) {
+// @D11.16.3 @D11.16.5 @D11.16.6 @D11.16.8 @D11.16.10 @D11.17.1 № 037.
+func TestDateTimeAndNumericTransforms(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -1796,6 +1809,11 @@ func TestDateTimeTransforms(t *testing.T) {
 		component, options, input, sqlType string
 		want                               any
 	}{
+		{"xf.num.round", `,"decimals":2`, "1.005::DOUBLE", "DOUBLE", 1.0},
+		{"xf.num.round", `,"decimals":18`, "1.25::DOUBLE", "DOUBLE", 1.25},
+		{"xf.num.round", `,"decimals":6`, "9876.5432109::FLOAT", "DOUBLE", 9876.542969},
+		{"xf.num.round", `,"decimals":-2`, "150::UINTEGER", "BIGINT", int64(200)},
+		{"xf.num.round", `,"decimals":-18`, "500000000000000000::BIGINT", "BIGINT", int64(1000000000000000000)},
 		{"xf.dt.epoch", "", "DATE '1970-01-02'", "DOUBLE", 86400.0},
 		{"xf.dt.epoch", `,"mode":"to"`, instant, "DOUBLE", -10799.5},
 		{"xf.dt.epoch", `,"mode":"from"`, "0", "TIMESTAMP", time.Unix(0, 0).UTC()},
@@ -1853,6 +1871,53 @@ func TestDateTimeTransforms(t *testing.T) {
 			run.FinalTables["next"].Rows,
 		)
 	}
+}
+
+// @D11.17.1 № 037.
+func TestRoundDecimal(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+	snap := fieldSnapshot(
+		"xf.num.round",
+		`{"table":"orders","column":"v","decimals":2.0}`,
+	)
+
+	snap.DSL.Nodes[0] = sqlNode(
+		"src",
+		"orders",
+		"SELECT * FROM (VALUES (1.005::DECIMAL(20,3)), (8.325), (9007199254740993.255), (NULL)) t(v)",
+	)
+	snap.DSL.Nodes[2] = sqlNode(
+		"next",
+		"",
+		"SELECT typeof(v), v::VARCHAR FROM result",
+		"fields",
+	)
+	require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+	preview, err := r.Preview(ctx, snap, "fields")
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[][]any{{"1.01"}, {"8.33"}, {"9007199254740993.26"}, {nil}},
+		preview.Tables[1].Rows,
+	)
+
+	run, err := r.Run(ctx, snap)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		preview.Tables[1].Rows,
+		run.Nodes["fields"].Tables["result"].Rows,
+	)
+	require.Equal(t, [][]any{
+		{"DECIMAL(20,2)", "1.01"},
+		{"DECIMAL(20,2)", "8.33"},
+		{"DECIMAL(20,2)", "9007199254740993.26"},
+		{"DECIMAL(20,2)", nil},
+	}, run.FinalTables["next"].Rows)
 }
 
 // @D11.16.4 № 037.

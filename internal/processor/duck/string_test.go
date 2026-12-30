@@ -834,3 +834,51 @@ func TestTextStripHTML(t *testing.T) {
 	_, err = s.TransformString(cancelled, "cancelled", "src", rule)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+// @D11.17.1 № 037.
+func TestNumericRound(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "sales", `SELECT * FROM (VALUES
+		(15, 1.25), (-15, -1.25), (9223372036854775807, 'NaN'::DOUBLE),
+		(NULL, 'inf'::DOUBLE), (0, '-inf'::DOUBLE)) t(id,amount)`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation: "xf.num.round",
+		Column:    "id",
+		Decimals:  -1,
+	}
+
+	_, err = s.TransformString(ctx, "tens", "sales", rule)
+	require.NoError(t, err)
+
+	rule.Column, rule.Decimals = "amount", 1
+
+	out, err := s.TransformString(ctx, "rounded", "tens", rule)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{
+		{int64(20), 1.3},
+		{int64(-20), -1.3},
+		{nil, nil},
+		{nil, nil},
+		{int64(0), nil},
+	}, out.Rows)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	for _, rule.Decimals = range []float64{-19, 0.5, 19} {
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err)
+	}
+}

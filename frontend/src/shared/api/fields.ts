@@ -57,6 +57,7 @@ const labels: Record<string, string> = {
   columns: 'Столбцы',
   order_by: 'Порядок выбора',
   count: 'Количество строк',
+  decimals: 'Точность',
   amount: 'Количество',
   seed: 'Зерно выборки',
   offset: 'Смещение',

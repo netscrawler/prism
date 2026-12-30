@@ -24,6 +24,7 @@ const (
 	dateBin       = "xf.dt.bin"
 	dateEpoch     = "xf.dt.epoch"
 	dateZone      = "xf.dt.tz"
+	numRound      = "xf.num.round"
 )
 
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
@@ -39,6 +40,7 @@ type StringRule struct {
 	Separator    string   `json:"separator"`
 	Format       string   `json:"format"`
 	Pattern      string   `json:"pattern"`
+	Decimals     float64  `json:"decimals"`
 	GroupIndex   float64  `json:"group_index"`
 	GroupNames   string   `json:"group_names"`
 	Suffix       string   `json:"suffix"`
@@ -121,7 +123,8 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case "xf.dt.format",
+	case numRound,
+		"xf.dt.format",
 		"xf.dt.extract",
 		"xf.dt.add",
 		dateTrunc,
@@ -137,7 +140,11 @@ func (s *Session) TransformString(
 			return nil, err
 		}
 
-		expr = rule.dateTimeExpression(field, typ)
+		if rule.Operation == numRound {
+			expr = rule.roundExpression(field, typ)
+		} else {
+			expr = rule.dateTimeExpression(field, typ)
+		}
 
 	case "xf.text.base64":
 		var err error
@@ -165,9 +172,29 @@ func (s *Session) TransformString(
 		name,
 		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
 		nil,
-		false,
+		rule.Operation == numRound,
 		args...,
 	)
+}
+
+func (rule StringRule) roundExpression(field, typ string) string {
+	kind, _, err := outputType(typ, field)
+	if err != nil || (kind != table.Integer && kind != table.Number) ||
+		math.Abs(rule.Decimals) > component.MaxRoundDecimals ||
+		math.Trunc(rule.Decimals) != rule.Decimals {
+		return ""
+	}
+
+	if typ == typeFloat {
+		field += "::DOUBLE"
+	}
+
+	expr := "round(" + field + ", " + strconv.Itoa(int(rule.Decimals)) + ")"
+	if typ == typeFloat || typ == typeDouble {
+		return "CASE WHEN isfinite(" + expr + ") THEN " + expr + " END"
+	}
+
+	return "TRY(" + expr + ")"
 }
 
 func (rule StringRule) expression(field string) (string, []driver.NamedValue) {

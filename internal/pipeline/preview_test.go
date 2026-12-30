@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"sync/atomic"
 	"testing"
 
@@ -364,4 +365,49 @@ func TestD08PreviewSampleInputs(t *testing.T) {
 	_, err = r.Run(t.Context(), snap)
 	require.NoError(t, err)
 	require.Equal(t, int32(2), calls.Load())
+}
+
+// @D11.17.1 № 037.
+func TestPreviewNumericRoundNonFinite(t *testing.T) {
+	t.Parallel()
+
+	r := runner(t, pipeline.Config{}, nil)
+	for _, options := range []string{"", `,"output_column":"rounded"`} {
+		snap := fieldSnapshot(
+			"xf.num.round",
+			`{"table":"orders","column":"v"`+options+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode("src", "orders", `SELECT * FROM (VALUES
+			('NaN'::DOUBLE, 'inf'::FLOAT), ('-inf'::DOUBLE, 1), (2.5, 2)) t(v,x)`)
+		snap.SampleSource = true
+		require.NoError(t, snap.LoadDependencies(t.Context(), nil, nil))
+
+		preview, err := r.Preview(t.Context(), snap, "fields")
+		require.NoError(t, err)
+
+		_, err = json.Marshal(preview)
+		require.NoError(t, err)
+		require.Equal(
+			t,
+			[][]any{{nil, nil}, {nil, 1.0}, {2.5, 2.0}},
+			preview.Tables[0].Rows,
+		)
+		require.True(t, math.IsInf(preview.Source.Rows[0][1].(float64), 1))
+
+		if options == "" {
+			require.Equal(
+				t,
+				[][]any{{nil, nil}, {nil, 1.0}, {3.0, 2.0}},
+				preview.Tables[1].Rows,
+			)
+		} else {
+			require.Equal(
+				t,
+				[][]any{{nil, nil, nil}, {nil, 1.0, nil}, {2.5, 2.0, 3.0}},
+				preview.Tables[1].Rows,
+			)
+			require.True(t, math.IsNaN(preview.Source.Rows[0][0].(float64)))
+		}
+	}
 }

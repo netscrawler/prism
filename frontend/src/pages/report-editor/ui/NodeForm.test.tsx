@@ -1144,3 +1144,13 @@ it('@D11.16.10 № 037 · направление преобразования в
   );
   expect(renderColumn('xf.dt.epoch', { ...values, mode: 'ms' })).toContain('ms · недоступно');
 });
+
+it('@D11.17.1 № 037 · точность округления и замена исходного поля', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.num.round', values);
+  expect(form).toContain('name="/properties/decimals"');
+  expect(form).toContain('min="-18" max="18" placeholder="0"');
+  expect(form).toContain('до десятков');
+  expect(form).toContain('заменит');
+  expect(renderColumn('xf.num.round', { ...values, decimals: -2 })).toContain('value="-2"');
+});

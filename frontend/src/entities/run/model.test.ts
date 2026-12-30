@@ -9,6 +9,9 @@ test('Причина отказа и действие не зависят от �
     duration_ms: 2,
     message: 'private-marker',
   } as const;
+  expect(nodeOutcome({ ...failed, component: 'xf.num.round', code: 'string_failed' })).toBe(
+    'Не удалось округлить значения. Выберите числовое поле.',
+  );
   expect(nodeOutcome({ ...failed, component: 'xf.dt.epoch', code: 'string_failed' })).toBe(
     'Не удалось преобразовать время Unix. Проверьте направление, тип поля и диапазон значений.',
   );

@@ -584,6 +584,15 @@ function StringOperation(props: ListProps & { component: string }) {
           </p>
         </>
       )}
+      {component === 'xf.num.round' && (
+        <>
+          {integer('decimals', 'Точность', -18, 18, '0')}
+          <p className={styles.help} id={hint}>
+            Введите целое число от −18 до 18. При 0 округляем до целых, при −1 — до десятков, при 2
+            — до сотых. Половины округляются от нуля.
+          </p>
+        </>
+      )}
       {epoch && (
         <>
           {choice('mode', 'Направление', {

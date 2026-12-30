@@ -156,6 +156,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.slug',
         'xf.text.strip_html',
         'xf.text.tocolumns',
+        'xf.num.round',
         'xf.dt.parse',
         'xf.dt.format',
         'xf.dt.epoch',
@@ -183,6 +184,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.num.round')
+            return 'Не удалось округлить значения. Выберите числовое поле.';
           if (node.component === 'xf.dt.epoch')
             return 'Не удалось преобразовать время Unix. Проверьте направление, тип поля и диапазон значений.';
           if (node.component === 'xf.dt.bin')

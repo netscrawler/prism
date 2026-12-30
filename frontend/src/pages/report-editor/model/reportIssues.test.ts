@@ -668,3 +668,11 @@ it('@D11.16.10 № 037 · ошибка mode ведёт к выбору напр�
     { path, label: 'Узел epoch · Направление' },
   ]);
 });
+
+it('@D11.17.1 № 037 · ошибка decimals ведёт к точности округления', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'round', component: 'xf.num.round' }] });
+  const path = '/dsl/nodes/0/properties/decimals';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел round · Точность' },
+  ]);
+});

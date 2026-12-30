@@ -18,6 +18,10 @@ const (
 	// MaxDateBinCount ограничивает длительность даже в днях диапазоном микросекунд DuckDB.
 	MaxDateBinCount = 100_000_000
 
+	// MaxRoundDecimals ограничивает число разрядов по обе стороны запятой.
+	MaxRoundDecimals = 18
+
+	numericRound  = "xf.num.round"
 	dateEpoch     = "xf.dt.epoch"
 	dateBin       = "xf.dt.bin"
 	dateAdd       = "xf.dt.add"
@@ -525,6 +529,13 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
+	case numericRound:
+		decimals := rowInteger(0)
+
+		decimals[schemaMinimum] = -MaxRoundDecimals
+		decimals[schemaMaximum] = MaxRoundDecimals
+		props["decimals"] = decimals
+
 	case dateEpoch:
 		props["mode"] = stringChoice("to", "from")
 

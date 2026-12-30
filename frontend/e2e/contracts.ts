@@ -316,6 +316,10 @@ const properties: Record<string, object> = {
   'xf.text.reverse': textField,
   'xf.dt.parse': dateTimeField,
   'xf.dt.format': dateTimeField,
+  'xf.num.round': {
+    ...textField,
+    decimals: { type: 'integer', minimum: -18, maximum: 18, default: 0 },
+  },
   'xf.dt.epoch': { ...textField, mode: { enum: ['to', 'from'], default: 'to' } },
   'xf.dt.extract': { ...textField, unit: dateUnit },
   'xf.dt.bin': {
@@ -673,6 +677,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.text.reverse',
                       'xf.dt.parse',
                       'xf.dt.format',
+                      'xf.num.round',
                       'xf.dt.epoch',
                       'xf.dt.extract',
                       'xf.dt.diff',
@@ -693,6 +698,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                           'kind',
                           'algorithm',
                           'count',
+                          'decimals',
                           'amount',
                           'group_index',
                           'group_names',

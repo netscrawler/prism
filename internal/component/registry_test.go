@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 91)
+	require.Len(t, definitions, 92)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1627,4 +1627,25 @@ func TestDateEpoch(t *testing.T) {
 	require.Equal(t, map[string]any{
 		"type": "string", "enum": []string{"to", "from"}, "default": "to",
 	}, props["mode"])
+}
+
+// № 037 @D11.17.1.
+func TestNumericRound(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.num.round")
+	require.True(t, ok)
+	require.Equal(t, "Округление", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(t, []string{"table", "column"}, schema["required"])
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, props, "output_column")
+	require.Equal(t, map[string]any{
+		"type": "integer", "minimum": -18, "maximum": 18, "default": 0,
+	}, props["decimals"])
 }

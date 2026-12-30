@@ -569,6 +569,7 @@ func TestFieldExpressions(t *testing.T) {
 		dateAdd  = `{"id":"pick","component":"xf.dt.add","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week","amount":-1}}`
 		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
+		numRound = `{"id":"pick","component":"xf.num.round","inputs":["a"],"properties":{"table":"archived","column":"amount","decimals":-18,"output_column":"rounded"}}`
 		dtEpoch  = `{"id":"pick","component":"xf.dt.epoch","inputs":["a"],"properties":{"table":"archived","column":"sec","mode":"from"}}`
 		dtNow    = `{"id":"pick","component":"xf.dt.now","inputs":["a"],"properties":{"table":"archived","column":"loaded_at"}}`
 		dtBin    = `{"id":"pick","component":"xf.dt.bin","inputs":["a"],"properties":{"table":"archived","column":"day","count":7,"unit":"hour"}}`
@@ -775,6 +776,17 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.17.1.
+		{declared, numRound, ""},
+		{declared, strings.Replace(numRound, `,"decimals":-18,"output_column":"rounded"`, "", 1), ""},
+		{declared, strings.Replace(numRound, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(numRound, "amount", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(numRound, "rounded", "  ", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(numRound, "-18", "18", 1), ""},
+		{lua, strings.Replace(numRound, "-18", "-19", 1), "decimals invalid_schema"},
+		{lua, strings.Replace(numRound, "-18", "19", 1), "decimals invalid_schema"},
+		{lua, strings.Replace(numRound, "-18", "0.5", 1), "decimals invalid_schema"},
+		{lua, strings.Replace(numRound, "-18", `"2"`, 1), "decimals invalid_schema"},
 		// № 037 @D11.16.10.
 		{declared, dtEpoch, ""},
 		{declared, strings.Replace(dtEpoch, `,"mode":"from"`, "", 1), ""},

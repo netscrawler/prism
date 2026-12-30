@@ -3438,3 +3438,55 @@ test('@D11.16.10 № 037 · из секунд Unix в дату, проба и п
   await expect(mode).toHaveValue('from');
   await expect(result).toHaveValue('ts');
 });
+
+test('@D11.17.1 № 037 · округление до сотен, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'round',
+    component: 'xf.num.round',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'amount' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    'select 150 as amount',
+  );
+  const decimals = page.getByRole('spinbutton', { name: 'Точность', exact: true });
+  const result = field(page, 'Имя результата');
+  await expect(decimals).toHaveAttribute('placeholder', '0');
+  await expect(decimals).toHaveAccessibleDescription(/до десятков/);
+  await decimals.fill('-2');
+  await decimals.press('Tab');
+  await expect(result).toBeFocused();
+  await result.fill('rounded');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, decimals: -2, output_column: 'rounded' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'amount', type: 'integer' },
+          { name: 'rounded', type: 'integer' },
+        ],
+        rows: [[150, 200]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: '200', exact: true })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(decimals).toHaveValue('-2');
+  await expect(result).toHaveValue('rounded');
+});
