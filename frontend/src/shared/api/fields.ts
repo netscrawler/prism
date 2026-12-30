@@ -58,6 +58,8 @@ const labels: Record<string, string> = {
   order_by: 'Порядок выбора',
   count: 'Количество строк',
   decimals: 'Точность',
+  divisor: 'Делитель',
+  on_precision_loss: 'При нехватке точности',
   amount: 'Количество',
   seed: 'Зерно выборки',
   offset: 'Смещение',

@@ -3490,3 +3490,69 @@ test('@D11.17.1 № 037 · округление до сотен, проба и �
   await expect(decimals).toHaveValue('-2');
   await expect(result).toHaveValue('rounded');
 });
+
+test('@D11.17.2 № 037 · точный делитель, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'mod',
+    component: 'xf.num.mod',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'amount', divisor: '2' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    'select 7 as amount',
+  );
+  const divisor = field(page, 'Делитель');
+  const mode = page.getByRole('combobox', { name: 'При нехватке точности', exact: true });
+  const result = field(page, 'Имя результата');
+  await expect(divisor).toHaveAccessibleDescription(/через точку/);
+  await expect(mode).toHaveValue('stop');
+  await divisor.fill('-0.00');
+  await expect(divisor).toHaveAttribute('aria-invalid', 'true');
+  const value = '-9007199254740993.25';
+  await divisor.fill(value);
+  await expect(divisor).toHaveAttribute('aria-invalid', 'false');
+  await divisor.press('Tab');
+  await expect(mode).toBeFocused();
+  await mode.selectOption('round');
+  await mode.press('Tab');
+  await expect(result).toBeFocused();
+  await result.fill('rest');
+  const expected = {
+    ...operation,
+    properties: {
+      ...operation.properties,
+      divisor: value,
+      on_precision_loss: 'round',
+      output_column: 'rest',
+    },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'amount', type: 'integer' },
+          { name: 'rest', type: 'string' },
+        ],
+        rows: [[7, '7.00']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: '7.00', exact: true })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(divisor).toHaveValue(value);
+  await expect(mode).toHaveValue('round');
+  await expect(result).toHaveValue('rest');
+});

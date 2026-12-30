@@ -24,6 +24,7 @@ const (
 	dateBin       = "xf.dt.bin"
 	dateEpoch     = "xf.dt.epoch"
 	dateZone      = "xf.dt.tz"
+	numMod        = "xf.num.mod"
 	numRound      = "xf.num.round"
 )
 
@@ -54,6 +55,9 @@ type StringRule struct {
 	Count        *float64 `json:"count"`
 	Start        *float64 `json:"start"`
 	Length       *float64 `json:"length"`
+
+	Divisor         string `json:"divisor"`
+	OnPrecisionLoss string `json:"on_precision_loss"`
 
 	Delimiter     string `json:"delimiter"`
 	OutputColumns string `json:"output_columns"`
@@ -123,7 +127,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case numRound,
+	case numRound, numMod,
 		"xf.dt.format",
 		"xf.dt.extract",
 		"xf.dt.add",
@@ -140,9 +144,20 @@ func (s *Session) TransformString(
 			return nil, err
 		}
 
-		if rule.Operation == numRound {
+		switch rule.Operation {
+		case numRound:
 			expr = rule.roundExpression(field, typ)
-		} else {
+		case numMod:
+			var divisor string
+
+			expr, divisor, err = rule.modExpression(field, typ)
+			if err != nil {
+				return nil, err
+			}
+
+			args = []driver.NamedValue{{Ordinal: 1, Value: divisor}}
+
+		default:
 			expr = rule.dateTimeExpression(field, typ)
 		}
 
@@ -172,7 +187,7 @@ func (s *Session) TransformString(
 		name,
 		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
 		nil,
-		rule.Operation == numRound,
+		rule.Operation == numRound || rule.Operation == numMod,
 		args...,
 	)
 }

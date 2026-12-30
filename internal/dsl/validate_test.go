@@ -569,6 +569,7 @@ func TestFieldExpressions(t *testing.T) {
 		dateAdd  = `{"id":"pick","component":"xf.dt.add","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week","amount":-1}}`
 		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
+		numMod   = `{"id":"pick","component":"xf.num.mod","inputs":["a"],"properties":{"table":"archived","column":"amount","divisor":"-2.5","on_precision_loss":"round","output_column":"rest"}}`
 		numRound = `{"id":"pick","component":"xf.num.round","inputs":["a"],"properties":{"table":"archived","column":"amount","decimals":-18,"output_column":"rounded"}}`
 		dtEpoch  = `{"id":"pick","component":"xf.dt.epoch","inputs":["a"],"properties":{"table":"archived","column":"sec","mode":"from"}}`
 		dtNow    = `{"id":"pick","component":"xf.dt.now","inputs":["a"],"properties":{"table":"archived","column":"loaded_at"}}`
@@ -776,6 +777,25 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.17.2.
+		{declared, numMod, ""},
+		{declared, strings.Replace(numMod, `,"on_precision_loss":"round","output_column":"rest"`, "", 1), ""},
+		{declared, strings.Replace(numMod, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(numMod, "amount", "  ", 1), "column invalid_schema"},
+		{lua, strings.Replace(numMod, "rest", "  ", 1), "output_column invalid_schema"},
+		{lua, strings.Replace(numMod, "round", "stop", 1), ""},
+		{lua, strings.Replace(numMod, "round", "ignore", 1), "on_precision_loss invalid_schema"},
+		{lua, strings.Replace(numMod, `"divisor":"-2.5",`, "", 1), "divisor required_field"},
+		{lua, strings.Replace(numMod, `"-2.5"`, "3", 1), "divisor invalid_schema"},
+		{lua, strings.Replace(numMod, "-2.5", "+3", 1), ""},
+		{lua, strings.Replace(numMod, "-2.5", strings.Repeat("9", 38), 1), ""},
+		{lua, strings.Replace(numMod, "-2.5", "-0."+strings.Repeat("9", 37), 1), ""},
+		{lua, strings.Replace(numMod, "-2.5", strings.Repeat("9", 39), 1), "divisor invalid_schema"},
+		{lua, strings.Replace(numMod, "-2.5", "-0.00", 1), "divisor invalid_schema"},
+		{lua, strings.Replace(numMod, "-2.5", "0", 1), "divisor invalid_schema"},
+		{lua, strings.Replace(numMod, "-2.5", "1e2", 1), "divisor invalid_schema"},
+		{lua, strings.Replace(numMod, "-2.5", "2,5", 1), "divisor invalid_schema"},
+		{lua, strings.Replace(numMod, "-2.5", "1+2", 1), "divisor invalid_schema"},
 		// № 037 @D11.17.1.
 		{declared, numRound, ""},
 		{declared, strings.Replace(numRound, `,"decimals":-18,"output_column":"rounded"`, "", 1), ""},

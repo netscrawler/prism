@@ -184,6 +184,7 @@ const (
 	componentDTBin     = "xf.dt.bin"
 	componentDTDiff    = "xf.dt.diff"
 	componentDTEpoch   = "xf.dt.epoch"
+	componentNumMod    = "xf.num.mod"
 	componentNumRound  = "xf.num.round"
 	componentDTExtract = "xf.dt.extract"
 	componentDTTrunc   = "xf.dt.trunc"
@@ -309,6 +310,7 @@ func New(
 		componentDTBin:     executeColumns,
 		componentDTDiff:    executeColumns,
 		componentDTEpoch:   executeColumns,
+		componentNumMod:    executeColumns,
 		componentNumRound:  executeColumns,
 		componentDTExtract: executeColumns,
 		componentDTTrunc:   executeColumns,

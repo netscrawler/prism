@@ -37,7 +37,7 @@ const (
 var castTargets = map[string]string{
 	"string":        typeVarchar,
 	"bool":          typeBoolean,
-	int32Target:     "INTEGER",
+	int32Target:     typeInteger,
 	int64Target:     typeBigInt,
 	decimalTarget:   "DECIMAL(18,4)",
 	float32Target:   typeFloat,

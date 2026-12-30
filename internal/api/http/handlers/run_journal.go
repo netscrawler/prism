@@ -385,6 +385,7 @@ func projectRun(
 		"xf.dt.add":          "Date shift failed",
 		"xf.dt.trunc":        "Date truncation failed",
 		"xf.num.round":       "Numeric rounding failed",
+		"xf.num.mod":         "Numeric remainder failed",
 		"xf.dt.epoch":        "Unix time conversion failed",
 		"xf.dt.bin":          "Time binning failed",
 		"xf.dt.tz":           "Time zone conversion failed",
@@ -415,6 +416,8 @@ func projectRun(
 			[]string{"duplicate_field", "table_not_found", "expression_failed"}, node.Code,
 		):
 			node.Message = "Calculation timestamp failed"
+		case node.Component == "xf.num.mod" && (node.Code == "precision_loss" || node.Code == "zero_divisor"):
+			node.Message = stringErrors[node.Component]
 		case node.Component == "xf.text.base64" && (node.Code == "invalid_base64" || node.Code == "invalid_utf8"):
 			node.Message = stringErrors[node.Component]
 		case stringErrors[node.Component] != "" && slices.Contains(

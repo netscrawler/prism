@@ -161,6 +161,8 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.num.mod", `{"table":"orders","column":"id","divisor":"2"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.num.mod", `{"table":"orders","column":"id","divisor":"2","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: input.Columns}, "xf.num.round", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.num.round", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{input, "xf.num.round", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -1549,6 +1551,16 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.num.mod", "(1, 7), (2, -7), (3, 5), (4, NULL)", `,"divisor":"-2.5","output_column":"rest"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Integer}, {Name: "rest", Type: table.String}},
+			[][]any{{int64(1), int64(7), "2.0"}, {int64(2), int64(-7), "-2.0"}, {int64(3), int64(5), "0.0"}, {int64(4), nil, nil}},
+		},
+		{
+			"xf.num.mod", "(1, 7), (2, -7), (3, 5), (4, NULL)", `,"divisor":"2.5"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.String}},
+			[][]any{{int64(1), "2.0"}, {int64(2), "-2.0"}, {int64(3), "0.0"}, {int64(4), nil}},
+		},
+		{
 			"xf.num.round", "(1, 15.00), (2, -25.00), (3, NULL)", `,"decimals":-1,"output_column":"rounded"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "rounded", Type: table.String}},
 			[][]any{{int64(1), 15.0, "20"}, {int64(2), -25.0, "-30"}, {int64(3), nil, nil}},
@@ -1809,6 +1821,8 @@ func TestDateTimeAndNumericTransforms(t *testing.T) {
 		component, options, input, sqlType string
 		want                               any
 	}{
+		{"xf.num.mod", `,"divisor":"2.5"`, "-7.25::DOUBLE", "DOUBLE", -2.25},
+		{"xf.num.mod", `,"divisor":"-2.5"`, "7.25::FLOAT", "DOUBLE", 2.25},
 		{"xf.num.round", `,"decimals":2`, "1.005::DOUBLE", "DOUBLE", 1.0},
 		{"xf.num.round", `,"decimals":18`, "1.25::DOUBLE", "DOUBLE", 1.25},
 		{"xf.num.round", `,"decimals":6`, "9876.5432109::FLOAT", "DOUBLE", 9876.542969},
@@ -1963,5 +1977,90 @@ func TestDateDiff(t *testing.T) {
 	for i, want := range []any{int64(10), int64(-10), int64(0), nil, nil} {
 		require.Equal(t, in.Rows[i], out.Rows[i][:2])
 		require.Equal(t, want, out.Rows[i][2])
+	}
+}
+
+// @D11.17.2 № 037.
+func TestModDecimal(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := runner(t, pipeline.Config{}, nil)
+
+	const round = `,"on_precision_loss":"round"`
+
+	for _, tc := range []struct {
+		input, divisor, mode, sqlType, want string
+	}{
+		{"9007199254740993::BIGINT", "2", "", "DECIMAL(38,0)", "1"},
+		{"(-9223372036854775808)::BIGINT", "-1", "", "DECIMAL(38,0)", "0"},
+		{"7::UBIGINT", "2.5", "", "DECIMAL(38,1)", "2.0"},
+		{"1.25", "0.1", "", "DECIMAL(38,2)", "0.05"},
+		{"7::DECIMAL(38,0)", "+002.00", "", "DECIMAL(38,0)", "1"},
+		{"7::DECIMAL(38,0)", "-2.5", round, "DECIMAL(38,0)", "1"},
+		{"7::DECIMAL(38,0)", "2.5", round, "DECIMAL(38,0)", "1"},
+		{"7::DECIMAL(38,1)", "2.55", round, "DECIMAL(38,1)", "1.8"},
+		{"-7.55::DECIMAL(38,2)", "1000000000000000000000000000000000000", round, "DECIMAL(38,1)", "-7.6"},
+		{"'-170141183460469231731687303715884105728'::HUGEINT", "-3", "", "DECIMAL(38,0)", "-2"},
+		{"'340282366920938463463374607431768211455'::UHUGEINT", strings.Repeat("9", 38), "", "DECIMAL(38,0)", "40282366920938463463374607431768211458"},
+	} {
+		snap := fieldSnapshot(
+			"xf.num.mod",
+			`{"table":"orders","column":"v","divisor":"`+tc.divisor+`"`+tc.mode+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode("src", "orders", "SELECT "+tc.input+" AS v")
+		snap.DSL.Nodes[2] = sqlNode(
+			"next",
+			"",
+			"SELECT typeof(v), v::VARCHAR FROM result",
+			"fields",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		preview, err := r.Preview(ctx, snap, "fields")
+		require.NoError(t, err, tc)
+		require.Equal(t, [][]any{{tc.want}}, preview.Tables[1].Rows, tc)
+
+		run, err := r.Run(ctx, snap)
+		require.NoError(t, err, tc)
+		require.Equal(
+			t,
+			preview.Tables[1].Rows,
+			run.Nodes["fields"].Tables["result"].Rows,
+		)
+		require.Equal(
+			t,
+			[][]any{{tc.sqlType, tc.want}},
+			run.FinalTables["next"].Rows,
+		)
+	}
+
+	for _, tc := range []struct{ divisor, mode, code string }{
+		{"2.5", "", "precision_loss"},
+		{"2.5", `,"on_precision_loss":"stop"`, "precision_loss"},
+		{"0.4", round, "zero_divisor"},
+	} {
+		snap := fieldSnapshot(
+			"xf.num.mod",
+			`{"table":"orders","column":"v","divisor":"`+tc.divisor+`"`+tc.mode+`}`,
+		)
+
+		snap.DSL.Nodes[0] = sqlNode(
+			"src",
+			"orders",
+			"SELECT 7::DECIMAL(38,0) AS v WHERE FALSE",
+		)
+		require.NoError(t, snap.LoadDependencies(ctx, nil, nil))
+
+		_, previewErr := r.Preview(ctx, snap, "fields")
+		_, runErr := r.Run(ctx, snap)
+
+		for _, err := range []error{previewErr, runErr} {
+			var failure *pipeline.NodeError
+
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, tc.code, failure.Code)
+		}
 	}
 }

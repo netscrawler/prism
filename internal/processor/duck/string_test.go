@@ -882,3 +882,48 @@ func TestNumericRound(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// @D11.17.2 № 037.
+func TestNumericMod(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "sales", `SELECT * FROM (VALUES
+		('NaN'::DOUBLE), ('inf'::DOUBLE), ('-inf'::DOUBLE), (NULL), (-7.25)) t(v)`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation: "xf.num.mod",
+		Column:    "v",
+		Divisor:   "2.5",
+	}
+	out, err := s.TransformString(ctx, "rest", "sales", rule)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{{nil}, {nil}, {nil}, {nil}, {-2.25}}, out.Rows)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = s.Materialize(
+		ctx,
+		"lists",
+		"SELECT [1.25::DECIMAL(8,2)] AS v WHERE FALSE",
+	)
+	require.NoError(t, err)
+
+	_, err = s.TransformString(ctx, "bad_list", "lists", rule)
+	require.Error(t, err)
+
+	for _, rule.Divisor = range []string{"0", "-0.00", "1 + 1", "1e10", strings.Repeat("9", 39)} {
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err)
+	}
+}

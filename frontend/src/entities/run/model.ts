@@ -144,6 +144,14 @@ export function nodeOutcome(node: RunJournalNode) {
         ? node.message
         : 'Лимит в 100 000 пар превышен. Сократите входные таблицы.';
     }
+    if (node.component === 'xf.num.mod') {
+      if (node.code === 'precision_loss')
+        return 'Для деления нужно больше 38 цифр. Выберите «Округлить» или уменьшите точность исходных данных.';
+      if (node.code === 'zero_divisor')
+        return 'После округления делитель стал нулём. Укажите больший по модулю делитель.';
+      if (node.code === 'string_failed')
+        return 'Не удалось вычислить остаток. Проверьте числовое поле и делитель.';
+    }
     if (node.component === 'xf.dt.now' && node.code === 'expression_failed')
       return 'Не удалось добавить время расчёта. Проверьте входную таблицу и имя нового поля.';
     if (
@@ -157,6 +165,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.strip_html',
         'xf.text.tocolumns',
         'xf.num.round',
+        'xf.num.mod',
         'xf.dt.parse',
         'xf.dt.format',
         'xf.dt.epoch',

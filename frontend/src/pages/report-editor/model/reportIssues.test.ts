@@ -676,3 +676,15 @@ it('@D11.17.1 № 037 · ошибка decimals ведёт к точности о
     { path, label: 'Узел round · Точность' },
   ]);
 });
+
+it('@D11.17.2 № 037 · ошибки остатка от деления ведут к настройкам узла', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'mod', component: 'xf.num.mod' }] });
+  const errors = ['divisor', 'on_precision_loss'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(text, errors)).toMatchObject([
+    { label: 'Узел mod · Делитель' },
+    { label: 'Узел mod · При нехватке точности' },
+  ]);
+});

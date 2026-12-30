@@ -1154,3 +1154,20 @@ it('@D11.17.1 № 037 · точность округления и замена �
   expect(form).toContain('заменит');
   expect(renderColumn('xf.num.round', { ...values, decimals: -2 })).toContain('value="-2"');
 });
+
+it('@D11.17.2 № 037 · точный делитель и выбор поведения при нехватке точности', () => {
+  const values = { table: 'orders', column: 'amount', divisor: '-9007199254740993.25' };
+  const form = renderColumn('xf.num.mod', values);
+  expect(form).toContain('name="/properties/divisor"');
+  expect(form).toContain('value="-9007199254740993.25"');
+  expect(form).toContain('через точку');
+  expect(form).toContain('name="/properties/on_precision_loss"');
+  expect(form).toContain('value="stop" selected="">Остановить');
+  expect(renderColumn('xf.num.mod', { ...values, on_precision_loss: 'round' })).toContain(
+    'value="round" selected="">Округлить',
+  );
+  for (const divisor of ['-0.00', '1e2', '1,2', '1'.repeat(39)])
+    expect(renderColumn('xf.num.mod', { ...values, divisor })).toContain('aria-invalid="true"');
+  for (const divisor of ['+0.01', '9'.repeat(38)])
+    expect(renderColumn('xf.num.mod', { ...values, divisor })).not.toContain('aria-invalid="true"');
+});

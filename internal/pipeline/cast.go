@@ -53,7 +53,7 @@ func (props *columnProperties) decode(node dsl.Node) error {
 		return err
 
 	case componentSplit, componentToColumns, componentDTParse,
-		componentNumRound,
+		componentNumRound, componentNumMod,
 		componentDTFormat, componentDTEpoch, componentDTExtract, componentDTAdd, componentDTBin, componentDTTrunc, componentDTTZ,
 		componentFormat, componentTextMatch, componentReplace, componentMatchRE, componentExtractRE, componentReplaceRE,
 		componentBase64, componentPadding, componentReverse, componentRepeat, componentSlug,
@@ -368,6 +368,10 @@ func executeColumns(
 
 func columnExecutionError(err error, code, message string) (string, string) {
 	switch {
+	case errors.Is(err, duck.ErrPrecisionLoss):
+		return "precision_loss", "Для остатка требуется больше 38 цифр. Выберите «Округлить» или измените делитель."
+	case errors.Is(err, duck.ErrZeroDivisor):
+		return "zero_divisor", "После округления делитель стал нулём. Измените делитель."
 	case errors.Is(err, duck.ErrInvalidBase64):
 		return "invalid_base64", "Проверьте алфавит и дополнение Base64. Удалите пробелы и переносы строк."
 	case errors.Is(err, duck.ErrInvalidUTF8):
@@ -392,6 +396,8 @@ func stringTransformError(component string) (string, string) {
 		message = "Проверьте тип поля и часовой пояс. Год результата должен быть от 0000 до 9999."
 	case componentDTTrunc:
 		message = "Проверьте тип поля и период. Год начала периода должен быть от 0000 до 9999."
+	case componentNumMod:
+		message = "Для остатка от деления выберите числовое поле и ненулевой делитель."
 	case componentNumRound:
 		message = "Для округления выберите числовое поле."
 	case componentDTEpoch:

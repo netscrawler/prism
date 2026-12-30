@@ -135,7 +135,7 @@ func (s *Session) fillConstant(
 			return "", nil, errFill
 		}
 
-	case "UBIGINT":
+	case typeUBigInt:
 		var n int64
 
 		err = s.conn.QueryRowContext(ctx, "SELECT ?::UBIGINT::BIGINT", args[0]).

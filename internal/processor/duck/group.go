@@ -189,7 +189,7 @@ func (a Aggregation) expression(typ, position, window string) string {
 
 		// DuckDB расширяет целую сумму до HUGEINT, который при чтении округляется через DOUBLE.
 		if a.Func == sumFunc &&
-			(kind == table.Integer || typ == "HUGEINT" || typ == "UHUGEINT") {
+			(kind == table.Integer || typ == typeHugeInt || typ == typeUHugeInt) {
 			return "sum(" + col + ")" + window + "::BIGINT"
 		}
 

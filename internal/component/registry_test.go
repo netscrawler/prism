@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"strings"
 	"testing"
 
 	"prism/internal/component"
@@ -17,7 +18,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 92)
+	require.Len(t, definitions, 93)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1648,4 +1649,43 @@ func TestNumericRound(t *testing.T) {
 	require.Equal(t, map[string]any{
 		"type": "integer", "minimum": -18, "maximum": 18, "default": 0,
 	}, props["decimals"])
+}
+
+// № 037 @D11.17.2.
+func TestNumericMod(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.num.mod")
+	require.True(t, ok)
+	require.Equal(t, "Остаток от деления", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(
+		t,
+		[]string{"table", "column", "divisor"},
+		schema["required"],
+	)
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, props, "output_column")
+	require.Equal(t, map[string]any{
+		"type": "string", "enum": []string{"stop", "round"}, "default": "stop",
+	}, props["on_precision_loss"])
+
+	compiled := compileSchema(t, def)
+	for _, divisor := range []string{
+		"0", "-0.00", "1." + strings.Repeat("9", 38), "+2.5", strings.Repeat("9", 38),
+	} {
+		err := compiled.Validate(
+			map[string]any{
+				"table":   "sales",
+				"column":  "amount",
+				"divisor": divisor,
+			},
+		)
+		require.Equal(t, component.ValidDivisor(divisor), err == nil, divisor)
+	}
 }

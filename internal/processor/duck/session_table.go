@@ -16,6 +16,10 @@ import (
 )
 
 const (
+	typeUBigInt     = "UBIGINT"
+	typeUHugeInt    = "UHUGEINT"
+	typeHugeInt     = "HUGEINT"
+	typeInteger     = "INTEGER"
 	typeDate        = "DATE"
 	typeTimestampNS = "TIMESTAMP_NS"
 	typeTimestampTZ = "TIMESTAMP WITH TIME ZONE"
@@ -189,19 +193,19 @@ func outputType(sqlType, column string) (table.Type, string, error) {
 		sqlType == "JSON":
 		return table.String, "to_json(" + column + ")::VARCHAR", nil
 	case strings.HasPrefix(sqlType, "DECIMAL("),
-		sqlType == "HUGEINT", sqlType == "UHUGEINT", sqlType == typeFloat, sqlType == typeDouble:
+		sqlType == typeHugeInt, sqlType == typeUHugeInt, sqlType == typeFloat, sqlType == typeDouble:
 		return table.Number, column + "::DOUBLE", nil
 	}
 
 	switch sqlType {
 	case "TINYINT",
 		"SMALLINT",
-		"INTEGER",
+		typeInteger,
 		typeBigInt,
 		"UTINYINT",
 		"USMALLINT",
 		"UINTEGER",
-		"UBIGINT":
+		typeUBigInt:
 		return table.Integer, column + "::BIGINT", nil
 	case typeBoolean:
 		return table.Boolean, column, nil

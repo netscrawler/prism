@@ -343,6 +343,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.dt.bin",
 		"xf.dt.now",
 		"xf.num.round",
+		"xf.num.mod",
 		"xf.dt.epoch",
 		"xf.text.slug",
 		"xf.text.strip_html",

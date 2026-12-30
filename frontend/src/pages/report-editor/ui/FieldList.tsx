@@ -366,6 +366,33 @@ const intervalUnits = {
   second: 'Секунды',
 };
 
+function Divisor({ properties, onChange }: ListProps) {
+  const hint = useId();
+  const value = String(properties.divisor ?? '');
+  const invalid =
+    !/^[+-]?\d+(\.\d+)?$/.test(value) ||
+    !/[1-9]/.test(value) ||
+    value.replace(/\D/g, '').length > 38;
+  return (
+    <>
+      <label>
+        Делитель
+        <input
+          required
+          name="/properties/divisor"
+          aria-invalid={invalid}
+          aria-describedby={hint}
+          value={value}
+          onChange={(e) => onChange('divisor', e.target.value)}
+        />
+      </label>
+      <p className={invalid ? styles.error : styles.help} id={hint}>
+        Введите число до 38 цифр, кроме нуля. Дробь пишите через точку, например -2.5.
+      </p>
+    </>
+  );
+}
+
 function StringOperation(props: ListProps & { component: string }) {
   const { component, properties, onChange } = props;
   const hint = useId();
@@ -472,6 +499,7 @@ function StringOperation(props: ListProps & { component: string }) {
           name={'/properties/' + key}
           value={current}
           aria-describedby={
+            key === 'on_precision_loss' ||
             epoch ||
             dateBin ||
             dateTrunc ||
@@ -581,6 +609,19 @@ function StringOperation(props: ListProps & { component: string }) {
           })}
           <p className={styles.help} id={hint}>
             Неделя начинается с понедельника. Для моментов используется UTC.
+          </p>
+        </>
+      )}
+      {component === 'xf.num.mod' && (
+        <>
+          <Divisor {...props} />
+          {choice('on_precision_loss', 'При нехватке точности', {
+            stop: 'Остановить',
+            round: 'Округлить',
+          })}
+          <p className={styles.help} id={hint}>
+            Если 38 цифр недостаточно, можно округлить оба числа до деления. Половины округляются от
+            нуля. Если делитель станет нулём, расчёт остановится.
           </p>
         </>
       )}

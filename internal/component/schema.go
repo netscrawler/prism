@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ const (
 	// MaxRoundDecimals ограничивает число разрядов по обе стороны запятой.
 	MaxRoundDecimals = 18
 
+	numericMod    = "xf.num.mod"
 	numericRound  = "xf.num.round"
 	dateEpoch     = "xf.dt.epoch"
 	dateBin       = "xf.dt.bin"
@@ -500,6 +502,18 @@ func DateTimeUnits() []string {
 	)
 }
 
+var (
+	divisorPattern = regexp.MustCompile(`^[+-]?\d+(\.\d+)?$`)
+	// При подсчёте 39-й цифры пропускаем десятичную точку.
+	invalidDivisor = regexp.MustCompile(`^[+-]?0+(\.0+)?$|(\d\.?){39}`)
+)
+
+// ValidDivisor проверяет делитель по тем же правилам, что и схема компонента.
+func ValidDivisor(value string) bool {
+	return len(value) <= 40 && divisorPattern.MatchString(value) &&
+		!invalidDivisor.MatchString(value)
+}
+
 // ValidTimeZone проверяет имя зоны IANA без системных путей и локальных настроек.
 func ValidTimeZone(name string) bool {
 	if !fs.ValidPath(name) || name == "Local" || name == "localtime" ||
@@ -522,6 +536,29 @@ func stringChoice(values ...string) map[string]any {
 	}
 }
 
+func numericTransformSchema(name string, props map[string]any) map[string]any {
+	if name == numericMod {
+		props["divisor"] = map[string]any{
+			schemaType:    schemaString,
+			schemaPattern: divisorPattern.String(),
+			"not": map[string]any{
+				schemaPattern: invalidDivisor.String(),
+			},
+		}
+		props["on_precision_loss"] = stringChoice("stop", "round")
+
+		return object(props, tableKey, columnKey, "divisor")
+	}
+
+	decimals := rowInteger(0)
+
+	decimals[schemaMinimum] = -MaxRoundDecimals
+	decimals[schemaMaximum] = MaxRoundDecimals
+	props["decimals"] = decimals
+
+	return object(props, tableKey, columnKey)
+}
+
 func stringTransformSchema(name string) map[string]any {
 	props := map[string]any{
 		tableKey:     nonEmptyString(),
@@ -529,12 +566,8 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
-	case numericRound:
-		decimals := rowInteger(0)
-
-		decimals[schemaMinimum] = -MaxRoundDecimals
-		decimals[schemaMaximum] = MaxRoundDecimals
-		props["decimals"] = decimals
+	case numericMod, numericRound:
+		return numericTransformSchema(name, props)
 
 	case dateEpoch:
 		props["mode"] = stringChoice("to", "from")

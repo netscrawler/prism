@@ -9,6 +9,10 @@ test('Причина отказа и действие не зависят от �
     duration_ms: 2,
     message: 'private-marker',
   } as const;
+  const mod = { ...failed, component: 'xf.num.mod' };
+  expect(nodeOutcome({ ...mod, code: 'string_failed' })).toContain('числовое поле');
+  expect(nodeOutcome({ ...mod, code: 'precision_loss' })).toContain('38 цифр');
+  expect(nodeOutcome({ ...mod, code: 'zero_divisor' })).toContain('стал нулём');
   expect(nodeOutcome({ ...failed, component: 'xf.num.round', code: 'string_failed' })).toBe(
     'Не удалось округлить значения. Выберите числовое поле.',
   );
