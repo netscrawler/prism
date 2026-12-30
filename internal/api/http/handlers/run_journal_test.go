@@ -58,6 +58,7 @@ func TestStringFieldJournal(t *testing.T) {
 		"xf.dt.trunc":        "Date truncation failed",
 		"xf.dt.now":          "Calculation timestamp failed",
 		"xf.num.round":       "Numeric rounding failed",
+		"xf.num.abs":         "Numeric absolute value failed",
 		"xf.num.mod":         "Numeric remainder failed",
 		"xf.dt.epoch":        "Unix time conversion failed",
 		"xf.dt.bin":          "Time binning failed",

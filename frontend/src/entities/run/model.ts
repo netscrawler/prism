@@ -166,6 +166,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.tocolumns',
         'xf.num.round',
         'xf.num.mod',
+        'xf.num.abs',
         'xf.dt.parse',
         'xf.dt.format',
         'xf.dt.epoch',
@@ -193,6 +194,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.num.abs')
+            return 'Не удалось вычислить модуль числа. Выберите числовое поле.';
           if (node.component === 'xf.num.round')
             return 'Не удалось округлить значения. Выберите числовое поле.';
           if (node.component === 'xf.dt.epoch')

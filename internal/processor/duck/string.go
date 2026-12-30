@@ -24,6 +24,7 @@ const (
 	dateBin       = "xf.dt.bin"
 	dateEpoch     = "xf.dt.epoch"
 	dateZone      = "xf.dt.tz"
+	numAbs        = "xf.num.abs"
 	numMod        = "xf.num.mod"
 	numRound      = "xf.num.round"
 )
@@ -127,7 +128,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case numRound, numMod,
+	case numAbs, numRound, numMod,
 		"xf.dt.format",
 		"xf.dt.extract",
 		"xf.dt.add",
@@ -145,6 +146,8 @@ func (s *Session) TransformString(
 		}
 
 		switch rule.Operation {
+		case numAbs:
+			expr = absExpression(field, typ)
 		case numRound:
 			expr = rule.roundExpression(field, typ)
 		case numMod:
@@ -187,9 +190,27 @@ func (s *Session) TransformString(
 		name,
 		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
 		nil,
-		rule.Operation == numRound || rule.Operation == numMod,
+		rule.Operation == numAbs || rule.Operation == numRound ||
+			rule.Operation == numMod,
 		args...,
 	)
+}
+
+func absExpression(field, typ string) string {
+	kind, _, err := outputType(typ, field)
+	if err != nil || (kind != table.Integer && kind != table.Number) {
+		return ""
+	}
+
+	switch {
+	case typ == typeFloat || typ == typeDouble:
+		return "CASE WHEN isfinite(" + field + ") THEN abs(" + field + "::DOUBLE) END"
+	case kind == table.Integer || typ == typeHugeInt || typ == typeUHugeInt:
+		// Модуль минимального BIGINT шире BIGINT, а не все HUGEINT помещаются в DECIMAL.
+		return "abs(TRY_CAST(" + field + " AS DECIMAL(38,0)))"
+	default:
+		return "abs(" + field + ")"
+	}
 }
 
 func (rule StringRule) roundExpression(field, typ string) string {

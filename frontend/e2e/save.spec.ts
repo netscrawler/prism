@@ -3556,3 +3556,58 @@ test('@D11.17.2 № 037 · точный делитель, проба и повт
   await expect(mode).toHaveValue('round');
   await expect(result).toHaveValue('rest');
 });
+
+test('@D11.17.3 № 037 · модуль числа, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'abs',
+    component: 'xf.num.abs',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'id' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    'select 1 as id, -5 as delta',
+  );
+  const column = field(page, 'Поле');
+  const result = field(page, 'Имя результата');
+  const table = field(page, 'Выходная таблица');
+  await column.fill('delta');
+  await column.press('Tab');
+  await expect(result).toBeFocused();
+  await result.fill('magnitude');
+  await table.fill('totals');
+  const expected = {
+    ...operation,
+    output: 'totals',
+    properties: { table: 'raw', column: 'delta', output_column: 'magnitude' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'totals',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'delta', type: 'integer' },
+          { name: 'magnitude', type: 'string' },
+        ],
+        rows: [[1, -5, '5']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: '5', exact: true })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(column).toHaveValue('delta');
+  await expect(result).toHaveValue('magnitude');
+  await expect(table).toHaveValue('totals');
+});

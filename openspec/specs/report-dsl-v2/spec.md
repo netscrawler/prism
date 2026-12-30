@@ -761,3 +761,14 @@ DSL SHALL требовать для xf.join.cross по одной таблице
 #### Scenario: Неверный режим или таблица
 - **WHEN** on_precision_loss равен ignore либо table отсутствует среди известных выходов родителя
 - **THEN** проверка указывает на properties/on_precision_loss либо properties/table соответственно
+
+### Requirement: Проверка настроек модуля числа
+Валидатор SHALL проверять xf.num.abs по схеме компонента и правилам выбора таблицы прямого входа.
+
+#### Scenario: Чужая таблица
+- **WHEN** table отсутствует среди известных выходов родителя
+- **THEN** проверка указывает на properties/table
+
+#### Scenario: Пустое имя поля
+- **WHEN** column задан пустой строкой
+- **THEN** проверка указывает на properties/column

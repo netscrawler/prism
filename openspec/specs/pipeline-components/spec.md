@@ -519,3 +519,10 @@
 - **THEN** обязательны table, column и divisor, необязательны on_precision_loss, output_column и output
 - **AND** divisor задаётся строкой с ненулевой десятичной константой
 - **AND** on_precision_loss допускает stop и round, по умолчанию stop
+
+### Requirement: Компонент модуля числа
+Каталог SHALL предоставлять «Модуль числа» (xf.num.abs) в «Обработке» с одним прямым входом и одной выходной таблицей под output либо ID узла.
+
+#### Scenario: Свойства модуля числа
+- **WHEN** редактор запрашивает схему xf.num.abs
+- **THEN** обязательны table и column, необязательны output_column и output

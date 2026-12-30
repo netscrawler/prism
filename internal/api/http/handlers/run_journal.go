@@ -385,6 +385,7 @@ func projectRun(
 		"xf.dt.add":          "Date shift failed",
 		"xf.dt.trunc":        "Date truncation failed",
 		"xf.num.round":       "Numeric rounding failed",
+		"xf.num.abs":         "Numeric absolute value failed",
 		"xf.num.mod":         "Numeric remainder failed",
 		"xf.dt.epoch":        "Unix time conversion failed",
 		"xf.dt.bin":          "Time binning failed",

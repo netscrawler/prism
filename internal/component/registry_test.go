@@ -18,7 +18,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 93)
+	require.Len(t, definitions, 94)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1076,6 +1076,7 @@ func TestStringTransforms(t *testing.T) {
 		{"xf.hash", map[string]any{"algorithm": "sha256"}},
 		{"xf.format", map[string]any{"pattern": "Заказ № %04d"}},
 		{"xf.concat", map[string]any{"suffix": "  "}},
+		{"xf.num.abs", nil},
 		{"xf.text.reverse", nil},
 		{"xf.text.slug", nil},
 		{"xf.text.strip_html", nil},

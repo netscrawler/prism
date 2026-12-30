@@ -75,6 +75,7 @@ export const stringOperations = new Set([
   'xf.text.tocolumns',
   'xf.num.round',
   'xf.num.mod',
+  'xf.num.abs',
   'xf.dt.parse',
   'xf.dt.format',
   'xf.dt.epoch',

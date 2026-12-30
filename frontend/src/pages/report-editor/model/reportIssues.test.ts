@@ -688,3 +688,15 @@ it('@D11.17.2 № 037 · ошибки остатка от деления вед�
     { label: 'Узел mod · При нехватке точности' },
   ]);
 });
+
+it('@D11.17.3 № 037 · ошибки модуля числа ведут к таблице и полю', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'abs', component: 'xf.num.abs' }] });
+  const errors = ['table', 'column'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(text, errors)).toMatchObject([
+    { path: errors[0]!.path, label: 'Узел abs · Таблица' },
+    { path: errors[1]!.path, label: 'Узел abs · Поле' },
+  ]);
+});

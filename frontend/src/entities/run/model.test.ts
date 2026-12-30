@@ -9,6 +9,9 @@ test('Причина отказа и действие не зависят от �
     duration_ms: 2,
     message: 'private-marker',
   } as const;
+  expect(nodeOutcome({ ...failed, component: 'xf.num.abs', code: 'string_failed' })).toBe(
+    'Не удалось вычислить модуль числа. Выберите числовое поле.',
+  );
   const mod = { ...failed, component: 'xf.num.mod' };
   expect(nodeOutcome({ ...mod, code: 'string_failed' })).toContain('числовое поле');
   expect(nodeOutcome({ ...mod, code: 'precision_loss' })).toContain('38 цифр');

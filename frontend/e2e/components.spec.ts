@@ -83,6 +83,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.dt.parse': { table: 'orders', column: 'tags', format: '%d.%m.%Y' },
   'xf.num.round': { table: 'orders', column: 'amount', decimals: -2 },
   'xf.num.mod': { table: 'orders', column: 'amount', divisor: '-2.5' },
+  'xf.num.abs': { table: 'orders', column: 'amount' },
   'xf.dt.epoch': { table: 'orders', column: 'sold', mode: 'to' },
   'xf.dt.bin': { table: 'orders', column: 'sold', count: 7, unit: 'hour' },
   'xf.dt.tz': { table: 'orders', column: 'sold', timezone: 'America/New_York' },
@@ -256,7 +257,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 @D11.16.5 @D11.16.6 @D11.16.7 @D11.16.8 @D11.16.9 @D11.16.10 @D11.17.1 @D11.17.2 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 @D11.16.5 @D11.16.6 @D11.16.7 @D11.16.8 @D11.16.9 @D11.16.10 @D11.17.1 @D11.17.2 @D11.17.3 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -360,6 +361,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.dt.format': aggregateFields,
       'xf.num.round': [...aggregateFields, 'Точность'],
       'xf.num.mod': [...aggregateFields, 'Делитель'],
+      'xf.num.abs': aggregateFields,
       'xf.dt.epoch': aggregateFields,
       'xf.dt.extract': aggregateFields,
       'xf.dt.trunc': aggregateFields,

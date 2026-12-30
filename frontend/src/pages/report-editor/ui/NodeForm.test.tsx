@@ -1171,3 +1171,11 @@ it('@D11.17.2 № 037 · точный делитель и выбор повед�
   for (const divisor of ['+0.01', '9'.repeat(38)])
     expect(renderColumn('xf.num.mod', { ...values, divisor })).not.toContain('aria-invalid="true"');
 });
+
+it('@D11.17.3 № 037 · модуль числа предлагает поля таблицы без настроек деления и округления', () => {
+  const form = renderColumn('xf.num.abs', { table: 'orders', column: 'amount' });
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('name="/properties/output_column"');
+  expect(form).toContain('заменит');
+  expect(form).not.toMatch(/divisor|decimals|on_precision_loss/);
+});
