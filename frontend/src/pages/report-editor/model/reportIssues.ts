@@ -88,6 +88,8 @@ export function reportIssues(
         message = 'Добавьте хотя бы один ключ сортировки.';
       if (order[2] === 'offset') message = 'Введите целое число от 0 до 100 000.';
       if (order[2] === 'buckets') message = 'Введите целое число от 1 до 100 000.';
+      if (order[2] === 'count' && component === 'xf.dt.bin')
+        message = 'Введите целое число от 1 до 100 000 000.';
       if (order[2] === 'count' && component === 'xf.text.repeat')
         message = 'Введите целое число от 0 до 1 048 576.';
       if (order[2] === 'count' && component === 'xf.rank.filter')

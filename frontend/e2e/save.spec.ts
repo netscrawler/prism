@@ -3280,3 +3280,60 @@ test('@D11.16.7 № 037 · местное время заказа, проба и
   await expect(zone).toHaveValue('America/New_York');
   await expect(result).toHaveValue('local_time');
 });
+
+test('@D11.16.8 № 037 · интервал в семь часов, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'bin',
+    component: 'xf.dt.bin',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'sold' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select DATE '1970-01-02' as sold",
+  );
+  const count = field(page, 'Размер интервала');
+  const unit = page.getByRole('combobox', { name: 'Единица времени', exact: true });
+  const result = field(page, 'Имя результата');
+  await expect(count).toHaveAttribute('placeholder', '5');
+  await expect(unit).toHaveValue('minute');
+  await count.fill('7');
+  await count.press('Tab');
+  await expect(unit).toBeFocused();
+  await unit.selectOption({ label: 'Часы' });
+  await result.fill('slot');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, count: 7, unit: 'hour', output_column: 'slot' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'sold', type: 'date' },
+          { name: 'slot', type: 'datetime' },
+        ],
+        rows: [['1970-01-02', '1970-01-01T21:00:00Z']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: /1970-01-01|01\.01\.1970/ })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(field(page, 'Поле')).toHaveValue('sold');
+  await expect(count).toHaveValue('7');
+  await expect(unit).toHaveValue('hour');
+  await expect(result).toHaveValue('slot');
+});

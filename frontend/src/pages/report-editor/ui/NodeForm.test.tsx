@@ -1110,3 +1110,17 @@ it('@D11.16.7 № 037 · направление перевода времени 
     'value="Europe/Moscow"',
   );
 });
+
+it('@D11.16.8 № 037 · размер интервала и фиксированные единицы времени', () => {
+  const values = { table: 'orders', column: 'created' };
+  const form = renderColumn('xf.dt.bin', values);
+  expect(form).toContain('placeholder="5"');
+  expect(form).toContain('value="minute" selected="">Минуты');
+  for (const unit of ['second', 'hour', 'day']) expect(form).toContain('value="' + unit + '"');
+  expect(form).toContain('1 января 1970');
+  expect(form).toContain('UTC');
+  expect(form).toContain('заменит');
+  const custom = renderColumn('xf.dt.bin', { ...values, count: 7, unit: 'month' });
+  expect(custom).toContain('value="7"');
+  expect(custom).toContain('month · недоступно');
+});

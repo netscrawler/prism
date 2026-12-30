@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 88)
+	require.Len(t, definitions, 89)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1567,4 +1567,30 @@ func TestValidTimeZone(t *testing.T) {
 	} {
 		require.False(t, component.ValidTimeZone(name), name)
 	}
+}
+
+// № 037 @D11.16.8.
+func TestDateBin(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.bin")
+	require.True(t, ok)
+	require.Equal(t, "Начало интервала", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(t, []string{"table", "column"}, schema["required"])
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, props, "output_column")
+	require.Equal(t, map[string]any{
+		"type": "integer", "minimum": 1, "maximum": 100_000_000, "default": 5,
+	}, props["count"])
+	require.Equal(t, map[string]any{
+		"type":    "string",
+		"enum":    []string{"minute", "second", "hour", "day"},
+		"default": "minute",
+	}, props["unit"])
 }

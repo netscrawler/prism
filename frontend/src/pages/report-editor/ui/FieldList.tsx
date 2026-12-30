@@ -369,6 +369,7 @@ function StringOperation(props: ListProps & { component: string }) {
   const split = component === 'xf.split';
   const extract = component === 'xf.regex.extract';
   const dateTrunc = component === 'xf.dt.trunc';
+  const dateBin = component === 'xf.dt.bin';
   const dateAdd = component === 'xf.dt.add';
   const dateDiff = component === 'xf.dt.diff';
   const datePart = component === 'xf.dt.extract';
@@ -438,6 +439,25 @@ function StringOperation(props: ListProps & { component: string }) {
       </>
     );
   }
+  function integer(key: string, label: string, min: number, max: number, placeholder: string) {
+    return (
+      <label>
+        {label}
+        <input
+          name={'/properties/' + key}
+          type="number"
+          min={min}
+          max={max}
+          placeholder={placeholder}
+          aria-describedby={hint}
+          value={String(properties[key] ?? '')}
+          onChange={(e) =>
+            onChange(key, e.target.value === '' ? undefined : e.target.valueAsNumber)
+          }
+        />
+      </label>
+    );
+  }
   function choice(key: string, label: string, options: Record<string, string>) {
     const current = String(properties[key] ?? Object.keys(options)[0]);
     return (
@@ -447,6 +467,7 @@ function StringOperation(props: ListProps & { component: string }) {
           name={'/properties/' + key}
           value={current}
           aria-describedby={
+            dateBin ||
             dateTrunc ||
             dateAdd ||
             dateDiff ||
@@ -557,23 +578,24 @@ function StringOperation(props: ListProps & { component: string }) {
           </p>
         </>
       )}
+      {dateBin && (
+        <>
+          {integer('count', 'Размер интервала', 1, 100000000, '5')}
+          {choice('unit', 'Единица времени', {
+            minute: 'Минуты',
+            second: 'Секунды',
+            hour: 'Часы',
+            day: 'Дни',
+          })}
+          <p className={styles.help} id={hint}>
+            По умолчанию 5 минут. Интервалы отсчитываются от полуночи 1 января 1970 года. Для
+            моментов используется UTC.
+          </p>
+        </>
+      )}
       {dateAdd && (
         <>
-          <label>
-            Количество
-            <input
-              name="/properties/amount"
-              type="number"
-              min={-2147483647}
-              max={2147483647}
-              placeholder="1"
-              aria-describedby={hint}
-              value={String(properties.amount ?? '')}
-              onChange={(e) =>
-                onChange('amount', e.target.value === '' ? undefined : e.target.valueAsNumber)
-              }
-            />
-          </label>
+          {integer('amount', 'Количество', -2147483647, 2147483647, '1')}
           {choice('unit', 'Единица времени', intervalUnits)}
           <p className={styles.help} id={hint}>
             Введите целое число. По умолчанию прибавляется 1, отрицательное число сдвигает дату
@@ -791,21 +813,7 @@ function StringOperation(props: ListProps & { component: string }) {
         })}
       {component === 'xf.text.repeat' && (
         <>
-          <label>
-            Число повторов
-            <input
-              name="/properties/count"
-              type="number"
-              min={0}
-              max={1048576}
-              placeholder="2"
-              aria-describedby={hint}
-              value={String(properties.count ?? '')}
-              onChange={(e) =>
-                onChange('count', e.target.value === '' ? undefined : e.target.valueAsNumber)
-              }
-            />
-          </label>
+          {integer('count', 'Число повторов', 0, 1048576, '2')}
           <p className={styles.help} id={hint}>
             По умолчанию 2 повтора. При нуле получится пустая строка. NULL останется NULL. Предел
             результата — 1 048 576 байт UTF-8 на ячейку.

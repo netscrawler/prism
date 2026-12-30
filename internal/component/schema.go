@@ -15,6 +15,10 @@ import (
 )
 
 const (
+	// MaxDateBinCount ограничивает длительность даже в днях диапазоном микросекунд DuckDB.
+	MaxDateBinCount = 100_000_000
+
+	dateBin       = "xf.dt.bin"
 	dateAdd       = "xf.dt.add"
 	dateTrunc     = "xf.dt.trunc"
 	dateZone      = "xf.dt.tz"
@@ -461,6 +465,11 @@ func DateTimeFormats() []string {
 	}
 }
 
+// DateBinUnits перечисляет единицы интервала, начиная с единицы по умолчанию.
+func DateBinUnits() []string {
+	return []string{"minute", "second", "hour", "day"}
+}
+
 // DateIntervalUnits перечисляет единицы сдвига даты, начиная с единицы по умолчанию.
 func DateIntervalUnits() []string {
 	return []string{
@@ -512,9 +521,20 @@ func stringTransformSchema(name string) map[string]any {
 
 		return object(props, tableKey, columnKey, "timezone")
 
-	case "xf.dt.extract", dateDiff, dateAdd, dateTrunc:
+	case "xf.dt.extract", dateDiff, dateAdd, dateTrunc, dateBin:
 		units := DateTimeUnits()
-		if name == dateAdd {
+
+		switch name {
+		case dateBin:
+			units = DateBinUnits()
+
+			count := rowInteger(5)
+
+			count[schemaMinimum] = 1
+			count[schemaMaximum] = MaxDateBinCount
+			props[countKey] = count
+
+		case dateAdd:
 			units = DateIntervalUnits()
 
 			amount := rowInteger(1)

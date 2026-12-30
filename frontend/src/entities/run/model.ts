@@ -158,6 +158,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.dt.format',
         'xf.dt.extract',
         'xf.dt.diff',
+        'xf.dt.bin',
         'xf.dt.tz',
         'xf.dt.trunc',
         'xf.dt.add',
@@ -178,6 +179,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.dt.bin')
+            return 'Не удалось определить начало интервала. Проверьте тип поля и размер интервала.';
           if (node.component === 'xf.dt.tz')
             return 'Не удалось перевести время. Проверьте часовой пояс, тип поля и диапазон дат.';
           if (node.component === 'xf.dt.trunc')

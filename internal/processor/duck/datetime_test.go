@@ -503,3 +503,62 @@ func TestDateTimeZone(t *testing.T) {
 	_, err = s.TransformString(ctx, "bad", "empty_sales", rule)
 	require.Error(t, err)
 }
+
+// @D11.16.8 № 037.
+func TestDateTimeBin(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	require.NoError(t, s.Exec(ctx, "SET TimeZone = 'Asia/Tokyo'"))
+
+	_, err = s.Materialize(ctx, "sales", `SELECT
+		TIMESTAMP_NS '1969-12-31 23:59:59.999999999' AS before_epoch,
+		TIMESTAMPTZ '1970-01-01 02:59:59+03' AS instant,
+		TIMESTAMPTZ 'infinity' AS unbounded,
+		DATE '9999-12-31' AS latest`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.dt.bin", Column: "before_epoch"}
+	out, err := s.TransformString(ctx, "minutes", "sales", rule)
+	require.NoError(t, err)
+	require.Equal(t, time.Unix(-300, 0).UTC(), out.Rows[0][0])
+
+	rule.Column, rule.Unit, rule.Count = "instant", "day", new(2.0)
+	out, err = s.TransformString(ctx, "days", "sales", rule)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		time.Date(1969, 12, 30, 0, 0, 0, 0, time.UTC),
+		out.Rows[0][1],
+	)
+
+	rule.Column = "unbounded"
+	_, err = s.TransformString(ctx, "bad", "sales", rule)
+	require.Error(t, err)
+
+	rule.Column, rule.Count = "latest", new(100_000_000.0)
+	out, err = s.TransformString(ctx, "largest", "sales", rule)
+	require.NoError(t, err)
+	require.Equal(t, time.Unix(0, 0).UTC(), out.Rows[0][3])
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	for _, count := range []float64{-1, 0, 1.5, 100_000_001} {
+		rule.Count = &count
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err)
+	}
+
+	rule.Count, rule.Unit = nil, "month"
+	_, err = s.TransformString(ctx, "bad", "sales", rule)
+	require.Error(t, err)
+}

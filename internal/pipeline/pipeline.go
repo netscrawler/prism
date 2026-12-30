@@ -180,6 +180,7 @@ const (
 	componentDTParse   = "xf.dt.parse"
 	componentDTFormat  = "xf.dt.format"
 	componentDTAdd     = "xf.dt.add"
+	componentDTBin     = "xf.dt.bin"
 	componentDTDiff    = "xf.dt.diff"
 	componentDTExtract = "xf.dt.extract"
 	componentDTTrunc   = "xf.dt.trunc"
@@ -301,6 +302,7 @@ func New(
 		componentDTParse:   executeColumns,
 		componentDTFormat:  executeColumns,
 		componentDTAdd:     executeColumns,
+		componentDTBin:     executeColumns,
 		componentDTDiff:    executeColumns,
 		componentDTExtract: executeColumns,
 		componentDTTrunc:   executeColumns,

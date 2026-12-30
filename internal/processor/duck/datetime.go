@@ -79,6 +79,28 @@ func (rule StringRule) dateAdd(field, typ string) string {
 	return checkedDateTime(expr, typ)
 }
 
+func (rule StringRule) dateBin(field string) string {
+	unit := dateTimeUnit(rule.Unit, component.DateBinUnits())
+	if unit == "" {
+		return ""
+	}
+
+	count := 5
+	if rule.Count != nil {
+		n := *rule.Count
+		if !validRowNumber(n) || n < 1 || n > component.MaxDateBinCount {
+			return ""
+		}
+
+		count = int(n)
+	}
+
+	width := quoteLiteral(strconv.Itoa(count) + " " + unit)
+	expr := "time_bucket(INTERVAL " + width + ", " + field + ", TIMESTAMP '1970-01-01')"
+
+	return checkedDateTime(expr, "TIMESTAMP")
+}
+
 func checkedDateTime(expr, typ string) string {
 	// JSON-проба поддерживает только четырёхзначный год.
 	expr = "CASE WHEN year(" + expr + ") NOT BETWEEN 0 AND 9999 " +

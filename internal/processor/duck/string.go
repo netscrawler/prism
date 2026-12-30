@@ -21,6 +21,7 @@ const (
 	urlHost       = "host"
 	padLeft       = "left"
 	dateTrunc     = "xf.dt.trunc"
+	dateBin       = "xf.dt.bin"
 	dateZone      = "xf.dt.tz"
 )
 
@@ -119,7 +120,12 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case "xf.dt.format", "xf.dt.extract", "xf.dt.add", dateTrunc, dateZone:
+	case "xf.dt.format",
+		"xf.dt.extract",
+		"xf.dt.add",
+		dateTrunc,
+		dateZone,
+		dateBin:
 		typ, err := s.physicalType(
 			ctx,
 			"memory.main."+quoteIdentifier(source),
@@ -267,7 +273,8 @@ func dateTimeFormat(format string) string {
 }
 
 func (rule StringRule) dateTimeExpression(field, typ string) string {
-	if rule.Operation == dateTrunc || rule.Operation == dateZone {
+	if rule.Operation == dateTrunc || rule.Operation == dateZone ||
+		rule.Operation == dateBin {
 		field = finiteDateTime(field, typ)
 	}
 
@@ -283,6 +290,8 @@ func (rule StringRule) dateTimeExpression(field, typ string) string {
 	switch rule.Operation {
 	case "xf.dt.add":
 		return rule.dateAdd(field, typ)
+	case dateBin:
+		return rule.dateBin(field)
 	case "xf.dt.extract", dateTrunc:
 		unit := dateTimeUnit(rule.Unit, component.DateTimeUnits())
 		if unit == "" {

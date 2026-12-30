@@ -272,11 +272,13 @@ export function fieldLabel(
   }
   if (path.endsWith('/properties/conditions')) return object + ' · Условия';
   if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
+  if (path.endsWith('/properties/count') && nodes?.[i]?.component === 'xf.dt.bin')
+    return object + ' · Размер интервала';
   if (path.endsWith('/properties/count') && nodes?.[i]?.component === 'xf.text.repeat')
     return object + ' · Число повторов';
   if (
     path.endsWith('/properties/unit') &&
-    (nodes?.[i]?.component === 'xf.dt.diff' || nodes?.[i]?.component === 'xf.dt.add')
+    ['xf.dt.diff', 'xf.dt.add', 'xf.dt.bin'].includes(nodes?.[i]?.component ?? '')
   )
     return object + ' · Единица времени';
   if (path.endsWith('/properties/unit') && nodes?.[i]?.component === 'xf.dt.trunc')

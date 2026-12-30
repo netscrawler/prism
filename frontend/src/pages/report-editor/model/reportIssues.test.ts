@@ -648,3 +648,15 @@ it('@D11.16.7 № 037 · ошибка зоны ведёт к полю часов
     { path, label: 'Узел local · Часовой пояс' },
   ]);
 });
+
+it('@D11.16.8 № 037 · ошибки размера интервала и единицы времени', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'bin', component: 'xf.dt.bin' }] });
+  const errors = ['count', 'unit'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(text, errors)).toMatchObject([
+    { label: 'Узел bin · Размер интервала', message: 'Введите целое число от 1 до 100 000 000.' },
+    { label: 'Узел bin · Единица времени' },
+  ]);
+});
