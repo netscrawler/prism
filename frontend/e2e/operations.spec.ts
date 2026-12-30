@@ -898,3 +898,42 @@ for (const [theme, color] of Object.entries(colors)) {
     }
   });
 }
+
+test('@UX01.03 время и фокус в длинном аудите', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+  await session(page, 'admin');
+  const items = Array.from({ length: 50 }, (_, i) => ({ ...event, id: i + 1 }));
+  await page.route('**/api/v1/audit?*', (r) => r.fulfill({ json: { items, total: items.length } }));
+  await page.goto('/audit');
+  await expect(page.getByRole('button', { name: /Подробности/ })).toHaveCount(items.length);
+  const period = page.getByRole('button', { name: 'Период, UTC' });
+  await period.click();
+  await page.getByRole('button', { name: '31 декабря 2026', exact: true }).click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Готово' }).click();
+  await expect(period).toBeFocused();
+  await expect(period).toContainText(/31\.12\.2026.*01\.01\.2027 включительно/);
+  const apply = page.getByRole('button', { name: 'Применить' });
+  const request = page.waitForRequest('**/api/v1/audit?*');
+  await apply.click();
+  const params = new URL((await request).url()).searchParams;
+  expect(params.get('from')).toBe('2026-12-31T00:00:00.000Z');
+  expect(params.get('to')).toBe('2027-01-02T00:00:00.000Z');
+  await period.click();
+  const y = await page.evaluate(() => scrollY);
+  for (const label of ['Время начала', 'Время окончания']) {
+    const field = page.getByLabel(label);
+    await field.fill('12:34:56');
+    for (const key of ['End', 'Home', 'PageDown', 'PageUp']) {
+      await field.press(key);
+      if (key === 'End' || key === 'Home')
+        await expect(field).toHaveJSProperty('selectionStart', key === 'End' ? 8 : 0);
+      await expect(field).toBeFocused();
+      expect(await page.evaluate(() => scrollY)).toBe(y);
+    }
+  }
+  await page.keyboard.press('Escape');
+  await expect(period).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(y);
+});

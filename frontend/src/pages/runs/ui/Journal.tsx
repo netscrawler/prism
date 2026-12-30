@@ -1,6 +1,5 @@
 import { useMediaQuery } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import dayjs from 'dayjs';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -23,7 +22,13 @@ import {
 import filterStyles from '../../../shared/ui/AppliedFilters.module.css';
 import { useJournalPage } from '../../../shared/ui/useJournalPage';
 import { RunNames, useRunOptions } from './RunNames';
-import { CreatedPeriod, emptyPeriod, periodSummary } from '../../../shared/ui/CreatedPeriod';
+import {
+  CreatedPeriod,
+  emptyPeriod,
+  exclusiveEnd,
+  periodError,
+  periodSummary,
+} from '../../../shared/ui/CreatedPeriod';
 import styles from './Journal.module.css';
 
 const empty = {
@@ -34,13 +39,6 @@ const empty = {
   ...emptyPeriod,
   limit: 50,
 };
-
-function periodError(from: string, to: string) {
-  if ([from, to].some((value) => value && dayjs(value).format('YYYY-MM-DDTHH:mm') !== value))
-    return 'Выбранное время не существует в этой часовой зоне.';
-  if (from && to && Date.parse(from) >= Date.parse(to))
-    return 'Конец интервала должен быть позже начала.';
-}
 
 export function Journal() {
   const full = can(useSession(), 'full_journal');
@@ -82,7 +80,7 @@ export function Journal() {
           type: (next.type || undefined) as RunKind | undefined,
           state: (next.state || undefined) as RunState | undefined,
           from: next.from ? new Date(next.from).toISOString() : undefined,
-          to: next.to ? new Date(next.to).toISOString() : undefined,
+          to: next.to ? new Date(exclusiveEnd(next.to)).toISOString() : undefined,
           limit: next.limit,
           offset: (nextPage - 1) * next.limit,
         },
@@ -271,7 +269,6 @@ export function Journal() {
             from={draft.from}
             to={draft.to}
             manualEndTime={draft.manualEndTime}
-            suggestedEnd={draft.suggestedEnd}
             error={rangeError}
             onChange={(period) => setDraft({ ...draft, ...period })}
           />

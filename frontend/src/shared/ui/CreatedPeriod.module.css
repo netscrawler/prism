@@ -36,9 +36,17 @@
   --mantine-color-dimmed: var(--second);
   --mantine-color-text: var(--fg);
 }
+.panel button[data-day] {
+  scroll-margin-block: 8px;
+}
 .panel button:focus-visible {
   outline: 2px solid var(--orange);
   outline-offset: -2px;
+}
+.panel button[data-selected]:focus-visible,
+.footer button:focus-visible {
+  outline-color: var(--ink);
+  outline-offset: -4px;
 }
 .panel button[data-outside] {
   opacity: 1;
@@ -70,6 +78,9 @@
   border: 1px solid var(--field-edge);
   border-radius: 6px;
   padding: 0 6px;
+}
+.boundary input::placeholder {
+  color: var(--second);
 }
 .boundary button {
   padding: 0;

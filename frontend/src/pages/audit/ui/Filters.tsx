@@ -7,7 +7,12 @@ import {
   selectedNames,
 } from '../../../shared/ui/AppliedFilters';
 import appliedStyles from '../../../shared/ui/AppliedFilters.module.css';
-import { CreatedPeriod, emptyPeriod, periodSummary } from '../../../shared/ui/CreatedPeriod';
+import {
+  CreatedPeriod,
+  emptyPeriod,
+  periodError,
+  periodSummary,
+} from '../../../shared/ui/CreatedPeriod';
 import { NameFilter } from '../../../shared/ui/NameFilter';
 import styles from '../../../shared/ui/Resource.module.css';
 import { readOptions } from '../model/options';
@@ -36,7 +41,7 @@ export function Filters({ hidden, applied, apply, draft, change }: Props) {
   const { version } = useSessionState();
   const { selected, search, period } = draft;
   const { from, to } = period;
-  const invalid = !!from && !!to && Date.parse(from + 'Z') >= Date.parse(to + 'Z');
+  const invalid = periodError(from, to, true);
   const options = useQuery({
     queryKey: ['audit-filter-options', version],
     queryFn: readOptions,
@@ -106,7 +111,7 @@ export function Filters({ hidden, applied, apply, draft, change }: Props) {
           zone="UTC"
           seconds
           {...period}
-          error={invalid ? 'Конец интервала должен быть позже начала.' : undefined}
+          error={invalid}
           onChange={(period) => change({ ...draft, period })}
         />
         <div className={appliedStyles.actions}>

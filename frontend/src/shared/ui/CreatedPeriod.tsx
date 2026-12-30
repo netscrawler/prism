@@ -1,12 +1,13 @@
 import { Popover } from '@mantine/core';
 import { DatePicker } from '@mantine/dates';
 import '@mantine/dates/styles.css';
+import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
 import { CalendarDays, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styles from './CreatedPeriod.module.css';
 
-export const emptyPeriod = { from: '', to: '', manualEndTime: '', suggestedEnd: false };
+export const emptyPeriod = { from: '', to: '', manualEndTime: '' };
 
 type Props = typeof emptyPeriod & {
   id: string;
@@ -22,24 +23,39 @@ function date(value: string) {
 }
 
 export function periodSummary(from: string, to: string, zone: string) {
-  return [
-    from && 'с ' + date(from) + ' ' + from.slice(11),
-    to && 'до ' + date(to) + ' ' + to.slice(11),
-    zone,
-  ]
+  const endTime = to.slice(11);
+  const end = endTime ? 'до ' + date(to) + ' ' + endTime : 'по ' + date(to) + ' включительно';
+  return [from && 'с ' + date(from) + ' ' + from.slice(11), to && end, zone]
     .filter(Boolean)
     .join(' ');
 }
 
-function withTime(day: string | null, time: string) {
-  return day ? day + 'T' + (time || '00:00') : '';
-}
-
-function nextDay(day: string) {
+function shiftDay(day: string, delta: number) {
   const date = new Date(day);
-  date.setUTCDate(date.getUTCDate() + 1);
+  date.setUTCDate(date.getUTCDate() + delta);
   return date.toISOString().slice(0, 10);
 }
+
+export function exclusiveEnd(to: string) {
+  return to.length === 10 ? shiftDay(to, 1) + 'T00:00' : to;
+}
+
+export function periodError(from: string, to: string, utc = false) {
+  const end = exclusiveEnd(to);
+  const format = utc ? /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/ : /^([01]\d|2[0-3]):[0-5]\d$/;
+  for (const value of [from, end]) {
+    if (!value) continue;
+    if (!format.test(value.slice(11)))
+      return utc ? 'Введите время ЧЧ:ММ или ЧЧ:ММ:СС.' : 'Введите время ЧЧ:ММ.';
+    if (!utc && dayjs(value).format('YYYY-MM-DDTHH:mm') !== value)
+      return 'Выбранное время не существует в этой часовой зоне.';
+  }
+  const suffix = utc ? 'Z' : '';
+  if (from && end && Date.parse(from + suffix) >= Date.parse(end + suffix))
+    return 'Конец интервала должен быть позже начала.';
+}
+
+const arrows: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 
 export function CreatedPeriod({
   id,
@@ -48,12 +64,24 @@ export function CreatedPeriod({
   seconds,
   from,
   to,
-  suggestedEnd,
   manualEndTime,
   onChange,
   error,
 }: Props) {
   const [opened, setOpened] = useState(false);
+  const [month, setMonth] = useState<string>();
+  const calendar = useRef<HTMLDivElement>(null);
+  const focusDay = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!focusDay.current) return;
+    const day = calendar.current?.querySelector<HTMLButtonElement>(
+      `[data-day="${focusDay.current}"]`,
+    );
+    day?.focus({ preventScroll: true });
+    const options = { block: 'nearest', container: 'nearest' } as const;
+    day?.scrollIntoView(options);
+    focusDay.current = null;
+  }, [month]);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!opened || !trigger.current) return;
@@ -75,27 +103,31 @@ export function CreatedPeriod({
 
   function boundary(first: boolean) {
     const value = first ? from : to;
-    const day = first || suggestedEnd ? start : end;
     function change(next: string) {
       if (first && !next && !to) onChange(emptyPeriod);
-      else if (first)
-        onChange({ from: next, to, manualEndTime, suggestedEnd: !!next && suggestedEnd });
-      else onChange({ from, to: next, manualEndTime: next.slice(11), suggestedEnd: false });
+      else if (first) onChange({ from: next, to, manualEndTime });
+      else onChange({ from, to: next, manualEndTime: next.slice(11) });
     }
     return (
       <div className={styles.boundary}>
         <span>
-          {first ? 'С' : 'До'} {date(value) || '—'}
+          {first ? 'С' : manualEndTime ? 'До' : 'По'} {date(value) || '—'}
         </span>
         <input
-          type="time"
-          step={seconds ? 1 : 60}
+          size={9}
+          placeholder={!first && end ? 'Весь день' : seconds ? 'ЧЧ:ММ:СС' : 'ЧЧ:ММ'}
+          onKeyDown={(event) => {
+            if (event.key === 'PageDown' || event.key === 'PageUp') event.preventDefault();
+          }}
           aria-label={first ? 'Время начала' : 'Время окончания'}
           aria-invalid={!!error}
           aria-describedby={error ? id + '-error' : undefined}
           disabled={!value}
           value={value.slice(11)}
-          onChange={(event) => change(withTime(day, event.target.value))}
+          onChange={(event) => {
+            const time = event.target.value;
+            change(value.slice(0, 10) + (first || time ? 'T' + time : ''));
+          }}
         />
         <button
           type="button"
@@ -129,7 +161,10 @@ export function CreatedPeriod({
             aria-label={label}
             aria-invalid={!!error}
             aria-describedby={error ? id + '-summary ' + id + '-error' : id + '-summary'}
-            onClick={() => setOpened(!opened)}
+            onClick={() => {
+              setMonth(start ?? end ?? undefined);
+              setOpened(!opened);
+            }}
           >
             <CalendarDays size={15} aria-hidden />
             <span id={id + '-summary'}>{from || to ? summary : 'За всё время'}</span>
@@ -143,19 +178,33 @@ export function CreatedPeriod({
             allowSingleDateInRange
             withCellSpacing={false}
             classNames={{ calendarHeader: styles.header }}
-            defaultDate={start ?? end ?? undefined}
+            ref={calendar}
+            date={month}
+            onDateChange={setMonth}
             value={[start, end]}
             onChange={([a, b]) => {
               const lastDay = start ? b : end;
-              const suggest = !!a && a === b && !manualEndTime;
               onChange({
-                from: withTime(a, from.slice(11)),
-                to: withTime(suggest ? nextDay(a) : lastDay, manualEndTime),
+                from: a ? a + (from.slice(10) || 'T00:00') : '',
+                to: lastDay ? lastDay + (manualEndTime ? 'T' + manualEndTime : '') : '',
                 manualEndTime,
-                suggestedEnd: suggest,
               });
             }}
-            getDayProps={(day) => ({ 'aria-pressed': day === start || day === end })}
+            getDayProps={(day) => ({
+              'aria-pressed': day === start || day === end,
+              'data-day': day,
+              onKeyDownCapture: (event) => {
+                const delta = arrows[event.key];
+                if (!delta || event.ctrlKey || event.metaKey || event.altKey) return;
+                const target = shiftDay(day, delta);
+                if (calendar.current?.querySelector(`[data-day="${target}"]:not([data-outside])`))
+                  return;
+                event.preventDefault();
+                event.stopPropagation();
+                focusDay.current = target;
+                setMonth(target);
+              },
+            })}
             ariaLabels={{
               nextMonth: 'Следующий месяц',
               previousMonth: 'Предыдущий месяц',
@@ -172,7 +221,7 @@ export function CreatedPeriod({
             <span>
               {zone}
               <br />
-              Конец не включается
+              {end && !manualEndTime ? 'Последний день включительно' : 'Конец не включается'}
             </span>
             <button type="button" disabled={!!error} onClick={() => setOpened(false)}>
               Готово

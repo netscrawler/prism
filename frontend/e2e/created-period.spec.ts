@@ -67,7 +67,7 @@ test('@G06 № 072 @R12 один день, время обеих границ и
   await expect(period).toHaveText('За всё время');
 });
 
-test('@R12 через границу месяца, повторное открытие и одна граница', async ({ page }) => {
+test('@UX01.03 @R12 через границу месяца, повторное открытие и одна граница', async ({ page }) => {
   const period = button(page, 'Период создания');
   await period.click();
   await button(page, '30 декабря 2026').click();
@@ -76,7 +76,7 @@ test('@R12 через границу месяца, повторное откры
   await button(page, 'Готово').click();
   const query = await apply(page);
   expect(query.get('from')).toBe('2026-12-29T21:00:00.000Z');
-  expect(query.get('to')).toBe('2027-01-01T21:00:00.000Z');
+  expect(query.get('to')).toBe('2027-01-02T21:00:00.000Z');
   await period.click();
   await expect(button(page, '31 декабря 2026')).toHaveAttribute('data-in-range', 'true');
   await button(page, 'Убрать начало').click();
@@ -87,12 +87,12 @@ test('@R12 через границу месяца, повторное откры
   await period.click();
   await button(page, '1 января 2027').click();
   await button(page, 'Готово').click();
-  await expect(period).toHaveText(/01\.01\.2027 00:00.*02\.01\.2027 00:00/);
+  await expect(period).toHaveText(/01\.01\.2027 00:00.*02\.01\.2027 включительно/);
   await period.click();
   await button(page, 'Убрать конец').click();
   await button(page, '3 января 2027').click();
   await button(page, 'Готово').click();
-  await expect(period).toHaveText(/01\.01\.2027 00:00.*03\.01\.2027 00:00/);
+  await expect(period).toHaveText(/01\.01\.2027 00:00.*03\.01\.2027 включительно/);
 });
 
 test('@R12 на телефоне календарь помещается по ширине, время и подтверждение доступны', async ({
@@ -119,7 +119,7 @@ test.describe('Перевод часов', () => {
     ['29 марта 2026', 9, '2026-03-28T23:00:00.000Z', '2026-03-29T22:00:00.000Z'],
     ['25 октября 2026', 2, '2026-10-24T22:00:00.000Z', '2026-10-25T23:00:00.000Z'],
   ] as const) {
-    test(`@G06 № 072 календарные сутки ${day}`, async ({ page }) => {
+    test(`@UX01.03 @G06 № 072 календарные сутки ${day}`, async ({ page }) => {
       await button(page, 'Период создания').click();
       for (let i = 0; i < months; i++) await button(page, 'Предыдущий месяц').click();
       await button(page, day).click();
@@ -162,7 +162,73 @@ test('@G07 № 015, 019 длинный период не меняет высот
     const reset = await button(page, 'Сбросить').boundingBox();
     expect(apply!.y).toBe(reset!.y);
     await period.press('Enter');
-    await expect(page.getByRole('dialog')).toContainText('До 31.12.2026');
+    await expect(page.getByRole('dialog')).toContainText('По 31.12.2026');
     await page.keyboard.press('Escape');
   }
+});
+
+test('@UX01.03 один день виден без следующей полуночи', async ({ page }) => {
+  const period = button(page, 'Период создания');
+  await period.click();
+  const day = button(page, '8 декабря 2026');
+  await day.click();
+  await day.click();
+  await expect(page.locator('[data-selected=true]')).toHaveText(['8']);
+  await expect(button(page, '9 декабря 2026')).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Готово').click();
+  await expect(period).toContainText('по 08.12.2026 включительно');
+  const query = await apply(page);
+  expect(query.get('to')).toBe('2026-12-08T21:00:00.000Z');
+  await expect(page.getByRole('status', { name: 'Применённые фильтры' })).toContainText(
+    'по 08.12.2026 включительно',
+  );
+  await period.click();
+  await expect(day).toHaveAttribute('aria-pressed', 'true');
+});
+
+for (const [first, next, week] of [
+  ['31 декабря 2026', '1 января 2027', '7 января 2027'],
+  ['29 февраля 2028', '1 марта 2028', '7 марта 2028'],
+] as const) {
+  test('@UX01.03 стрелки через ' + first, async ({ page }) => {
+    if (first.startsWith('29')) await page.clock.setFixedTime(new Date('2028-02-20T12:00:00Z'));
+    await button(page, 'Период создания').click();
+    await button(page, first).press('Enter');
+    for (const [key, date] of [
+      ['ArrowRight', next],
+      ['ArrowLeft', first],
+      ['ArrowDown', week],
+      ['ArrowUp', first],
+      ['ArrowRight', next],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect(button(page, date)).toBeFocused();
+    }
+    await page.keyboard.press('Enter');
+    await expect(button(page, next)).toHaveAttribute('aria-pressed', 'true');
+    await button(page, 'Предыдущий месяц').click();
+    await expect(button(page, first)).toHaveAttribute('aria-pressed', 'true');
+  });
+}
+
+test('@UX01.03 при переходе назад в низком окне виден весь день', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 320 });
+  await page.clock.setFixedTime(new Date('2026-09-10T12:00:00Z'));
+  await button(page, 'Фильтры').click();
+  await button(page, 'Период создания').click();
+  await button(page, '1 сентября 2026').press('Enter');
+  const y = await page.evaluate(() => scrollY);
+  await page.keyboard.press('ArrowLeft');
+  const last = button(page, '31 августа 2026');
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => scrollY)).toBe(y);
+});
+
+test('@UX01.03 стрелка после щелчка по дню соседнего месяца', async ({ page }) => {
+  await button(page, 'Период создания').click();
+  await button(page, '1 января 2027').click();
+  await page.keyboard.press('ArrowRight');
+  await expect(button(page, '2 января 2027')).toBeFocused();
+  await expect(button(page, '1 января 2027')).toHaveAttribute('aria-pressed', 'true');
 });

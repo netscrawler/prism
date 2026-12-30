@@ -196,7 +196,7 @@ test('@C09 @F10 выбор отчёта по имени, серверные фи
         type: 'web',
         state: 'partial',
         from: '2026-12-01T00:00:00.000Z',
-        to: '2026-12-02T00:00:00.000Z',
+        to: '2026-12-03T00:00:00.000Z',
       });
       return r.fulfill({ json: { items: [full], total: 51 } });
     }

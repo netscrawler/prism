@@ -4,6 +4,7 @@ import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { useBeforeSessionCheck, useListReturn, useSessionState } from '../../../entities/session';
 import { listAuditEvents, pageParams, readError } from '../../../shared/api';
+import { exclusiveEnd } from '../../../shared/ui/CreatedPeriod';
 import { useJournalPage } from '../../../shared/ui/useJournalPage';
 import styles from '../../../shared/ui/Resource.module.css';
 import { Filters, initialDraft, initialFilters } from './Filters';
@@ -28,7 +29,7 @@ async function read(
       object_type: values(selected.object_types),
       object_ref: values(selected.objects),
       from: from ? new Date(from + 'Z').toISOString() : undefined,
-      to: to ? new Date(to + 'Z').toISOString() : undefined,
+      to: to ? new Date(exclusiveEnd(to) + 'Z').toISOString() : undefined,
       limit: pageParams().limit,
       offset,
     },
