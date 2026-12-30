@@ -1,5 +1,5 @@
 import { Menu } from '@mantine/core';
-import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
+import { useDebouncedValue, useHotkeys, useMediaQuery } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import {
   Archive,
@@ -33,6 +33,7 @@ import { editorLink, linkTo, routePattern } from '../../../shared/routes';
 import { SavedRun } from '../../../widgets/saved-run';
 import { GroupFilter } from './GroupFilter';
 import { Lifecycle, type Selection } from './Lifecycle';
+import { searchShortcut } from './searchShortcut';
 import styles from './Catalog.module.css';
 
 const initial = { q: '', groups: [] as string[], groupSearch: '', active: '' };
@@ -72,6 +73,7 @@ export function Catalog({
   }
   useBeforeSessionCheck(() => rememberRow(document.activeElement?.id || 'report-search'));
   const detailLabel = full ? 'Последний запуск' : 'Период';
+  useHotkeys([searchShortcut]);
   const [search] = useDebouncedValue(filters.q, 300);
   const failure = state.failure?.path;
   const denied = failure === '/api/v1/reports' || (full && failure === '/api/v1/groups');
@@ -323,11 +325,15 @@ export function Catalog({
       )}
       <div className={styles.filters}>
         <label>
-          Поиск
+          <span>
+            {archived ? 'Поиск в архиве отчётов' : 'Поиск по отчётам'}{' '}
+            <kbd aria-hidden>{searchShortcut[0]}</kbd>
+          </span>
           <span className={styles.search}>
             <Search aria-hidden size={15} />
             <input
               id="report-search"
+              aria-keyshortcuts={searchShortcut[0]}
               type="search"
               placeholder="Заголовок или имя"
               value={filters.q}

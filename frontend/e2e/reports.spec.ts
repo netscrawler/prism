@@ -1,6 +1,6 @@
 import { ownerRights, readerRights } from './report-rights';
 import { colors, expectIndicator } from './indicator';
-import { accountLink } from './account-menu';
+import { accountLink, avatar } from './account-menu';
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
@@ -46,6 +46,31 @@ const ready = {
 test.beforeEach(async ({ page }) => {
   await page.route('**/outputs/*/view', (r) => r.fulfill({ json: ready }));
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
+});
+
+test('@UX02.01 быстрый поиск по отчётам сохраняет запрос и не мешает вводу', async ({ page }) => {
+  await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/reports');
+  const search = page.getByRole('searchbox');
+  await expect(search).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'К содержимому' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await avatar(page).press('Alt+s');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveAccessibleName('Поиск по отчётам');
+  await expect(search).toHaveAttribute('aria-keyshortcuts', 'Alt+S');
+  await expect(page.getByText('Alt+S')).toBeVisible();
+  await search.fill('Продажи');
+  const group = page.getByLabel('Группы', { exact: true });
+  await group.press('Alt+s');
+  await expect(group).toBeFocused();
+  await page.getByRole('button', { name: 'Сбросить' }).press('Alt+s');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Продажи');
 });
 
 test('@G05 № 009 @F07 @R04 поиск, сброс, возврат к строке и выбор HTML', async ({ page }) => {
@@ -281,7 +306,7 @@ test('@F07 зритель не запрашивает архив и не вид�
 });
 
 for (const role of ['editor', 'admin']) {
-  test('@F07 ' + role + ' видит архив и порядок выходов DSL', async ({ page }) => {
+  test('@UX02.01 @F07 ' + role + ' видит архив и порядок выходов DSL', async ({ page }) => {
     await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: { ...me, role } }));
     const row = {
       id: '1',
@@ -322,6 +347,10 @@ for (const role of ['editor', 'admin']) {
       return r.fulfill({ json: { items: [row], total: 1 } });
     });
     await page.goto('/reports?archived=true');
+    const search = page.getByRole('searchbox', { name: 'Поиск в архиве отчётов' });
+    await expect(search).toBeVisible();
+    await page.keyboard.press('Alt+s');
+    await expect(search).toBeFocused();
     const list = page.getByLabel('Список отчётов');
     await expect(list).not.toContainText('Север');
     await expect(list).toContainText('В архиве');

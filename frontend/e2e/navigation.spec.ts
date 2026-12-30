@@ -561,3 +561,71 @@ test('@A05 № 006 вкладка токенов открывается по з�
     'page',
   );
 });
+
+for (const width of [360, 1280]) {
+  for (const section of ['reports', 'dashboards']) {
+    test(`@UX02.01 прямое чтение ${section} на ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const id = '00000000-0000-4000-8000-000000000002';
+      const path = '/' + section + '/' + id;
+      const title = 'Продажи по городам';
+      await page.route('**/api/v1/auth/me', (route) =>
+        route.fulfill({
+          json: { ...editor, role: 'viewer', display_name: 'Борис Соколов' },
+        }),
+      );
+      await page.route('**/api/v1' + path + (section === 'reports' ? '' : '/view'), (route) =>
+        route.fulfill({
+          json:
+            section === 'reports'
+              ? {
+                  ...readerRights,
+                  id,
+                  revision: 1,
+                  title,
+                  name: 'sales',
+                  active: true,
+                  outputs: [{ node_id: 'sales', title: 'Итоги', formats: ['csv'] }],
+                }
+              : {
+                  name: title,
+                  version: 1,
+                  items: [{ panel: 'sales' }],
+                  panels: { sales: {} },
+                  tabs: [],
+                  options: {},
+                  option_warnings: {},
+                },
+        }),
+      );
+      await page.goto(path);
+      const header = page.getByRole('banner');
+      await expect(header).toContainText(title);
+      await expect(header).toHaveCSS('height', '48px');
+      await expect(page.getByRole('navigation', { name: 'Навигация кабинета' })).toBeHidden();
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'К содержимому' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('main')).toBeFocused();
+      await expect(page).toHaveURL(path);
+      await page.keyboard.press('Tab');
+      await expect(page.locator('main :focus')).toHaveCount(1);
+      const profile = page.getByRole('button', {
+        name: 'Меню пользователя, Борис Соколов',
+        exact: true,
+      });
+      await profile.press('Enter');
+      await expect(profile).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(profile).toBeFocused();
+      await expect(profile).toHaveAttribute('aria-expanded', 'false');
+      if (width === 360) {
+        const menu = header.getByRole('button', { name: 'Открыть меню' });
+        await menu.press('Enter');
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeFocused();
+      }
+    });
+  }
+}

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 export function avatar(page: Page) {
-  return page.getByRole('button', { name: 'Меню пользователя', exact: true });
+  return page.getByRole('button', { name: /^Меню пользователя, / });
 }
 
 export async function accountLink(page: Page, name: string) {

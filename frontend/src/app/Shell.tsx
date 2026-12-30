@@ -310,6 +310,18 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           }}
         />
       )}
+      {me && (
+        <a
+          className={styles.skip}
+          href="#content"
+          onClick={(event) => {
+            event.preventDefault();
+            document.getElementById('content')?.focus();
+          }}
+        >
+          К содержимому
+        </a>
+      )}
       <header className={page === 'login' ? styles.entryHeader : styles.header}>
         {title &&
           me &&
@@ -375,6 +387,8 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
         </dialog>
       )}
       <main
+        id="content"
+        tabIndex={-1}
         data-wide={
           reportPage ||
           page === 'exploration' ||

@@ -76,7 +76,15 @@ main:has(> .viewer[data-tv]) {
   padding: 8px 12px;
   border-bottom: 1px solid var(--rule);
 }
+.parent {
+  color: var(--third);
+}
+
 @media (width < 768px) {
+  .parent {
+    display: none;
+  }
+
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }

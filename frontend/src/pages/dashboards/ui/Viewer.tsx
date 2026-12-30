@@ -119,7 +119,10 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
       {trail &&
         createPortal(
           <>
-            Дашборды <ChevronRight size={13} aria-hidden /> {data.name}
+            <span className={css.parent}>
+              Дашборды <ChevronRight size={13} aria-hidden />
+            </span>{' '}
+            {data.name}
           </>,
           trail,
         )}

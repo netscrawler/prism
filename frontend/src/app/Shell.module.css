@@ -147,6 +147,25 @@ button {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.skip {
+  position: fixed;
+  top: 4px;
+  left: 10px;
+  z-index: 1;
+  padding: 8px 12px;
+  background: var(--raised);
+  color: var(--fg);
+  border-radius: 7px;
+}
+
+.skip:not(:focus) {
+  transform: translateY(-120%);
+}
+
+.main:focus-visible {
+  outline-offset: -2px;
+}
+
 .header,
 .brand,
 .identity,

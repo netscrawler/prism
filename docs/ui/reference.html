@@ -132,6 +132,8 @@ body { margin: 0 }
 #prism-demo .push { margin-inline-start: auto }
 #prism-demo .wrap { flex-wrap: wrap }
 #prism-demo .sep { width: 1px; height: 18px; background: var(--line); margin: 0 5px }
+#prism-demo #sb-skip { position:fixed; z-index:10; top:4px; left:10px; padding:8px 12px; background:var(--raised); color:var(--fg); border-radius:7px }
+#prism-demo #sb-skip:not(:focus) { transform:translateY(-120%) }
 #prism-demo .bar {
   position: relative; z-index: 4; min-height: 48px; padding: 0 14px 0 18px;
   background: linear-gradient(180deg, rgb(255 122 69 / 2.5%),transparent 60%), var(--bg1);
@@ -807,6 +809,7 @@ SOFTWARE.
     <path d="M15 16.5 31 21v4l-16-7.5Z" fill="#9277ef"/>
   </symbol>
 </svg>
+<a id="sb-skip" href="#sb-work">К содержимому</a>
 <header class="bar row" id="sb-bar">
   <button class="square" id="sb-open" aria-label="Открыть меню" hidden><svg class="ic" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
   <a class="brand" id="sb-brand" href="#sb-home" data-go="home" aria-label="Prism"><svg class="logo" aria-hidden="true"><use href="#prism-mark"/></svg><span>Prism</span></a>
@@ -817,8 +820,8 @@ SOFTWARE.
   <div class="push row">
     <div class="menuAnchor" id="sb-anchor">
       <button class="control theme" id="sb-skin" aria-expanded="false" aria-controls="sb-modes" hidden></button>
-      <button class="chip" id="sb-user" type="button" aria-expanded="false" aria-controls="sb-menu" aria-label="Меню пользователя">
-        <span class="avatar">АВ</span><span>Анна Волкова</span><svg aria-hidden="true" class="ic sm muted"><use href="#sbi-chevron-down"></use></svg>
+      <button class="chip" id="sb-user" type="button" aria-expanded="false" aria-controls="sb-menu" aria-label="Меню пользователя, Анна Волкова">
+        <span class="avatar" aria-hidden="true">АВ</span><span>Анна Волкова</span><svg aria-hidden="true" class="ic sm muted"><use href="#sbi-chevron-down"></use></svg>
       </button>
       <nav id="sb-menu" class="menu" aria-label="Меню пользователя" hidden>
         <strong>Анна Волкова</strong>
@@ -1083,7 +1086,14 @@ SOFTWARE.
         <div class="tile"><a href="#sb-report" data-go="report"><span><svg class="ic" aria-hidden="true"><use href="#sbi-layout-dashboard"/></svg> Дашборд · sla</span><strong>Время ответа</strong><span>Контроль SLA</span></a><button class="square plain" data-pinned="true"></button></div>
       </div>
     </section>
-    <section id="sb-catalog" hidden><h1>Отчёты</h1><button class="control" data-go="report">Контроль SLA</button></section>
+    <section id="sb-catalog" hidden>
+      <h1>Отчёты</h1>
+      <div class="form"><label><span>Поиск по отчётам <kbd aria-hidden="true">Alt+S</kbd></span>
+        <input type="search" id="sb-search" aria-keyshortcuts="Alt+S" placeholder="Заголовок или имя">
+      </label></div>
+      <button class="control" data-go="report">Контроль SLA</button>
+      <p hidden>Нет совпадений</p>
+    </section>
     <section id="sb-library" hidden><h1>Библиотека элементов</h1><p>Lua · Расчёт SLA</p></section>
     <section id="sb-secrets" hidden><h1>HTTP-авторизация</h1><button class="control" data-go="connections">К подключениям</button><p>Нет секретов</p></section>
     <section id="sb-recipients" hidden><h1>Получатели</h1><p>Поддержка</p></section>
@@ -1635,7 +1645,7 @@ const sessions = [
     get('apply').disabled=false;
     const settings=get('settings').contains(get(page));
     const logged=page!=='login';
-    for (const id of ['brand','sep','path','user','status']) show(id,logged);
+    for (const id of ['skip','brand','sep','path','user','status']) show(id,logged);
     show('skin',!logged);
     get('modes').classList.toggle('menu',!logged);
     get(logged?'theme':'skin').after(get('modes'));
@@ -1720,6 +1730,24 @@ const sessions = [
     navigate('profile');
     flash('Пароль в демопримере изменён. Остальные сеансы завершены.');
   };
+  get('skip').onclick=e=>{
+    e.preventDefault();
+    const target=get('settings').hidden?get('work'):get(page);
+    target.tabIndex=-1;
+    target.focus();
+  };
+  const search=get('search');
+  search.oninput=()=>{
+    const result=get('catalog').querySelector('button');
+    result.hidden=!result.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
+    result.nextElementSibling.hidden=!result.hidden;
+  };
+  document.addEventListener('keydown',e=>{
+    if(page!=='catalog'||!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.code!=='KeyS')return;
+    if(e.target.matches('input,textarea,select')||!get('menu').hidden||root.querySelector('dialog[open], :popover-open'))return;
+    e.preventDefault();
+    search.focus();
+  });
   get('fold').onclick=()=>previewOpen(get('preview').hidden);
   root.addEventListener('keydown',e=>{
     if(e.key==='Escape'){

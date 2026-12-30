@@ -12,7 +12,8 @@ test('@F01 прямая ссылка переживает обновление �
   });
 
   expect((await page.goto('/reports/42'))?.status()).toBe(200);
-  await expect(page).toHaveTitle('Кабинет отчётов · Prism');
+  await expect(page).toHaveTitle('Вход — Prism');
+  await expect(page.getByRole('link', { name: 'К содержимому' })).toHaveCount(0);
   const brand = page.getByRole('form').getByText('Prism', { exact: true });
   await expect(brand).toBeVisible();
   const logo = brand.locator('img');

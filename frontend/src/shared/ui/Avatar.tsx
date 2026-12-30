@@ -7,7 +7,7 @@ export function Avatar({ name, large = false }: { name: string; large?: boolean 
     .join('')
     .toUpperCase();
   return (
-    <span aria-hidden={large} className={large ? styles.large : styles.avatar}>
+    <span aria-hidden className={large ? styles.large : styles.avatar}>
       {initials}
     </span>
   );

@@ -90,7 +90,7 @@ export function AccountMenu({
         id={me ? 'account-menu-trigger' : undefined}
         ref={trigger}
         className={me ? styles.identity : styles.theme}
-        aria-label={me ? 'Меню пользователя' : undefined}
+        aria-label={me ? `Меню пользователя, ${name}` : undefined}
         aria-expanded={open}
         popoverTarget={id}
         onBlur={closeOnBlur}
