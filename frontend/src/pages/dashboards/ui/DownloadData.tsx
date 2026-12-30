@@ -17,7 +17,7 @@ import {
   type ViewDashboardResponse,
 } from '../../../shared/api';
 import { download } from '../../../shared/download';
-import type { Device } from '../model/grid';
+import { keysOf, type Device } from '../model/grid';
 import { Delivery, DeliveryButton } from './Delivery';
 import css from './Viewer.module.css';
 
@@ -28,10 +28,6 @@ const formats = {
   tabs: ['pdf'],
 } as const;
 type Scope = keyof typeof formats;
-
-function keysOf(items: DashboardItems = []) {
-  return items.flatMap(({ panel, group }) => (panel ? [panel] : (group?.panels ?? [])));
-}
 
 export function DownloadData({
   id,

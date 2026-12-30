@@ -32,7 +32,8 @@ import { Failure } from '../../../shared/ui/Failure';
 import { StaticPanel } from '../../../shared/ui/StaticPanel';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { usePanels } from '../api/usePanels';
-import { gridRows, type Device } from '../model/grid';
+import { keysOf, gridRows, type Device } from '../model/grid';
+import { excludedFilters, panelNames } from '../model/filters';
 import { GridRows } from './GridRows';
 import { DownloadData } from './DownloadData';
 import { Filters, useFilterDraft } from './Filters';
@@ -159,7 +160,7 @@ export function Board({
 }) {
   const { ref, toggle, fullscreen } = useFullscreen<HTMLElement>();
   const [unavailable, setUnavailable] = useState(false);
-  const { name } = result;
+  const { name, filters = [] } = result;
   const { version, state } = useSessionState();
   const canCreateAlert =
     !!id && state.status === 'authenticated' && can(state.me, 'manage_delivery');
@@ -167,15 +168,7 @@ export function Board({
   const client = useQueryClient();
   const entry = ['dashboard-selection', version, pathname, key, search, result.version];
   const [saved] = useState(() => client.getQueryData<Selection>(entry));
-  const form = useFilterDraft(
-    id,
-    result.version,
-    result.filters ?? [],
-    values,
-    apply,
-    restart,
-    saved?.draft,
-  );
+  const form = useFilterDraft(id, result.version, filters, values, apply, restart, saved?.draft);
   const [tv, setTv] = useState(saved?.tv ?? false);
   const [tab, setTab] = useState(() => {
     const selected = result.tabs.find((t) =>
@@ -191,7 +184,7 @@ export function Board({
   const options = useOptions(
     id,
     result.version,
-    result.filters ?? [],
+    filters,
     values,
     restart,
     repeated,
@@ -203,9 +196,13 @@ export function Board({
       : options.error
         ? {}
         : undefined;
+  const panelName = useMemo(() => {
+    const ids = [...keysOf(result.items), ...result.tabs.flatMap((tab) => keysOf(tab.items))];
+    return panelNames(ids.map((id) => [id, panelTitle(result, id)]));
+  }, [result]);
   const { items, tabs, instances, layout, responsive, labels, messages } = useMemo(
-    () => expand(result, list, values),
-    [result, list, values],
+    () => expand(result, list, values, panelName),
+    [result, list, values, panelName],
   );
   const targetKey =
     target && ([...instances].find(([, copy]) => copy.id === target)?.[0] ?? target);
@@ -228,7 +225,7 @@ export function Board({
     client.setQueryData(entry, { draft: form.draft, tv, tab, groups, intervals, panels }),
   );
   function heading(key: string) {
-    return instances.get(key)?.label ?? panelTitle(result, key);
+    return instances.get(key)?.label ?? panelName(key);
   }
   function controls(key = '') {
     if (tv) return null;
@@ -337,8 +334,7 @@ export function Board({
     const params = mappedValues(action.params ?? {}, row);
     if (!params) return failed();
     if (kind === 'filter') {
-      const fields = result.filters ?? [];
-      const next = filterValues(fields, params);
+      const next = filterValues(filters, params);
       const [name] = Object.keys(params);
       if (!next || !name) return failed();
       if (
@@ -346,7 +342,7 @@ export function Board({
         (!list || !Object.hasOwn(list, name) || !list[name]?.includes(params[name]!))
       )
         return failed();
-      return apply(changeFilter(fields, values, name, next[name]));
+      return apply(changeFilter(filters, values, name, next[name]));
     }
     if (!target) return failed();
     if (kind === 'dashboard')
@@ -384,6 +380,9 @@ export function Board({
           <h3 tabIndex={-1} ref={key === targetKey ? focusTarget : undefined}>
             {heading(key)}
           </h3>
+          {excludedFilters(filters, values, instances.get(key)?.id ?? key).map((id) => (
+            <span key={id}>Без фильтра «{id}»</span>
+          ))}
           {current?.received && (
             <time
               dateTime={current.received.toISOString()}
@@ -489,11 +488,12 @@ export function Board({
         <h2>{name}</h2>
         {controls()}
       </div>
-      {!!result.filters?.length && (
+      {!!filters.length && (
         <Filters
           key={id ? search : JSON.stringify(values)}
           id={id}
           form={form}
+          panelName={(id) => '«' + heading(id) + '»'}
           entry={entry}
           applied={values}
           apply={apply}

@@ -347,3 +347,45 @@ test('@UX01.01 Поздний ответ прежнего среза не воз
   await expect(panel).not.toContainText('Рязань');
   await expect(panel.locator('time')).toHaveCount(0);
 });
+
+test('@UX01.08 исключение подписано у итога всей сети до сброса города', async ({ page }) => {
+  await page.route(api, (route) => {
+    const { panels, values } = route.request().postDataJSON();
+    const table = (sum: number) => ({
+      visualization: { kind: 'table', columns: ['Выручка'], rows: [[sum]] },
+    });
+    return route.fulfill({
+      json: {
+        ...layout,
+        items: [{ panel: 'orders' }, { panel: 'details' }],
+        titles: { orders: 'Продажи', details: 'Вся сеть' },
+        filters: [{ id: 'city', type: 'text', scope: 'dashboard', exclude: ['details'] }],
+        panels: {
+          orders: panels.includes('orders')
+            ? table(values.city === 'Рязань' ? 780 : 4680)
+            : undefined,
+          details: panels.includes('details') ? table(4680) : undefined,
+        },
+      },
+    });
+  });
+  await page.goto(path);
+  const city = page.getByLabel('city', { exact: true });
+  const sales = page.locator('[data-panel="orders"]');
+  const total = page.locator('[data-panel="details"]');
+  const note = total.getByText('Без фильтра «city»');
+  await expect(sales).toContainText('4680');
+  await city.fill('Рязань');
+  await expect(note).toHaveCount(0);
+  await page.getByText('Применить изменения').click();
+  await expect(sales).toContainText('780');
+  await expect(total).toContainText('4680');
+  await expect(page.getByRole('group', { name: 'Фильтр city' })).toContainText('кроме «Вся сеть»');
+  await expect(note).toBeVisible();
+  await expect(sales).not.toContainText('Без фильтра');
+  await city.fill('Москва');
+  await expect(note).toBeVisible();
+  await page.getByText('Сбросить фильтры').click();
+  await expect(sales).toContainText('4680');
+  await expect(note).toHaveCount(0);
+});

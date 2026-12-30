@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { filterSummary, sameFilters } from './filters';
+import { panelNames, excludedFilters, filterSummary, sameFilters } from './filters';
 
 it('возврат значений снимает правки независимо от порядка полей', () => {
   const values = { city: ['Рязань'], cost: 0, paid: false };
@@ -14,4 +14,20 @@ it('подписывает пустой вариант, ноль и выключ
     'city — Рязань, (пусто) · cost — 0 · paid — Нет',
   );
   expect(filterSummary({})).toBe('Без фильтров');
+});
+
+it('учитывает только применённые исключения, включая ноль и выключенный фильтр', () => {
+  const fields = ['paid', 'cost', 'city'].map((id) => ({ id, exclude: ['total'] }));
+  const values = { paid: false, cost: 0 };
+  expect(excludedFilters(fields, values, 'total')).toEqual(['paid', 'cost']);
+  expect(excludedFilters(fields, values, 'orders')).toEqual([]);
+});
+
+it('различает совпадающие заголовки, в том числе с именем по умолчанию', () => {
+  const name = panelNames([
+    ['a', 'b'],
+    ['b', undefined],
+    ['c', 'Продажи'],
+  ]);
+  expect([name('a'), name('b'), name('c')]).toEqual(['b · a', 'b', 'Продажи']);
 });

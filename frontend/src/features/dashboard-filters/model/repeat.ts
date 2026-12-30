@@ -21,6 +21,7 @@ export function expand(
   board: DashboardResult,
   options: DashboardResult['options'] | undefined,
   applied: Values,
+  panelName = (id: string) => panelTitle(board, id),
 ) {
   const instances = new Map<string, Instance>();
   const labels = new Map<string, string>();
@@ -48,7 +49,7 @@ export function expand(
       const label = (name: string) => name + ' · ' + (value || '(пусто)');
       function panel(name: string) {
         const k = key(name);
-        instances.set(k, { id: name, label: label(panelTitle(board, name)), repeat });
+        instances.set(k, { id: name, label: label(panelName(name)), repeat });
         if (Object.hasOwn(layout, name)) layout[k] = layout[name]!;
         if (Object.hasOwn(responsive, name)) responsive[k] = responsive[name]!;
         return k;

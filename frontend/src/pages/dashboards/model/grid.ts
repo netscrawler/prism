@@ -140,3 +140,7 @@ export function allowsPlacement(
       ((v.scope === 'tab' && v.target !== tab) || (v.scope === 'group' && v.target !== group)),
   );
 }
+
+export function keysOf(items: DashboardItems = []) {
+  return items.flatMap(({ panel, group }) => (panel ? [panel] : (group?.panels ?? [])));
+}

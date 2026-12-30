@@ -138,3 +138,72 @@ test('каскад вариантов, исключения и исправле�
   await expect(saved).toBeVisible();
   expect(draft.definition.variables).toHaveLength(1);
 });
+
+test('@UX01.08 охват и исключения сохраняются по переменной, области и цели', async ({ page }) => {
+  await session(page);
+  const path = '/dashboards/' + id;
+  const api = '**/api/v1' + path;
+  const city = { id: 'city', type: 'text', column: 'city', scope: 'dashboard' } as const;
+  const year = { ...city, id: 'year', column: 'year' };
+  let draft: DashboardDraft = {
+    name: 'Продажи',
+    definition: {
+      schema_version: 2,
+      panels: [
+        { id: 'sales', title: 'Выручка' },
+        { id: 'details', title: 'Заказы по городам' },
+      ],
+      tabs: [
+        { id: 'main', items: [{ panel: 'sales' }] },
+        { id: 'orders', items: [{ group: { id: 'summary', panels: ['details'] } }] },
+      ],
+      variables: [city, year],
+    },
+  };
+  let rev = 1;
+  await page.route(api, (r) => r.fulfill({ json: { id, name: draft.name, level: 'edit' } }));
+  await page.route(api + '/draft', (r) => {
+    if (r.request().method() === 'GET')
+      return r.fulfill({ headers: { ETag: '"' + rev + '"' }, json: draft });
+    expect(r.request().headers()['if-match']).toBe('"' + rev + '"');
+    draft = r.request().postDataJSON();
+    rev++;
+    return r.fulfill({ status: 204, headers: { ETag: '"' + rev + '"' } });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const scope = field('Область действия');
+  const details = field('Исключить Заказы по городам');
+  await page.goto(path + '?edit=1');
+  await button('Переменные').click();
+  await details.check();
+  await expect(page.getByText('В области фильтра · Выручка', { exact: true })).toBeVisible();
+  expect(rev).toBe(1);
+  await scope.selectOption('tab');
+  await field('Вкладка').selectOption('orders');
+  await expect(details).not.toBeChecked();
+  await details.check();
+  await field('Вкладка').selectOption('main');
+  await field('Вкладка').selectOption('orders');
+  await expect(details).toBeChecked();
+  await scope.selectOption('group');
+  await expect(details).not.toBeChecked();
+  await scope.selectOption('panel');
+  await field('Панель').selectOption('details');
+  await button('year').click();
+  await scope.selectOption('tab');
+  await field('Вкладка').selectOption('orders');
+  await expect(details).not.toBeChecked();
+  await scope.selectOption('dashboard');
+  await button('city').click();
+  await scope.selectOption('tab');
+  await expect(field('Вкладка')).toHaveValue('orders');
+  await expect(details).toBeChecked();
+  await scope.selectOption('dashboard');
+  await expect(details).toBeChecked();
+  await expect(page.getByText('Черновик сохранён')).toBeVisible();
+  expect(draft.definition.variables).toEqual([{ ...city, exclude: ['details'] }, year]);
+  await page.reload();
+  await button('Переменные').click();
+  await expect(field('Исключить Заказы по городам')).toBeChecked();
+});

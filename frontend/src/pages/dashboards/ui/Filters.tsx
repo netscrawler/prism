@@ -81,11 +81,13 @@ export function useFilterDraft(
 export function Filters({
   id,
   form,
+  panelName,
   applied,
   entry,
   apply,
 }: {
   id: string;
+  panelName: (id: string) => string;
   form: ReturnType<typeof useFilterDraft>;
   applied: Values;
   entry: readonly unknown[];
@@ -136,6 +138,7 @@ export function Filters({
       >
         <FilterFields
           {...form.input}
+          panelName={panelName}
           onChange={(id, value) => change(changeFilter(fields, form.draft, id, value))}
         />
 

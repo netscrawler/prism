@@ -9,6 +9,10 @@
   border: 1px solid var(--field-edge);
   border-radius: 6px;
 }
+.coverage,
+.exclusions {
+  overflow-wrap: anywhere;
+}
 .exclusions {
   display: flex;
   flex-wrap: wrap;

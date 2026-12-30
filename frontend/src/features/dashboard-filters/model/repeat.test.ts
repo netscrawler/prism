@@ -52,3 +52,12 @@ test('Заголовок библиотеки сохраняет значени�
     label: 'Продажи · Б',
   });
 });
+
+test('повтор группы сохраняет различимые названия из сводки фильтра', () => {
+  const view = expand(board, { city: ['Рязань'] }, {}, (id) => 'Продажи · ' + id);
+  const keys = view.tabs[0]!.items[0]!.group!.panels;
+  expect(keys.map((key) => view.instances.get(key)?.label)).toEqual([
+    'Продажи · a · Рязань',
+    'Продажи · b · Рязань',
+  ]);
+});

@@ -16,6 +16,7 @@ import { Conflict } from './Conflict';
 import { Actions } from './Actions';
 import { editGraph, serializeLayout } from '../model/serialize';
 import { Data } from './Data';
+import { createVariableEditor } from '../model/variableScope';
 import { Variables } from './Variables';
 import css from './Grid.module.css';
 import { GridEditor } from './GridEditor';
@@ -97,6 +98,7 @@ function Form({
   const restore = saved && (saved.doc !== saved.base.doc || saved.invalid) ? saved : undefined;
   const [base, setBase] = useState(restore?.base ?? initial);
   const [doc, setDoc] = useState(restore?.doc ?? initial.doc);
+  const [variableEditor] = useState(createVariableEditor);
   const [request, setRequest] = useState(saved?.request);
   const [failure, setFailure] = useState(restore?.failure);
   const [actions, setActions] = useState(saved?.actions ?? false);
@@ -328,6 +330,7 @@ function Form({
             />
           ) : tab === 'Переменные' ? (
             <Variables
+              edit={variableEditor.edit}
               definition={doc.definition}
               change={(definition) => update({ ...doc, definition })}
             />
@@ -358,6 +361,7 @@ function Form({
                 saved={!dirty && !error}
                 definition={doc.definition}
                 change={(definition, graph) => {
+                  variableEditor.prune(definition);
                   const next = { ...doc, definition };
                   if (graph) setRaw(serializeLayout(next, raw, graph));
                   update(next);

@@ -3,6 +3,8 @@ import type { DashboardVariable as Variable } from '../../../shared/api';
 import { Confirm } from '../../../shared/ui/Confirm';
 import styles from '../../../shared/ui/Resource.module.css';
 import type { Definition } from '../model/grid';
+import { panelNames } from '../model/filters';
+import { variableTargets, type createVariableEditor } from '../model/variableScope';
 import { outputs } from '../model/serialize';
 import grid from './Grid.module.css';
 import css from './Variables.module.css';
@@ -19,18 +21,19 @@ const types = {
 };
 const scopes = { dashboard: 'Дашборд', tab: 'Вкладка', group: 'Группа', panel: 'Панель' };
 const staticList = { source: undefined, option_column: undefined, depends_on: undefined };
-type Props = { definition: Definition; change: (next: Definition) => void };
+type Props = {
+  edit: ReturnType<typeof createVariableEditor>['edit'];
+  definition: Definition;
+  change: (next: Definition) => void;
+};
 
-export function Variables({ definition, change }: Props) {
-  const { variables = [], panels, tabs = [], items = [] } = definition;
+export function Variables({ definition, change, edit }: Props) {
+  const { variables = [], panels } = definition;
   const [index, select] = useState(0);
   const [removing, remove] = useState(false);
   const v = variables[index] ?? variables[0];
-  const ids = panels.map((p) => p.id);
-  const groups = [...items, ...tabs.flatMap((t) => t.items ?? [])].flatMap(
-    (item) => item.group ?? [],
-  );
-  const targets = { dashboard: [], tab: tabs, group: groups, panel: panels };
+  const targets = variableTargets(definition);
+  const panelName = panelNames(panels.map(({ id, title }) => [id, title]));
   function add() {
     let i = 1;
     while (variables.some((item) => item.id === 'filter_' + i)) i++;
@@ -46,7 +49,7 @@ export function Variables({ definition, change }: Props) {
   function update(patch: Partial<Variable>) {
     change({
       ...definition,
-      variables: variables.map((item) => (item === v ? { ...item, ...patch } : item)),
+      variables: variables.map((item) => (item === v ? edit(item, patch, targets) : item)),
     });
   }
   const header = (
@@ -75,16 +78,10 @@ export function Variables({ definition, change }: Props) {
           panel.repeat === v.id ||
           panel.actions?.some((a) => a.kind === 'filter' && Object.hasOwn(a.params ?? {}, v.id)),
       ) ||
-      groups.some((group) => group.repeat === v.id));
-  const affected = {
-    dashboard: ids,
-    tab: tabs
-      .find((t) => t.id === v.target)
-      ?.items?.flatMap((item) => item.group?.panels ?? [item.panel!]),
-    group: groups.find((g) => g.id === v.target)?.panels,
-    panel: v.target ? [v.target] : [],
-  }[v.scope];
+      targets.group.some((group) => group.repeat === v.id));
+  const affected = targets[v.scope].find(({ id }) => id === v.target)?.panels ?? [];
   const exclude = v.exclude ?? [];
+  const included = affected.filter((id) => !exclude.includes(id)).map(panelName);
   return (
     <>
       {header}
@@ -128,7 +125,7 @@ export function Variables({ definition, change }: Props) {
             value={v.scope}
             onChange={(e) => {
               const scope = e.target.value as Variable['scope'];
-              update({ scope, target: targets[scope][0]?.id, exclude: undefined });
+              update({ scope });
             }}
           >
             {Object.entries(scopes).map(([id, title]) => (
@@ -148,7 +145,7 @@ export function Variables({ definition, change }: Props) {
             <select
               aria-label={scopes[v.scope]}
               value={v.target}
-              onChange={(e) => update({ target: e.target.value, exclude: undefined })}
+              onChange={(e) => update({ scope: v.scope, target: e.target.value })}
             >
               {targets[v.scope].map(({ id }) => (
                 <option key={id}>{id}</option>
@@ -164,7 +161,12 @@ export function Variables({ definition, change }: Props) {
           <p role="alert">Для ID используйте до 64 символов a–z, 0–9 и _.</p>
         )
       )}
-      {!!affected?.length && (
+      <p role="status" className={css.coverage}>
+        {included.length
+          ? 'В области фильтра · ' + included.join(', ')
+          : 'Фильтр не действует ни на одну панель'}
+      </p>
+      {!!affected.length && (
         <div className={css.exclusions}>
           {affected.map((id) => (
             <label key={id}>
@@ -179,7 +181,7 @@ export function Variables({ definition, change }: Props) {
                   })
                 }
               />
-              Исключить {id}
+              Исключить {panelName(id)}
             </label>
           ))}
         </div>

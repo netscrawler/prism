@@ -97,7 +97,11 @@ main:has(> .viewer[data-tv]) {
   margin-right: auto;
   overflow-wrap: anywhere;
 }
+.panel .heading > span {
+  overflow-wrap: anywhere;
+}
 .controls,
+.panel .heading > span,
 .heading time {
   color: var(--second);
   font-size: 12px;

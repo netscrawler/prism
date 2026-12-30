@@ -3,6 +3,7 @@ import { validNumber, type Values } from '../model/filters';
 import css from './FilterFields.module.css';
 
 type Props = {
+  panelName?: (id: string) => string;
   fields: DashboardFilterField[];
   values: Values;
   options: Record<string, string[]>;
@@ -13,7 +14,15 @@ type Props = {
 
 const scopes = { dashboard: 'Дашборд', tab: 'Вкладка', group: 'Группа', panel: 'Панель' };
 
-export function FilterFields({ fields, values, options, warnings, loading, onChange }: Props) {
+export function FilterFields({
+  panelName = (id) => id,
+  fields,
+  values,
+  options,
+  warnings,
+  loading,
+  onChange,
+}: Props) {
   function control({ id, type }: DashboardFilterField) {
     const value = Object.hasOwn(values, id) ? values[id] : undefined;
     if (type === 'toggle') {
@@ -99,13 +108,19 @@ export function FilterFields({ fields, values, options, warnings, loading, onCha
       {fields.map((field) => {
         const { id, scope, target, exclude } = field;
         return (
-          <div key={id} className={css.field} role="group" aria-label={'Фильтр ' + id}>
+          <div
+            key={id}
+            className={css.field}
+            data-exclusions={exclude?.length || undefined}
+            role="group"
+            aria-label={'Фильтр ' + id}
+          >
             <div>
               {id}{' '}
               <span>
                 · {scopes[scope]}
                 {target && ' ' + target}
-                {exclude?.length ? ', кроме ' + exclude.join(', ') : ''}
+                {exclude?.length ? ', кроме ' + exclude.map(panelName).join(', ') : ''}
               </span>
             </div>
             <div className={css.controls}>{control(field)}</div>
