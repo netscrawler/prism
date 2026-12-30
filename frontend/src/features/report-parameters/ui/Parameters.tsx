@@ -1,14 +1,15 @@
-import { useId, useLayoutEffect, useState } from 'react';
+import { type Ref, useImperativeHandle, useId, useLayoutEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { FieldError, ReportParameterViewer as Field } from '../../../shared/api';
-import { initialPeriod, resolvePeriod, type PeriodDraft } from '../model/period';
-import { defaults, resolveValues, snapshot, type FieldValues } from '../model/values';
+import { resolvePeriod } from '../model/period';
+import { resolveValues, snapshot } from '../model/values';
+import { parameterDraft, type ParameterDraft } from '../model/draft';
 import { Period } from './Period';
 import { Options } from './Options';
 import styles from './Parameters.module.css';
 
-export type ParameterDraft = { draft: PeriodDraft; values: FieldValues };
 type Props = {
+  ref?: Ref<(input: ParameterDraft) => void>;
   initial?: Partial<ParameterDraft>;
   remember?: (input: ParameterDraft) => void;
   onUnavailable?: (error: Error & { requestId?: string }) => void;
@@ -27,6 +28,7 @@ type Props = {
 };
 
 export function Parameters({
+  ref,
   initial,
   remember,
   onUnavailable,
@@ -44,12 +46,9 @@ export function Parameters({
   onApply,
 }: Props) {
   const prefix = useId();
-  const preset =
-    defaultPeriod && presets?.includes(defaultPeriod) ? defaultPeriod : (presets?.[0] ?? 'custom');
-  const reset = (input?: Partial<ParameterDraft>) => ({
-    draft: input?.draft ?? initialPeriod(preset),
-    values: defaults(fields, input?.values),
-  });
+  const reset = (input?: Partial<ParameterDraft>) =>
+    parameterDraft({ fields, defaultPeriod, presets }, input);
+  useImperativeHandle(ref, () => update);
   const [{ draft, values }, setInput] = useState(() => reset(initial));
   function update(input: ParameterDraft) {
     setInput(input);

@@ -109,7 +109,14 @@ async function visibility(page: Page, hidden: boolean) {
   }, hidden);
 }
 
-test('@F13 вытеснение в другой вкладке не запускает расчёт повторно', async ({ page, context }) => {
+test('@UX01.02 @F13 вытеснение в другой вкладке повторяет только просмотр по команде', async ({
+  page,
+  context,
+}) => {
+  const deliveries: string[] = [];
+  context.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/runs')) deliveries.push(r.url());
+  });
   const starts: string[] = [];
   await context.route(details, (r) => r.fulfill({ json: report }));
   let replaced = false;
@@ -118,6 +125,7 @@ test('@F13 вытеснение в другой вкладке не запуск
     expect(r.request().headers()['x-csrf-token']).toBe(me.csrf_token);
     expect(r.request().headers()['idempotency-key']).toBeUndefined();
     starts.push(r.request().postData() ?? '');
+    if (replaced) return r.fulfill({ json: ready });
     return r.fulfill({ status: 202, json: { ...pending, result_url: previous } });
   });
   await page.route('**/view-status', (r) => {
@@ -150,9 +158,17 @@ test('@F13 вытеснение в другой вкладке не запуск
   await expect(other.getByText('Нет данных')).toBeVisible();
   await visibility(page, false);
   await expect(page.getByText(/заменён|вытеснен/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Обновить' })).toBeEnabled();
   await expect(page.locator('iframe')).toHaveCount(0);
   expect(starts).toEqual(['{"params":{"city":"Казань","code":9007199254740993}}']);
+  await page.getByLabel('Город').fill('Рязань');
+  await expect(page.getByRole('alert')).toContainText('Казань');
+  await page.getByRole('button', { name: 'Повторить просмотр' }).click();
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  expect(starts).toEqual([starts[0], starts[0]]);
+  await expect(page.getByLabel('Город')).toHaveValue('Рязань');
+  await expect(other.getByLabel('Город')).toHaveValue('Москва');
+  await expect(other.getByText('Нет данных')).toBeVisible();
+  expect(deliveries).toEqual([]);
 });
 
 test('@F13 обновление повторяет применённые значения, 422 сохраняет ввод', async ({ page }) => {

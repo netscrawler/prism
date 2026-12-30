@@ -2,7 +2,7 @@ import type { FieldError } from '../../../shared/api';
 import styles from './Parameters.module.css';
 import type { resolvePeriod, PeriodDraft } from '../model/period';
 
-const labels: Record<string, string> = {
+export const periodLabels: Record<string, string> = {
   today: 'Сегодня',
   yesterday: 'Вчера',
   week: 'Предыдущие 7 полных дней',
@@ -76,7 +76,7 @@ export function Period({
         >
           {presets.map((value) => (
             <option key={value} value={value}>
-              {labels[value]}
+              {periodLabels[value]}
             </option>
           ))}
           <option value="custom">Произвольный интервал</option>

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { ownerRights, readerRights } from './report-rights';
 import { expect, test, type Page, type Request } from '@playwright/test';
 
@@ -255,6 +256,8 @@ test('@F16 ошибки полей, занятая очередь и смена 
     await field.fill('Юг');
     await expect(field).not.toHaveAccessibleDescription(/Проверьте значение/);
   }
+  await expect(submit).toBeDisabled();
+  await page.getByRole('button', { name: 'Применить изменения' }).click();
   await submit.click();
   await expect(page.getByText(/Очередь заполнена/)).toBeVisible();
   await expect(submit).toBeDisabled();
@@ -620,5 +623,107 @@ for (const email of ['', me.email]) {
     await expect(page.getByRole('button', { name: 'На мою почту' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'В мой Telegram' })).toBeEnabled();
     expect(requests).toHaveLength(0);
+  });
+}
+
+for (const [action, city, preset] of [
+  ['Вернуть применённые условия', 'Москва', 'today'],
+  ['Применить изменения', 'Рязань', 'yesterday'],
+] as const) {
+  test(`@UX01.02 ${action} перед получением CSV и текста`, async ({ page }) => {
+    await page.route('**/api/v1' + path, (r) =>
+      r.fulfill({
+        json: {
+          ...report,
+          uses_period: true,
+          period_presets: ['today', 'yesterday'],
+          parameters: [{ name: 'city', title: 'Город', type: 'string', default: 'Москва' }],
+          outputs: [{ ...report.outputs[0], formats: ['csv', 'text'] }, report.outputs[1]],
+        },
+      }),
+    );
+    const result_url = '/api/v1' + path + '/outputs/north/view/' + runId;
+    const views: string[] = [];
+    await page.route(output, (r) => {
+      views.push(r.request().postDataJSON().params.city);
+      return r.fulfill({ json: { ...ready, result_url } });
+    });
+    await page.route('**' + result_url, (r) =>
+      r.fulfill({ contentType: 'text/html; charset=utf-8', body: views.at(-1) }),
+    );
+    const requests = await receive(page);
+    await openReceipt(page);
+    const body = page.frameLocator('iframe').locator('body');
+    await expect(body).toHaveText('Москва');
+    const field = page.getByLabel('Город');
+    const period = page.getByLabel('Период', { exact: true });
+    await field.fill('Рязань');
+    await period.selectOption('yesterday');
+    await page.getByRole('button', { name: 'Отправить себе' }).click();
+    await expect(page.getByRole('button', { name: 'На мою почту' })).toBeDisabled();
+    await openReceipt(page);
+    const submit = page.getByRole('button', { name: 'Сформировать заново' });
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText(/Москва/)).toBeVisible();
+    await page.getByRole('button', { name: action, exact: true }).click();
+    await expect(field).toHaveValue(city);
+    await expect(period).toHaveValue(preset);
+    await expect(body).toHaveText(city);
+    await expect(page.getByText(new RegExp(city))).toBeVisible();
+    expect(views).toEqual(city === 'Москва' ? ['Москва'] : ['Москва', 'Рязань']);
+    expect(requests).toHaveLength(0);
+
+    const files = ['csv', 'text'].map((format, i) => {
+      const id = '00000000-0000-4000-8000-00000000000' + (i + 3);
+      return {
+        id,
+        format,
+        name: format === 'csv' ? 'north.csv' : 'north.txt',
+        content_type: format === 'csv' ? 'text/csv' : 'text/plain',
+        export_node: 'north',
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+        download_url: statusUrl + '/artifacts/' + id,
+      };
+    });
+    function content(format: string) {
+      const { params, period } = requests[0]!.postDataJSON();
+      return format === 'csv'
+        ? `${params.city},${period.preset}`
+        : `${params.city} · ${period.preset}`;
+    }
+    await page.route('**' + statusUrl, (r) =>
+      r.fulfill({
+        json: {
+          id: runId,
+          report_id: report.id,
+          report_title: report.title,
+          created_at: generated_at,
+          mode: 'file',
+          state: 'succeeded',
+          artifacts: files.map((f) => ({ ...f, size_bytes: Buffer.byteLength(content(f.format)) })),
+        },
+      }),
+    );
+    for (const f of files)
+      await page.route('**' + f.download_url, (r) =>
+        r.fulfill({ contentType: f.content_type, body: content(f.format) }),
+      );
+    await submit.click();
+    await expect(page).toHaveURL('/runs/' + runId);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.postDataJSON()).toEqual({
+      mode: 'file',
+      report_revision: report.revision,
+      export_nodes: ['north'],
+      params: { city },
+      period: { preset },
+    });
+    for (const f of files) {
+      const download = page.waitForEvent('download');
+      await page.getByRole('button', { name: new RegExp('Скачать.*' + f.name) }).click();
+      expect(await readFile(await (await download).path(), 'utf8')).toBe(
+        f.format === 'csv' ? `${city},${preset}` : `${city} · ${preset}`,
+      );
+    }
   });
 }

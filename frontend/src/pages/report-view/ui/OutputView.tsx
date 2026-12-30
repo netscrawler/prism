@@ -5,13 +5,18 @@ import { useLocation } from 'react-router';
 import { loadView, readReport } from '../../../entities/report';
 import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
-import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
+import {
+  Parameters,
+  parameterDraft,
+  type ParameterDraft,
+} from '../../../features/report-parameters';
 import type { readError } from '../../../shared/api';
 import { liveContext, type ShowAction } from '../model/filters';
 import { intervals, schedule } from '../model/refresh';
 import { checkFrame, Frame, resultPath } from './Frame';
 import { useVersionFile } from './useVersionFile';
 import { Receive } from './Receive';
+import { AppliedConditions, type Applied } from './AppliedConditions';
 import styles from './Report.module.css';
 
 type Props = ComponentProps<typeof Receive> & {
@@ -28,7 +33,7 @@ type Failure = Error &
 type ViewState = {
   interval: number;
   input?: ParameterDraft;
-  applied?: string;
+  applied?: Applied;
   pending?: boolean;
   wait?: string;
   frame?: ReturnType<typeof resultPath>;
@@ -69,9 +74,17 @@ export function OutputView({
       return limit?.until && limit.until > Date.now() ? limit : { interval: initialInterval };
     },
   });
-  const { applied, pending, frame, finished, interval, error, until, result } = state;
+  const applied = state.applied?.json;
+  const { pending, frame, finished, interval, error, until, result } = state;
   const active = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState<string | null>();
+  function currentInput() {
+    // Enter может прийти до перерисовки после последней правки.
+    return client.getQueryData<ViewState>(queryKey)?.input ?? parameterDraft(form, form.initial);
+  }
+  function snapshot(json: string) {
+    return { json, input: currentInput() };
+  }
   function save(changes: Partial<ViewState>) {
     client.setQueryData<ViewState>(queryKey, (prev) => prev && { ...prev, ...changes });
   }
@@ -114,8 +127,7 @@ export function OutputView({
     const { signal } = active.current;
     if (!wait)
       save({
-        applied: json,
-        ...(applied !== json && { lastSuccess: undefined }),
+        ...(applied !== json && { applied: snapshot(json), lastSuccess: undefined }),
         pending: true,
         wait: undefined,
         frame: undefined,
@@ -193,7 +205,7 @@ export function OutputView({
       if (state.wait) void start(applied, state.wait);
       else fail(new Error('Запрос прерван. Обновите данные.'));
     } else if (!applied && draft && !state.input) {
-      if (until) save({ applied: draft });
+      if (until) save({ applied: snapshot(draft) });
       else void start(draft);
     }
   }, [draft]);
@@ -240,7 +252,7 @@ export function OutputView({
     onSnapshot: setDraft,
     locked: !!until || (pending && draft === applied),
     onApply: (json: string) => {
-      if (state.input) form.remember?.(state.input);
+      form.remember?.(currentInput());
       void start(json);
     },
   };
@@ -251,11 +263,20 @@ export function OutputView({
     onUnavailable,
     standalone: !canReceive,
   });
+  const waiting = pending || (frame && !visible);
   const previous = result?.status === 'ready' && result.revision !== revision;
   return (
     <section className={styles.history} aria-label={ttl ? 'Живой отчёт' : 'Просмотр отчёта'}>
       {canReceive ? (
         <Receive
+          applied={state.applied}
+          viewBlocked={
+            error && applied
+              ? 'Сначала повторите просмотр.'
+              : waiting || until
+                ? 'Дождитесь обновления данных.'
+                : undefined
+          }
           readyFile={readyFile}
           selected={selected}
           outputs={outputs}
@@ -276,7 +297,7 @@ export function OutputView({
         onClick={() => applied && void start(applied)}
       >
         <RefreshCw size={15} aria-hidden />
-        Обновить
+        {error?.code === 'view_superseded' ? 'Повторить просмотр' : 'Обновить'}
       </button>
       {ttl && (
         <>
@@ -298,9 +319,16 @@ export function OutputView({
       {error && (
         <p role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
+          {error.code === 'view_superseded' && state.applied && (
+            <>
+              {' '}
+              Повторите просмотр с прежними условиями этой вкладки.
+              <AppliedConditions applied={state.applied} fields={form.fields} />
+            </>
+          )}
         </p>
       )}
-      {(pending || (frame && !visible)) && (
+      {waiting && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden /> Обновляем данные…
         </p>

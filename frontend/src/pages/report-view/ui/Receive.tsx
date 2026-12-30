@@ -4,11 +4,12 @@ import { CircleAlert, FileDown, Send } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useSession, useSessionState } from '../../../entities/session';
-import { Parameters } from '../../../features/report-parameters';
+import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import { linkTo } from '../../../shared/routes';
 import type { readError, ReportOutputViewer } from '../../../shared/api';
 import type { useVersionFile } from './useVersionFile';
+import { AppliedConditions, type Applied } from './AppliedConditions';
 import styles from './Report.module.css';
 
 type Failure = Error &
@@ -38,10 +39,20 @@ type Props = {
   selected: ReportOutputViewer;
   outputs: ReportOutputViewer[];
   revision: string;
+  applied?: Applied;
+  viewBlocked?: string;
   readyFile?: ReturnType<typeof useVersionFile>;
 };
 
-export function Receive({ form, selected, outputs, revision, readyFile }: Props) {
+export function Receive({
+  form,
+  selected,
+  outputs,
+  revision,
+  readyFile,
+  applied,
+  viewBlocked,
+}: Props) {
   const { pathname, key, state: origin } = useLocation();
   const [unlinked, setUnlinked] = useState(false);
   const { telegram_linked, email, personal_delivery } = useSession();
@@ -71,6 +82,9 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
     save({ nodes });
   }
   const [draft, setDraft] = useState<string | null>(null);
+  const changed = applied && draft !== applied.json;
+  const restore = useRef<(input: ParameterDraft) => void>(null);
+  const choices = useRef<HTMLFieldSetElement>(null);
   const navigate = useNavigate();
   const [pending, setPending] = useState<string>();
   const active = useRef<AbortController | null>(null);
@@ -88,7 +102,7 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
   const needsLink = personal && !linked;
   const retryBlocked = receipt.retry && (receipt.retry.mode !== 'file') !== personal;
   function disabled(mode: Mode) {
-    if (pending || until || !draft || !formats.size) return true;
+    if (pending || until || !draft || !formats.size || changed || viewBlocked) return true;
     if (mode === 'file') return false;
     if (!personal_delivery[mode]) return true;
     return mode === 'email' ? !email.trim() : !linked || (excluded && formats.size === 1);
@@ -186,17 +200,17 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
     }
   }
   const failure = pending ? undefined : error;
-  const { onApply } = form;
+  const onApply =
+    form.onApply &&
+    ((json: string) => {
+      if (failure?.status === 422 || failure?.status === 400) save({ error: undefined });
+      form.onApply?.(json);
+    });
   const parameters = (
     <Parameters
       {...form}
-      onApply={
-        onApply &&
-        ((json) => {
-          if (failure?.status === 422 || failure?.status === 400) save({ error: undefined });
-          onApply(json);
-        })
-      }
+      ref={restore}
+      onApply={onApply}
       errors={failure?.fields?.length ? failure.fields : form.errors}
       errorsFor={failure?.fields?.length ? sent : form.errorsFor}
       onSnapshot={(json) => {
@@ -209,7 +223,7 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
     return (
       <button
         type="button"
-        className={mode === 'file' ? styles.primary : undefined}
+        className={mode === 'file' && !changed ? styles.primary : undefined}
         disabled={disabled(mode)}
         onClick={(event) => {
           if (event.detail < 2) void send(mode);
@@ -221,7 +235,38 @@ export function Receive({ form, selected, outputs, revision, readyFile }: Props)
   }
   const controls = (
     <div className={styles.delivery}>
-      <fieldset>
+      {open && applied && (form.presets || form.fields.length > 0) && (
+        <div role="status">
+          <AppliedConditions applied={applied} fields={form.fields} />
+        </div>
+      )}
+      {changed && (
+        <div className={styles.triggers}>
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={!draft || form.locked || !!pending}
+            onClick={() => {
+              if (draft) onApply?.(draft);
+              choices.current?.focus();
+            }}
+          >
+            Применить изменения
+          </button>
+          <button
+            type="button"
+            disabled={!!pending}
+            onClick={() => {
+              restore.current?.(applied.input);
+              choices.current?.focus();
+            }}
+          >
+            Вернуть применённые условия
+          </button>
+        </div>
+      )}
+      {viewBlocked && <p role="status">{viewBlocked}</p>}
+      <fieldset ref={choices} tabIndex={-1}>
         <legend>Выходы</legend>
         {outputs.length > 1 && (
           <label>
