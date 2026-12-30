@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
-import { context, incompatible, unsupported } from '../model/components';
+import { context, incompatible, logBase, unsupported } from '../model/components';
 import { graph } from '../model/graph';
 import { NodeForm } from './NodeForm';
 
@@ -1178,4 +1178,27 @@ it('@D11.17.3 № 037 · модуль числа предлагает поля �
   expect(form).toContain('name="/properties/output_column"');
   expect(form).toContain('заменит');
   expect(form).not.toMatch(/divisor|decimals|on_precision_loss/);
+});
+
+it('@D11.17.4 № 037 · логарифм по умолчанию и ошибка основания', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.num.log', values);
+  expect(form).toContain('name="/properties/base"');
+  expect(form).toContain('натуральный логарифм');
+  expect(form).not.toContain('aria-invalid="true"');
+  for (const base of [null, 0, -2, 1, '2', '1e-', '1e309'])
+    expect(renderColumn('xf.num.log', { ...values, base })).toContain('aria-invalid="true"');
+  for (const base of [0.5, 1e-20, 1.0000000000000002]) {
+    const html = renderColumn('xf.num.log', { ...values, base });
+    expect(html).toContain('value="' + base + '"');
+    expect(html).not.toContain('aria-invalid="true"');
+  }
+});
+
+it('@D11.17.4 № 037 · ввод основания без округления и очистка', () => {
+  expect(logBase('')).toBeUndefined();
+  expect(unsupported('1e-', { type: 'number' }, 'xf.num.log/properties/base')).toBeUndefined();
+  for (const input of ['1e-', '1e309', '0x10', 'NaN']) expect(logBase(input)).toBe(input);
+  for (const input of ['0.5', '1e-20', '1.0000000000000002', '5e-324'])
+    expect(logBase(input)).toBe(Number(input));
 });

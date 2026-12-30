@@ -59,6 +59,7 @@ const labels: Record<string, string> = {
   count: 'Количество строк',
   decimals: 'Точность',
   divisor: 'Делитель',
+  base: 'Основание',
   on_precision_loss: 'При нехватке точности',
   amount: 'Количество',
   seed: 'Зерно выборки',

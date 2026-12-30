@@ -2,6 +2,7 @@ package duck_test
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 
@@ -952,4 +953,50 @@ func TestNumericAbs(t *testing.T) {
 
 	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// @D11.17.4 № 037.
+func TestNumericLog(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"sales",
+		"SELECT 9007199254740993::DECIMAL(16,0) AS v",
+	)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{
+		Operation:    "xf.num.log",
+		Column:       "v",
+		OutputColumn: "score",
+	}
+	out, err := s.TransformString(ctx, "scores", "sales", rule)
+	require.NoError(t, err)
+	require.Equal(t, "9007199254740993", out.Rows[0][0])
+	require.InDelta(t, math.Log(9007199254740993), out.Rows[0][1], 1e-14)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	_, err = s.Materialize(ctx, "texts", "SELECT '2' AS v")
+	require.NoError(t, err)
+
+	_, err = s.TransformString(ctx, "bad_text", "texts", rule)
+	require.Error(t, err)
+
+	for _, base := range []float64{-1, 0, 1, math.NaN(), math.Inf(1)} {
+		rule.Base = &base
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err)
+	}
 }

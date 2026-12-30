@@ -2,6 +2,7 @@ package pipeline_test
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.num.log", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.num.log", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{input, "xf.num.log", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.num.abs", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.num.abs", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{input, "xf.num.abs", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -1554,6 +1558,16 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.num.log", "(1, 8::DOUBLE), (2, 0.25), (3, 0), (4, NULL)", `,"base":0.5,"output_column":"score"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "score", Type: table.Number}},
+			[][]any{{int64(1), 8.0, -3.0}, {int64(2), 0.25, 2.0}, {int64(3), 0.0, nil}, {int64(4), nil, nil}},
+		},
+		{
+			"xf.num.log", "(1, 0::DOUBLE), (2, -1), (3, 'NaN'), (4, 'inf'), (5, '-inf'), (6, NULL), (7, 4)", `,"base":2`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}},
+			[][]any{{int64(1), nil}, {int64(2), nil}, {int64(3), nil}, {int64(4), nil}, {int64(5), nil}, {int64(6), nil}, {int64(7), 2.0}},
+		},
+		{
 			"xf.num.abs", "(1, '-9223372036854775808'::BIGINT), (2, 5), (3, NULL)", `,"output_column":"magnitude"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Integer}, {Name: "magnitude", Type: table.String}},
 			[][]any{{int64(1), int64(-9223372036854775808), "9223372036854775808"}, {int64(2), int64(5), "5"}, {int64(3), nil, nil}},
@@ -1834,6 +1848,11 @@ func TestDateTimeAndNumericTransforms(t *testing.T) {
 		component, options, input, sqlType string
 		want                               any
 	}{
+		{"xf.num.log", "", "1", "DOUBLE", 0.0},
+		{"xf.num.log", "", "2::BIGINT", "DOUBLE", math.Ln2},
+		{"xf.num.log", `,"base":2`, "8::FLOAT", "DOUBLE", 3.0},
+		{"xf.num.log", `,"base":2`, "0.25::DECIMAL(8,2)", "DOUBLE", -2.0},
+		{"xf.num.log", `,"base":1.0000000000000002`, "'1.0000000000000002'::DOUBLE", "DOUBLE", 1.0},
 		{"xf.num.abs", "", "-7.25::DOUBLE", "DOUBLE", 7.25},
 		{"xf.num.abs", "", "-7.25::FLOAT", "DOUBLE", 7.25},
 		{"xf.num.mod", `,"divisor":"2.5"`, "-7.25::DOUBLE", "DOUBLE", -2.25},

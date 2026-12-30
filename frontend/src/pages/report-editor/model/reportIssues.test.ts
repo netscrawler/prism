@@ -700,3 +700,11 @@ it('@D11.17.3 № 037 · ошибки модуля числа ведут к та
     { path: errors[1]!.path, label: 'Узел abs · Поле' },
   ]);
 });
+
+it('@D11.17.4 № 037 · ошибка основания ведёт к настройке логарифма', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'log', component: 'xf.num.log' }] });
+  const path = '/dsl/nodes/0/properties/base';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел log · Основание' },
+  ]);
+});

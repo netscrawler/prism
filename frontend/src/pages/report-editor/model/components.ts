@@ -57,6 +57,14 @@ export const windowOperations: Record<string, string> = {
 
 export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
 
+export function logBase(text: string) {
+  if (!text) return undefined;
+  const value = Number(text);
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) && Number.isFinite(value)
+    ? value
+    : text;
+}
+
 export const stringOperations = new Set([
   'xf.split',
   'xf.text.match',
@@ -76,6 +84,7 @@ export const stringOperations = new Set([
   'xf.num.round',
   'xf.num.mod',
   'xf.num.abs',
+  'xf.num.log',
   'xf.dt.parse',
   'xf.dt.format',
   'xf.dt.epoch',
@@ -182,6 +191,13 @@ export function unsupported(
       if (issue) return issue;
     }
   } else {
+    // Пока автор набирает экспоненту, «1e-» должно оставаться в редактируемой форме.
+    if (
+      path === 'xf.num.log/properties/base' &&
+      schema.type === 'number' &&
+      typeof value === 'string'
+    )
+      return;
     // Дробное значение исправляется в самой форме.
     if (
       schema.type === 'integer' &&

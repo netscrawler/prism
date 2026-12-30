@@ -22,6 +22,7 @@ const (
 	// MaxRoundDecimals ограничивает число разрядов по обе стороны запятой.
 	MaxRoundDecimals = 18
 
+	numericLog    = "xf.num.log"
 	numericMod    = "xf.num.mod"
 	numericRound  = "xf.num.round"
 	dateEpoch     = "xf.dt.epoch"
@@ -73,6 +74,7 @@ const (
 	schemaBoolean = "boolean"
 	schemaNumber  = "number"
 	schemaPattern = "pattern"
+	schemaNot     = "not"
 )
 
 func object(properties map[string]any, required ...string) map[string]any {
@@ -104,7 +106,7 @@ func datasetSchema() map[string]any {
 		"dataset_id": map[string]any{
 			schemaType:    schemaString,
 			schemaPattern: `^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$`,
-			"not": map[string]any{
+			schemaNot: map[string]any{
 				"const": "00000000-0000-0000-0000-000000000000",
 			},
 		},
@@ -508,6 +510,11 @@ var (
 	invalidDivisor = regexp.MustCompile(`^[+-]?0+(\.0+)?$|(\d\.?){39}`)
 )
 
+// ValidLogBase проверяет основание после преобразования в DOUBLE.
+func ValidLogBase(base float64) bool {
+	return base > 0 && base != 1 && !math.IsInf(base, 1)
+}
+
 // ValidDivisor проверяет делитель по тем же правилам, что и схема компонента.
 func ValidDivisor(value string) bool {
 	return len(value) <= 40 && divisorPattern.MatchString(value) &&
@@ -541,7 +548,7 @@ func numericTransformSchema(name string, props map[string]any) map[string]any {
 		props["divisor"] = map[string]any{
 			schemaType:    schemaString,
 			schemaPattern: divisorPattern.String(),
-			"not": map[string]any{
+			schemaNot: map[string]any{
 				schemaPattern: invalidDivisor.String(),
 			},
 		}
@@ -566,6 +573,13 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
+	case numericLog:
+		props["base"] = map[string]any{
+			schemaType:         schemaNumber,
+			"exclusiveMinimum": 0,
+			schemaNot:          map[string]any{"const": 1},
+		}
+
 	case numericMod, numericRound:
 		return numericTransformSchema(name, props)
 

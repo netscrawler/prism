@@ -3611,3 +3611,69 @@ test('@D11.17.3 № 037 · модуль числа, проба и повторн
   await expect(result).toHaveValue('magnitude');
   await expect(table).toHaveValue('totals');
 });
+
+test('@D11.17.4 № 037 · основание логарифма в пробе и после открытия', async ({ page }) => {
+  const operation = {
+    id: 'logarithm',
+    component: 'xf.num.log',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'amount' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    'select 1.0000000000000002::double as amount',
+  );
+  const base = field(page, 'Основание');
+  const result = field(page, 'Имя результата');
+  const table = field(page, 'Выходная таблица');
+  await expect(base).toHaveValue('');
+  await base.fill('1.00000000000000001');
+  await base.press('Tab');
+  await expect(base).toHaveValue('1.00000000000000001');
+  await expect(base).toHaveAttribute('aria-invalid', 'true');
+  await base.clear();
+  await base.pressSequentially('1e-');
+  await expect(base).toHaveAttribute('aria-invalid', 'true');
+  await base.pressSequentially('20');
+  await expect(base).toHaveAttribute('aria-invalid', 'false');
+  await base.clear();
+  await expect(base).toHaveValue('');
+  await base.pressSequentially('1.0000000000000002');
+  await base.press('Tab');
+  await expect(result).toBeFocused();
+  await result.fill('score');
+  await table.fill('totals');
+  const expected = {
+    ...operation,
+    output: 'totals',
+    properties: { ...operation.properties, base: 1.0000000000000002, output_column: 'score' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'totals',
+        columns: [
+          { name: 'amount', type: 'number' },
+          { name: 'score', type: 'number' },
+        ],
+        rows: [[1.0000000000000002, 1]],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('columnheader', { name: 'score' })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(base).toHaveValue('1.0000000000000002');
+  await expect(result).toHaveValue('score');
+  await expect(table).toHaveValue('totals');
+});

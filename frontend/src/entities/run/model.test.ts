@@ -12,6 +12,9 @@ test('Причина отказа и действие не зависят от �
   expect(nodeOutcome({ ...failed, component: 'xf.num.abs', code: 'string_failed' })).toBe(
     'Не удалось вычислить модуль числа. Выберите числовое поле.',
   );
+  expect(nodeOutcome({ ...failed, component: 'xf.num.log', code: 'string_failed' })).toBe(
+    'Не удалось вычислить логарифм. Проверьте числовое поле и основание.',
+  );
   const mod = { ...failed, component: 'xf.num.mod' };
   expect(nodeOutcome({ ...mod, code: 'string_failed' })).toContain('числовое поле');
   expect(nodeOutcome({ ...mod, code: 'precision_loss' })).toContain('38 цифр');

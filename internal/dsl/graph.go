@@ -325,6 +325,7 @@ func (g *graph) checkCycle() {
 }
 
 type transformProperties struct {
+	Base          jsontext.Value      `json:"base"`
 	Table         string              `json:"table"`
 	Column        string              `json:"column"`
 	Suffix        string              `json:"suffix"`
@@ -420,6 +421,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.num.round",
 		"xf.num.mod",
 		"xf.num.abs",
+		"xf.num.log",
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",
@@ -471,6 +473,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"xf.num.round",
 			"xf.num.mod",
 			"xf.num.abs",
+			"xf.num.log",
 			"xf.dt.now",
 			"xf.text.slug",
 			"xf.text.strip_html",
@@ -497,12 +500,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 				props.GroupIndex, props.GroupNames,
 			)
 
-			g.checkTransformLiterals(
-				fieldsPath,
-				props.Suffix,
-				props.Separator,
-				props.Timezone,
-			)
+			g.checkTransformLiterals(fieldsPath, &props)
 
 		case "xf.sessionize":
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
@@ -570,24 +568,34 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 
 func (g *graph) checkTransformLiterals(
 	fields jsontext.Pointer,
-	suffix, separator, timezone string,
+	props *transformProperties,
 ) {
 	g.checkLiteral(
 		fields.AppendToken("suffix"),
-		suffix,
+		props.Suffix,
 		"В суффиксе недопустим нулевой символ.",
 	)
 	g.checkLiteral(
 		fields.AppendToken("separator"),
-		separator,
+		props.Separator,
 		"В разделителе недопустим нулевой символ.",
 	)
 
-	if timezone != "" && !component.ValidTimeZone(timezone) {
+	if props.Timezone != "" && !component.ValidTimeZone(props.Timezone) {
 		g.issues = addIssue(
 			g.issues, fields.AppendToken("timezone"), "invalid_schema",
 			"Укажите часовой пояс из базы IANA, например Europe/Moscow.",
 		)
+	}
+
+	if props.Base != nil {
+		base, err := strconv.ParseFloat(string(props.Base), 64)
+		if err != nil || !component.ValidLogBase(base) {
+			g.issues = addIssue(
+				g.issues, fields.AppendToken("base"), "invalid_schema",
+				"Укажите конечное основание больше нуля и не равное единице.",
+			)
+		}
 	}
 }
 

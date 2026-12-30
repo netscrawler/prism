@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import { useId, type ComponentType } from 'react';
+import { useId, useState, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { Aggregations } from './Aggregations';
 import { RowOrder } from './RowOrder';
@@ -9,6 +9,7 @@ import { Join } from './Join';
 import {
   comparisons,
   joins,
+  logBase,
   orderedFills,
   setOperations,
   stringOperations,
@@ -366,6 +367,42 @@ const intervalUnits = {
   second: 'Секунды',
 };
 
+function LogBase({ properties: { base }, onChange }: ListProps) {
+  const hint = useId();
+  const [draft, setDraft] = useState<string>();
+  const invalid =
+    base !== undefined &&
+    (typeof base !== 'number' || !Number.isFinite(base) || base <= 0 || base === 1);
+  return (
+    <>
+      <label>
+        Основание
+        <input
+          name="/properties/base"
+          aria-invalid={invalid}
+          aria-describedby={hint}
+          value={
+            draft !== undefined && logBase(draft) === base
+              ? draft
+              : String(base === undefined ? '' : base)
+          }
+          onChange={(e) => {
+            setDraft(e.target.value);
+            onChange('base', logBase(e.target.value));
+          }}
+          onBlur={() => {
+            if (!invalid) setDraft(undefined);
+          }}
+        />
+      </label>
+      <p className={invalid ? styles.error : styles.help} id={hint}>
+        {invalid && 'Недопустимое основание. '}Введите число больше нуля, кроме 1, например 0.5.
+        Пустое поле означает натуральный логарифм.
+      </p>
+    </>
+  );
+}
+
 function Divisor({ properties, onChange }: ListProps) {
   const hint = useId();
   const value = String(properties.divisor ?? '');
@@ -612,6 +649,7 @@ function StringOperation(props: ListProps & { component: string }) {
           </p>
         </>
       )}
+      {component === 'xf.num.log' && <LogBase {...props} />}
       {component === 'xf.num.mod' && (
         <>
           <Divisor {...props} />

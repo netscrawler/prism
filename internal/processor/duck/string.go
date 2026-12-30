@@ -25,6 +25,7 @@ const (
 	dateEpoch     = "xf.dt.epoch"
 	dateZone      = "xf.dt.tz"
 	numAbs        = "xf.num.abs"
+	numLog        = "xf.num.log"
 	numMod        = "xf.num.mod"
 	numRound      = "xf.num.round"
 )
@@ -43,6 +44,7 @@ type StringRule struct {
 	Format       string   `json:"format"`
 	Pattern      string   `json:"pattern"`
 	Decimals     float64  `json:"decimals"`
+	Base         *float64 `json:"base"`
 	GroupIndex   float64  `json:"group_index"`
 	GroupNames   string   `json:"group_names"`
 	Suffix       string   `json:"suffix"`
@@ -128,7 +130,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case numAbs, numRound, numMod,
+	case numAbs, numLog, numRound, numMod,
 		"xf.dt.format",
 		"xf.dt.extract",
 		"xf.dt.add",
@@ -148,6 +150,8 @@ func (s *Session) TransformString(
 		switch rule.Operation {
 		case numAbs:
 			expr = absExpression(field, typ)
+		case numLog:
+			expr, args = rule.logExpression(field, typ)
 		case numRound:
 			expr = rule.roundExpression(field, typ)
 		case numMod:
@@ -190,10 +194,32 @@ func (s *Session) TransformString(
 		name,
 		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
 		nil,
-		rule.Operation == numAbs || rule.Operation == numRound ||
-			rule.Operation == numMod,
+		rule.Operation == numAbs || rule.Operation == numLog ||
+			rule.Operation == numRound || rule.Operation == numMod,
 		args...,
 	)
+}
+
+func (rule StringRule) logExpression(
+	field, typ string,
+) (string, []driver.NamedValue) {
+	kind, _, err := outputType(typ, field)
+	if err != nil || (kind != table.Integer && kind != table.Number) {
+		return "", nil
+	}
+
+	expr := "CASE WHEN " + field + " > 0 AND isfinite(" + field + "::DOUBLE) THEN ln(" + field + "::DOUBLE) END"
+	if rule.Base == nil {
+		return expr, nil
+	}
+
+	if !component.ValidLogBase(*rule.Base) {
+		return "", nil
+	}
+
+	return expr + " / ln(?::DOUBLE)", []driver.NamedValue{
+		{Ordinal: 1, Value: *rule.Base},
+	}
 }
 
 func absExpression(field, typ string) string {
