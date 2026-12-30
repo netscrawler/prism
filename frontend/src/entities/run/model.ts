@@ -168,6 +168,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.num.mod',
         'xf.num.abs',
         'xf.num.log',
+        'xf.num.power',
         'xf.dt.parse',
         'xf.dt.format',
         'xf.dt.epoch',
@@ -195,6 +196,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.num.power')
+            return 'Не удалось возвести в степень. Проверьте числовое поле и показатель степени.';
           if (node.component === 'xf.num.log')
             return 'Не удалось вычислить логарифм. Проверьте числовое поле и основание.';
           if (node.component === 'xf.num.abs')

@@ -1000,3 +1000,30 @@ func TestNumericLog(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// @D11.17.5 № 037.
+func TestNumericPower(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "sales", "SELECT 2 AS v")
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.num.power", Column: "v"}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	for _, exponent := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		rule.Exponent = &exponent
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err)
+	}
+}

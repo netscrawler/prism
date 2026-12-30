@@ -57,9 +57,11 @@ export const windowOperations: Record<string, string> = {
 
 export const orderedFills = new Set(['xf.fill_forward', 'xf.fill_backward']);
 
-export function logBase(text: string) {
+export function numericArgument(text: string) {
   if (!text) return undefined;
   const value = Number(text);
+  // Ненулевая мантисса могла округлиться до нуля за пределами DOUBLE.
+  if (value === 0 && /^[^eE]*[1-9]/.test(text)) return text;
   return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) && Number.isFinite(value)
     ? value
     : text;
@@ -85,6 +87,7 @@ export const stringOperations = new Set([
   'xf.num.mod',
   'xf.num.abs',
   'xf.num.log',
+  'xf.num.power',
   'xf.dt.parse',
   'xf.dt.format',
   'xf.dt.epoch',
@@ -193,7 +196,7 @@ export function unsupported(
   } else {
     // Пока автор набирает экспоненту, «1e-» должно оставаться в редактируемой форме.
     if (
-      path === 'xf.num.log/properties/base' &&
+      (path === 'xf.num.log/properties/base' || path === 'xf.num.power/properties/exponent') &&
       schema.type === 'number' &&
       typeof value === 'string'
     )

@@ -15,6 +15,9 @@ test('Причина отказа и действие не зависят от �
   expect(nodeOutcome({ ...failed, component: 'xf.num.log', code: 'string_failed' })).toBe(
     'Не удалось вычислить логарифм. Проверьте числовое поле и основание.',
   );
+  expect(nodeOutcome({ ...failed, component: 'xf.num.power', code: 'string_failed' })).toBe(
+    'Не удалось возвести в степень. Проверьте числовое поле и показатель степени.',
+  );
   const mod = { ...failed, component: 'xf.num.mod' };
   expect(nodeOutcome({ ...mod, code: 'string_failed' })).toContain('числовое поле');
   expect(nodeOutcome({ ...mod, code: 'precision_loss' })).toContain('38 цифр');

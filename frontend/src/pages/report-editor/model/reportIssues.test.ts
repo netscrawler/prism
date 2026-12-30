@@ -708,3 +708,11 @@ it('@D11.17.4 № 037 · ошибка основания ведёт к наст�
     { path, label: 'Узел log · Основание' },
   ]);
 });
+
+it('@D11.17.5 № 037 · ошибка показателя ведёт к настройке степени', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'power', component: 'xf.num.power' }] });
+  const path = '/dsl/nodes/0/properties/exponent';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел power · Показатель степени' },
+  ]);
+});

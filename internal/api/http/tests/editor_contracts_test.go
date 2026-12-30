@@ -345,6 +345,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.num.round",
 		"xf.num.abs",
 		"xf.num.log",
+		"xf.num.power",
 		"xf.num.mod",
 		"xf.dt.epoch",
 		"xf.text.slug",

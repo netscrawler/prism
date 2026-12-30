@@ -569,6 +569,7 @@ func TestFieldExpressions(t *testing.T) {
 		dateAdd  = `{"id":"pick","component":"xf.dt.add","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week","amount":-1}}`
 		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
+		numPower = `{"id":"pick","component":"xf.num.power","inputs":["a"],"properties":{"table":"archived","column":"amount","exponent":0.5,"output_column":"score"}}`
 		numLog   = `{"id":"pick","component":"xf.num.log","inputs":["a"],"properties":{"table":"archived","column":"amount","base":0.5,"output_column":"score"}}`
 		numAbs   = `{"id":"pick","component":"xf.num.abs","inputs":["a"],"properties":{"table":"archived","column":"delta","output_column":"magnitude"}}`
 		numMod   = `{"id":"pick","component":"xf.num.mod","inputs":["a"],"properties":{"table":"archived","column":"amount","divisor":"-2.5","on_precision_loss":"round","output_column":"rest"}}`
@@ -779,6 +780,27 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.17.5.
+		{declared, numPower, ""},
+		{declared, strings.Replace(numPower, `,"exponent":0.5,"output_column":"score"`, "", 1), ""},
+		{declared, strings.Replace(numPower, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(numPower, `"table":"archived",`, "", 1), "table required_field"},
+		{lua, strings.Replace(numPower, `"column":"amount",`, "", 1), "column required_field"},
+		{lua, strings.Replace(numPower, "amount", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(numPower, "score", " ", 1), "output_column invalid_schema"},
+		{declared, strings.Replace(numPower, "0.5", "0", 1), ""},
+		{declared, strings.Replace(numPower, "0.5", "0e-400", 1), ""},
+		{declared, strings.Replace(numPower, "0.5", "-0.00E+10", 1), ""},
+		{declared, strings.Replace(numPower, "0.5", "5e-324", 1), ""},
+		{declared, strings.Replace(numPower, "0.5", "-2", 1), ""},
+		{declared, strings.Replace(numPower, "0.5", "1e-20", 1), ""},
+		{declared, strings.Replace(numPower, "0.5", "1.0000000000000002", 1), ""},
+		{declared, strings.Replace(numPower, "0.5", "null", 1), "exponent invalid_schema"},
+		{declared, strings.Replace(numPower, "0.5", `"2"`, 1), "exponent invalid_schema"},
+		{declared, strings.Replace(numPower, "0.5", "true", 1), "exponent invalid_schema"},
+		{declared, strings.Replace(numPower, "0.5", "1e400", 1), "exponent invalid_schema"},
+		{declared, strings.Replace(numPower, "0.5", "1e-400", 1), "exponent invalid_schema"},
+		{declared, strings.Replace(numPower, "0.5", "-1E-400", 1), "exponent invalid_schema"},
 		// № 037 @D11.17.4.
 		{declared, numLog, ""},
 		{declared, strings.Replace(numLog, `,"base":0.5,"output_column":"score"`, "", 1), ""},

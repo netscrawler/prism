@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { EditorComponent, EditorDictionaries } from '../../../shared/api';
-import { context, incompatible, logBase, unsupported } from '../model/components';
+import { context, incompatible, numericArgument, unsupported } from '../model/components';
 import { graph } from '../model/graph';
 import { NodeForm } from './NodeForm';
 
@@ -1195,10 +1195,36 @@ it('@D11.17.4 № 037 · логарифм по умолчанию и ошибк�
   }
 });
 
-it('@D11.17.4 № 037 · ввод основания без округления и очистка', () => {
-  expect(logBase('')).toBeUndefined();
+it('@D11.17.4 № 037 · @D11.17.5 ввод основания и показателя без округления и очистка', () => {
+  expect(numericArgument('')).toBeUndefined();
   expect(unsupported('1e-', { type: 'number' }, 'xf.num.log/properties/base')).toBeUndefined();
-  for (const input of ['1e-', '1e309', '0x10', 'NaN']) expect(logBase(input)).toBe(input);
-  for (const input of ['0.5', '1e-20', '1.0000000000000002', '5e-324'])
-    expect(logBase(input)).toBe(Number(input));
+  expect(
+    unsupported('1e-', { type: 'number' }, 'xf.num.power/properties/exponent'),
+  ).toBeUndefined();
+  for (const input of ['-', '-.', '1e-', '1e309', '1e-400', '-1E-400', '0x10', 'NaN'])
+    expect(numericArgument(input)).toBe(input);
+  for (const input of ['0', '0e-400', '-0.5', '-2', '0.5', '1e-20', '1.0000000000000002', '5e-324'])
+    expect(numericArgument(input)).toBe(Number(input));
+});
+
+it('@D11.17.5 № 037 · возведение в квадрат и явный показатель степени', () => {
+  const values = { table: 'orders', column: 'amount' };
+  const form = renderColumn('xf.num.power', values);
+  expect(form).toContain('<option value="amount"');
+  expect(form).toContain('name="/properties/exponent"');
+  expect(form).toContain('Показатель степени');
+  expect(form).toContain('в квадрат');
+  expect(form).toContain('name="/properties/output_column"');
+  expect(form).not.toContain('aria-invalid="true"');
+  for (const exponent of [null, '2', '1e-', '1e309']) {
+    const html = renderColumn('xf.num.power', { ...values, exponent });
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain('Недопустимый показатель');
+    expect(html).toContain('value="' + exponent + '"');
+  }
+  for (const exponent of [0, 1, -0.5, 1.0000000000000002]) {
+    const html = renderColumn('xf.num.power', { ...values, exponent });
+    expect(html).toContain('value="' + exponent + '"');
+    expect(html).not.toContain('aria-invalid="true"');
+  }
 });

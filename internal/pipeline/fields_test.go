@@ -162,6 +162,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.num.power", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.num.power", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{input, "xf.num.power", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.num.log", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.num.log", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{input, "xf.num.log", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -1558,6 +1561,26 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.num.power", "(1, -4::DOUBLE), (2, 9), (3, 0), (4, NULL)", `,"exponent":0.5,"output_column":"score"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "score", Type: table.Number}},
+			[][]any{{int64(1), -4.0, nil}, {int64(2), 9.0, 3.0}, {int64(3), 0.0, 0.0}, {int64(4), nil, nil}},
+		},
+		{
+			"xf.num.power", "(1, -3), (2, 1e200), (3, 4)", "",
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}},
+			[][]any{{int64(1), 9.0}, {int64(2), nil}, {int64(3), 16.0}},
+		},
+		{
+			"xf.num.power", "(1, -2), (2, 0), (3, 4)", `,"exponent":-1`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}},
+			[][]any{{int64(1), -0.5}, {int64(2), nil}, {int64(3), 0.25}},
+		},
+		{
+			"xf.num.power", "(1, 0::DOUBLE), (2, -2), (3, NULL), (4, 'NaN'), (5, 'inf'), (6, '-inf')", `,"exponent":0`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}},
+			[][]any{{int64(1), 1.0}, {int64(2), 1.0}, {int64(3), nil}, {int64(4), nil}, {int64(5), nil}, {int64(6), nil}},
+		},
+		{
 			"xf.num.log", "(1, 8::DOUBLE), (2, 0.25), (3, 0), (4, NULL)", `,"base":0.5,"output_column":"score"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "score", Type: table.Number}},
 			[][]any{{int64(1), 8.0, -3.0}, {int64(2), 0.25, 2.0}, {int64(3), 0.0, nil}, {int64(4), nil, nil}},
@@ -1848,6 +1871,10 @@ func TestDateTimeAndNumericTransforms(t *testing.T) {
 		component, options, input, sqlType string
 		want                               any
 	}{
+		{"xf.num.power", `,"exponent":3`, "-8::BIGINT", "DOUBLE", -512.0},
+		{"xf.num.power", `,"exponent":0.5`, "4::FLOAT", "DOUBLE", 2.0},
+		{"xf.num.power", "", "1.25::DECIMAL(8,2)", "DOUBLE", 1.5625},
+		{"xf.num.power", `,"exponent":1.0000000000000002`, "-2::DOUBLE", "DOUBLE", nil},
 		{"xf.num.log", "", "1", "DOUBLE", 0.0},
 		{"xf.num.log", "", "2::BIGINT", "DOUBLE", math.Ln2},
 		{"xf.num.log", `,"base":2`, "8::FLOAT", "DOUBLE", 3.0},

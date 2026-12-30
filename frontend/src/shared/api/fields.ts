@@ -60,6 +60,7 @@ const labels: Record<string, string> = {
   decimals: 'Точность',
   divisor: 'Делитель',
   base: 'Основание',
+  exponent: 'Показатель степени',
   on_precision_loss: 'При нехватке точности',
   amount: 'Количество',
   seed: 'Зерно выборки',

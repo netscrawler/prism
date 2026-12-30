@@ -27,6 +27,7 @@ const (
 	numAbs        = "xf.num.abs"
 	numLog        = "xf.num.log"
 	numMod        = "xf.num.mod"
+	numPower      = "xf.num.power"
 	numRound      = "xf.num.round"
 )
 
@@ -45,6 +46,7 @@ type StringRule struct {
 	Pattern      string   `json:"pattern"`
 	Decimals     float64  `json:"decimals"`
 	Base         *float64 `json:"base"`
+	Exponent     *float64 `json:"exponent"`
 	GroupIndex   float64  `json:"group_index"`
 	GroupNames   string   `json:"group_names"`
 	Suffix       string   `json:"suffix"`
@@ -130,7 +132,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case numAbs, numLog, numRound, numMod,
+	case numAbs, numLog, numPower, numRound, numMod,
 		"xf.dt.format",
 		"xf.dt.extract",
 		"xf.dt.add",
@@ -152,6 +154,8 @@ func (s *Session) TransformString(
 			expr = absExpression(field, typ)
 		case numLog:
 			expr, args = rule.logExpression(field, typ)
+		case numPower:
+			expr, args = rule.powerExpression(field, typ)
 		case numRound:
 			expr = rule.roundExpression(field, typ)
 		case numMod:
@@ -194,8 +198,9 @@ func (s *Session) TransformString(
 		name,
 		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
 		nil,
-		rule.Operation == numAbs || rule.Operation == numLog ||
-			rule.Operation == numRound || rule.Operation == numMod,
+		rule.Operation == numAbs || rule.Operation == numLog || rule.Operation == numPower ||
+			rule.Operation == numRound ||
+			rule.Operation == numMod,
 		args...,
 	)
 }
@@ -220,6 +225,29 @@ func (rule StringRule) logExpression(
 	return expr + " / ln(?::DOUBLE)", []driver.NamedValue{
 		{Ordinal: 1, Value: *rule.Base},
 	}
+}
+
+func (rule StringRule) powerExpression(
+	field, typ string,
+) (string, []driver.NamedValue) {
+	kind, _, err := outputType(typ, field)
+	if err != nil || (kind != table.Integer && kind != table.Number) {
+		return "", nil
+	}
+
+	exponent := 2.0
+	if rule.Exponent != nil {
+		exponent = *rule.Exponent
+	}
+
+	if math.IsNaN(exponent) || math.IsInf(exponent, 0) {
+		return "", nil
+	}
+
+	power := "power(" + field + "::DOUBLE, $1::DOUBLE)"
+	expr := "CASE WHEN isfinite(" + field + "::DOUBLE) AND isfinite(" + power + ") THEN " + power + " END"
+
+	return expr, []driver.NamedValue{{Ordinal: 1, Value: exponent}}
 }
 
 func absExpression(field, typ string) string {

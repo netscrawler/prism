@@ -24,6 +24,7 @@ const (
 
 	numericLog    = "xf.num.log"
 	numericMod    = "xf.num.mod"
+	numericPower  = "xf.num.power"
 	numericRound  = "xf.num.round"
 	dateEpoch     = "xf.dt.epoch"
 	dateBin       = "xf.dt.bin"
@@ -544,7 +545,18 @@ func stringChoice(values ...string) map[string]any {
 }
 
 func numericTransformSchema(name string, props map[string]any) map[string]any {
-	if name == numericMod {
+	switch name {
+	case numericPower:
+		props["exponent"] = map[string]any{schemaType: schemaNumber}
+
+	case numericLog:
+		props["base"] = map[string]any{
+			schemaType:         schemaNumber,
+			"exclusiveMinimum": 0,
+			schemaNot:          map[string]any{"const": 1},
+		}
+
+	case numericMod:
 		props["divisor"] = map[string]any{
 			schemaType:    schemaString,
 			schemaPattern: divisorPattern.String(),
@@ -555,13 +567,14 @@ func numericTransformSchema(name string, props map[string]any) map[string]any {
 		props["on_precision_loss"] = stringChoice("stop", "round")
 
 		return object(props, tableKey, columnKey, "divisor")
+
+	case numericRound:
+		decimals := rowInteger(0)
+
+		decimals[schemaMinimum] = -MaxRoundDecimals
+		decimals[schemaMaximum] = MaxRoundDecimals
+		props["decimals"] = decimals
 	}
-
-	decimals := rowInteger(0)
-
-	decimals[schemaMinimum] = -MaxRoundDecimals
-	decimals[schemaMaximum] = MaxRoundDecimals
-	props["decimals"] = decimals
 
 	return object(props, tableKey, columnKey)
 }
@@ -573,14 +586,7 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
-	case numericLog:
-		props["base"] = map[string]any{
-			schemaType:         schemaNumber,
-			"exclusiveMinimum": 0,
-			schemaNot:          map[string]any{"const": 1},
-		}
-
-	case numericMod, numericRound:
+	case numericLog, numericMod, numericPower, numericRound:
 		return numericTransformSchema(name, props)
 
 	case dateEpoch:

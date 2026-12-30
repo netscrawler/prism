@@ -9,7 +9,7 @@ import { Join } from './Join';
 import {
   comparisons,
   joins,
-  logBase,
+  numericArgument,
   orderedFills,
   setOperations,
   stringOperations,
@@ -367,28 +367,33 @@ const intervalUnits = {
   second: 'Секунды',
 };
 
-function LogBase({ properties: { base }, onChange }: ListProps) {
+function NumericArgument({ component, properties, onChange }: ListProps & { component: string }) {
+  const power = component === 'xf.num.power';
+  const name = power ? 'exponent' : 'base';
+  const value = properties[name];
   const hint = useId();
   const [draft, setDraft] = useState<string>();
   const invalid =
-    base !== undefined &&
-    (typeof base !== 'number' || !Number.isFinite(base) || base <= 0 || base === 1);
+    value !== undefined &&
+    (typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      (!power && (value <= 0 || value === 1)));
   return (
     <>
       <label>
-        Основание
+        {power ? 'Показатель степени' : 'Основание'}
         <input
-          name="/properties/base"
+          name={'/properties/' + name}
           aria-invalid={invalid}
           aria-describedby={hint}
           value={
-            draft !== undefined && logBase(draft) === base
+            draft !== undefined && numericArgument(draft) === value
               ? draft
-              : String(base === undefined ? '' : base)
+              : String(value === undefined ? '' : value)
           }
           onChange={(e) => {
             setDraft(e.target.value);
-            onChange('base', logBase(e.target.value));
+            onChange(name, numericArgument(e.target.value));
           }}
           onBlur={() => {
             if (!invalid) setDraft(undefined);
@@ -396,8 +401,17 @@ function LogBase({ properties: { base }, onChange }: ListProps) {
         />
       </label>
       <p className={invalid ? styles.error : styles.help} id={hint}>
-        {invalid && 'Недопустимое основание. '}Введите число больше нуля, кроме 1, например 0.5.
-        Пустое поле означает натуральный логарифм.
+        {power ? (
+          <>
+            {invalid && 'Недопустимый показатель степени. '}Введите конечное число, например -1 или
+            0.5. Пустое поле означает возведение в квадрат.
+          </>
+        ) : (
+          <>
+            {invalid && 'Недопустимое основание. '}Введите число больше нуля, кроме 1, например 0.5.
+            Пустое поле означает натуральный логарифм.
+          </>
+        )}
       </p>
     </>
   );
@@ -649,7 +663,9 @@ function StringOperation(props: ListProps & { component: string }) {
           </p>
         </>
       )}
-      {component === 'xf.num.log' && <LogBase {...props} />}
+      {(component === 'xf.num.log' || component === 'xf.num.power') && (
+        <NumericArgument {...props} />
+      )}
       {component === 'xf.num.mod' && (
         <>
           <Divisor {...props} />

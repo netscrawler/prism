@@ -326,6 +326,7 @@ func (g *graph) checkCycle() {
 
 type transformProperties struct {
 	Base          jsontext.Value      `json:"base"`
+	Exponent      jsontext.Value      `json:"exponent"`
 	Table         string              `json:"table"`
 	Column        string              `json:"column"`
 	Suffix        string              `json:"suffix"`
@@ -422,6 +423,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.num.mod",
 		"xf.num.abs",
 		"xf.num.log",
+		"xf.num.power",
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",
@@ -474,6 +476,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"xf.num.mod",
 			"xf.num.abs",
 			"xf.num.log",
+			"xf.num.power",
 			"xf.dt.now",
 			"xf.text.slug",
 			"xf.text.strip_html",
@@ -594,6 +597,20 @@ func (g *graph) checkTransformLiterals(
 			g.issues = addIssue(
 				g.issues, fields.AppendToken("base"), "invalid_schema",
 				"Укажите конечное основание больше нуля и не равное единице.",
+			)
+		}
+	}
+
+	if props.Exponent != nil {
+		raw := string(props.Exponent)
+		exponent, err := strconv.ParseFloat(raw, 64)
+		mantissa, _, _ := strings.Cut(strings.ToLower(raw), "e")
+		underflow := exponent == 0 && strings.ContainsAny(mantissa, "123456789")
+
+		if err != nil || underflow {
+			g.issues = addIssue(
+				g.issues, fields.AppendToken("exponent"), "invalid_schema",
+				"Укажите показатель степени в диапазоне DOUBLE.",
 			)
 		}
 	}
