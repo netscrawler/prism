@@ -8,10 +8,19 @@ import {
   type Values,
   panelActionKey,
 } from '../../../features/dashboard-filters';
-import { Tabs } from '@mantine/core';
+import { Menu, Tabs } from '@mantine/core';
 import { useFullscreen, useHotkeys, useMediaQuery } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bell, ChevronRight, Maximize, Minimize, RefreshCw, Tv } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bell,
+  ChevronRight,
+  Ellipsis,
+  Maximize,
+  Minimize,
+  RefreshCw,
+  Tv,
+} from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router';
@@ -24,7 +33,7 @@ import {
   type ViewDashboardResponse,
 } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
-import { reportActionKey } from '../../../entities/report';
+import { reportActionKey, reportMenu } from '../../../entities/report';
 import { exploration, externalLink, filterValues, mappedValues } from '../model/click';
 import { linkTo, usePageError } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
@@ -224,6 +233,7 @@ export function Board({
   useBeforeSessionCheck(() =>
     client.setQueryData(entry, { draft: form.draft, tv, tab, groups, intervals, panels }),
   );
+  const downloadPanel = useRef<(key: string) => void>(null);
   function heading(key: string) {
     return instances.get(key)?.label ?? panelName(key);
   }
@@ -283,6 +293,27 @@ export function Board({
           <RefreshCw size={15} aria-hidden />
           {!key && refreshLabel}
         </button>
+        {key &&
+          result.allow_export &&
+          result.export_panels?.includes(instances.get(key)?.id ?? key) && (
+            <Menu {...reportMenu} withinPortal={!fullscreen}>
+              <Menu.Target>
+                <button aria-label={'Меню панели' + suffix} title="Меню панели">
+                  <Ellipsis size={15} aria-hidden />
+                </button>
+              </Menu.Target>
+              <Menu.Dropdown
+                onClick={({ currentTarget }) => {
+                  const trigger = currentTarget.getAttribute('aria-labelledby');
+                  if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
+                }}
+              >
+                <Menu.Item aria-haspopup="dialog" onClick={() => downloadPanel.current?.(key)}>
+                  Скачать данные
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+          )}
       </div>
     );
   }
@@ -457,6 +488,8 @@ export function Board({
         {!tv && back}
         {!tv && result.allow_export && (
           <DownloadData
+            ref={downloadPanel}
+            rowCount={(key) => panels.get(key)?.result?.data?.rows.length}
             id={id}
             result={result}
             values={values}

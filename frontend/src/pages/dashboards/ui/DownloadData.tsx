@@ -1,4 +1,5 @@
 import { filterSummary } from '../model/filters';
+import { panelExport } from '../model/panelExport';
 import {
   PublicAccess,
   panelTitle,
@@ -7,7 +8,15 @@ import {
 } from '../../../features/dashboard-filters';
 import { useComputedColorScheme } from '@mantine/core';
 import { Download } from 'lucide-react';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import {
   exportDashboard,
   exportPublicDashboard,
@@ -30,6 +39,8 @@ const formats = {
 type Scope = keyof typeof formats;
 
 export function DownloadData({
+  ref,
+  rowCount,
   id,
   result,
   values,
@@ -39,6 +50,8 @@ export function DownloadData({
   device,
   instances,
 }: {
+  ref: Ref<(key: string) => void>;
+  rowCount: (key: string) => number | undefined;
   id: string;
   result: ViewDashboardResponse;
   values: Values;
@@ -54,6 +67,7 @@ export function DownloadData({
   const [scope, setScope] = useState<Scope>('data');
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<string[]>();
+  const [openedAt, setOpenedAt] = useState<Date>();
   const scopeSelect = useRef<HTMLSelectElement>(null);
   const dirty = scheduled ? undefined : changes;
   const choosing = !!dirty;
@@ -74,20 +88,41 @@ export function DownloadData({
   const data = keys.filter((key) => allowed.has(instances.get(key)?.id ?? key));
   const panels = keys.filter(visible);
   const availableTabs = tabs.filter((tab) => keysOf(tab.items).some(visible)).map((tab) => tab.id);
-  if (access && !data.length && !panels.length && !open) return null;
   const choices: Record<Scope, string[]> = { data, panel: panels, tabs: availableTabs, all: [] };
   const options = choices[scope];
   const chosen = selected?.filter((key) => options.includes(key)) ?? [];
+  const sources =
+    scope === 'data'
+      ? chosen.map((key) =>
+          panelExport(
+            result,
+            values,
+            key,
+            instances.get(key),
+            !!access,
+            openedAt,
+            data.indexOf(key) + 1,
+          ),
+        )
+      : [];
 
   const available = scope === 'all' ? panels.length > 0 : options.length > 0;
   const ready = scope === 'all' ? available : chosen.length > 0;
 
-  function choose(next: Scope) {
+  function choose(next: Scope, key?: string) {
     setFailure('');
     setScope(next);
     const list = choices[next];
-    setSelected(list.length === 1 ? list : []);
+    setSelected(key ? [key] : list.length === 1 ? list : []);
   }
+
+  function openDownload(key?: string) {
+    setOpenedAt(new Date());
+    setScheduled(false);
+    choose(data.length ? 'data' : 'all', key);
+  }
+  useImperativeHandle(ref, () => openDownload);
+  if (access && !data.length && !panels.length && !open) return null;
 
   function requestBody(format: DashboardExport['format']) {
     const body: DashboardExport = { version: result.version, format, values };
@@ -132,19 +167,14 @@ export function DownloadData({
       else setFailure(error.message);
       return;
     }
-    download(response.data, result.name + '.' + format);
+    download(response.data, format === 'csv' ? sources[0]!.filename : result.name + '.' + format);
     dialog.current?.close();
   }
 
   return (
     <>
       {(!!data.length || !!panels.length) && (
-        <button
-          onClick={() => {
-            setScheduled(false);
-            choose(data.length ? 'data' : 'all');
-          }}
-        >
+        <button onClick={() => openDownload()}>
           <Download size={15} aria-hidden />
           Скачать
         </button>
@@ -168,7 +198,7 @@ export function DownloadData({
             setPending(undefined);
           }}
         >
-          {!scheduled && !!result.filters?.length && (
+          {!scheduled && !!result.filters?.length && (choosing || !sources.length) && (
             <p role="status">Применено · {filterSummary(values)}</p>
           )}
           {dirty && (
@@ -202,7 +232,10 @@ export function DownloadData({
             </select>
           </label>
           {scope === 'data' && (
-            <p>Для CSV выберите одну панель. В XLSX каждая панель займёт отдельный лист.</p>
+            <p>
+              Исходные значения всех столбцов, включая скрытые на графике. Для сохранения оформления
+              выберите снимок. В CSV войдёт одна панель, в XLSX каждая займёт отдельный лист.
+            </p>
           )}
           {scope === 'all' && (
             <p>
@@ -238,6 +271,24 @@ export function DownloadData({
               );
             })}
           </div>
+          {!!sources.length && (
+            <div role="status">
+              <strong>{result.name}</strong>
+              {sources.map(({ key, title, slice, filename }) => (
+                <p key={key}>
+                  <strong>{title}</strong> · {slice}
+                  <br />
+                  Строк в просмотре: {rowCount(key) ?? 'неизвестно'}
+                  {sources.length === 1 && (
+                    <>
+                      <br />
+                      {filename}
+                    </>
+                  )}
+                </p>
+              ))}
+            </div>
+          )}
           {scope === 'data' && chosen.length === 100 && (
             <p role="status">Выбрано 100 панелей. Это максимум для одного файла.</p>
           )}

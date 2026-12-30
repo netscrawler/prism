@@ -128,16 +128,22 @@ test('CSV по ссылке передаёт пароль в теле, запр�
     await page.getByRole('button', { name: theme, exact: true }).click();
     await open.press('Enter');
     await expect(page.getByRole('checkbox')).toBeChecked();
+    await expect(page.getByRole('dialog')).toContainText('Действуют условия ссылки');
+    await expect(page.getByRole('dialog')).toContainText('Строк в просмотре: неизвестно');
     await compare(page, 'guest' + theme);
     if (theme === 'Тёмная') await page.keyboard.press('Escape');
   }
   const file = page.waitForEvent('download');
   await page.getByText('Скачать CSV').click();
-  expect((await file).suggestedFilename()).toBe('Поступления.csv');
+  const name = (await file).suggestedFilename();
+  expect(name).toContain('Заказы');
+  expect(name).not.toContain(password);
+  expect(name).not.toContain(token);
   allow = false;
   await page.reload();
   await expect(page.getByText('Описание')).toBeVisible();
   await expect(open).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Меню панели/ })).toHaveCount(0);
 });
 
 test('Снимок учитывает устройство, тему, повторы и выбор вкладок', async ({ page }) => {
@@ -447,3 +453,137 @@ for (const guest of [false, true]) {
     },
   );
 }
+
+test('@UX01.09 CSV одной панели по Рязани и всей сети, исключение из отбора', async ({ page }) => {
+  await session(page, 'viewer');
+  const api = '**/api/v1' + path;
+  const rows = [
+    ['Рязань', 780],
+    ['Москва', 1250],
+    ['Самара', 1300],
+    ['Казань', 1350],
+  ];
+  function panel(rows: (string | number)[][]) {
+    return {
+      visualization: { kind: 'table', columns: ['Город', 'Сумма'], rows },
+      data: {
+        columns: [
+          { name: 'Город', type: 'string' },
+          { name: 'Сумма', type: 'number' },
+        ],
+        rows,
+      },
+    };
+  }
+  await page.route(api + '/view', (r) =>
+    r.fulfill({
+      json: {
+        ...layout,
+        name: 'Динамика продаж',
+        items: [{ panel: 'region' }, { panel: 'orders' }],
+        tabs: [],
+        filters: [{ id: 'city', type: 'text', scope: 'dashboard', exclude: ['orders'] }],
+        panels: {
+          region: panel(r.request().postDataJSON().values?.city ? rows.slice(0, 1) : rows),
+          orders: panel(rows),
+        },
+      },
+    }),
+  );
+  function csv(count: number) {
+    return (
+      'Город;Сумма\n' +
+      rows
+        .slice(0, count)
+        .map((row) => row.join(';'))
+        .join('\n')
+    );
+  }
+  const requests: unknown[] = [];
+  await page.route(api + '/export', (r) => {
+    const body = r.request().postDataJSON();
+    requests.push(body);
+    return r.fulfill({
+      contentType: 'text/csv',
+      body: csv(body.values.city && body.panels[0].id === 'region' ? 1 : 4),
+    });
+  });
+  const city = { city: 'Рязань' };
+  await page.goto(path + '?' + new URLSearchParams({ filters: JSON.stringify(city) }));
+  const open = page.getByRole('button', { name: 'Меню панели Выручка' });
+  const dialog = page.getByRole('dialog');
+  async function fromPanel() {
+    await open.press('Enter');
+    await page.getByRole('menuitem', { name: 'Скачать данные' }).press('Enter');
+    await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(1);
+    await expect(dialog.getByLabel(/Выручка/)).toBeChecked();
+  }
+  async function download(count: number) {
+    await expect(dialog).toContainText('Динамика продаж');
+    await expect(dialog).toContainText('Исходные значения');
+    await expect(dialog).toContainText('Строк в просмотре: ' + count);
+    const summary = await dialog.innerText();
+    const file = page.waitForEvent('download');
+    await dialog.getByText('Скачать CSV').click();
+    const saved = await file;
+    expect(await readFile(await saved.path(), 'utf8')).toBe(csv(count));
+    await expect(dialog).toBeHidden();
+    expect(summary).toContain(saved.suggestedFilename());
+    return saved.suggestedFilename();
+  }
+  await page.getByLabel('city', { exact: true }).fill('Москва');
+  await fromPanel();
+  await expect(dialog.getByText('Скачать CSV')).toBeDisabled();
+  await dialog.getByRole('button', { name: /Вернуть/ }).click();
+  await expect(dialog).toContainText('Рязань');
+  const filtered = await download(1);
+  expect(filtered).toContain('Выручка');
+  expect(filtered).toContain('с отбором');
+  expect(filtered).not.toMatch(/Рязань|Москва/);
+  await expect(open).toBeFocused();
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+  await dialog.getByLabel(/Заказы/).check();
+  await expect(dialog).toContainText('Без фильтра «city»');
+  expect(await download(4)).toContain('Заказы');
+  await page.goto(path);
+  await fromPanel();
+  const all = await download(4);
+  expect(all).toContain('Выручка');
+  expect(all).toContain('без отбора');
+  expect(all).not.toBe(filtered);
+  expect(requests).toEqual(
+    ['region', 'orders', 'region'].map((id, i) => ({
+      version: 3,
+      format: 'csv',
+      panels: [{ id }],
+      values: i === 2 ? {} : city,
+    })),
+  );
+});
+
+test('@UX01.09 выгрузка из повтора не раскрывает его значение в имени', async ({ page }) => {
+  await session(page, 'viewer');
+  const api = '**/api/v1' + path;
+  await page.route(api + '/view', (r) =>
+    r.fulfill({
+      json: { ...layout, tabs: [], repeat: { orders: 'city' }, export_panels: ['orders'] },
+    }),
+  );
+  await page.route(api + '/export', (r) => {
+    expect(r.request().postDataJSON().panels).toEqual([
+      { id: 'orders', repeat: { id: 'city', value: 'Самара' } },
+    ]);
+    return r.fulfill({ body: 'city\nСамара', contentType: 'text/csv' });
+  });
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Меню панели Заказы · Самара' }).click();
+  await page.getByRole('menuitem', { name: 'Скачать данные' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  await expect(dialog.getByRole('checkbox', { name: /Самара/ })).toBeChecked();
+  const file = page.waitForEvent('download');
+  await dialog.getByText('Скачать CSV').click();
+  const saved = await file;
+  expect(saved.suggestedFilename()).not.toContain('Самара');
+  expect(await readFile(await saved.path(), 'utf8')).toBe('city\nСамара');
+});
