@@ -1,3 +1,4 @@
+import { filterSummary } from '../model/filters';
 import { CalendarClock } from 'lucide-react';
 import { useState } from 'react';
 import { recipientsList } from '../../../entities/report';
@@ -31,22 +32,12 @@ export function DeliveryButton({ open }: { open: () => void }) {
   );
 }
 
-function filters(values: DashboardExport['values']) {
-  return (
-    Object.entries(values ?? {})
-      .map(
-        ([key, value]) => key + ' — ' + (Array.isArray(value) ? value.join(', ') : String(value)),
-      )
-      .join(' · ') || 'Без фильтров'
-  );
-}
-
 function summary(snapshot: DashboardExport) {
   const panel = snapshot.panels?.[0];
   const target = panel
     ? [panel.id, panel.repeat?.value].filter(Boolean).join(' · ')
     : snapshot.tabs?.join(', ') || 'Весь дашборд';
-  return [snapshot.format.toUpperCase(), target, filters(snapshot.values)].join(' · ');
+  return [snapshot.format.toUpperCase(), target, filterSummary(snapshot.values)].join(' · ');
 }
 
 export function Delivery({
@@ -193,7 +184,7 @@ export function Delivery({
           </label>
         </div>
       )}
-      <p>Текущие параметры · {filters(snapshot.values)}</p>
+      <p>Текущие параметры · {filterSummary(snapshot.values)}</p>
       {error && <Failure error={error} />}
       {pending && <p role="status">Сохраняем изменения…</p>}
       <div className={css.controls}>

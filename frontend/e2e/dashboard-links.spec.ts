@@ -146,7 +146,7 @@ test('Пароль без сессии, обновление и недоступ
   await themes(page, 'guest');
   expect(page.url()).not.toContain(password);
   revoked = true;
-  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await page.getByRole('button', { name: 'Обновить текущие данные', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Объект недоступен');
   await expect(page.getByText('Поставка деталей')).toHaveCount(0);
   expect(requests).toEqual([]);

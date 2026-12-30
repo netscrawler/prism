@@ -112,7 +112,7 @@ main:has(> .viewer[data-tv]) {
   border-radius: 6px;
   padding-inline: 6px;
 }
-.viewer > .heading button {
+.viewer .save {
   background: var(--cta);
   color: var(--ink);
 }
@@ -241,7 +241,6 @@ main:has(> .viewer[data-tv]) {
 .delivery select {
   width: 100%;
 }
-.detail .save {
-  color: var(--ink);
-  background: var(--cta);
+.filters [role='status'] {
+  overflow-wrap: anywhere;
 }

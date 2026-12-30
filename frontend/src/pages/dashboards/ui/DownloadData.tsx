@@ -1,3 +1,4 @@
+import { filterSummary } from '../model/filters';
 import {
   PublicAccess,
   panelTitle,
@@ -36,6 +37,7 @@ export function DownloadData({
   id,
   result,
   values,
+  changes,
   items,
   tabs,
   device,
@@ -44,6 +46,7 @@ export function DownloadData({
   id: string;
   result: ViewDashboardResponse;
   values: Values;
+  changes?: { draft: Values; restore: () => void; apply?: () => void };
   items: DashboardItems;
   tabs: ViewDashboardResponse['tabs'];
   device: Device;
@@ -55,10 +58,15 @@ export function DownloadData({
   const [scope, setScope] = useState<Scope>('data');
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<string[]>();
+  const scopeSelect = useRef<HTMLSelectElement>(null);
+  const dirty = scheduled ? undefined : changes;
+  const choosing = !!dirty;
   const open = !!selected;
   useLayoutEffect(() => {
-    if (open) dialog.current?.showModal();
-  }, [open]);
+    if (!open) return;
+    dialog.current?.showModal();
+    if (!choosing) scopeSelect.current?.focus();
+  }, [open, choosing]);
   const [failure, setFailure] = useState('');
   const [pending, setPending] = useState<AbortController>();
   useEffect(() => () => pending?.abort(), [pending]);
@@ -164,9 +172,25 @@ export function DownloadData({
             setPending(undefined);
           }}
         >
+          {!scheduled && !!result.filters?.length && (
+            <p role="status">Применено · {filterSummary(values)}</p>
+          )}
+          {dirty && (
+            <>
+              <p>Изменения не применены · {filterSummary(dirty.draft)}</p>
+              {!dirty.apply && <p role="alert">Проверьте значения фильтров перед применением.</p>}
+              <div className={css.controls}>
+                <button className={css.save} disabled={!dirty.apply} onClick={dirty.apply}>
+                  Применить изменения
+                </button>
+                <button onClick={dirty.restore}>Вернуть применённые условия</button>
+              </div>
+            </>
+          )}
           <label className={css.controls}>
             {scheduled ? 'Что отправлять' : 'Что скачать'}
             <select
+              ref={scopeSelect}
               value={scope}
               disabled={!!pending}
               onChange={(e) => choose(e.target.value as Scope)}
@@ -240,7 +264,9 @@ export function DownloadData({
                 {formats[scope].map((format) => (
                   <button
                     key={format}
-                    disabled={!!pending || !ready || (format === 'csv' && chosen.length !== 1)}
+                    disabled={
+                      choosing || !!pending || !ready || (format === 'csv' && chosen.length !== 1)
+                    }
                     onClick={() => void save(format)}
                   >
                     Скачать {format.toUpperCase()}

@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import type { DashboardFilterField } from '../../../shared/api';
 import { Failure } from '../../../shared/ui/Failure';
+import { filterSummary, sameFilters } from '../model/filters';
 import css from './Viewer.module.css';
 
 function readSets(key: string) {
@@ -18,44 +19,29 @@ function readSets(key: string) {
   return new Map<string, unknown>(Object.entries(sets));
 }
 
-export function Filters({
-  id,
-  fields,
-  version,
-  applied,
-  entry,
-  apply,
-  restart,
-}: {
-  id: string;
-  fields: DashboardFilterField[];
-  version: number;
-  applied: Values;
-  entry: readonly unknown[];
-  apply: (values: Values) => void;
-  restart: (error?: Error) => void;
-}) {
-  const { state } = useSessionState();
-  const key =
-    state.status === 'authenticated' && id ? 'dashboard-filters:' + state.me.id + ':' + id : '';
-  const client = useQueryClient();
-  const snapshot = [...entry, 'filters'];
-  const [saved] = useState(() =>
-    client.getQueryData<{ draft: Values; name: string; open: boolean }>(snapshot),
-  );
-  const [draft, setDraft] = useState(saved?.draft ?? applied);
+export function useFilterDraft(
+  id: string,
+  version: number,
+  fields: DashboardFilterField[],
+  applied: Values,
+  apply: (values: Values) => void,
+  restart: (error?: Error) => void,
+  saved?: Values,
+) {
+  const [previous, setPrevious] = useState(applied);
+  const [draft, setDraft] = useState(saved ?? applied);
   const [invalid, setInvalid] = useState(false);
-  const [name, setName] = useState(saved?.name ?? '');
-  const [open, setOpen] = useState(saved?.open ?? false);
-  useBeforeSessionCheck(() => client.setQueryData(snapshot, { draft, name, open }));
-  const [sets, setSets] = useState(() => {
-    try {
-      return key ? readSets(key) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [message, setMessage] = useState('');
+  function change(values: Values) {
+    setDraft(values);
+    setInvalid(false);
+  }
+  function restore() {
+    change(applied);
+  }
+  if (previous !== applied) {
+    setPrevious(applied);
+    restore();
+  }
   const { data, error, refetch, isFetching, isPlaceholderData, input, delayed, ready, choices } =
     useOptions(id, version, fields, draft, restart);
   const loading = isFetching || input !== delayed;
@@ -69,6 +55,61 @@ export function Filters({
     const list = Object.hasOwn(options, id) ? options[id] : undefined;
     return !(Array.isArray(value) ? value : [value]).every((item) => list?.includes(item));
   });
+  const dirty = !sameFilters(draft, applied);
+  const valid = validFilters(fields, draft);
+  const canApply = dirty && valid && !loading && !stale;
+  const warnings = isPlaceholderData || data?.version !== version ? {} : data.option_warnings;
+  function submit() {
+    if (!valid) setInvalid(true);
+    else if (canApply) apply(draft);
+  }
+  return {
+    draft,
+    dirty,
+    changes: dirty ? { draft, restore, apply: canApply ? submit : undefined } : undefined,
+    change,
+    invalid,
+    submit,
+    blocked: loading || stale,
+    unavailable: !loading && ready && !error && stale,
+    input: { fields, values: draft, options, warnings, loading },
+    error,
+    refetch,
+  };
+}
+
+export function Filters({
+  id,
+  form,
+  applied,
+  entry,
+  apply,
+}: {
+  id: string;
+  form: ReturnType<typeof useFilterDraft>;
+  applied: Values;
+  entry: readonly unknown[];
+  apply: (values: Values) => void;
+}) {
+  const { state } = useSessionState();
+  const key =
+    state.status === 'authenticated' && id ? 'dashboard-filters:' + state.me.id + ':' + id : '';
+  const client = useQueryClient();
+  const snapshot = [...entry, 'filters'];
+  const [saved] = useState(() => client.getQueryData<{ name: string; open: boolean }>(snapshot));
+  const [name, setName] = useState(saved?.name ?? '');
+  const [open, setOpen] = useState(saved?.open ?? false);
+  useBeforeSessionCheck(() => client.setQueryData(snapshot, { name, open }));
+  const [sets, setSets] = useState(() => {
+    try {
+      return key ? readSets(key) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [message, setMessage] = useState('');
+  const { dirty, change, blocked } = form;
+  const { fields } = form.input;
   function save() {
     try {
       const current = readSets(key);
@@ -90,41 +131,37 @@ export function Filters({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!validFilters(fields, draft)) setInvalid(true);
-          else if (!loading && !stale) apply(draft);
+          form.submit();
         }}
       >
         <FilterFields
-          fields={fields}
-          values={draft}
-          options={options}
-          warnings={isPlaceholderData || data?.version !== version ? {} : data.option_warnings}
-          loading={loading}
-          onChange={(id, value) => {
-            setDraft(changeFilter(fields, draft, id, value));
-            setInvalid(false);
-          }}
+          {...form.input}
+          onChange={(id, value) => change(changeFilter(fields, form.draft, id, value))}
         />
 
-        {invalid && <p role="alert">Проверьте значения и границы фильтров.</p>}
-        {!loading && ready && !error && stale && (
+        {form.invalid && <p role="alert">Проверьте значения и границы фильтров.</p>}
+        {form.unavailable && (
           <p role="alert">Вариант больше недоступен. Измените выбор или сбросьте фильтры.</p>
         )}
         <div className={css.controls}>
-          <button disabled={loading || stale}>Применить</button>
+          <button className={dirty ? css.save : undefined} disabled={!dirty || blocked}>
+            Применить изменения
+          </button>
           <button
             type="button"
             onClick={() => {
-              setDraft({});
-              setInvalid(false);
+              change({});
               apply({});
             }}
           >
             Сбросить фильтры
           </button>
+          {dirty && (
+            <span role="status">Изменения не применены. На панелях · {filterSummary(applied)}</span>
+          )}
         </div>
       </form>
-      {error && <Failure error={error} retry={() => refetch()} />}
+      {form.error && <Failure error={form.error} retry={() => form.refetch()} />}
       {key && (
         <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
           <summary>Личные наборы в этом браузере</summary>
@@ -139,8 +176,7 @@ export function Filters({
                     onChange={(event) => {
                       const values = sets.get(event.target.value);
                       if (validFilters(fields, values)) {
-                        setDraft(values);
-                        setInvalid(false);
+                        change(values);
                         apply(values);
                         setMessage('');
                       } else setMessage('Набор не подходит для этой публикации.');
@@ -160,15 +196,7 @@ export function Filters({
               <label>
                 Название <input value={name} onChange={(event) => setName(event.target.value)} />
               </label>
-              <button
-                disabled={
-                  !name.trim() ||
-                  stale ||
-                  loading ||
-                  JSON.stringify(draft) !== JSON.stringify(applied)
-                }
-                onClick={save}
-              >
+              <button disabled={!name.trim() || blocked || dirty} onClick={save}>
                 Сохранить применённые фильтры
               </button>
               {message && <span role="status">{message}</span>}

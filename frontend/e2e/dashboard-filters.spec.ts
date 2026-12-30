@@ -81,7 +81,7 @@ test('Отбор, обновление, ссылка и личные набор�
   const refreshed = page.waitForRequest(
     (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
   );
-  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await page.getByRole('button', { name: 'Обновить текущие данные', exact: true }).click();
   expect((await refreshed).postDataJSON().values).toEqual(values);
   const automatic = page.waitForRequest(
     (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
@@ -286,4 +286,64 @@ test('Проверка сессии восстанавливает незаве�
   await expect(name).toHaveValue('Мой набор');
   await expect(from).toHaveValue('23');
   await expect(page.getByText('{}', { exact: true })).toBeVisible();
+});
+
+test('@UX01.01 Правки не меняют условия обновления до применения', async ({ page }) => {
+  await page.goto(
+    path + '?' + new URLSearchParams({ filters: JSON.stringify({ text: 'Рязань' }) }),
+  );
+  const field = page.getByLabel('text', { exact: true });
+  const refresh = page.getByRole('button', { name: 'Обновить текущие данные' });
+  const apply = page.getByRole('button', { name: 'Применить изменения' });
+  await expect(page.locator('article')).toContainText('Рязань');
+  const accent = await refresh.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await field.fill('Москва');
+  await expect(page.locator('form')).toContainText('Рязань');
+  await expect(apply).toHaveCSS('background-color', accent);
+  await expect(refresh).not.toHaveCSS('background-color', accent);
+  const request = page.waitForRequest(
+    (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
+  );
+  await refresh.click();
+  expect((await request).postDataJSON().values).toEqual({ text: 'Рязань' });
+  await expect(field).toHaveValue('Москва');
+  await field.fill('Рязань');
+  await expect(refresh).toHaveCSS('background-color', accent);
+  await field.fill('Москва');
+  await apply.click();
+  await expect(page.locator('article')).toContainText('Москва');
+  await expect(refresh).toHaveCSS('background-color', accent);
+});
+
+test('@UX01.01 Поздний ответ прежнего среза не возвращает данные и время', async ({ page }) => {
+  await page.goto(
+    path + '?' + new URLSearchParams({ filters: JSON.stringify({ text: 'Рязань' }) }),
+  );
+  const panel = page.locator('article');
+  await expect(panel).toContainText('Рязань');
+  await expect(panel.locator('time')).toBeVisible();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(api, async (route) => {
+    const { panels, values } = route.request().postDataJSON();
+    if (!panels.length) return route.fallback();
+    if (values.text === 'Москва')
+      return route.fulfill({ json: { ...layout, panels: { orders: { error: 'Нет ответа' } } } });
+    await wait;
+    await route.fallback();
+  });
+  const started = page.waitForRequest(
+    (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
+  );
+  await page.getByRole('button', { name: 'Обновить orders' }).click();
+  const old = await started;
+  await page.getByLabel('text', { exact: true }).fill('Москва');
+  await page.getByRole('button', { name: 'Применить изменения' }).click();
+  await expect(panel.getByRole('alert')).toHaveText('Нет ответа');
+  release();
+  expect(await old.response()).toBeNull();
+  await expect(panel).not.toContainText('Рязань');
+  await expect(panel.locator('time')).toHaveCount(0);
 });

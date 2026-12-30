@@ -185,7 +185,7 @@ test('Видимые панели обновляются вместе, отде�
   await global.selectOption('0');
   await page.getByRole('button', { name: 'Обновить orders', exact: true }).press('Enter');
   await expect.poll(() => calls.length).toBe(5);
-  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await page.getByRole('button', { name: 'Обновить текущие данные', exact: true }).click();
   await expect.poll(() => calls.slice(4)).toEqual([['orders'], ['orders', 'summary']]);
   await page.getByText('errors', { exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText(result.panels.pending.error);
@@ -221,7 +221,31 @@ test('Запрос нижней панели отложен до прокрут�
   await expect.poll(() => loaded.has('p19')).toBe(true);
 });
 
-test('Ошибка сохраняет время и данные до успеха, смены публикации или отказа', async ({ page }) => {
+async function delayOrders(page: Page) {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    api,
+    async (r) => {
+      await pending;
+      await r.fulfill({ json: result });
+    },
+    { times: 1 },
+  );
+  const started = page.waitForRequest(api);
+  await page.getByRole('button', { name: 'Обновить orders', exact: true }).click();
+  const request = await started;
+  return async () => {
+    release();
+    expect(await request.response()).toBeNull();
+  };
+}
+
+test('@UX01.01 Ошибка сохраняет время и данные до успеха, смены публикации или отказа', async ({
+  page,
+}) => {
   await page.clock.install();
   await page.goto(path);
   const orders = page.getByRole('article').filter({ hasText: 'orders' });
@@ -233,7 +257,7 @@ test('Ошибка сохраняет время и данные до успех
   await page.getByLabel('Автообновление', { exact: true }).selectOption('1');
   await visibility(page, true);
   await page.clock.fastForward(61000);
-  const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
+  const refresh = page.getByRole('button', { name: 'Обновить текущие данные', exact: true });
   const failure = {
     ...result,
     panels: { orders: result.panels.pending, summary: result.panels.trend },
@@ -251,12 +275,14 @@ test('Ошибка сохраняет время и данные до успех
   await refresh.click();
   await expect(orders.getByRole('alert')).toHaveCount(0);
   await expect(time).not.toHaveAttribute('datetime', first!);
+  const finish = await delayOrders(page);
   await page.route(api, (r) =>
     r.fulfill({ json: { ...failure, version: 2, name: 'Новая публикация' } }),
   );
   await refresh.click();
   await expect(page.getByRole('heading', { name: 'Новая публикация' })).toBeVisible();
   await expect(orders.getByRole('alert')).toBeVisible();
+  await finish();
   await expect(time).toHaveCount(0);
   await expect(data).toHaveCount(0);
   await page.route(api, (r) => r.fulfill({ status: 403, json: {} }));
@@ -265,30 +291,18 @@ test('Ошибка сохраняет время и данные до успех
   await expect(page.getByRole('article')).toHaveCount(0);
 });
 
-test('После отзыва прав запоздалый результат не возвращается при повторе', async ({ page }) => {
+test('@UX01.01 После отзыва прав запоздалый результат не возвращается при повторе', async ({
+  page,
+}) => {
   await page.goto(path);
   const old = page.getByText('Поставка деталей');
   await expect(old).toBeVisible();
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(
-    api,
-    async (r) => {
-      await pending;
-      await r.fulfill({ json: result });
-    },
-    { times: 1 },
-  );
-  const started = page.waitForRequest(api);
-  await page.getByRole('button', { name: 'Обновить orders', exact: true }).click();
-  await started;
+  const finish = await delayOrders(page);
   await page.route(api, (r) => r.fulfill({ status: 403, json: {} }), { times: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const retry = page.getByRole('button', { name: 'Повторить загрузку' });
   await expect(retry).toBeVisible();
-  release();
+  await finish();
   await page.route(api, (r) =>
     r.fulfill({ json: { ...result, panels: { orders: result.panels.pending, summary: {} } } }),
   );
@@ -345,7 +359,7 @@ test('смена устройства сохраняет вкладку и не 
     )
     .toBeGreaterThan(0.9);
   loaded.clear();
-  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await page.getByRole('button', { name: 'Обновить текущие данные', exact: true }).click();
   await expect.poll(() => loaded.has('orders')).toBe(true);
   expect(loaded.has('pending')).toBe(false);
   await resize(1051);
@@ -395,7 +409,7 @@ test('Повтор панели и группы учитывает выбор, �
   for (const id of ['a', 'b']) await expect(page.getByText(id + ' / Запад / чай')).toBeVisible();
   expect(loads).not.toContain('a / Восток / чай');
   regions = ['Север', 'Запад'];
-  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await page.getByRole('button', { name: 'Обновить текущие данные', exact: true }).click();
   await expect(page.getByText('orders / Север / чай')).toBeVisible();
   await expect(page.getByText('orders / Восток / чай')).toHaveCount(0);
   await expect(page.getByText('a / Запад / чай')).toBeVisible();

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
@@ -364,3 +365,85 @@ test('Доставка сохраняет период и фильтры, пок
   await expect(dialog).toBeHidden();
   expect(saved).toBeNull();
 });
+
+for (const guest of [false, true]) {
+  test(
+    '@UX01.01 CSV после возврата и применения фильтра ' + (guest ? 'по ссылке' : 'в кабинете'),
+    async ({ page }) => {
+      const token = 'x'.repeat(43);
+      const api = '**/api/v1' + (guest ? '/public/dashboards/' + token : path);
+      if (!guest) await session(page, 'viewer');
+      const rows: Record<string, number> = { Рязань: 780, Москва: 1250 };
+      await page.route(api + '/view', (r) => {
+        const city = r.request().postDataJSON().values?.city;
+        const visualization = {
+          kind: 'table',
+          columns: ['Город', 'Выручка'],
+          rows: city ? [[city, rows[city]]] : [],
+        };
+        return r.fulfill({
+          json: {
+            ...layout,
+            items: [{ panel: 'orders' }],
+            tabs: [],
+            filters: [{ id: 'city', type: 'text', scope: 'dashboard' }],
+            export_panels: ['orders'],
+            panels: { orders: { visualization } },
+          },
+        });
+      });
+      const requests: string[] = [];
+      const files: string[] = [];
+      page.on('download', (file) => files.push(file.suggestedFilename()));
+      await page.route(api + '/export', (r) => {
+        const body = r.request().postDataJSON();
+        expect(body.format).toBe('csv');
+        const city = body.values.city;
+        requests.push(city);
+        return r.fulfill({
+          body: 'Город,Выручка\n' + city + ',' + rows[city],
+          contentType: 'text/csv',
+        });
+      });
+      await page.goto(guest ? '/shared/dashboards/' + token : path);
+      const city = page.getByLabel('city', { exact: true });
+      await city.fill('Рязань');
+      await page.getByRole('button', { name: 'Применить' }).click();
+      const panel = page.locator('article');
+      await expect(panel).toContainText('Рязань');
+      const dialog = page.getByRole('dialog');
+      for (const [action, expected] of [
+        ['Вернуть', 'Рязань'],
+        ['Применить изменения', 'Москва'],
+      ] as const) {
+        if (!guest) await accountAction(page, action === 'Вернуть' ? 'Тёмная' : 'Светлая');
+        await city.fill('Москва');
+        if (process.env.PRISM_SCREENSHOTS && !guest) {
+          await page.getByText('Применить изменения').focus();
+          await page.screenshot({ path: '/tmp/ux-filter-' + action + '.png' });
+        }
+        await page.getByText('Скачать', { exact: true }).click();
+        await expect(dialog).toContainText('Рязань');
+        await expect(dialog).toContainText('Москва');
+        const csv = dialog.getByText('Скачать CSV');
+        await expect(csv).toBeDisabled();
+        if (!guest) await compare(page, 'ux01' + action);
+        expect(requests).toEqual(action === 'Вернуть' ? [] : ['Рязань']);
+        expect(files).toHaveLength(requests.length);
+        await dialog.getByRole('button', { name: new RegExp(action) }).click();
+        await expect(dialog.getByLabel('Что скачать')).toBeFocused();
+        await expect(city).toHaveValue(expected);
+        await expect(panel).toContainText(expected);
+        await expect(dialog).toContainText(expected);
+        const file = page.waitForEvent('download');
+        await csv.click();
+        expect(await readFile(await (await file).path(), 'utf8')).toBe(
+          'Город,Выручка\n' + expected + ',' + rows[expected],
+        );
+        await expect(dialog).toBeHidden();
+      }
+      expect(requests).toEqual(['Рязань', 'Москва']);
+      expect(files).toHaveLength(2);
+    },
+  );
+}

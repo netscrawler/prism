@@ -35,7 +35,7 @@ import { usePanels } from '../api/usePanels';
 import { gridRows, type Device } from '../model/grid';
 import { GridRows } from './GridRows';
 import { DownloadData } from './DownloadData';
-import { Filters } from './Filters';
+import { Filters, useFilterDraft } from './Filters';
 import css from './Viewer.module.css';
 
 export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | null }) {
@@ -132,6 +132,7 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
 }
 
 type Selection = {
+  draft: Values;
   tv: boolean;
   tab: string | null;
   groups: Map<string, boolean>;
@@ -166,6 +167,15 @@ export function Board({
   const client = useQueryClient();
   const entry = ['dashboard-selection', version, pathname, key, search, result.version];
   const [saved] = useState(() => client.getQueryData<Selection>(entry));
+  const form = useFilterDraft(
+    id,
+    result.version,
+    result.filters ?? [],
+    values,
+    apply,
+    restart,
+    saved?.draft,
+  );
   const [tv, setTv] = useState(saved?.tv ?? false);
   const [tab, setTab] = useState(() => {
     const selected = result.tabs.find((t) =>
@@ -214,13 +224,16 @@ export function Board({
     instances,
     saved?.panels,
   );
-  useBeforeSessionCheck(() => client.setQueryData(entry, { tv, tab, groups, intervals, panels }));
+  useBeforeSessionCheck(() =>
+    client.setQueryData(entry, { draft: form.draft, tv, tab, groups, intervals, panels }),
+  );
   function heading(key: string) {
     return instances.get(key)?.label ?? panelTitle(result, key);
   }
   function controls(key = '') {
     if (tv) return null;
     const suffix = key ? ' ' + heading(key) : '';
+    const refreshLabel = key ? 'Обновить' + suffix : 'Обновить текущие данные';
     return (
       <div className={css.controls}>
         {canCreateAlert && panels.get(key)?.result?.data && (
@@ -261,8 +274,9 @@ export function Board({
           </select>
         </label>
         <button
-          aria-label={'Обновить' + suffix}
-          title={'Обновить' + suffix}
+          className={!key && !form.dirty ? css.save : undefined}
+          aria-label={refreshLabel}
+          title={refreshLabel}
           disabled={!!panels.get(key)?.loading}
           onClick={() => {
             if (!key && repeated) void options.refetch();
@@ -270,7 +284,7 @@ export function Board({
           }}
         >
           <RefreshCw size={15} aria-hidden />
-          {!key && 'Обновить'}
+          {!key && refreshLabel}
         </button>
       </div>
     );
@@ -447,6 +461,7 @@ export function Board({
             id={id}
             result={result}
             values={values}
+            changes={form.changes}
             items={items}
             tabs={tabs}
             device={device}
@@ -478,12 +493,10 @@ export function Board({
         <Filters
           key={id ? search : JSON.stringify(values)}
           id={id}
-          fields={result.filters}
-          version={result.version}
+          form={form}
           entry={entry}
           applied={values}
           apply={apply}
-          restart={restart}
         />
       )}
       {[...(messages.get('') ?? []), ...(tab ? (messages.get(tab) ?? []) : [])].map(
