@@ -1066,3 +1066,18 @@ it('@D11.16.4 № 037 · два поля даты и единицы разнос
     'decade · недоступно',
   );
 });
+
+it('@D11.16.5 № 037 · сдвиг на целое число единиц времени', () => {
+  const values = { table: 'orders', column: 'created' };
+  const form = renderColumn('xf.dt.add', values);
+  expect(form).toContain('name="/properties/amount"');
+  expect(form).toContain('placeholder="1"');
+  expect(form).toContain('value="day" selected="">Дни');
+  expect(form).toContain('value="week">Недели');
+  expect(form).not.toContain('epoch');
+  expect(form).toContain('UTC');
+  expect(form).toContain('заменит');
+  for (const amount of [-1, 0])
+    expect(renderColumn('xf.dt.add', { ...values, amount })).toContain('value="' + amount + '"');
+  expect(renderColumn('xf.dt.add', { ...values, unit: 'epoch' })).toContain('epoch · недоступно');
+});

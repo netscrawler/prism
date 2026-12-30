@@ -382,6 +382,7 @@ func projectRun(
 		"xf.text.reverse":    "Text reversal failed",
 		"xf.dt.parse":        "Date and time parsing failed",
 		"xf.dt.format":       "Date and time formatting failed",
+		"xf.dt.add":          "Date shift failed",
 		"xf.dt.diff":         "Date difference failed",
 		"xf.dt.extract":      "Date part extraction failed",
 		"xf.text.slug":       "Slug conversion failed",

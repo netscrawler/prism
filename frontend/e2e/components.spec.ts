@@ -81,6 +81,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.concat': { table: 'orders', column: 'tags', suffix: ' ! ' },
   'xf.text.reverse': { table: 'orders', column: 'tags' },
   'xf.dt.parse': { table: 'orders', column: 'tags', format: '%d.%m.%Y' },
+  'xf.dt.add': { table: 'orders', column: 'created', amount: -1, unit: 'week' },
   'xf.dt.diff': { table: 'orders', start_column: 'opened', end_column: 'closed', unit: 'minute' },
   'xf.dt.extract': { table: 'orders', column: 'tags', unit: 'week' },
   'xf.dt.format': { table: 'orders', column: 'tags', format: '%d.%m.%Y' },
@@ -248,7 +249,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 @D11.16.5 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -351,6 +352,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.dt.parse': aggregateFields,
       'xf.dt.format': aggregateFields,
       'xf.dt.extract': aggregateFields,
+      'xf.dt.add': [...aggregateFields, 'Количество'],
       'xf.dt.diff': [
         'Входная таблица',
         'Начальное поле',
@@ -461,7 +463,7 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       await expect(form.getByRole('combobox', { name: 'Режим', exact: true })).toHaveValue(
         'encode',
       );
-    if (component.name === 'xf.dt.diff')
+    if (component.name === 'xf.dt.diff' || component.name === 'xf.dt.add')
       await expect(
         form.getByRole('combobox', { name: 'Единица времени', exact: true }),
       ).toHaveValue('day');

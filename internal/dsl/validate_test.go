@@ -566,6 +566,7 @@ func TestFieldExpressions(t *testing.T) {
 		replace  = `{"id":"pick","component":"xf.text.replace","inputs":["a"],"properties":{"table":"archived","column":"tags","search":" ","replacement":"!","output_column":"clean"}}`
 		match    = `{"id":"pick","component":"xf.text.match","inputs":["a"],"properties":{"table":"archived","column":"tags","needle":" ","mode":"starts_with","output_column":"found"}}`
 		repeat   = `{"id":"pick","component":"xf.text.repeat","inputs":["a"],"properties":{"table":"archived","column":"body","count":0,"output_column":"repeated"}}`
+		dateAdd  = `{"id":"pick","component":"xf.dt.add","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week","amount":-1}}`
 		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
 		dtFormat = `{"id":"pick","component":"xf.dt.format","inputs":["a"],"properties":{"table":"archived","column":"day","format":"%d.%m.%Y"}}`
@@ -769,6 +770,17 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.16.5.
+		{declared, dateAdd, ""},
+		{declared, strings.Replace(dateAdd, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(dateAdd, `"column":"day",`, "", 1), "column required_field"},
+		{lua, strings.Replace(dateAdd, "week", "epoch", 1), "unit invalid_schema"},
+		{lua, strings.Replace(dateAdd, "-1", "0", 1), ""},
+		{lua, strings.Replace(dateAdd, "-1", "2147483647", 1), ""},
+		{lua, strings.Replace(dateAdd, "-1", "-2147483647", 1), ""},
+		{lua, strings.Replace(dateAdd, "-1", "2147483648", 1), "amount invalid_schema"},
+		{lua, strings.Replace(dateAdd, "-1", "-2147483648", 1), "amount invalid_schema"},
+		{lua, strings.Replace(dateAdd, "-1", "0.5", 1), "amount invalid_schema"},
 		// № 037 @D11.16.4.
 		{declared, dateDiff, ""},
 		{declared, strings.Replace(dateDiff, "archived", "orders", 1), "table unknown_table"},

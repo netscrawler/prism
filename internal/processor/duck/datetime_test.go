@@ -275,3 +275,62 @@ func TestDateTimeDiff(t *testing.T) {
 		require.Error(t, err, invalid)
 	}
 }
+
+// @D11.16.5 № 037.
+func TestDateTimeAdd(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(
+		ctx,
+		"orders",
+		`SELECT DATE '2024-01-31' AS "дата"""`,
+	)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.dt.add", Column: `дата"`}
+	for _, tc := range []struct {
+		unit, want string
+	}{
+		{"year", "2025-01-31 00:00:00"},
+		{"quarter", "2024-04-30 00:00:00"},
+		{"month", "2024-02-29 00:00:00"},
+		{"week", "2024-02-07 00:00:00"},
+		{"day", "2024-02-01 00:00:00"},
+		{"hour", "2024-01-31 01:00:00"},
+		{"minute", "2024-01-31 00:01:00"},
+		{"second", "2024-01-31 00:00:01"},
+	} {
+		rule.Unit = tc.unit
+
+		out, shiftErr := s.TransformString(ctx, tc.unit, "orders", rule)
+		require.NoError(t, shiftErr)
+
+		want, parseErr := time.Parse(time.DateTime, tc.want)
+		require.NoError(t, parseErr)
+		require.Equal(t, want, out.Rows[0][0], tc.unit)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "orders", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	rule.Unit = "epoch"
+	_, err = s.TransformString(ctx, "bad", "orders", rule)
+	require.Error(t, err)
+
+	rule.Unit = "year"
+	// Сдвиг от 2024 года за пределы 0000–9999 не представим в JSON.
+	for _, amount := range []float64{0.5, -2147483648, 2147483647, -2025, 7976} {
+		rule.Amount = &amount
+		_, err = s.TransformString(ctx, "bad", "orders", rule)
+		require.Error(t, err)
+	}
+}

@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 85)
+	require.Len(t, definitions, 86)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1470,4 +1470,36 @@ func TestDateDiff(t *testing.T) {
 		props["output_column"],
 		map[string]any{"default": "date_diff"},
 	)
+}
+
+// № 037 @D11.16.5.
+func TestDateAdd(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.add")
+	require.True(t, ok)
+	require.Equal(t, "Сдвиг даты", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(t, []string{"table", "column"}, schema["required"])
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, map[string]any{
+		"type": "string",
+		"enum": []string{
+			"day",
+			"year",
+			"quarter",
+			"month",
+			"week",
+			"hour",
+			"minute",
+			"second",
+		},
+		"default": "day",
+	}, props["unit"])
+	require.Subset(t, props["amount"], map[string]any{"default": 1})
 }

@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	dateAdd       = "xf.dt.add"
 	dateDiff      = "xf.dt.diff"
 	regexReplace  = "xf.regex"
 	regexExtract  = "xf.regex.extract"
@@ -456,12 +457,29 @@ func DateTimeFormats() []string {
 	}
 }
 
+// DateIntervalUnits перечисляет единицы сдвига даты, начиная с единицы по умолчанию.
+func DateIntervalUnits() []string {
+	return []string{
+		"day",
+		"year",
+		"quarter",
+		"month",
+		"week",
+		"hour",
+		"minute",
+		"second",
+	}
+}
+
 // DateTimeUnits перечисляет единицы для xf.dt.extract и xf.dt.diff. Первая используется по умолчанию.
 func DateTimeUnits() []string {
-	return []string{
-		"day", "year", "quarter", "month", "week", "hour", "minute", "second",
-		"dayofweek", "isodow", "dayofyear", "epoch",
-	}
+	return append(
+		DateIntervalUnits(),
+		"dayofweek",
+		"isodow",
+		"dayofyear",
+		"epoch",
+	)
 }
 
 func stringTransformSchema(name string) map[string]any {
@@ -471,8 +489,16 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
-	case "xf.dt.extract", dateDiff:
+	case "xf.dt.extract", dateDiff, dateAdd:
 		units := DateTimeUnits()
+		if name == dateAdd {
+			units = DateIntervalUnits()
+
+			amount := rowInteger(1)
+
+			amount[schemaMinimum] = -math.MaxInt32
+			props["amount"] = amount
+		}
 
 		props["unit"] = map[string]any{
 			schemaType:    schemaString,

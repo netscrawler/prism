@@ -156,6 +156,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.dt.add", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.add", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.add", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.extract", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.extract", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{input, "xf.dt.format", `{"table":"orders","column":"id"}`, "string_failed"},
@@ -1523,6 +1526,11 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.dt.add", "(1, DATE '2024-01-31'), (2, NULL)", `,"unit":"month","output_column":"due"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Date}, {Name: "due", Type: table.DateTime}},
+			[][]any{{int64(1), time.Date(2024, 1, 31, 0, 0, 0, 0, time.UTC), time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)}, {int64(2), nil, nil}},
+		},
+		{
 			"xf.dt.extract", "(1, DATE '2024-02-29'), (2, NULL)", `,"unit":"quarter","output_column":"q"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Date}, {Name: "q", Type: table.Integer}},
 			[][]any{{int64(1), time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC), int64(1)}, {int64(2), nil, nil}},
@@ -1727,26 +1735,33 @@ func TestDateTimeParse(t *testing.T) {
 	}
 }
 
-// @D11.16.3 № 037.
-func TestDateTimeExtract(t *testing.T) {
+// @D11.16.3 @D11.16.5 № 037.
+func TestDateTimeTransforms(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	r := runner(t, pipeline.Config{}, nil)
 
-	const instant = "TIMESTAMPTZ '1970-01-01 00:00:00.500+03'"
+	const (
+		stamp   = "TIMESTAMP '2024-03-01 00:00:00.500'"
+		instant = "TIMESTAMPTZ '1970-01-01 00:00:00.500+03'"
+	)
 
 	for _, tc := range []struct {
-		options, input, sqlType string
-		want                    any
+		component, options, input, sqlType string
+		want                               any
 	}{
-		{"", "DATE '2024-02-29'", "BIGINT", int64(29)},
-		{`,"unit":"day"`, instant, "BIGINT", int64(31)},
-		{`,"unit":"hour"`, instant, "BIGINT", int64(21)},
-		{`,"unit":"epoch"`, instant, "DOUBLE", -10799.5},
+		{"xf.dt.extract", "", "DATE '2024-02-29'", "BIGINT", int64(29)},
+		{"xf.dt.extract", `,"unit":"day"`, instant, "BIGINT", int64(31)},
+		{"xf.dt.extract", `,"unit":"hour"`, instant, "BIGINT", int64(21)},
+		{"xf.dt.extract", `,"unit":"epoch"`, instant, "DOUBLE", -10799.5},
+		{"xf.dt.add", "", "DATE '2024-01-31'", "TIMESTAMP", time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)},
+		{"xf.dt.add", `,"amount":-1,"unit":"second"`, stamp, "TIMESTAMP", time.Date(2024, 2, 29, 23, 59, 59, 500000000, time.UTC)},
+		{"xf.dt.add", `,"amount":0`, stamp, "TIMESTAMP", time.Date(2024, 3, 1, 0, 0, 0, 500000000, time.UTC)},
+		{"xf.dt.add", `,"unit":"month"`, "TIMESTAMPTZ '2024-02-01 00:30:00+03'", "TIMESTAMP WITH TIME ZONE", time.Date(2024, 2, 29, 21, 30, 0, 0, time.UTC)},
 	} {
 		snap := fieldSnapshot(
-			"xf.dt.extract",
+			tc.component,
 			`{"table":"orders","column":"created"`+tc.options+`}`,
 		)
 

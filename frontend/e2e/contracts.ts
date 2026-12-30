@@ -137,22 +137,13 @@ const expressionDefs = {
 };
 const card = { card_uuid: string, params: pairs };
 const query = { query: string, params: pairs };
-const dateUnit = {
-  enum: [
-    'year',
-    'quarter',
-    'month',
-    'week',
-    'day',
-    'hour',
-    'minute',
-    'second',
-    'dayofweek',
-    'isodow',
-    'dayofyear',
-    'epoch',
-  ],
+const intervalUnit = {
+  enum: ['day', 'year', 'quarter', 'month', 'week', 'hour', 'minute', 'second'],
   default: 'day',
+};
+const dateUnit = {
+  ...intervalUnit,
+  enum: [...intervalUnit.enum, 'dayofweek', 'isodow', 'dayofyear', 'epoch'],
 };
 const dateTimeField = {
   ...textField,
@@ -325,6 +316,11 @@ const properties: Record<string, object> = {
   'xf.dt.parse': dateTimeField,
   'xf.dt.format': dateTimeField,
   'xf.dt.extract': { ...textField, unit: dateUnit },
+  'xf.dt.add': {
+    ...textField,
+    amount: { type: 'integer', minimum: -2147483647, maximum: 2147483647, default: 1 },
+    unit: intervalUnit,
+  },
   'xf.dt.diff': {
     table: fieldList.table,
     start_column: fieldList.table,
@@ -670,6 +666,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.dt.format',
                       'xf.dt.extract',
                       'xf.dt.diff',
+                      'xf.dt.add',
                       'xf.text.slug',
                       'xf.text.strip_html',
                       'xf.text.repeat',
@@ -683,6 +680,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                           'kind',
                           'algorithm',
                           'count',
+                          'amount',
                           'group_index',
                           'group_names',
                           'replacement',

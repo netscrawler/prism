@@ -622,3 +622,13 @@ it('@D11.16.4 № 037 · ошибки разности дат ведут к по
     ]);
   }
 });
+
+it('@D11.16.5 № 037 · ошибки сдвига даты ведут к количеству и единице времени', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'shift', component: 'xf.dt.add' }] });
+  for (const [key, label] of Object.entries({ amount: 'Количество', unit: 'Единица времени' })) {
+    const path = '/dsl/nodes/0/properties/' + key;
+    expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+      { path, label: 'Узел shift · ' + label },
+    ]);
+  }
+});

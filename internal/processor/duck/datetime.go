@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
+	"strconv"
 
 	"prism/internal/component"
 	"prism/internal/export/table"
@@ -41,7 +43,7 @@ func (s *Session) DateDiff(
 	start = dateTimeOperand(start, startType)
 	end = dateTimeOperand(end, endType)
 
-	unit := dateTimeUnit(rule.Unit)
+	unit := dateTimeUnit(rule.Unit, component.DateTimeUnits())
 
 	if start == "" || end == "" || unit == "" {
 		return nil, errors.New("duckdb: invalid date difference")
@@ -55,9 +57,36 @@ func (s *Session) DateDiff(
 	return s.materialize(ctx, name, query, nil, false)
 }
 
-func dateTimeUnit(unit string) string {
-	units := component.DateTimeUnits()
+func (rule StringRule) dateAdd(field, typ string) string {
+	unit := dateTimeUnit(rule.Unit, component.DateIntervalUnits())
+	if unit == "" {
+		return ""
+	}
 
+	amount := 1
+	if rule.Amount != nil {
+		if !validRowNumber(math.Abs(*rule.Amount)) {
+			return ""
+		}
+
+		amount = int(*rule.Amount)
+	}
+
+	expr := field + " + (" + strconv.Itoa(
+		amount,
+	) + " * INTERVAL 1 " + unit + ")"
+
+	// JSON-проба поддерживает только четырёхзначный год.
+	expr = "CASE WHEN year(" + expr + ") NOT BETWEEN 0 AND 9999 " +
+		"THEN error('date shift out of range') ELSE " + expr + " END"
+	if typ == typeTimestampTZ {
+		return "make_timestamptz(epoch_us(" + expr + "))"
+	}
+
+	return expr
+}
+
+func dateTimeUnit(unit string, units []string) string {
 	unit = cmp.Or(unit, units[0])
 	if !slices.Contains(units, unit) {
 		return ""

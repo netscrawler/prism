@@ -351,12 +351,24 @@ function SourceColumn({
   );
 }
 
+const intervalUnits = {
+  day: 'Дни',
+  year: 'Годы',
+  quarter: 'Кварталы',
+  month: 'Месяцы',
+  week: 'Недели',
+  hour: 'Часы',
+  minute: 'Минуты',
+  second: 'Секунды',
+};
+
 function StringOperation(props: ListProps & { component: string }) {
   const { component, properties, onChange } = props;
   const hint = useId();
   const outputHint = useId();
   const split = component === 'xf.split';
   const extract = component === 'xf.regex.extract';
+  const dateAdd = component === 'xf.dt.add';
   const dateDiff = component === 'xf.dt.diff';
   const datePart = component === 'xf.dt.extract';
   const formatDate = component === 'xf.dt.format';
@@ -434,7 +446,7 @@ function StringOperation(props: ListProps & { component: string }) {
           name={'/properties/' + key}
           value={current}
           aria-describedby={
-            dateDiff || datePart || dateTime || hash || url || similarity || base64
+            dateAdd || dateDiff || datePart || dateTime || hash || url || similarity || base64
               ? hint
               : undefined
           }
@@ -496,19 +508,36 @@ function StringOperation(props: ListProps & { component: string }) {
           </p>
         </>
       )}
+      {dateAdd && (
+        <>
+          <label>
+            Количество
+            <input
+              name="/properties/amount"
+              type="number"
+              min={-2147483647}
+              max={2147483647}
+              placeholder="1"
+              aria-describedby={hint}
+              value={String(properties.amount ?? '')}
+              onChange={(e) =>
+                onChange('amount', e.target.value === '' ? undefined : e.target.valueAsNumber)
+              }
+            />
+          </label>
+          {choice('unit', 'Единица времени', intervalUnits)}
+          <p className={styles.help} id={hint}>
+            Введите целое число. По умолчанию прибавляется 1, отрицательное число сдвигает дату
+            назад. Для моментов используется UTC.
+          </p>
+        </>
+      )}
       {dateDiff && (
         <>
           <SourceColumn {...props} field="start_column" label="Начальное поле" />
           <SourceColumn {...props} field="end_column" label="Конечное поле" />
           {choice('unit', 'Единица времени', {
-            day: 'Дни',
-            year: 'Годы',
-            quarter: 'Кварталы',
-            month: 'Месяцы',
-            week: 'Недели',
-            hour: 'Часы',
-            minute: 'Минуты',
-            second: 'Секунды',
+            ...intervalUnits,
             dayofweek: 'Дни (dayofweek)',
             isodow: 'Дни (isodow)',
             dayofyear: 'Дни (dayofyear)',

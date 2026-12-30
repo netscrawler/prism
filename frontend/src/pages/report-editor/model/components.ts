@@ -77,6 +77,7 @@ export const stringOperations = new Set([
   'xf.dt.format',
   'xf.dt.extract',
   'xf.dt.diff',
+  'xf.dt.add',
   'xf.hash',
   'xf.format',
   'xf.concat',

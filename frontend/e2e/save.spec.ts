@@ -3116,3 +3116,55 @@ test('@D11.16.4 № 037 · разность дат в минутах, проба
   await expect(unit).toHaveValue('minute');
   await expect(result).toHaveValue('minutes');
 });
+
+test('@D11.16.5 № 037 · сдвиг на неделю назад, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'shift',
+    component: 'xf.dt.add',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'due' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select DATE '2024-03-07' as due",
+  );
+  const amount = page.getByRole('spinbutton', { name: 'Количество', exact: true });
+  const unit = page.getByRole('combobox', { name: 'Единица времени', exact: true });
+  const result = field(page, 'Имя результата');
+  await amount.fill('-1');
+  await amount.press('Tab');
+  await expect(unit).toBeFocused();
+  await unit.selectOption({ label: 'Недели' });
+  await result.fill('reminder');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, amount: -1, unit: 'week', output_column: 'reminder' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'due', type: 'date' },
+          { name: 'reminder', type: 'datetime' },
+        ],
+        rows: [['2024-03-07', '2024-02-29T00:00:00Z']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: /2024-02-29|29\.02\.2024/ })).toBeVisible();
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(amount).toHaveValue('-1');
+  await expect(unit).toHaveValue('week');
+  await expect(result).toHaveValue('reminder');
+});

@@ -43,6 +43,7 @@ type StringRule struct {
 	Side         string   `json:"side"`
 	Fill         string   `json:"fill"`
 	Unit         string   `json:"unit"`
+	Amount       *float64 `json:"amount"`
 	Count        *float64 `json:"count"`
 	Start        *float64 `json:"start"`
 	Length       *float64 `json:"length"`
@@ -115,7 +116,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case "xf.dt.format", "xf.dt.extract":
+	case "xf.dt.format", "xf.dt.extract", "xf.dt.add":
 		typ, err := s.physicalType(
 			ctx,
 			"memory.main."+quoteIdentifier(source),
@@ -268,8 +269,11 @@ func (rule StringRule) dateTimeExpression(field, typ string) string {
 		return ""
 	}
 
-	if rule.Operation == "xf.dt.extract" {
-		unit := dateTimeUnit(rule.Unit)
+	switch rule.Operation {
+	case "xf.dt.add":
+		return rule.dateAdd(field, typ)
+	case "xf.dt.extract":
+		unit := dateTimeUnit(rule.Unit, component.DateTimeUnits())
 		if unit == "" {
 			return ""
 		}

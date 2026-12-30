@@ -56,6 +56,7 @@ const labels: Record<string, string> = {
   columns: 'Столбцы',
   order_by: 'Порядок выбора',
   count: 'Количество строк',
+  amount: 'Количество',
   seed: 'Зерно выборки',
   offset: 'Смещение',
   buckets: 'Число частей',
@@ -272,7 +273,10 @@ export function fieldLabel(
   if (path.endsWith('/properties/match')) return object + ' · Должны выполняться';
   if (path.endsWith('/properties/count') && nodes?.[i]?.component === 'xf.text.repeat')
     return object + ' · Число повторов';
-  if (path.endsWith('/properties/unit') && nodes?.[i]?.component === 'xf.dt.diff')
+  if (
+    path.endsWith('/properties/unit') &&
+    (nodes?.[i]?.component === 'xf.dt.diff' || nodes?.[i]?.component === 'xf.dt.add')
+  )
     return object + ' · Единица времени';
   if (path.endsWith('/properties/unit') && nodes?.[i]?.component === 'xf.dt.extract')
     return object + ' · Часть даты';
