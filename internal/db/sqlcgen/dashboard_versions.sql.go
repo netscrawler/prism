@@ -151,7 +151,7 @@ func (q *Queries) ListDashboardPaths(ctx context.Context) ([]string, error) {
 }
 
 const listDashboardVersions = `-- name: ListDashboardVersions :many
-select run_id, created_at, period, params
+select run_id, created_at, report_revision, period, params
 from dashboard_versions
 where report_id = $1 and node_id = $2
   and report_result_visible(report_id, run_id, $3::uuid)
@@ -165,10 +165,11 @@ type ListDashboardVersionsParams struct {
 }
 
 type ListDashboardVersionsRow struct {
-	RunID     pgtype.UUID
-	CreatedAt pgtype.Timestamptz
-	Period    []byte
-	Params    []byte
+	RunID          pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+	ReportRevision *int64
+	Period         []byte
+	Params         []byte
 }
 
 func (q *Queries) ListDashboardVersions(ctx context.Context, arg ListDashboardVersionsParams) ([]ListDashboardVersionsRow, error) {
@@ -183,6 +184,7 @@ func (q *Queries) ListDashboardVersions(ctx context.Context, arg ListDashboardVe
 		if err := rows.Scan(
 			&i.RunID,
 			&i.CreatedAt,
+			&i.ReportRevision,
 			&i.Period,
 			&i.Params,
 		); err != nil {

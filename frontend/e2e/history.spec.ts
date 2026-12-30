@@ -62,7 +62,7 @@ async function intercept(page: Page, url: string) {
   return () => pending;
 }
 
-test.beforeEach(async ({ page }) => {
+async function setup(page: Page) {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
   await page.route('**/api/v1/reports/1', (r) => r.fulfill({ json: report }));
   await page.route(versions, (r) => r.fulfill({ json: [manual, cron] }));
@@ -91,7 +91,9 @@ test.beforeEach(async ({ page }) => {
     expect(request.method(), path).toBe(post ? 'POST' : 'GET');
     expect(path).not.toMatch(/^\/api\/v1\/runs|\/live$/);
   });
-});
+}
+
+test.beforeEach(async ({ page }) => setup(page));
 
 test('@F12 чужой cron доступен без журнала, после отзыва группы «Назад» не показывает снимок', async ({
   page,
@@ -155,7 +157,7 @@ test('@F12 исчезнувший файл не подменяется посл�
   await expect(page.getByText(/Версия недоступна/i)).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
   await page.route(versions, (r) => r.fulfill({ json: [] }));
-  await page.getByRole('link', { name: 'Готовые отчёты' }).click();
+  await page.goto(dashboard + '/versions');
   await expect(page.getByText(/Нет сохранённых версий/i)).toBeVisible();
   await page.route(versions, (r) => r.fulfill({ json: [manual] }));
   await page.getByRole('button', { name: /Обновить/ }).click();
@@ -231,7 +233,7 @@ test('@F12 повтор после ошибки показывает загру�
   await expect(history.getByText('Загружаем версии…')).toBeVisible();
   await expect(history.getByRole('alert')).toHaveCount(0);
   await request.fulfill({ json: [] });
-  await expect(history.getByText(/Нет сохранённых версий/)).toBeVisible();
+  await expect(history.getByText(/Версия недоступна/)).toBeVisible();
 });
 
 test('@C05 совпавший HTML открывается без запроса live и перехода к истории', async ({ page }) => {
@@ -401,4 +403,55 @@ test('@C07 № 038 смена выхода отменяет скачивание
   await page.getByRole('link', { name: /Сводка other/ }).click();
   await aborted;
   await expect(page.getByText('Версия недоступна.', { exact: false })).toBeVisible();
+});
+
+test('@UX01.05 ссылка на готовый отчёт сохраняет снимок после переименования', async ({
+  page,
+  context,
+}) => {
+  const history = dashboard + '/versions';
+  const pinned = history + '/' + manual.run_id;
+  await page.goto(dashboard);
+  const tab = page.getByRole('link', { name: 'Готовые отчёты' });
+  await expect(tab).toHaveAttribute('href', history);
+  await tab.click();
+  await expect(page).toHaveURL(pinned);
+  await expect(tab).toHaveAttribute('href', pinned);
+  await expect(page.getByText('Редакция неизвестна').filter({ visible: true })).toBeVisible();
+
+  const renamed = {
+    ...report,
+    title: 'Продажи после правки',
+    outputs: [{ ...report.outputs[0], title: 'Суммы после сверки' }],
+    revision: 3,
+  };
+  await page.route('**/api/v1/reports/1', (r) => r.fulfill({ json: renamed }));
+  await page.route(versions, (r) => r.fulfill({ json: [cron, { ...manual, report_revision: 1 }] }));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: renamed.title })).toBeVisible();
+  await expect(page.getByText('Текущие названия отчёта и выходов')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Суммы после сверки/ })).toBeVisible();
+  await expect(page.getByText('Редакция 1').filter({ visible: true })).toBeVisible();
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+
+  const other = await context.newPage();
+  await setup(other);
+  await other.route('**/api/v1/reports/1', (r) => r.fulfill({ json: renamed }));
+  await other.route(versions, (r) => r.fulfill({ json: [cron, manual] }));
+  await other.goto(page.url());
+  await expect(other.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  await other.route('**/api/v1/auth/me', (r) =>
+    r.fulfill({ json: { ...me, id: 'editor', role: 'editor' } }),
+  );
+  await other.route('**/api/v1/reports/1', (r) => r.fulfill(missing));
+  await other.goto(page.url());
+  await expect(other.getByText('Объект недоступен.')).toBeVisible();
+  await expect(other.getByText(/Продажи|Суммы после сверки/)).toHaveCount(0);
+  await expect(other.locator('iframe')).toHaveCount(0);
+
+  await page.route(versions, (r) => r.fulfill({ json: [cron] }));
+  await page.reload();
+  await expect(page.getByText(/Версия недоступна/)).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page).toHaveURL(pinned);
 });

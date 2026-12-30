@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useLayoutEffect, type ComponentProps } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
 import { runDate } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
 import type { DashboardVersionMetadata } from '../../../shared/api';
@@ -19,7 +19,6 @@ type Props = {
   title: string;
   runId?: string;
   receive?: ComponentProps<typeof Receive>;
-  onSelectRun: (id?: string) => void;
   showAction: ShowAction;
   onUnavailable: (error: Error) => void;
 };
@@ -29,6 +28,9 @@ function Caption({ item }: { item: DashboardVersionMetadata }) {
   return (
     <>
       <time dateTime={created_at}>{runDate(created_at, period?.timezone)}</time>
+      <span>
+        {item.report_revision ? 'Редакция ' + item.report_revision : 'Редакция неизвестна'}
+      </span>
       <span>{historyPeriod(period)}</span>
       {Object.entries(params).map(([name, value]) => (
         <span key={name}>
@@ -39,16 +41,7 @@ function Caption({ item }: { item: DashboardVersionMetadata }) {
   );
 }
 
-export function History({
-  id,
-  node,
-  title,
-  runId,
-  receive,
-  onSelectRun,
-  onUnavailable,
-  showAction,
-}: Props) {
+export function History({ id, node, title, runId, receive, onUnavailable, showAction }: Props) {
   const { key, state } = useLocation();
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
@@ -76,11 +69,6 @@ export function History({
     ? rows?.find(({ item }) => item.run_id.toLowerCase() === runId.toLowerCase())
     : rows?.[0];
   const run_id = selected?.item.run_id;
-  const latestRun = listQuery.data?.[0]?.item.run_id;
-  useLayoutEffect(() => {
-    onSelectRun(latestRun);
-    return () => onSelectRun(undefined);
-  }, [latestRun, onSelectRun]);
   const check = useQuery({
     queryKey: ['dashboard-version', version, id, node, run_id, key, listQuery.dataUpdatedAt],
     gcTime: 0,
@@ -111,6 +99,7 @@ export function History({
     onUnavailable,
     standalone: !receive,
   });
+  if (!runId && selected) return <Navigate replace to={selected.href} state={state} />;
   return (
     <section className={styles.history} aria-label="Готовые отчёты">
       {receive ? (
@@ -169,7 +158,7 @@ export function History({
             </p>
           ) : selected ? (
             <div className={styles.caption}>
-              <strong>{runId ? 'Сохранённая версия' : 'Последняя версия'}</strong>
+              <strong>Сохранённая версия</strong>
               <Caption item={selected.item} />
               {selected.item.period && (
                 <details>

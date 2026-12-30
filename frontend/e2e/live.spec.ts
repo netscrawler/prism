@@ -283,12 +283,12 @@ test('@F13 поздний ответ не подменяет историю, о�
   await expect(body).toHaveText('Старый макет');
   release();
   await page.locator('summary').filter({ hasText: 'Выбрать дату' }).click();
-  await page.locator('a[href="' + version + '"]').click();
+  await page.locator('details a[href="' + version + '"]').click();
   await expect(page.getByText('Сохранённая версия')).toBeVisible();
   await expect(body).toHaveText('Старый макет');
   expect(starts).toBe(1);
   await page.getByRole('link', { name: 'Сейчас' }).click();
-  await expect(page.getByText('Последняя версия')).toBeVisible();
+  await expect(page.getByText('Сохранённая версия')).toBeVisible();
   await expect(body).toHaveText('Старый макет');
   await expect(page.getByText('Сейчас', { exact: true })).toHaveCount(0);
   expect(starts).toBe(2);

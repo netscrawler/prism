@@ -41,8 +41,9 @@ type DashboardLiveResponse struct {
 }
 
 type DashboardVersionMetadata struct {
-	RunID     uuid.UUID       `json:"run_id"`
-	CreatedAt time.Time       `json:"created_at"`
-	Period    json.RawMessage `json:"period"`
-	Params    json.RawMessage `json:"params"`
+	ReportRevision *int64          `json:"report_revision,omitempty"`
+	RunID          uuid.UUID       `json:"run_id"`
+	CreatedAt      time.Time       `json:"created_at"`
+	Period         json.RawMessage `json:"period"`
+	Params         json.RawMessage `json:"params"`
 }

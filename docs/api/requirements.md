@@ -740,7 +740,7 @@ Telegram становится вторичным каналом, который 
 | POST L/reports/{id}/dashboards/{node_id}/click | `block_id`, `row_index` и ровно один идентификатор: `run_id` сохранённой версии или `result_id` живого либо однократного результата. Сервер определяет действие и проверяет права (EXP-LIVE-04) **[решение пользователя]** |
 | POST L/reports/{id}/runs; GET L/runs; GET L/runs/{id} | Создать запуск; видимые запуски и статус |
 | GET L/runs/{id}/artifacts/{artifact_id} | Скачать собственный артефакт |
-| GET L/reports/{id}/dashboards/{node_id}/versions; GET L/reports/{id}/dashboards/{node_id}/versions/{run_id} | Версии дашборда `{run_id,created_at,period,params}` и html версии с заголовками EXP-DSH-08; доступ — EXP-DSH-06 **[ред. экспорт v2]** |
+| GET L/reports/{id}/dashboards/{node_id}/versions; GET L/reports/{id}/dashboards/{node_id}/versions/{run_id} | Версии дашборда `{run_id,created_at,period,params}` с необязательной редакцией отчёта на момент расчёта `report_revision` и html версии с заголовками EXP-DSH-08; доступ — EXP-DSH-06 **[ред. экспорт v2]** |
 | GET/POST L/reports/{id}/links; DELETE L/links/{id} | Ссылки; `{expires_at:null\|timestamp,confirm:true}`; отзыв |
 | GET/POST L/scripts; GET/PUT/DELETE L/scripts/{id} | Lua: `{name,code,comment?}`, name неизменяемо |
 | GET/PUT L/scripts/{id}/access | Только владелец, отдельные ETag прав и If-Match, при успехе записи 204 |

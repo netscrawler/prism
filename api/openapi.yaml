@@ -8574,6 +8574,7 @@ paths:
       description: >-
         Версии доступны всем, кто видит отчёт, включая viewer. Список включает
         версии чужих и системных запусков и отсортирован от новых к старым.
+        При праве только на использование видны лишь собственные результаты.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -12906,6 +12907,11 @@ components:
       additionalProperties: false
       required: [run_id, created_at, period, params]
       properties:
+        report_revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Редакция отчёта на момент расчёта. Отсутствует, если редакция неизвестна.
         run_id: {type: string, format: uuid}
         created_at: {type: string, format: date-time}
         period:

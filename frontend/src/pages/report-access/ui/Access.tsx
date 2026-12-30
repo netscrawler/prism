@@ -13,7 +13,12 @@ import {
   type ObjectAccessWrite,
   type ObjectRights,
 } from '../../../shared/api';
-import { UnsavedResourceContext, linkTo, usePageError } from '../../../shared/routes';
+import {
+  UnsavedResourceContext,
+  linkTo,
+  reportReturnPath,
+  usePageError,
+} from '../../../shared/routes';
 import { ObjectPermissions } from '../../../shared/ui/ObjectPermissions';
 import { PermissionConflict, normalized, describe } from '../../../shared/ui/PermissionConflict';
 import { Confirm } from '../../../shared/ui/Confirm';
@@ -158,7 +163,8 @@ function ReportAccess({
   });
   // Проверка сессии при возврате фокуса временно размонтирует страницу.
   const { key, state: location } = useLocation();
-  const reportState = { fromCatalog: location?.fromCatalog };
+  const reportPath = reportReturnPath(id, location?.reportPath);
+  const reportState = { fromCatalog: location?.fromCatalog, reportPath };
   const choiceKey = ['access-choice', version, id, key];
   const [storedChoice, setChoice] = useState(() => client.getQueryData<Choice | null>(choiceKey));
   const choice = client.getQueryData(choiceKey) === null ? undefined : storedChoice;
@@ -255,7 +261,7 @@ function ReportAccess({
     <section className={styles.page}>
       <header>
         <h2>{title}</h2>
-        <Link state={reportState} to={linkTo('/reports/:id', { id })}>
+        <Link state={reportState} to={reportPath}>
           К отчёту
         </Link>
         <Link state={reportState} to={linkTo('/reports/:id/edit', { id })}>

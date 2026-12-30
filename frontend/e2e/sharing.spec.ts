@@ -89,6 +89,35 @@ async function setup(page: Page, publish = false) {
   return { report, writes };
 }
 
+test('@UX01.05 из публичных ссылок и доступа можно вернуться к выбранной версии', async ({
+  page,
+}) => {
+  const { report } = await setup(page);
+  Object.assign(report.dsl, {
+    nodes: [{ id: 'out', component: 'snk.report', properties: { formats: ['html'] } }],
+  });
+  const versions = path + '/dashboards/out/versions';
+  const snapshot = versions + '/' + id;
+  await page.route('**/api/v1' + versions, (r) =>
+    r.fulfill({ json: [{ run_id: id, created_at: link.created_at, period: null, params: {} }] }),
+  );
+  await page.route('**/api/v1' + snapshot, (r) =>
+    r.fulfill({ contentType: 'text/html; charset=utf-8', body: 'Снимок' }),
+  );
+  await page.goto(snapshot);
+  const body = page.frameLocator('iframe').locator('body');
+  await expect(body).toHaveText('Снимок');
+  await page.getByRole('button', { name: 'Редактировать' }).click();
+  await page.getByRole('menuitem', { name: 'Публичные ссылки' }).click();
+  const back = page.getByRole('link', { name: 'К отчёту' });
+  await expect(back).toHaveAttribute('href', snapshot);
+  await page.getByRole('link', { name: 'Доступ', exact: true }).click();
+  await expect(page).toHaveURL(path + '/access');
+  await back.click();
+  await expect(page).toHaveURL(snapshot);
+  await expect(body).toHaveText('Снимок');
+});
+
 test('@F30 редактор меняет группы при all=true и отзывает без права публикации', async ({
   page,
 }) => {

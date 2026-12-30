@@ -6,7 +6,7 @@ import { inspect, loadBase, type Base } from '../../../entities/report-draft';
 import { useSessionState } from '../../../entities/session';
 import { runDate } from '../../../entities/run';
 import { listReportVersions, readError, type ReportVersionMetadata } from '../../../shared/api';
-import { isReportPath, linkTo, usePageError } from '../../../shared/routes';
+import { linkTo, reportReturnPath, usePageError } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { rollback, snapshot } from '../api/history';
 import { Failure } from '../../../shared/ui/Failure';
@@ -113,10 +113,7 @@ function History({
 }) {
   const client = useQueryClient();
   const { state } = useLocation();
-  const reportPath =
-    isReportPath(state?.reportPath) && state.reportPath.split('/')[2] === id
-      ? state.reportPath
-      : linkTo('/reports/:id', { id });
+  const reportPath = reportReturnPath(id, state?.reportPath);
   const current = Number(base.version);
   const report = inspect(base.text);
   const [offset, setOffset] = useState(Math.max(0, Math.floor((current - target) / limit) * limit));

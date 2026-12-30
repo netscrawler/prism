@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { contracts } from './contracts';
+import { readerRights } from './report-rights';
 import { accountAction, accountLink, avatar } from './account-menu';
 import type { Me } from '../src/shared/api';
 
@@ -54,6 +55,36 @@ test('@F06 @G05 № 005 клавиатура и меню поверх формы
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/reports$/);
   await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+test('@UX01.05 после входа прямая ссылка открывает пустую историю выхода', async ({ page }) => {
+  const path = '/reports/42/dashboards/sla/versions';
+  await page.route(
+    '**/api/v1/auth/me',
+    (route) => route.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+    { times: 1 },
+  );
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({ json: editor }));
+  await page.route('**/api/v1/reports/42', (route) =>
+    route.fulfill({
+      json: {
+        ...readerRights,
+        id: '42',
+        revision: 1,
+        name: 'sla',
+        title: 'Сроки',
+        active: true,
+        outputs: [{ node_id: 'sla', title: 'Сводка', formats: ['html'], dashboard: true }],
+      },
+    }),
+  );
+  await page.route('**/api/v1' + path, (route) => route.fulfill({ json: [] }));
+  expect((await page.goto(path))?.status()).toBe(200);
+  await page.getByLabel('Логин', { exact: true }).fill(editor.login);
+  await page.getByLabel('Пароль', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(page.getByText(/Нет сохранённых версий/)).toBeVisible();
+  await expect(page).toHaveURL(path);
 });
 
 test('@F06 сетевой адрес из истории не становится целью входа', async ({ page, baseURL }) => {

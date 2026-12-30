@@ -32,8 +32,8 @@ func TestPostgresDashboardVersions(t *testing.T) {
 	otherReport := f.report(t, "html", true, false)
 	cronRun, manualRun := uuid.New(), uuid.New()
 	_, err := f.pool.Exec(t.Context(), `
-		insert into runs (id,kind,state,report_id)
-		values ($1,'cron','succeeded',$3), ($2,'manual','succeeded',$3)
+		insert into runs (id,kind,state,report_id,report_revision)
+		values ($1,'cron','succeeded',$3,7), ($2,'manual','succeeded',$3,null)
 	`, cronRun, manualRun, report)
 	require.NoError(t, err)
 
@@ -99,7 +99,7 @@ func TestPostgresDashboardVersions(t *testing.T) {
 	list := get(listPath, http.StatusOK)
 	require.JSONEq(t, fmt.Sprintf(`[
 		{"run_id": %q, "created_at": "2026-12-16T02:00:00Z", "period": null, "params": {}},
-		{"run_id": %q, "created_at": "2026-12-16T01:00:00Z", "period": %s, "params": %s}
+		{"run_id": %q, "created_at": "2026-12-16T01:00:00Z", "report_revision": 7, "period": %s, "params": %s}
 	]`, manualRun, cronRun, period, params), list.Body.String())
 
 	saved := get(versionPath, http.StatusOK)

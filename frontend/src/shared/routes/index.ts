@@ -77,6 +77,7 @@ export const paths = [
   '/reports/new',
   '/reports/:id',
   '/reports/:id/dashboards/:node',
+  '/reports/:id/dashboards/:node/versions',
   '/reports/:id/dashboards/:node/versions/:runId',
   '/reports/:id/edit',
   '/reports/:id/versions',
@@ -158,8 +159,13 @@ export function isReportPath(path: unknown): path is string {
   return (
     pattern === '/reports/:id' ||
     pattern === '/reports/:id/dashboards/:node' ||
+    pattern === '/reports/:id/dashboards/:node/versions' ||
     pattern === '/reports/:id/dashboards/:node/versions/:runId'
   );
+}
+
+export function reportReturnPath(id: string, path: unknown) {
+  return isReportPath(path) && path.split('/')[2] === id ? path : linkTo('/reports/:id', { id });
 }
 
 export function datasetDraftId(pathname: string) {

@@ -34,6 +34,7 @@ export function ReportActions({
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const fromCatalog = state?.fromCatalog;
+  const reportState = { fromCatalog, reportPath: history ? state?.reportPath : pathname };
   return (
     <ActionBar aria-label="Действия отчёта">
       <Link
@@ -69,7 +70,7 @@ export function ReportActions({
               <Menu.Item
                 component={Link}
                 to={linkTo('/reports/:id/versions', { id })}
-                state={{ fromCatalog, reportPath: pathname }}
+                state={reportState}
               >
                 Версии описания
               </Menu.Item>
@@ -78,7 +79,7 @@ export function ReportActions({
               <Menu.Item
                 component={Link}
                 to={linkTo('/reports/:id/access', { id })}
-                state={{ fromCatalog }}
+                state={reportState}
               >
                 Доступ
               </Menu.Item>
@@ -87,7 +88,7 @@ export function ReportActions({
               <Menu.Item
                 component={Link}
                 to={linkTo('/reports/:id/links', { id })}
-                state={{ fromCatalog }}
+                state={reportState}
               >
                 Публичные ссылки
               </Menu.Item>

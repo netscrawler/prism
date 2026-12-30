@@ -38,7 +38,7 @@ export function Report({
   runId?: string;
   trail: HTMLSpanElement | null;
 }) {
-  const { state: location, key } = useLocation();
+  const { state: location, key, pathname } = useLocation();
   const navigate = useNavigate();
   const { state, version, clearFailure } = useSessionState();
   const me = useSession();
@@ -96,9 +96,15 @@ export function Report({
   const dashboard = selected?.dashboard
     ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
     : undefined;
-  const history = !!(runId || (dashboard && location?.historyOnly));
-  const [latestRun, setLatestRun] = useState<string>();
-  const historyRun = history && (runId ?? latestRun);
+  const versions = dashboard && dashboard + '/versions';
+  const history = !!runId || pathname === versions;
+  function outputPath(output: string) {
+    const params = { id, node: output };
+    if (!history) return linkTo('/reports/:id/dashboards/:node', params);
+    return runId
+      ? linkTo('/reports/:id/dashboards/:node/versions/:runId', { ...params, runId })
+      : linkTo('/reports/:id/dashboards/:node/versions', params);
+  }
   const live = dashboard && canReceive ? data?.liveTtl : undefined;
   const actionKey = useId();
   const { data: transfer } = useQuery<Transfer>({
@@ -122,12 +128,11 @@ export function Report({
       if (response?.ok) return queries.invalidateQueries({ queryKey: ['home', version] });
     });
   }, [visit, visited, id, node, queries, version]);
-  const historyState = { fromCatalog: location?.fromCatalog, historyOnly: true };
   function disabled() {
-    if (selected)
-      void navigate(linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id }), {
+    if (versions)
+      void navigate(versions, {
         replace: true,
-        state: { ...historyState, disabled: true },
+        state: { fromCatalog: location?.fromCatalog, disabled: true },
       });
   }
   const showAction: ShowAction = (action, context, interval) => {
@@ -192,7 +197,7 @@ export function Report({
   function outputState(file?: string, resetRevision?: string) {
     return {
       focusOutput: true,
-      historyOnly: history,
+      historyOnly: history && !!file,
       sourceRevision: history ? undefined : data?.revision,
       contextKey: history || resetRevision ? undefined : contextKey,
       actionKey: history || changed || resetRevision ? undefined : location?.actionKey,
@@ -280,6 +285,7 @@ export function Report({
           <header>
             <h2>{data.title}</h2>
             <code>{data.name}</code>
+            {history && <small>Текущие названия отчёта и выходов</small>}
           </header>
           {!data.actions.edit && (
             <details>
@@ -292,13 +298,7 @@ export function Report({
               const file = output.dashboard ? undefined : output.node_id;
               const to = !output.dashboard
                 ? linkTo('/reports/:id', { id })
-                : historyRun && output !== selected
-                  ? linkTo('/reports/:id/dashboards/:node/versions/:runId', {
-                      id,
-                      node: output.node_id,
-                      runId: historyRun,
-                    })
-                  : linkTo('/reports/:id/dashboards/:node', { id, node: output.node_id });
+                : outputPath(output.node_id);
               return (
                 <Link
                   key={output.node_id}
@@ -356,7 +356,7 @@ export function Report({
               </p>
             </Confirm>
           )}
-          {dashboard && (
+          {versions && dashboard && (
             <nav className={styles.modes} aria-label="Режим отчёта">
               <Link
                 to={dashboard}
@@ -368,9 +368,9 @@ export function Report({
                 {live ? 'Сейчас' : 'Просмотр'}
               </Link>
               <Link
-                to={dashboard}
+                to={history ? pathname : versions}
                 replace
-                state={historyState}
+                state={{ fromCatalog: location?.fromCatalog }}
                 aria-current={history ? 'page' : undefined}
               >
                 Готовые отчёты
@@ -414,14 +414,13 @@ export function Report({
             <History
               id={id}
               node={selected.node_id}
-              title={selected.title}
+              title={'Текущее название выхода · ' + selected.title}
               runId={runId}
               receive={
                 form && canReceive
                   ? { form, selected, outputs: data.outputs, revision: data.revision }
                   : undefined
               }
-              onSelectRun={setLatestRun}
               showAction={showAction}
               onUnavailable={setUnavailable}
             />

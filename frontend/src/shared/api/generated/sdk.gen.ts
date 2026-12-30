@@ -3781,7 +3781,7 @@ export const getReportVersion = <ThrowOnError extends boolean = false>(options: 
 /**
  * Получить список версий дашборда
  *
- * Версии доступны всем, кто видит отчёт, включая viewer. Список включает версии чужих и системных запусков и отсортирован от новых к старым.
+ * Версии доступны всем, кто видит отчёт, включая viewer. Список включает версии чужих и системных запусков и отсортирован от новых к старым. При праве только на использование видны лишь собственные результаты.
  */
 export const listDashboardVersions = <ThrowOnError extends boolean = false>(options: Options<ListDashboardVersionsData, ThrowOnError>): RequestResult<ListDashboardVersionsResponses, ListDashboardVersionsErrors, ThrowOnError> => (options.client ?? client).get<ListDashboardVersionsResponses, ListDashboardVersionsErrors, ThrowOnError>({
     security: [{

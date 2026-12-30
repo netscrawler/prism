@@ -31,7 +31,7 @@ var (
 	)
 	scriptPage    = regexp.MustCompile(`^/scripts(/(new|` + routeID + `))?$`)
 	dashboardPage = regexp.MustCompile(
-		`^/reports/` + routeID + `/dashboards/[a-z0-9_]{1,64}(/versions/` + routeID + `)?$`,
+		`^/reports/` + routeID + `/dashboards/[a-z0-9_]{1,64}(/versions(/` + routeID + `)?)?$`,
 	)
 	hashedAsset = regexp.MustCompile(
 		`^assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.[A-Za-z0-9]+$`,

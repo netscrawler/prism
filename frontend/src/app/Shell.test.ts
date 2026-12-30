@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Me } from '../shared/api';
-import { paths, linkTo, routePattern } from '../shared/routes';
+import { paths, linkTo, reportReturnPath, routePattern } from '../shared/routes';
 import { permittedPage } from './Router';
 import { isShellPath, sessionPage, sessionReturnPath } from './sessionRoutes';
 
@@ -153,6 +153,10 @@ it('строит и распознаёт каждый путь UI-02 с прио
   }
   expect(routePattern('/reports/new')).toBe('/reports/new');
   expect(routePattern('/connections/new')).toBe('/connections/new');
+  const snapshot = '/reports/42/dashboards/sla_2/versions/15';
+  expect(reportReturnPath('42', snapshot)).toBe(snapshot);
+  expect(reportReturnPath('43', snapshot)).toBe('/reports/43');
+  expect(reportReturnPath('42', '/reports/42/edit')).toBe('/reports/42');
   expect(routePattern('/reports/42/dashboards/sla_2/versions/15')).toBe(
     '/reports/:id/dashboards/:node/versions/:runId',
   );
@@ -189,6 +193,7 @@ it.each([
   '/reports/42/../profile',
   '/profile//',
   '/reports/42/dashboards/a-b',
+  '/reports/42/dashboards/a-b/versions',
   '/reports/42/versions/0',
   '/ldap-tombstones',
   '/ldap-tombstones/42',
@@ -205,7 +210,13 @@ it.each([
 
 it('сохраняет закладки и ограничивает архив по роли', () => {
   const viewer = { ...local, role: 'viewer' } as const;
-  for (const path of ['/reports', '/reports/42', '/reports/42/', '/reports/42/dashboards/sla']) {
+  for (const path of [
+    '/reports',
+    '/reports/42',
+    '/reports/42/',
+    '/reports/42/dashboards/sla',
+    '/reports/42/dashboards/sla/versions',
+  ]) {
     expect(sessionReturnPath(path, viewer)).toBe(path);
   }
   const archive = '/reports?archived=true';

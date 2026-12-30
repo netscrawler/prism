@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// ListDashboardVersions возвращает время, период и параметры версий дашборда.
+// ListDashboardVersions возвращает метаданные сохранённых версий дашборда.
 func (h *ReportsHandler) ListDashboardVersions(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -40,10 +40,11 @@ func (h *ReportsHandler) ListDashboardVersions(
 	items := make([]dto.DashboardVersionMetadata, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, dto.DashboardVersionMetadata{
-			RunID:     uuid.UUID(row.RunID.Bytes),
-			CreatedAt: row.CreatedAt.Time.UTC(),
-			Period:    row.Period,
-			Params:    row.Params,
+			ReportRevision: row.ReportRevision,
+			RunID:          uuid.UUID(row.RunID.Bytes),
+			CreatedAt:      row.CreatedAt.Time.UTC(),
+			Period:         row.Period,
+			Params:         row.Params,
 		})
 	}
 

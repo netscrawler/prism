@@ -1849,6 +1849,10 @@ export type DashboardLiveResponse = unknown & {
 };
 
 export type DashboardVersionMetadata = {
+    /**
+     * Редакция отчёта на момент расчёта. Отсутствует, если редакция неизвестна.
+     */
+    report_revision?: number;
     run_id: string;
     created_at: string;
     period: {

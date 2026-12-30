@@ -311,7 +311,6 @@ export function Receive({
             reportPath: pathname,
             fromCatalog: origin?.fromCatalog,
             file: selected.dashboard ? undefined : selected.node_id,
-            historyOnly: !form.onApply,
           }}
         >
           Привязать Telegram в профиле
