@@ -316,6 +316,7 @@ const properties: Record<string, object> = {
   'xf.dt.parse': dateTimeField,
   'xf.dt.format': dateTimeField,
   'xf.dt.extract': { ...textField, unit: dateUnit },
+  'xf.dt.trunc': { ...textField, unit: dateUnit },
   'xf.dt.add': {
     ...textField,
     amount: { type: 'integer', minimum: -2147483647, maximum: 2147483647, default: 1 },
@@ -666,6 +667,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.dt.format',
                       'xf.dt.extract',
                       'xf.dt.diff',
+                      'xf.dt.trunc',
                       'xf.dt.add',
                       'xf.text.slug',
                       'xf.text.strip_html',

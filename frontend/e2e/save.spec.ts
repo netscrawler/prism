@@ -3168,3 +3168,57 @@ test('@D11.16.5 № 037 · сдвиг на неделю назад, проба �
   await expect(unit).toHaveValue('week');
   await expect(result).toHaveValue('reminder');
 });
+
+test('@D11.16.6 № 037 · начало недели, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'period',
+    component: 'xf.dt.trunc',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'due' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    "select DATE '2024-03-07' as due",
+  );
+  const column = field(page, 'Поле');
+  const unit = page.getByRole('combobox', { name: 'Период', exact: true });
+  const result = field(page, 'Имя результата');
+  await expect(unit).toHaveValue('day');
+  await column.press('Tab');
+  await expect(unit).toBeFocused();
+  await unit.selectOption({ label: 'Неделя' });
+  await result.fill('monday');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, unit: 'week', output_column: 'monday' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'due', type: 'date' },
+          { name: 'monday', type: 'datetime' },
+        ],
+        rows: [['2024-03-07', '2024-03-04T00:00:00Z']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: /2024-03-04|04\.03\.2024/ })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(field(page, 'Входная таблица')).toHaveValue('raw');
+  await expect(column).toHaveValue('due');
+  await expect(unit).toHaveValue('week');
+  await expect(result).toHaveValue('monday');
+});

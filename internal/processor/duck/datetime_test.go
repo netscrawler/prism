@@ -334,3 +334,98 @@ func TestDateTimeAdd(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// @D11.16.6 № 037.
+func TestDateTimeTrunc(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "sales", `SELECT DATE '2024-05-05' AS "дата""",
+		TIMESTAMP '2024-05-05 13:15:55.989' AS sold`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.dt.trunc", OutputColumn: "period"}
+	for _, tc := range []struct{ field, unit, want string }{
+		{`дата"`, "year", "2024-01-01 00:00:00"},
+		{`дата"`, "quarter", "2024-04-01 00:00:00"},
+		{`дата"`, "month", "2024-05-01 00:00:00"},
+		{`дата"`, "week", "2024-04-29 00:00:00"},
+		{"sold", "day", "2024-05-05 00:00:00"},
+		{"sold", "hour", "2024-05-05 13:00:00"},
+		{"sold", "minute", "2024-05-05 13:15:00"},
+		{"sold", "second", "2024-05-05 13:15:55"},
+		{"sold", "dayofweek", "2024-05-05 00:00:00"},
+		{"sold", "isodow", "2024-05-05 00:00:00"},
+		{"sold", "dayofyear", "2024-05-05 00:00:00"},
+		{"sold", "epoch", "2024-05-05 13:15:55"},
+	} {
+		rule.Column, rule.Unit = tc.field, tc.unit
+
+		out, truncErr := s.TransformString(ctx, tc.unit, "sales", rule)
+		require.NoError(t, truncErr)
+
+		want, parseErr := time.Parse(time.DateTime, tc.want)
+		require.NoError(t, parseErr)
+		require.Equal(t, want, out.Rows[0][2], tc.unit)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+
+	rule.Unit = "decade"
+	_, err = s.TransformString(ctx, "bad", "sales", rule)
+	require.Error(t, err)
+}
+
+func TestDateTimeTruncBoundaries(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "sales", `SELECT DATE 'infinity' AS d,
+		TIMESTAMP '-infinity' AS ts, TIMESTAMPTZ 'infinity' AS tz,
+		TIMESTAMP_NS '1969-12-31 23:59:59.999999999' AS before_epoch,
+		TIMESTAMP_NS '2024-12-31 23:59:59.999999999' AS before_midnight,
+		NULL::TIMESTAMPTZ AS missing`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.dt.trunc", OutputColumn: "period"}
+	for _, column := range []string{"d", "ts", "tz"} {
+		rule.Column = column
+
+		_, truncErr := s.TransformString(ctx, "bad_"+column, "sales", rule)
+		require.Error(t, truncErr, column)
+	}
+
+	for _, tc := range []struct {
+		column, unit string
+		want         any
+	}{
+		{"before_epoch", "second", time.Date(1969, 12, 31, 23, 59, 59, 0, time.UTC)},
+		{"before_midnight", "day", time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)},
+		{"missing", "day", nil},
+	} {
+		rule.Column, rule.Unit = tc.column, tc.unit
+
+		out, truncErr := s.TransformString(
+			ctx,
+			"result_"+tc.column,
+			"sales",
+			rule,
+		)
+		require.NoError(t, truncErr)
+		require.Equal(t, tc.want, out.Rows[0][6], tc.column)
+	}
+}

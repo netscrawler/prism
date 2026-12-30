@@ -632,3 +632,11 @@ it('@D11.16.5 № 037 · ошибки сдвига даты ведут к кол
     ]);
   }
 });
+
+it('@D11.16.6 № 037 · ошибка unit ведёт к выбору периода', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'monday', component: 'xf.dt.trunc' }] });
+  const path = '/dsl/nodes/0/properties/unit';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел monday · Период' },
+  ]);
+});

@@ -20,6 +20,7 @@ const (
 	matchContains = "contains"
 	urlHost       = "host"
 	padLeft       = "left"
+	dateTrunc     = "xf.dt.trunc"
 )
 
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
@@ -116,7 +117,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case "xf.dt.format", "xf.dt.extract", "xf.dt.add":
+	case "xf.dt.format", "xf.dt.extract", "xf.dt.add", dateTrunc:
 		typ, err := s.physicalType(
 			ctx,
 			"memory.main."+quoteIdentifier(source),
@@ -264,6 +265,10 @@ func dateTimeFormat(format string) string {
 }
 
 func (rule StringRule) dateTimeExpression(field, typ string) string {
+	if rule.Operation == dateTrunc {
+		field = truncOperand(field, typ)
+	}
+
 	field = dateTimeOperand(field, typ)
 	if field == "" {
 		return ""
@@ -272,13 +277,18 @@ func (rule StringRule) dateTimeExpression(field, typ string) string {
 	switch rule.Operation {
 	case "xf.dt.add":
 		return rule.dateAdd(field, typ)
-	case "xf.dt.extract":
+	case "xf.dt.extract", dateTrunc:
 		unit := dateTimeUnit(rule.Unit, component.DateTimeUnits())
 		if unit == "" {
 			return ""
 		}
 
-		return "date_part(" + quoteLiteral(unit) + ", " + field + ")"
+		args := "(" + quoteLiteral(unit) + ", " + field + ")"
+		if rule.Operation == dateTrunc {
+			return checkedDateTime("date_trunc"+args, typ)
+		}
+
+		return "date_part" + args
 	}
 
 	format := dateTimeFormat(rule.Format)

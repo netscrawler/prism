@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 86)
+	require.Len(t, definitions, 87)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1502,4 +1502,27 @@ func TestDateAdd(t *testing.T) {
 		"default": "day",
 	}, props["unit"])
 	require.Subset(t, props["amount"], map[string]any{"default": 1})
+}
+
+// № 037 @D11.16.6.
+func TestDateTimeTrunc(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.trunc")
+	require.True(t, ok)
+	require.Equal(t, "Начало периода", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(t, []string{"table", "column"}, schema["required"])
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, props, "output_column")
+	require.Equal(t, map[string]any{
+		"type":    "string",
+		"enum":    component.DateTimeUnits(),
+		"default": "day",
+	}, props["unit"])
 }

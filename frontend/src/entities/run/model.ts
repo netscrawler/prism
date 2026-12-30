@@ -158,6 +158,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.dt.format',
         'xf.dt.extract',
         'xf.dt.diff',
+        'xf.dt.trunc',
         'xf.dt.add',
         'xf.url.parse',
         'xf.hash',
@@ -176,6 +177,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.dt.trunc')
+            return 'Не удалось определить начало периода. Проверьте тип поля и диапазон дат.';
           if (node.component === 'xf.dt.add')
             return 'Не удалось сдвинуть дату. Проверьте тип поля и величину сдвига.';
           if (node.component === 'xf.dt.diff')

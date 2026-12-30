@@ -76,14 +76,31 @@ func (rule StringRule) dateAdd(field, typ string) string {
 		amount,
 	) + " * INTERVAL 1 " + unit + ")"
 
+	return checkedDateTime(expr, typ)
+}
+
+func checkedDateTime(expr, typ string) string {
 	// JSON-проба поддерживает только четырёхзначный год.
 	expr = "CASE WHEN year(" + expr + ") NOT BETWEEN 0 AND 9999 " +
-		"THEN error('date shift out of range') ELSE " + expr + " END"
+		"THEN error('date out of range') ELSE " + expr + " END"
 	if typ == typeTimestampTZ {
 		return "make_timestamptz(epoch_us(" + expr + "))"
 	}
 
 	return expr
+}
+
+func truncOperand(field, typ string) string {
+	value := field
+	if typ == typeTimestampNS {
+		// Приведение к TIMESTAMP округляет до ближайшей микросекунды, нужна нижняя граница.
+		ns := "epoch_ns(" + field + ")"
+
+		value = "make_timestamp(" + ns + " // 1000 - (" + ns + " % 1000 < 0)::BIGINT)"
+	}
+
+	// После перехода к UTC бесконечность неотличима от NULL.
+	return "CASE WHEN isinf(" + field + ") THEN error('date out of range') ELSE " + value + " END"
 }
 
 func dateTimeUnit(unit string, units []string) string {

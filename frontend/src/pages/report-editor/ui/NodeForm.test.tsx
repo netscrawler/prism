@@ -1081,3 +1081,17 @@ it('@D11.16.5 № 037 · сдвиг на целое число единиц вр
     expect(renderColumn('xf.dt.add', { ...values, amount })).toContain('value="' + amount + '"');
   expect(renderColumn('xf.dt.add', { ...values, unit: 'epoch' })).toContain('epoch · недоступно');
 });
+
+it('@D11.16.6 № 037 · начало периода и обозначения дня и секунды', () => {
+  const values = { table: 'orders', column: 'created' };
+  const form = renderColumn('xf.dt.trunc', values);
+  expect(form).toContain('value="day" selected="">День');
+  for (const unit of ['dayofweek', 'isodow', 'dayofyear'])
+    expect(form).toContain('value="' + unit + '">День (' + unit + ')');
+  expect(form).toContain('value="epoch">Секунда (epoch)');
+  expect(form).toContain('понедельника');
+  expect(form).toContain('UTC');
+  expect(renderColumn('xf.dt.trunc', { ...values, unit: 'decade' })).toContain(
+    'decade · недоступно',
+  );
+});

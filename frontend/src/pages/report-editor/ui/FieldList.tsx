@@ -368,6 +368,7 @@ function StringOperation(props: ListProps & { component: string }) {
   const outputHint = useId();
   const split = component === 'xf.split';
   const extract = component === 'xf.regex.extract';
+  const dateTrunc = component === 'xf.dt.trunc';
   const dateAdd = component === 'xf.dt.add';
   const dateDiff = component === 'xf.dt.diff';
   const datePart = component === 'xf.dt.extract';
@@ -446,7 +447,15 @@ function StringOperation(props: ListProps & { component: string }) {
           name={'/properties/' + key}
           value={current}
           aria-describedby={
-            dateAdd || dateDiff || datePart || dateTime || hash || url || similarity || base64
+            dateTrunc ||
+            dateAdd ||
+            dateDiff ||
+            datePart ||
+            dateTime ||
+            hash ||
+            url ||
+            similarity ||
+            base64
               ? hint
               : undefined
           }
@@ -505,6 +514,27 @@ function StringOperation(props: ListProps & { component: string }) {
               ? 'Сходство от 0 до 1. Чем выше значение, тем ближе строки.'
               : 'Чем меньше расстояние, тем ближе строки. 0 означает совпадение.'}{' '}
             Оба поля должны быть текстовыми, до 1024 символов в каждом значении.
+          </p>
+        </>
+      )}
+      {dateTrunc && (
+        <>
+          {choice('unit', 'Период', {
+            day: 'День',
+            year: 'Год',
+            quarter: 'Квартал',
+            month: 'Месяц',
+            week: 'Неделя',
+            hour: 'Час',
+            minute: 'Минута',
+            second: 'Секунда',
+            dayofweek: 'День (dayofweek)',
+            isodow: 'День (isodow)',
+            dayofyear: 'День (dayofyear)',
+            epoch: 'Секунда (epoch)',
+          })}
+          <p className={styles.help} id={hint}>
+            Неделя начинается с понедельника. Для моментов используется UTC.
           </p>
         </>
       )}

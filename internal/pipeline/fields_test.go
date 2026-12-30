@@ -152,10 +152,19 @@ func TestFieldListFailures(t *testing.T) {
 
 	const selectID = `{"table":"orders","fields":["id"]}`
 
+	minDate := &table.Table{
+		Columns: []table.Column{{Name: "id", Type: table.Date}},
+		Rows:    [][]any{{time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)}},
+	}
+
 	for _, tc := range []struct {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{minDate, "xf.dt.trunc", `{"table":"orders","column":"id","unit":"week"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.trunc", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.trunc", `{"table":"orders","column":"ID"}`, "field_not_found"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.trunc", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.add", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.add", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.add", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
@@ -1526,6 +1535,11 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.dt.trunc", "(1, TIMESTAMP '2024-05-05 13:15:55.989'), (2, NULL)", `,"unit":"week","output_column":"monday"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.DateTime}, {Name: "monday", Type: table.DateTime}},
+			[][]any{{int64(1), time.Date(2024, 5, 5, 13, 15, 55, 989000000, time.UTC), time.Date(2024, 4, 29, 0, 0, 0, 0, time.UTC)}, {int64(2), nil, nil}},
+		},
+		{
 			"xf.dt.add", "(1, DATE '2024-01-31'), (2, NULL)", `,"unit":"month","output_column":"due"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Date}, {Name: "due", Type: table.DateTime}},
 			[][]any{{int64(1), time.Date(2024, 1, 31, 0, 0, 0, 0, time.UTC), time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)}, {int64(2), nil, nil}},
@@ -1735,7 +1749,7 @@ func TestDateTimeParse(t *testing.T) {
 	}
 }
 
-// @D11.16.3 @D11.16.5 № 037.
+// @D11.16.3 @D11.16.5 @D11.16.6 № 037.
 func TestDateTimeTransforms(t *testing.T) {
 	t.Parallel()
 
@@ -1759,6 +1773,9 @@ func TestDateTimeTransforms(t *testing.T) {
 		{"xf.dt.add", `,"amount":-1,"unit":"second"`, stamp, "TIMESTAMP", time.Date(2024, 2, 29, 23, 59, 59, 500000000, time.UTC)},
 		{"xf.dt.add", `,"amount":0`, stamp, "TIMESTAMP", time.Date(2024, 3, 1, 0, 0, 0, 500000000, time.UTC)},
 		{"xf.dt.add", `,"unit":"month"`, "TIMESTAMPTZ '2024-02-01 00:30:00+03'", "TIMESTAMP WITH TIME ZONE", time.Date(2024, 2, 29, 21, 30, 0, 0, time.UTC)},
+		{"xf.dt.trunc", "", stamp, "TIMESTAMP", time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)},
+		{"xf.dt.trunc", `,"unit":"week"`, "DATE '2021-01-01'", "TIMESTAMP", time.Date(2020, 12, 28, 0, 0, 0, 0, time.UTC)},
+		{"xf.dt.trunc", `,"unit":"month"`, "TIMESTAMPTZ '2024-02-01 00:30:00+03'", "TIMESTAMP WITH TIME ZONE", time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)},
 	} {
 		snap := fieldSnapshot(
 			tc.component,

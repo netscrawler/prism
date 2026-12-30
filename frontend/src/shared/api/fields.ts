@@ -278,6 +278,8 @@ export function fieldLabel(
     (nodes?.[i]?.component === 'xf.dt.diff' || nodes?.[i]?.component === 'xf.dt.add')
   )
     return object + ' · Единица времени';
+  if (path.endsWith('/properties/unit') && nodes?.[i]?.component === 'xf.dt.trunc')
+    return object + ' · Период';
   if (path.endsWith('/properties/unit') && nodes?.[i]?.component === 'xf.dt.extract')
     return object + ' · Часть даты';
   if (path.endsWith('/properties/kind') && nodes?.[i]?.component === 'xf.url.parse')

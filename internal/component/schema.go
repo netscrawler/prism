@@ -14,6 +14,7 @@ import (
 
 const (
 	dateAdd       = "xf.dt.add"
+	dateTrunc     = "xf.dt.trunc"
 	dateDiff      = "xf.dt.diff"
 	regexReplace  = "xf.regex"
 	regexExtract  = "xf.regex.extract"
@@ -471,7 +472,7 @@ func DateIntervalUnits() []string {
 	}
 }
 
-// DateTimeUnits перечисляет единицы для xf.dt.extract и xf.dt.diff. Первая используется по умолчанию.
+// DateTimeUnits перечисляет единицы для xf.dt.extract, xf.dt.diff и xf.dt.trunc. Первая используется по умолчанию.
 func DateTimeUnits() []string {
 	return append(
 		DateIntervalUnits(),
@@ -489,7 +490,7 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
-	case "xf.dt.extract", dateDiff, dateAdd:
+	case "xf.dt.extract", dateDiff, dateAdd, dateTrunc:
 		units := DateTimeUnits()
 		if name == dateAdd {
 			units = DateIntervalUnits()

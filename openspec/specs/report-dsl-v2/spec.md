@@ -680,3 +680,14 @@ DSL SHALL требовать для xf.join.cross по одной таблице
 #### Scenario: Неверный интервал
 - **WHEN** amount задан дробью, выходит за допустимые границы либо для unit выбрана недопустимая единица, включая dayofweek, isodow, dayofyear и epoch
 - **THEN** проверка отклоняет описание с указателем соответственно на properties/amount или properties/unit
+
+### Requirement: Проверка настроек начала периода
+Валидатор SHALL проверять xf.dt.trunc по схеме компонента и правилам выбора таблицы прямого входа.
+
+#### Scenario: Неверный вход
+- **WHEN** table отсутствует среди известных выходов родителя или не указано поле column
+- **THEN** проверка указывает соответственно на properties/table или properties/column
+
+#### Scenario: Неверный период
+- **WHEN** задан unit=decade
+- **THEN** проверка отклоняет описание с указателем на properties/unit
