@@ -189,6 +189,7 @@ const (
 	componentNumMod    = "xf.num.mod"
 	componentNumPower  = "xf.num.power"
 	componentNumRound  = "xf.num.round"
+	componentNumSqrt   = "xf.num.sqrt"
 	componentDTExtract = "xf.dt.extract"
 	componentDTTrunc   = "xf.dt.trunc"
 	componentDTTZ      = "xf.dt.tz"
@@ -318,6 +319,7 @@ func New(
 		componentNumMod:    executeColumns,
 		componentNumPower:  executeColumns,
 		componentNumRound:  executeColumns,
+		componentNumSqrt:   executeColumns,
 		componentDTExtract: executeColumns,
 		componentDTTrunc:   executeColumns,
 		componentDTTZ:      executeColumns,

@@ -1172,13 +1172,16 @@ it('@D11.17.2 № 037 · точный делитель и выбор повед�
     expect(renderColumn('xf.num.mod', { ...values, divisor })).not.toContain('aria-invalid="true"');
 });
 
-it('@D11.17.3 № 037 · модуль числа предлагает поля таблицы без настроек деления и округления', () => {
-  const form = renderColumn('xf.num.abs', { table: 'orders', column: 'amount' });
-  expect(form).toContain('<option value="amount"');
-  expect(form).toContain('name="/properties/output_column"');
-  expect(form).toContain('заменит');
-  expect(form).not.toMatch(/divisor|decimals|on_precision_loss/);
-});
+it.each(['xf.num.abs', 'xf.num.sqrt'])(
+  '@D11.17.3 @D11.17.6 № 037 · %s предлагает поля таблицы без дополнительных параметров',
+  (component) => {
+    const form = renderColumn(component, { table: 'orders', column: 'amount' });
+    expect(form).toContain('<option value="amount"');
+    expect(form).toContain('name="/properties/output_column"');
+    expect(form).toContain('заменит');
+    expect(form).not.toMatch(/divisor|decimals|on_precision_loss|\/properties\/base|exponent/);
+  },
+);
 
 it('@D11.17.4 № 037 · логарифм по умолчанию и ошибка основания', () => {
   const values = { table: 'orders', column: 'amount' };

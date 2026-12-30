@@ -572,6 +572,7 @@ func TestFieldExpressions(t *testing.T) {
 		numPower = `{"id":"pick","component":"xf.num.power","inputs":["a"],"properties":{"table":"archived","column":"amount","exponent":0.5,"output_column":"score"}}`
 		numLog   = `{"id":"pick","component":"xf.num.log","inputs":["a"],"properties":{"table":"archived","column":"amount","base":0.5,"output_column":"score"}}`
 		numAbs   = `{"id":"pick","component":"xf.num.abs","inputs":["a"],"properties":{"table":"archived","column":"delta","output_column":"magnitude"}}`
+		numSqrt  = `{"id":"pick","component":"xf.num.sqrt","inputs":["a"],"properties":{"table":"archived","column":"area","output_column":"side"}}`
 		numMod   = `{"id":"pick","component":"xf.num.mod","inputs":["a"],"properties":{"table":"archived","column":"amount","divisor":"-2.5","on_precision_loss":"round","output_column":"rest"}}`
 		numRound = `{"id":"pick","component":"xf.num.round","inputs":["a"],"properties":{"table":"archived","column":"amount","decimals":-18,"output_column":"rounded"}}`
 		dtEpoch  = `{"id":"pick","component":"xf.dt.epoch","inputs":["a"],"properties":{"table":"archived","column":"sec","mode":"from"}}`
@@ -832,6 +833,14 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(numAbs, `"column":"delta",`, "", 1), "column required_field"},
 		{lua, strings.Replace(numAbs, "delta", " ", 1), "column invalid_schema"},
 		{lua, strings.Replace(numAbs, "magnitude", " ", 1), "output_column invalid_schema"},
+
+		{declared, numSqrt, ""},
+		{declared, strings.Replace(numSqrt, `,"output_column":"side"`, "", 1), ""},
+		{declared, strings.Replace(numSqrt, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(numSqrt, `"table":"archived",`, "", 1), "table required_field"},
+		{lua, strings.Replace(numSqrt, `"column":"area",`, "", 1), "column required_field"},
+		{lua, strings.Replace(numSqrt, "area", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(numSqrt, "side", " ", 1), "output_column invalid_schema"},
 		// № 037 @D11.17.2.
 		{declared, numMod, ""},
 		{declared, strings.Replace(numMod, `,"on_precision_loss":"round","output_column":"rest"`, "", 1), ""},

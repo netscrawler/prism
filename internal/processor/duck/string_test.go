@@ -1027,3 +1027,29 @@ func TestNumericPower(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+// @D11.17.6 № 037.
+func TestNumericSqrt(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	_, err = s.Materialize(ctx, "sales", "SELECT '9' AS label, 9 AS area")
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.num.sqrt", Column: "label"}
+
+	_, err = s.TransformString(ctx, "bad", "sales", rule)
+	require.Error(t, err)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	rule.Column = "area"
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

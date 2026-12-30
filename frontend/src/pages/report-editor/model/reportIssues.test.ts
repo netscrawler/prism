@@ -689,17 +689,20 @@ it('@D11.17.2 № 037 · ошибки остатка от деления вед�
   ]);
 });
 
-it('@D11.17.3 № 037 · ошибки модуля числа ведут к таблице и полю', () => {
-  const text = JSON.stringify({ nodes: [{ id: 'abs', component: 'xf.num.abs' }] });
-  const errors = ['table', 'column'].map((key) => ({
-    path: '/dsl/nodes/0/properties/' + key,
-    code: 'invalid_schema',
-  }));
-  expect(reportIssues(text, errors)).toMatchObject([
-    { path: errors[0]!.path, label: 'Узел abs · Таблица' },
-    { path: errors[1]!.path, label: 'Узел abs · Поле' },
-  ]);
-});
+it.each(['xf.num.abs', 'xf.num.sqrt'])(
+  '@D11.17.3 @D11.17.6 № 037 · ошибки %s ведут к таблице и полю',
+  (component) => {
+    const text = JSON.stringify({ nodes: [{ id: 'value', component }] });
+    const errors = ['table', 'column'].map((key) => ({
+      path: '/dsl/nodes/0/properties/' + key,
+      code: 'invalid_schema',
+    }));
+    expect(reportIssues(text, errors)).toMatchObject([
+      { path: errors[0]!.path, label: 'Узел value · Таблица' },
+      { path: errors[1]!.path, label: 'Узел value · Поле' },
+    ]);
+  },
+);
 
 it('@D11.17.4 № 037 · ошибка основания ведёт к настройке логарифма', () => {
   const text = JSON.stringify({ nodes: [{ id: 'log', component: 'xf.num.log' }] });

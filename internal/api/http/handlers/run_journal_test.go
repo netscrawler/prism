@@ -60,6 +60,7 @@ func TestStringFieldJournal(t *testing.T) {
 		"xf.num.round":       "Numeric rounding failed",
 		"xf.num.log":         "Numeric logarithm failed",
 		"xf.num.power":       "Numeric power failed",
+		"xf.num.sqrt":        "Numeric square root failed",
 		"xf.num.abs":         "Numeric absolute value failed",
 		"xf.num.mod":         "Numeric remainder failed",
 		"xf.dt.epoch":        "Unix time conversion failed",

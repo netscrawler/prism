@@ -162,6 +162,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.num.sqrt", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.num.sqrt", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: input.Columns}, "xf.num.sqrt", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.num.power", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.num.power", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{input, "xf.num.power", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -1561,6 +1564,16 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.num.sqrt", "(1, 0::DOUBLE), (2, -4), (3, 2.25)", `,"output_column":"side"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "side", Type: table.Number}},
+			[][]any{{int64(1), 0.0, 0.0}, {int64(2), -4.0, nil}, {int64(3), 2.25, 1.5}},
+		},
+		{
+			"xf.num.sqrt", "(1, 9::DOUBLE), (2, 0), (3, -4), (4, NULL), (5, 'NaN'), (6, 'inf'), (7, '-inf'), (8, 0.25)", "",
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}},
+			[][]any{{int64(1), 3.0}, {int64(2), 0.0}, {int64(3), nil}, {int64(4), nil}, {int64(5), nil}, {int64(6), nil}, {int64(7), nil}, {int64(8), 0.5}},
+		},
+		{
 			"xf.num.power", "(1, -4::DOUBLE), (2, 9), (3, 0), (4, NULL)", `,"exponent":0.5,"output_column":"score"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "score", Type: table.Number}},
 			[][]any{{int64(1), -4.0, nil}, {int64(2), 9.0, 3.0}, {int64(3), 0.0, 0.0}, {int64(4), nil, nil}},
@@ -1871,6 +1884,10 @@ func TestDateTimeAndNumericTransforms(t *testing.T) {
 		component, options, input, sqlType string
 		want                               any
 	}{
+		{"xf.num.sqrt", "", "2::BIGINT", "DOUBLE", math.Sqrt2},
+		{"xf.num.sqrt", "", "2.25::DECIMAL(8,2)", "DOUBLE", 1.5},
+		{"xf.num.sqrt", "", "0.25::FLOAT", "DOUBLE", 0.5},
+		{"xf.num.sqrt", "", "9::DOUBLE", "DOUBLE", 3.0},
 		{"xf.num.power", `,"exponent":3`, "-8::BIGINT", "DOUBLE", -512.0},
 		{"xf.num.power", `,"exponent":0.5`, "4::FLOAT", "DOUBLE", 2.0},
 		{"xf.num.power", "", "1.25::DECIMAL(8,2)", "DOUBLE", 1.5625},

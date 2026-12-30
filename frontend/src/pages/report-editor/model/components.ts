@@ -86,6 +86,7 @@ export const stringOperations = new Set([
   'xf.num.round',
   'xf.num.mod',
   'xf.num.abs',
+  'xf.num.sqrt',
   'xf.num.log',
   'xf.num.power',
   'xf.dt.parse',

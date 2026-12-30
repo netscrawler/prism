@@ -29,6 +29,7 @@ const (
 	numMod        = "xf.num.mod"
 	numPower      = "xf.num.power"
 	numRound      = "xf.num.round"
+	numSqrt       = "xf.num.sqrt"
 )
 
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
@@ -132,7 +133,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case numAbs, numLog, numPower, numRound, numMod,
+	case numAbs, numLog, numPower, numSqrt, numRound, numMod,
 		"xf.dt.format",
 		"xf.dt.extract",
 		"xf.dt.add",
@@ -154,6 +155,8 @@ func (s *Session) TransformString(
 			expr = absExpression(field, typ)
 		case numLog:
 			expr, args = rule.logExpression(field, typ)
+		case numSqrt:
+			expr = sqrtExpression(field, typ)
 		case numPower:
 			expr, args = rule.powerExpression(field, typ)
 		case numRound:
@@ -199,17 +202,22 @@ func (s *Session) TransformString(
 		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
 		nil,
 		rule.Operation == numAbs || rule.Operation == numLog || rule.Operation == numPower ||
-			rule.Operation == numRound ||
+			rule.Operation == numSqrt || rule.Operation == numRound ||
 			rule.Operation == numMod,
 		args...,
 	)
 }
 
+func numericField(field, typ string) bool {
+	kind, _, err := outputType(typ, field)
+
+	return err == nil && (kind == table.Integer || kind == table.Number)
+}
+
 func (rule StringRule) logExpression(
 	field, typ string,
 ) (string, []driver.NamedValue) {
-	kind, _, err := outputType(typ, field)
-	if err != nil || (kind != table.Integer && kind != table.Number) {
+	if !numericField(field, typ) {
 		return "", nil
 	}
 
@@ -230,8 +238,7 @@ func (rule StringRule) logExpression(
 func (rule StringRule) powerExpression(
 	field, typ string,
 ) (string, []driver.NamedValue) {
-	kind, _, err := outputType(typ, field)
-	if err != nil || (kind != table.Integer && kind != table.Number) {
+	if !numericField(field, typ) {
 		return "", nil
 	}
 
@@ -248,6 +255,14 @@ func (rule StringRule) powerExpression(
 	expr := "CASE WHEN isfinite(" + field + "::DOUBLE) AND isfinite(" + power + ") THEN " + power + " END"
 
 	return expr, []driver.NamedValue{{Ordinal: 1, Value: exponent}}
+}
+
+func sqrtExpression(field, typ string) string {
+	if !numericField(field, typ) {
+		return ""
+	}
+
+	return "CASE WHEN " + field + " >= 0 AND isfinite(" + field + "::DOUBLE) THEN sqrt(" + field + "::DOUBLE) END"
 }
 
 func absExpression(field, typ string) string {
@@ -268,8 +283,7 @@ func absExpression(field, typ string) string {
 }
 
 func (rule StringRule) roundExpression(field, typ string) string {
-	kind, _, err := outputType(typ, field)
-	if err != nil || (kind != table.Integer && kind != table.Number) ||
+	if !numericField(field, typ) ||
 		math.Abs(rule.Decimals) > component.MaxRoundDecimals ||
 		math.Trunc(rule.Decimals) != rule.Decimals {
 		return ""
