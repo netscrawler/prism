@@ -23,6 +23,8 @@ type Props = ComponentProps<typeof Receive> & {
   ttl?: number;
   canReceive: boolean;
   onDisabled: () => void;
+  onApplied: (applied: Applied) => void;
+  switching: boolean;
   showAction: ShowAction;
   initialInterval?: number;
 };
@@ -52,6 +54,8 @@ export function OutputView({
   ttl,
   canReceive,
   onDisabled,
+  onApplied,
+  switching,
   showAction,
   initialInterval = 0,
 }: Props) {
@@ -74,6 +78,9 @@ export function OutputView({
       return limit?.until && limit.until > Date.now() ? limit : { interval: initialInterval };
     },
   });
+  useLayoutEffect(() => {
+    if (state.applied) onApplied(state.applied);
+  }, [state.applied]);
   const applied = state.applied?.json;
   const { pending, frame, finished, interval, error, until, result } = state;
   const active = useRef<AbortController | null>(null);
@@ -216,11 +223,11 @@ export function OutputView({
     }
   }, [until]);
   useLayoutEffect(() => {
-    if (!ttl || !finished || !applied || draft !== applied) return;
+    if (switching || !ttl || !finished || !applied || draft !== applied) return;
     return schedule(finished, interval, ttl, () => {
       if (!document.hidden && !active.current) void start(applied);
     });
-  }, [finished, interval, ttl, applied, draft]);
+  }, [switching, finished, interval, ttl, applied, draft]);
 
   const check = useQuery({
     queryKey: ['dashboard-version', version, id, node, key, frame?.src, finished],
@@ -245,14 +252,13 @@ export function OutputView({
   const editable = form.fields.length > 0 || form.presets;
   const parameters = {
     ...form,
-    initial: state.input ?? form.initial,
+    initial: state.input ?? state.applied?.input ?? form.initial,
     remember: (input: ParameterDraft) => save({ input }),
     errors: error?.fields,
     errorsFor: applied,
     onSnapshot: setDraft,
     locked: !!until || (pending && draft === applied),
     onApply: (json: string) => {
-      form.remember?.(currentInput());
       void start(json);
     },
   };
@@ -266,7 +272,11 @@ export function OutputView({
   const waiting = pending || (frame && !visible);
   const previous = result?.status === 'ready' && result.revision !== revision;
   return (
-    <section className={styles.history} aria-label={ttl ? 'Живой отчёт' : 'Просмотр отчёта'}>
+    <section
+      inert={switching}
+      className={styles.history}
+      aria-label={ttl ? 'Живой отчёт' : 'Просмотр отчёта'}
+    >
       {canReceive ? (
         <Receive
           applied={state.applied}
@@ -388,7 +398,7 @@ export function OutputView({
                     if (!signal.aborted) showAction(action, context, interval);
                   }
             }
-            visible={visible}
+            visible={visible && !switching}
             onLoad={() => void check.refetch()}
           />
         </>

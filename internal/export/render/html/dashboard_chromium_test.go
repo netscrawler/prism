@@ -96,7 +96,7 @@ func TestDashboardSandbox(t *testing.T) {
 
 	doc := resolveCharts(t, "bubble", "radar")
 	doc.Tabs[0].Rows = append(doc.Tabs[0].Rows, document.Row{Blocks: []document.Block{{
-		ID: "rows", Width: 12, Click: &document.ClickBlock{},
+		ID: "rows", Width: 12, Click: &document.ClickBlock{Action: layout.OnClick{Action: "url"}},
 		Table: &document.TableView{
 			Columns: []layout.Column{{Title: "Порядок"}},
 			Groups: []document.Group{
@@ -261,6 +261,7 @@ func TestDashboardSandbox(t *testing.T) {
  })()`, &selected),
 		emulation.SetEmulatedMedia().WithMedia("print"),
 		chromedp.Evaluate(`document.querySelector('.report-table').offsetHeight === 218 &&
+ document.querySelector('.link-hint').offsetHeight === 0 &&
  Array.from(document.querySelectorAll('details')).every(d => d.offsetHeight === 0)`, &printed),
 	))
 	require.Len(t, values, len(chartBuilders))

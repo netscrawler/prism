@@ -5,9 +5,52 @@ import (
 	"strings"
 	"testing"
 
+	"prism/internal/export/document"
+	"prism/internal/export/layout"
+
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
 )
+
+func TestExternalLinkHints(t *testing.T) {
+	doc := resolveCharts(t, "line", "area")
+	link := &document.ClickBlock{
+		Action: layout.OnClick{Action: "url"},
+		Rows:   []map[string]any{{"url": "https://example.test/private"}},
+	}
+
+	doc.Tabs[0].Rows[0].Blocks[0].Click = link
+
+	table := resolveSales(t).Tabs[1].Rows[0].Blocks[0]
+
+	table.Click = link
+	table.Table.Clickable = true
+	doc.Tabs[0].Rows = append(
+		doc.Tabs[0].Rows,
+		document.Row{Blocks: []document.Block{table}},
+	)
+
+	result, err := Render(doc)
+	require.NoError(t, err)
+
+	root, err := html.Parse(bytes.NewReader(result.HTML))
+	require.NoError(t, err)
+
+	for _, id := range []string{"line", "regional-revenue"} {
+		block := elementWithAttr(t, root, "data-block-id", id)
+		require.Contains(t, nodeText(block), "в новой вкладке")
+	}
+
+	require.NotContains(
+		t,
+		nodeText(elementWithAttr(t, root, "data-block-id", "area")),
+		"в новой вкладке",
+	)
+	require.False(
+		t,
+		bytes.Contains(result.HTML, []byte("example.test/private")),
+	)
+}
 
 func TestRenderTableCells(t *testing.T) {
 	doc := resolveSales(t)

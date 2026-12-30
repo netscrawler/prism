@@ -180,9 +180,10 @@ export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnava
       {visible &&
         notice &&
         (typeof notice === 'string' ? (
-          <span role="status">
+          <span role="status" style={{ overflowWrap: 'anywhere' }}>
+            Если вкладка не открылась,{' '}
             <a className={styles.back} href={notice} target="_blank" rel="noopener noreferrer">
-              Открыть ссылку
+              откройте {new URL(notice).host} в новой вкладке
             </a>
           </span>
         ) : (

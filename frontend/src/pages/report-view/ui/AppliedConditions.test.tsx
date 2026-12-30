@@ -18,3 +18,18 @@ it('различает два вхождения одного часа при п
   expect(html).toContain(period.from);
   expect(html).toContain(period.to);
 });
+
+it('в предупреждении о сбросе перечисляет период и значения без округления', () => {
+  const values = { city: 'Казань', code: '9007199254740993', paid: 'false', count: '0' };
+  const draft = { preset: 'yesterday', from: '', to: '', fromOffset: '', toOffset: '' };
+  const applied = { json: '{"period":{"preset":"yesterday"}}', input: { values, draft } };
+  const fields = Object.keys(values).map((name) => ({
+    name,
+    type: 'string' as const,
+    required: false,
+    has_options: false,
+  }));
+  const html = renderToStaticMarkup(<AppliedConditions applied={applied} fields={fields} />);
+  expect(html).toContain('Вчера');
+  for (const [name, value] of Object.entries(values)) expect(html).toContain(name + ' = ' + value);
+});

@@ -1,6 +1,6 @@
 import { accountAction } from './account-menu';
 import { readerRights } from './report-rights';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 const me = {
   id: 'viewer',
@@ -556,7 +556,7 @@ for (const html of [false, true]) {
   );
 }
 
-test('@C06 №152 переход на PDF объясняет смену режима и сброс при новой ревизии', async ({
+test('@UX01.04 @C06 №152 переход на PDF требует согласия на сброс при новой ревизии', async ({
   page,
 }) => {
   const outputs = [
@@ -574,8 +574,22 @@ test('@C06 №152 переход на PDF объясняет смену режи
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect(page.getByText('Нет данных')).toBeVisible();
   revision++;
+  const output = page.getByRole('link', { name: /Файл file/ });
+  const starts: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/outputs/file/view')) starts.push(r.url());
+  });
+  await output.click();
+  const confirm = page.getByRole('dialog');
+  await expect(confirm).toContainText('Город = Москва');
+  await expect(page).toHaveURL(dashboard);
+  await confirm.getByRole('button', { name: 'Отмена' }).click();
+  await expect(page.getByLabel('Город')).toHaveValue('Москва');
+  await output.click();
+  await expect(confirm).toBeVisible();
+  expect(starts).toHaveLength(0);
   const request = page.waitForRequest(file);
-  await page.getByRole('link', { name: /Файл file/ }).click();
+  await confirm.getByRole('button', { name: 'Перейти со сбросом' }).click();
   expect((await request).postDataJSON().params.city).toBe('Казань');
   await expect(page.getByText(/Описание отчёта изменилось/)).toBeVisible();
   await expect(page.getByText(/нет живого режима/)).toBeVisible();
@@ -584,4 +598,68 @@ test('@C06 №152 переход на PDF объясняет смену режи
   await page.getByRole('link', { name: /Файл file/ }).click();
   await expect(page.getByText(/нет истории HTML/)).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
+});
+
+test('@UX01.04 фильтр точки сохраняется при переходе к файлу и возврате', async ({ page }) => {
+  const outputs = [...report.outputs, { node_id: 'file', title: 'Файл', formats: ['csv'] }];
+  await page.route(details, (r) => r.fulfill({ json: { ...defaults, outputs } }));
+  await page.route(live, (r) => r.fulfill({ json: ready }));
+  await page.route('**' + current, (r) =>
+    r.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<button onclick='parent.postMessage({type:"on_click",block_id:"sales",row_index:0}, "*")'>Москва</button>`,
+    }),
+  );
+  await page.route('**' + api + '/click', (r) =>
+    r.fulfill({ json: { action: 'filter', params: { city: 'Москва' } } }),
+  );
+  const file = '**/outputs/file/view';
+  await page.route(file, (r) => r.fulfill({ json: empty }));
+  await page.goto(dashboard);
+  await page.frameLocator('iframe').getByRole('button').click();
+  const city = page.getByLabel('Город');
+  await expect(city).toHaveValue('Москва');
+  const request = page.waitForRequest(file);
+  await page.getByRole('link', { name: /Файл file/ }).click();
+  expect((await request).postDataJSON().params.city).toBe('Москва');
+  await expect(city).toHaveValue('Москва');
+  await city.fill('Омск');
+  const applied = page.waitForRequest(file);
+  await page.getByRole('button', { name: 'Применить' }).click();
+  expect((await applied).postDataJSON().params.city).toBe('Омск');
+  await page.goBack();
+  await expect(page).toHaveURL(dashboard);
+  await expect(city).toHaveValue('Москва');
+  await page.route(details, (r) => r.fulfill({ status: 404, json: { error: 'not_found' } }));
+  await page.getByRole('link', { name: /Файл file/ }).click();
+  await expect(city).toHaveCount(0);
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await expect(page).toHaveURL(dashboard);
+});
+
+test('@UX01.04 повторный выбор текущего выхода отменяет проверку другого', async ({ page }) => {
+  const outputs = [...report.outputs, { node_id: 'file', title: 'Файл', formats: ['csv'] }];
+  await page.route(details, (r) => r.fulfill({ json: { ...defaults, outputs } }));
+  await page.route(live, (r) => r.fulfill({ json: empty }));
+  await page.goto('/reports/1');
+  await expect(page.getByText('Нет данных')).toBeVisible();
+  const checks: Route[] = [];
+  await page.route(details, (r) => {
+    checks.push(r);
+  });
+  await page.getByRole('link', { name: /Файл file/ }).click();
+  await expect.poll(() => checks.length).toBe(1);
+  const view = page.locator('section[aria-label="Живой отчёт"]');
+  await expect(view).toHaveAttribute('inert');
+  await page.getByRole('link', { name: /Сводка sales/ }).click();
+  await expect(view).not.toHaveAttribute('inert');
+  await checks[0]!.fulfill({ json: { ...defaults, outputs, revision: report.revision + 1 } });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL('/reports/1');
+  await page.route(details, (r) =>
+    r.fulfill({ json: { ...defaults, outputs, actions: { ...defaults.actions, use: false } } }),
+  );
+  await page.getByRole('link', { name: /Файл file/ }).click();
+  await expect(page.getByText('Получение отчёта больше недоступно.')).toBeVisible();
+  await expect(page.getByLabel('Город')).toHaveCount(0);
 });

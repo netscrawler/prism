@@ -176,7 +176,10 @@ for (const source of [version, dashboard]) {
       await expect(page.locator('iframe')).toBeVisible();
     });
 
-    test('url открывает отдельную вкладку без opener и referrer', async ({ page, context }) => {
+    test('@UX01.04 url открывает отдельную вкладку без opener и referrer', async ({
+      page,
+      context,
+    }) => {
       await page.route(api + '/click', (r) => r.fulfill({ json: { action: 'url', url } }));
       await context.route(url, (r) =>
         r.fulfill({ contentType: 'text/html; charset=utf-8', body: 'Детали' }),
@@ -191,11 +194,13 @@ for (const source of [version, dashboard]) {
         '',
       ]);
       await expect(page).toHaveURL(source);
+      await expect(page.getByText('Открыть ссылку', { exact: true })).toHaveCount(0);
+      expect(context.pages()).toHaveLength(2);
     });
   });
 }
 
-test('@F14 старое и чужое окна, подделка и поздний ответ не влияют на новый выход', async ({
+test('@UX01.04 @F14 старое и чужое окна, подделка и поздний ответ не влияют на новый выход', async ({
   page,
   context,
 }) => {
@@ -335,11 +340,17 @@ for (const revoked of [false, true]) {
   );
 }
 
-test('@F14 опасная схема отклонена, при блокировке вкладки доступна безопасная ссылка', async ({
+test('@UX01.04 @F14 опасная схема отклонена, при блокировке вкладки доступна безопасная ссылка', async ({
   page,
+  context,
 }) => {
   let address = 'javascript:alert(1)';
-  await page.route(api + '/click', (r) => r.fulfill({ json: { action: 'url', url: address } }));
+  let requests = 0;
+  await page.route(api + '/click', (r) => {
+    requests++;
+    return r.fulfill({ json: { action: 'url', url: address } });
+  });
+  await context.route(url, (r) => r.fulfill({ contentType: 'text/html', body: 'Details' }));
   await page.goto(dashboard);
   const attempts = await page.evaluateHandle(() => {
     const opened: string[] = [];
@@ -356,9 +367,19 @@ test('@F14 опасная схема отклонена, при блокиров
   await click(page);
   const link = page.locator('a[href="' + url + '"]');
   await expect(link).toBeVisible();
+  await expect(link).toContainText('example.test');
+  await expect(page.getByRole('status').filter({ has: link })).toContainText(
+    'Если вкладка не открылась',
+  );
   await expect(link).toHaveAttribute('target', '_blank');
-  await expect(link).toHaveAttribute('rel', /noreferrer/);
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   expect(await attempts.jsonValue()).toEqual([url]);
+  const opened = context.waitForEvent('page', { timeout: 5000 });
+  await link.press('Enter');
+  const tab = await opened;
+  await expect(tab).toHaveURL(url);
+  expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, '']);
+  expect(requests).toBe(2);
 });
 
 test('@G04 168 @R02 смена темы кабинета сохраняет палитру готового HTML', async ({ page }) => {

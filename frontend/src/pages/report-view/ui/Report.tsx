@@ -15,11 +15,14 @@ import { displayedPeriod, type ParameterDraft } from '../../../features/report-p
 import { can, useSession, useSessionState } from '../../../entities/session';
 import { recordHomeVisit } from '../../../shared/api';
 import { linkTo, usePageError } from '../../../shared/routes';
+import { Confirm } from '../../../shared/ui/Confirm';
 import type { ShowAction } from '../model/filters';
+import { AppliedConditions, type Applied } from './AppliedConditions';
 import { OutputView } from './OutputView';
 import { History } from './History';
 import styles from './Report.module.css';
 
+type OutputCheck = 'pending' | 'failed' | { path: string; file?: string; revision: string };
 type Transfer = Partial<ParameterDraft> & { interval?: number; filter: boolean };
 
 export function Report({
@@ -69,7 +72,7 @@ export function Report({
   usePageError(unavailable ?? error, denied);
   const contextKey = location?.contextKey ?? key;
   const entry = ['report-parameters', version, id, contextKey, data?.revision];
-  const { data: remembered } = useQuery<ParameterDraft>({ queryKey: entry, queryFn: skipToken });
+  const { data: remembered } = useQuery<Applied>({ queryKey: entry, queryFn: skipToken });
   useLayoutEffect(() => {
     if (error && 'status' in error && (error.status === 404 || error.status === 403))
       setUnavailable(error);
@@ -149,11 +152,58 @@ export function Report({
     });
   };
   const changed = location?.sourceRevision && location.sourceRevision !== data?.revision;
+  const pending = useRef<AbortController | null>(null);
+  const [check, setCheck] = useState<OutputCheck>();
+  const reset = typeof check === 'object' ? check : undefined;
+  const checkConditions = !history && remembered && (data?.presets || data?.parameters.length);
+  useLayoutEffect(() => () => pending.current?.abort(), [version, id, key, denied, unavailable]);
+
+  async function checkOutput(path: string, file?: string) {
+    if (!data) return;
+    setCheck('pending');
+    pending.current?.abort();
+    pending.current = new AbortController();
+    const { signal } = pending.current;
+    try {
+      const current = await readReport(id, full, signal);
+      if (signal.aborted) return;
+      if (canReceive && (!current.actions.use || current.archived || !current.active)) {
+        setCheck(undefined);
+        return setUnavailable(new Error('Получение отчёта больше недоступно.'));
+      }
+      if (current.revision !== data.revision) {
+        setCheck({ path, file, revision: current.revision });
+      } else {
+        void navigate(path, { state: outputState(file) });
+      }
+    } catch (reason) {
+      if (signal.aborted) return;
+      if (
+        reason instanceof Error &&
+        'status' in reason &&
+        (reason.status === 403 || reason.status === 404)
+      ) {
+        setCheck(undefined);
+        setUnavailable(reason);
+      } else setCheck('failed');
+    }
+  }
+
+  function outputState(file?: string, resetRevision?: string) {
+    return {
+      focusOutput: true,
+      historyOnly: history,
+      sourceRevision: history ? undefined : data?.revision,
+      contextKey: history || resetRevision ? undefined : contextKey,
+      actionKey: history || changed || resetRevision ? undefined : location?.actionKey,
+      fromLive: !!live && !history,
+      fromCatalog: location?.fromCatalog,
+      file,
+      checkedRevision: checkConditions ? (resetRevision ?? data?.revision) : undefined,
+    };
+  }
   const form = data && {
-    initial: remembered ?? (changed || (transfer?.filter && !live) ? undefined : transfer),
-    remember: (input: ParameterDraft) => {
-      queries.setQueryData(entry, input);
-    },
+    initial: remembered?.input ?? (changed ? undefined : transfer),
     onUnavailable: setUnavailable,
     reportId: id,
     zone: me.report_timezone,
@@ -238,47 +288,74 @@ export function Report({
             </details>
           )}
           <nav className={styles.outputs} aria-label="Выходы отчёта">
-            {data.outputs.map((output) => (
-              <Link
-                key={output.node_id}
-                ref={output === selected ? selectedLink : undefined}
-                replace
-                to={
-                  !output.dashboard
-                    ? linkTo('/reports/:id', { id })
-                    : historyRun && output !== selected
-                      ? linkTo('/reports/:id/dashboards/:node/versions/:runId', {
-                          id,
-                          node: output.node_id,
-                          runId: historyRun,
-                        })
-                      : linkTo('/reports/:id/dashboards/:node', { id, node: output.node_id })
-                }
-                state={{
-                  focusOutput: true,
-                  historyOnly: history,
-                  sourceRevision: history ? undefined : data.revision,
-                  contextKey: history ? undefined : contextKey,
-                  actionKey:
-                    history || changed || !output.dashboard ? undefined : location?.actionKey,
-                  fromLive: !!live && !history,
-                  fromCatalog: location?.fromCatalog,
-                  file: output.dashboard ? undefined : output.node_id,
-                }}
-                onClick={
-                  output === selected && (node || !output.dashboard)
-                    ? (event) => event.preventDefault()
-                    : undefined
-                }
-                aria-current={output === selected ? 'page' : undefined}
-              >
-                <span>
-                  {output.title} <code>{output.node_id}</code>
-                </span>
-                <small>{output.formats.join(', ').toUpperCase()}</small>
-              </Link>
-            ))}
+            {data.outputs.map((output) => {
+              const file = output.dashboard ? undefined : output.node_id;
+              const to = !output.dashboard
+                ? linkTo('/reports/:id', { id })
+                : historyRun && output !== selected
+                  ? linkTo('/reports/:id/dashboards/:node/versions/:runId', {
+                      id,
+                      node: output.node_id,
+                      runId: historyRun,
+                    })
+                  : linkTo('/reports/:id/dashboards/:node', { id, node: output.node_id });
+              return (
+                <Link
+                  key={output.node_id}
+                  ref={output === selected ? selectedLink : undefined}
+                  replace={history}
+                  to={to}
+                  state={outputState(file)}
+                  onClick={(event) => {
+                    if (output === selected && (check || node || !output.dashboard)) {
+                      pending.current?.abort();
+                      setCheck(undefined);
+                      return event.preventDefault();
+                    }
+                    if (!checkConditions) return;
+                    if (
+                      event.button !== 0 ||
+                      event.ctrlKey ||
+                      event.metaKey ||
+                      event.altKey ||
+                      event.shiftKey
+                    )
+                      return;
+                    event.preventDefault();
+                    void checkOutput(to, file);
+                  }}
+                  aria-current={output === selected ? 'page' : undefined}
+                >
+                  <span>
+                    {output.title} <code>{output.node_id}</code>
+                  </span>
+                  <small>{output.formats.join(', ').toUpperCase()}</small>
+                </Link>
+              );
+            })}
           </nav>
+          {check === 'pending' && <span role="status">Проверяем условия…</span>}
+          {check === 'failed' && (
+            <p role="alert">Не удалось проверить условия. Выберите выход ещё раз.</p>
+          )}
+          {reset && remembered && (
+            <Confirm
+              title="Перейти без текущих условий?"
+              action="Перейти со сбросом"
+              onCancel={() => setCheck(undefined)}
+              onConfirm={() =>
+                void navigate(reset.path, { state: outputState(reset.file, reset.revision) })
+              }
+            >
+              <p>
+                Описание отчёта изменилось. При переходе эти условия заменятся значениями по
+                умолчанию.
+              </p>
+              <p>
+                <AppliedConditions applied={remembered} fields={data.parameters} />
+              </p>
+            </Confirm>
+          )}
           {dashboard && (
             <nav className={styles.modes} aria-label="Режим отчёта">
               <Link
@@ -316,6 +393,8 @@ export function Report({
             <p role="alert" ref={missing} tabIndex={-1}>
               <CircleAlert size={15} aria-hidden /> Выбранный выход недоступен.
             </p>
+          ) : location?.checkedRevision && location.checkedRevision !== data.revision ? (
+            <p role="alert">Условия изменились. Вернитесь к предыдущему выходу.</p>
           ) : !history && form ? (
             <OutputView
               key={key + ':' + data.revision + ':' + selected.node_id}
@@ -327,6 +406,8 @@ export function Report({
               canReceive={canReceive}
               showAction={showAction}
               initialInterval={changed || location?.fromLive ? undefined : transfer?.interval}
+              switching={check === 'pending' || !!reset}
+              onApplied={(applied) => queries.setQueryData(entry, applied)}
               onDisabled={disabled}
             />
           ) : selected.dashboard ? (

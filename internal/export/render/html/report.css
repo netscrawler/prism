@@ -203,7 +203,8 @@ body {
 
 .chart-values button[aria-pressed="false"] { text-decoration: line-through; }
 .chart-values [role="group"]:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
-.page .chart-values { display: none; }
+.link-hint { display: block; margin-bottom: 6px; color: #4c5773; }
+.page .chart-values, .page .link-hint { display: none; }
 @media print {
-    .chart-values, .report-table td > button { display: none; }
+    .chart-values, .link-hint, .report-table td > button { display: none; }
 }

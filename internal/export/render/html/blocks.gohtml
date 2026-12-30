@@ -1,6 +1,9 @@
 {{define "block"}}
     <section class="blk" data-block-id="{{.ID}}"{{if .Click}} data-clickable="true"{{end}} style="grid-column: span {{.Width}}{{if and .HeightPX (not .Chart)}}; min-height: {{.HeightPX}}px{{end}}">
         {{with .Title}}<h2 class="blk-title">{{.}}</h2>{{end}}
+        {{if and .Click (eq .Click.Action.Action "url")}}
+            <small class="link-hint">В кабинете выбор {{if .Table}}строки{{else}}точки{{end}} открывает внешнюю ссылку в новой вкладке.</small>
+        {{end}}
         {{with .Table}}
             {{template "table" .}}
         {{else with .Metric}}
