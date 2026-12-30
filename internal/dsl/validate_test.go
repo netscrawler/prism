@@ -569,6 +569,7 @@ func TestFieldExpressions(t *testing.T) {
 		dateAdd  = `{"id":"pick","component":"xf.dt.add","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week","amount":-1}}`
 		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
+		bucket   = `{"id":"pick","component":"xf.num.bucketize","inputs":["a"],"properties":{"table":"archived","column":"age","output_column":"group_name","bounds":"18,65"}}`
 		numPower = `{"id":"pick","component":"xf.num.power","inputs":["a"],"properties":{"table":"archived","column":"amount","exponent":0.5,"output_column":"score"}}`
 		numLog   = `{"id":"pick","component":"xf.num.log","inputs":["a"],"properties":{"table":"archived","column":"amount","base":0.5,"output_column":"score"}}`
 		numAbs   = `{"id":"pick","component":"xf.num.abs","inputs":["a"],"properties":{"table":"archived","column":"delta","output_column":"magnitude"}}`
@@ -833,6 +834,37 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(numAbs, `"column":"delta",`, "", 1), "column required_field"},
 		{lua, strings.Replace(numAbs, "delta", " ", 1), "column invalid_schema"},
 		{lua, strings.Replace(numAbs, "magnitude", " ", 1), "output_column invalid_schema"},
+
+		// № 037 @D11.17.7.
+		{declared, bucket, ""},
+		{lua, strings.Replace(bucket, `,"bounds":"18,65"`, "", 1), ""},
+		{declared, strings.Replace(bucket, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(bucket, "age", " ", 1), "column invalid_schema"},
+		{lua, strings.Replace(bucket, "group_name", " ", 1), "output_column invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"low":0,"high":100,"buckets":4`, 1), ""},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":" 18, 65 ","labels":"a,b,c"`, 1), ""},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"low":100`, 1), "high invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"high":-1`, 1), "high invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"low":1e-400`, 1), "low invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"high":1e400`, 1), "high invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"low":1,"high":1.0000000000000002`, 1), "buckets invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"buckets":0`, 1), "buckets invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"buckets":101`, 1), "buckets invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"buckets":1.5`, 1), "buckets invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"18","low":0`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"18","buckets":10`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"labels":"a,b"`, 1), "labels invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"18","labels":"a"`, 1), "labels invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"18","labels":"a, "`, 1), "labels invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"18","labels":"a,b\u0000"`, 1), "labels invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"18,18"`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"65,18"`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"1,,2"`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"1,b,2"`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"0x1p0"`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"NaN"`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"Inf"`, 1), "bounds invalid_schema"},
+		{declared, strings.Replace(bucket, `"bounds":"18,65"`, `"bounds":"1e-400"`, 1), "bounds invalid_schema"},
 
 		{declared, numSqrt, ""},
 		{declared, strings.Replace(numSqrt, `,"output_column":"side"`, "", 1), ""},

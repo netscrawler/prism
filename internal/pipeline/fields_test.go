@@ -162,6 +162,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.num.bucketize", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.num.bucketize", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
+		{&table.Table{Columns: input.Columns}, "xf.num.bucketize", `{"table":"orders","column":"ID"}`, "field_not_found"},
 		{&table.Table{Columns: input.Columns}, "xf.num.sqrt", `{"table":"orders","column":"id"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.num.sqrt", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{&table.Table{Columns: input.Columns}, "xf.num.sqrt", `{"table":"orders","column":"ID"}`, "field_not_found"},
@@ -1564,6 +1567,30 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.num.bucketize", "(1,-1),(2,0),(3,25),(4,50),(5,75),(6,99),(7,100),(8,101)", `,"buckets":4`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Integer}},
+			[][]any{
+				{int64(1), int64(0)},
+				{int64(2), int64(1)},
+				{int64(3), int64(2)},
+				{int64(4), int64(3)},
+				{int64(5), int64(4)},
+				{int64(6), int64(4)},
+				{int64(7), int64(5)},
+				{int64(8), int64(5)},
+			},
+		},
+		{
+			"xf.num.bucketize", "(1,17),(2,18),(3,64),(4,65)", `,"bounds":"18, 65","output_column":"group_name"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Integer}, {Name: "group_name", Type: table.String}},
+			[][]any{{int64(1), int64(17), "<18"}, {int64(2), int64(18), "18–65"}, {int64(3), int64(64), "18–65"}, {int64(4), int64(65), "≥65"}},
+		},
+		{
+			"xf.num.bucketize", "(1,-1::DOUBLE),(2,0),(3,NULL),(4,'NaN'),(5,'inf'),(6,'-inf')", `,"bounds":"0","labels":"A's, B?"`,
+			columns,
+			[][]any{{int64(1), "A's"}, {int64(2), "B?"}, {int64(3), nil}, {int64(4), nil}, {int64(5), nil}, {int64(6), nil}},
+		},
+		{
 			"xf.num.sqrt", "(1, 0::DOUBLE), (2, -4), (3, 2.25)", `,"output_column":"side"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "side", Type: table.Number}},
 			[][]any{{int64(1), 0.0, 0.0}, {int64(2), -4.0, nil}, {int64(3), 2.25, 1.5}},
@@ -1884,6 +1911,10 @@ func TestDateTimeAndNumericTransforms(t *testing.T) {
 		component, options, input, sqlType string
 		want                               any
 	}{
+		{"xf.num.bucketize", `,"low":-1,"high":1,"buckets":100`, "-0.5::FLOAT", "BIGINT", int64(26)},
+		{"xf.num.bucketize", `,"high":1`, "0.3::DECIMAL(2,1)", "BIGINT", int64(4)},
+		{"xf.num.bucketize", `,"bounds":"0.3"`, "0.3::DOUBLE", "VARCHAR", "≥0.3"},
+		{"xf.num.bucketize", "", "NULL::DOUBLE", "BIGINT", nil},
 		{"xf.num.sqrt", "", "2::BIGINT", "DOUBLE", math.Sqrt2},
 		{"xf.num.sqrt", "", "2.25::DECIMAL(8,2)", "DOUBLE", 1.5},
 		{"xf.num.sqrt", "", "0.25::FLOAT", "DOUBLE", 0.5},

@@ -318,6 +318,14 @@ const properties: Record<string, object> = {
   'xf.dt.format': dateTimeField,
   'xf.num.abs': textField,
   'xf.num.sqrt': textField,
+  'xf.num.bucketize': {
+    ...textField,
+    low: { type: 'number' },
+    high: { type: 'number' },
+    buckets: { type: 'integer', minimum: 1, maximum: 100 },
+    bounds: fieldList.table,
+    labels: fieldList.table,
+  },
   'xf.num.power': { ...textField, exponent: { type: 'number' } },
   'xf.num.log': { ...textField, base: { type: 'number', exclusiveMinimum: 0, not: { const: 1 } } },
   'xf.num.mod': {
@@ -690,6 +698,7 @@ export const catalog = Object.entries(properties).map(([name, fields]) => {
                       'xf.num.mod',
                       'xf.num.abs',
                       'xf.num.sqrt',
+                      'xf.num.bucketize',
                       'xf.num.log',
                       'xf.num.power',
                       'xf.dt.epoch',

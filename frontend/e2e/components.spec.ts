@@ -85,6 +85,7 @@ const examples: Record<string, Record<string, unknown>> = {
   'xf.num.mod': { table: 'orders', column: 'amount', divisor: '-2.5' },
   'xf.num.abs': { table: 'orders', column: 'amount' },
   'xf.num.sqrt': { table: 'orders', column: 'amount' },
+  'xf.num.bucketize': { table: 'orders', column: 'amount', buckets: 4 },
   'xf.num.power': { table: 'orders', column: 'amount', exponent: -0.5 },
   'xf.num.log': { table: 'orders', column: 'amount', base: 0.5 },
   'xf.dt.epoch': { table: 'orders', column: 'sold', mode: 'to' },
@@ -260,7 +261,7 @@ test('@F21 неизвестное свойство защищено', async ({ p
   await expect(issue).not.toContainText('xf.sql/properties/future');
 });
 
-test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 @D11.16.5 @D11.16.6 @D11.16.7 @D11.16.8 @D11.16.9 @D11.16.10 @D11.17.1 @D11.17.2 @D11.17.3 @D11.17.4 @D11.17.5 @D11.17.6 № 037 создание из каталога, доступность полей всех компонентов', async ({
+test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11.14.1 @D11.14.2 @D11.14.3 @D11.14.4 @D11.14.5 @D11.15.1 @D11.15.2 @D11.15.3 @D11.15.4 @D11.15.6 @D11.15.9 @D11.16.1 @D11.16.2 @D11.16.3 @D11.16.4 @D11.16.5 @D11.16.6 @D11.16.7 @D11.16.8 @D11.16.9 @D11.16.10 @D11.17.1 @D11.17.2 @D11.17.3 @D11.17.4 @D11.17.5 @D11.17.6 @D11.17.7 № 037 создание из каталога, доступность полей всех компонентов', async ({
   page,
 }) => {
   await contracts(page);
@@ -366,6 +367,12 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       'xf.num.mod': [...aggregateFields, 'Делитель'],
       'xf.num.abs': aggregateFields,
       'xf.num.sqrt': aggregateFields,
+      'xf.num.bucketize': [
+        ...aggregateFields,
+        'Нижняя граница',
+        'Верхняя граница',
+        'Число интервалов',
+      ],
       'xf.num.power': [...aggregateFields, 'Показатель степени'],
       'xf.num.log': [...aggregateFields, 'Основание'],
       'xf.dt.epoch': aggregateFields,
@@ -489,6 +496,10 @@ test('@F21 @R03 @D11.12.1 @D11.12.2 @D11.13.1 @D11.13.2 @D11.13.3 @D11.13.4 @D11
       await expect(
         form.getByRole('combobox', { name: 'Единица времени', exact: true }),
       ).toHaveValue('day');
+    if (component.name === 'xf.num.bucketize')
+      await expect(form.getByRole('combobox', { name: 'Разбиение', exact: true })).toHaveValue(
+        'equal',
+      );
     if (component.name === 'xf.num.mod')
       await expect(
         form.getByRole('combobox', { name: 'При нехватке точности', exact: true }),

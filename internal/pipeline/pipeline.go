@@ -185,6 +185,7 @@ const (
 	componentDTDiff    = "xf.dt.diff"
 	componentDTEpoch   = "xf.dt.epoch"
 	componentNumAbs    = "xf.num.abs"
+	componentNumBucket = "xf.num.bucketize"
 	componentNumLog    = "xf.num.log"
 	componentNumMod    = "xf.num.mod"
 	componentNumPower  = "xf.num.power"
@@ -315,6 +316,7 @@ func New(
 		componentDTDiff:    executeColumns,
 		componentDTEpoch:   executeColumns,
 		componentNumAbs:    executeColumns,
+		componentNumBucket: executeColumns,
 		componentNumLog:    executeColumns,
 		componentNumMod:    executeColumns,
 		componentNumPower:  executeColumns,

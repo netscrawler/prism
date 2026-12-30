@@ -1231,3 +1231,41 @@ it('@D11.17.5 № 037 · возведение в квадрат и явный п
     expect(html).not.toContain('aria-invalid="true"');
   }
 });
+
+it('@D11.17.7 № 037 · режимы разбиения сохраняют поле и меняют только настройки интервалов', () => {
+  const values = { table: 'orders', column: 'amount', output_column: 'group_name' };
+  const form = (args: Record<string, unknown>) =>
+    renderColumn('xf.num.bucketize', { ...values, ...args });
+  const equal = form({});
+  expect(equal).toContain('<option value="amount"');
+  expect(equal).toContain('name="/properties/low"');
+  expect(equal).toContain('placeholder="100"');
+  expect(equal).not.toContain('name="/properties/bounds"');
+  expect(unsupported('1e-', { type: 'number' }, 'xf.num.bucketize/properties/low')).toBeUndefined();
+  expect(
+    unsupported('1e-', { type: 'integer' }, 'xf.num.bucketize/properties/buckets'),
+  ).toBeUndefined();
+  expect(form({ buckets: numericArgument('') })).toEqual(equal);
+  expect(form({ buckets: numericArgument('1e-') })).toContain('value="1e-"');
+  for (const args of [
+    { low: '1e-' },
+    { low: 2, high: 2 },
+    { buckets: '1e-' },
+    { buckets: 0 },
+    { buckets: 1.5 },
+    { buckets: 101 },
+    { bounds: '' },
+    { bounds: '1,,2' },
+    { bounds: '1,1' },
+    { bounds: '0,1e-400' },
+    { bounds: '18,65', labels: 'a,b' },
+    { bounds: '18', labels: 'a, ' },
+  ]) {
+    expect(form(args)).toContain('aria-invalid="true"');
+  }
+  const manual = form({ bounds: '18, 65', labels: 'Дети, Взрослые, Старшие' });
+  expect(manual).toContain('name="/properties/labels"');
+  expect(manual).toContain('value="group_name"');
+  expect(manual).not.toContain('aria-invalid="true"');
+  expect(manual).not.toContain('name="/properties/low"');
+});

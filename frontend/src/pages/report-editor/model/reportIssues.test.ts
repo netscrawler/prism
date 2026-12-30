@@ -719,3 +719,16 @@ it('@D11.17.5 № 037 · ошибка показателя ведёт к нас�
     { path, label: 'Узел power · Показатель степени' },
   ]);
 });
+
+it('@D11.17.7 № 037 · ошибки разбиения ведут к настройкам границ и подписей', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'age', component: 'xf.num.bucketize' }] });
+  const errors = ['low', 'high', 'buckets', 'bounds', 'labels'].map((key) => ({
+    path: '/dsl/nodes/0/properties/' + key,
+    code: 'invalid_schema',
+  }));
+  expect(reportIssues(text, errors)).toMatchObject(
+    ['Нижняя граница', 'Верхняя граница', 'Число интервалов', 'Пороги', 'Подписи'].map(
+      (title, i) => ({ path: errors[i]!.path, label: 'Узел age · ' + title }),
+    ),
+  );
+});

@@ -25,6 +25,7 @@ const (
 	dateEpoch     = "xf.dt.epoch"
 	dateZone      = "xf.dt.tz"
 	numAbs        = "xf.num.abs"
+	numBucket     = "xf.num.bucketize"
 	numLog        = "xf.num.log"
 	numMod        = "xf.num.mod"
 	numPower      = "xf.num.power"
@@ -34,6 +35,8 @@ const (
 
 // StringRule преобразует одно поле на месте либо добавляет результат справа.
 type StringRule struct {
+	component.BucketOptions
+
 	Operation    string   `json:"-"`
 	Table        string   `json:"table"`
 	Column       string   `json:"column"`
@@ -133,7 +136,7 @@ func (s *Session) TransformString(
 
 		expr = "prism_strip_html(" + field + "::VARCHAR)"
 
-	case numAbs, numLog, numPower, numSqrt, numRound, numMod,
+	case numAbs, numBucket, numLog, numPower, numSqrt, numRound, numMod,
 		"xf.dt.format",
 		"xf.dt.extract",
 		"xf.dt.add",
@@ -153,6 +156,8 @@ func (s *Session) TransformString(
 		switch rule.Operation {
 		case numAbs:
 			expr = absExpression(field, typ)
+		case numBucket:
+			expr, args = rule.bucketExpression(field, typ)
 		case numLog:
 			expr, args = rule.logExpression(field, typ)
 		case numSqrt:
@@ -201,7 +206,8 @@ func (s *Session) TransformString(
 		name,
 		"SELECT "+projection+" FROM memory.main."+quoteIdentifier(source),
 		nil,
-		rule.Operation == numAbs || rule.Operation == numLog || rule.Operation == numPower ||
+		rule.Operation == numAbs || rule.Operation == numBucket ||
+			rule.Operation == numLog || rule.Operation == numPower ||
 			rule.Operation == numSqrt || rule.Operation == numRound ||
 			rule.Operation == numMod,
 		args...,
@@ -212,6 +218,51 @@ func numericField(field, typ string) bool {
 	kind, _, err := outputType(typ, field)
 
 	return err == nil && (kind == table.Integer || kind == table.Number)
+}
+
+func (rule StringRule) bucketExpression(
+	field, typ string,
+) (string, []driver.NamedValue) {
+	if !numericField(field, typ) {
+		return "", nil
+	}
+
+	bounds, labels, _, err := rule.Intervals()
+	if err != nil {
+		return "", nil
+	}
+
+	var expr strings.Builder
+
+	args := make([]driver.NamedValue, 0, 2*len(bounds)+1)
+	result := func(i int) string {
+		if labels == nil {
+			return strconv.Itoa(i) + "::BIGINT"
+		}
+
+		args = append(
+			args,
+			driver.NamedValue{Ordinal: len(args) + 1, Value: labels[i]},
+		)
+
+		return "?::VARCHAR"
+	}
+
+	value := field + "::DOUBLE"
+	expr.WriteString("CASE WHEN isfinite(" + value + ") IS NOT TRUE THEN NULL")
+
+	for i, bound := range bounds {
+		args = append(
+			args,
+			driver.NamedValue{Ordinal: len(args) + 1, Value: bound},
+		)
+
+		expr.WriteString(" WHEN " + value + " < ?::DOUBLE THEN " + result(i))
+	}
+
+	expr.WriteString(" ELSE " + result(len(bounds)) + " END")
+
+	return expr.String(), args
 }
 
 func (rule StringRule) logExpression(

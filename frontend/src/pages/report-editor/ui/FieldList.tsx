@@ -367,12 +367,53 @@ const intervalUnits = {
   second: 'Секунды',
 };
 
-function NumericArgument({ component, properties, onChange }: ListProps & { component: string }) {
+function NumberField({
+  name,
+  label,
+  properties,
+  onChange,
+  invalid,
+  hint,
+  placeholder,
+}: ListProps & {
+  name: string;
+  label: string;
+  invalid: boolean;
+  hint: string;
+  placeholder?: string;
+}) {
+  const value = properties[name];
+  const [draft, setDraft] = useState<string>();
+  return (
+    <label>
+      {label}
+      <input
+        name={'/properties/' + name}
+        placeholder={placeholder}
+        aria-invalid={invalid}
+        aria-describedby={hint}
+        value={
+          draft !== undefined && numericArgument(draft) === value
+            ? draft
+            : String(value === undefined ? '' : value)
+        }
+        onChange={(e) => {
+          setDraft(e.target.value);
+          onChange(name, numericArgument(e.target.value));
+        }}
+        onBlur={() => {
+          if (!invalid) setDraft(undefined);
+        }}
+      />
+    </label>
+  );
+}
+
+function NumericArgument({ component, ...props }: ListProps & { component: string }) {
   const power = component === 'xf.num.power';
   const name = power ? 'exponent' : 'base';
-  const value = properties[name];
+  const value = props.properties[name];
   const hint = useId();
-  const [draft, setDraft] = useState<string>();
   const invalid =
     value !== undefined &&
     (typeof value !== 'number' ||
@@ -380,26 +421,13 @@ function NumericArgument({ component, properties, onChange }: ListProps & { comp
       (!power && (value <= 0 || value === 1)));
   return (
     <>
-      <label>
-        {power ? 'Показатель степени' : 'Основание'}
-        <input
-          name={'/properties/' + name}
-          aria-invalid={invalid}
-          aria-describedby={hint}
-          value={
-            draft !== undefined && numericArgument(draft) === value
-              ? draft
-              : String(value === undefined ? '' : value)
-          }
-          onChange={(e) => {
-            setDraft(e.target.value);
-            onChange(name, numericArgument(e.target.value));
-          }}
-          onBlur={() => {
-            if (!invalid) setDraft(undefined);
-          }}
-        />
-      </label>
+      <NumberField
+        {...props}
+        name={name}
+        label={power ? 'Показатель степени' : 'Основание'}
+        invalid={invalid}
+        hint={hint}
+      />
       <p className={invalid ? styles.error : styles.help} id={hint}>
         {power ? (
           <>
@@ -666,6 +694,7 @@ function StringOperation(props: ListProps & { component: string }) {
       {(component === 'xf.num.log' || component === 'xf.num.power') && (
         <NumericArgument {...props} />
       )}
+      {component === 'xf.num.bucketize' && <Bucketize {...props} />}
       {component === 'xf.num.mod' && (
         <>
           <Divisor {...props} />
@@ -1384,6 +1413,113 @@ function Names({
         <Plus size={14} />
         Добавить {action}
       </button>
+    </>
+  );
+}
+
+function Bucketize(props: ListProps) {
+  const { properties, onChange } = props;
+  const manual = properties.bounds !== undefined;
+  const hint = useId();
+  const low = properties.low ?? 0;
+  const high = properties.high ?? 100;
+  const count = properties.buckets ?? 10;
+  const badLow = !Number.isFinite(low);
+  const badHigh =
+    !Number.isFinite(high) || (typeof low === 'number' && typeof high === 'number' && high <= low);
+  const badCount =
+    typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100;
+  const bounds = String(properties.bounds ?? '')
+    .split(',')
+    .map((part) => numericArgument(part.trim()));
+  const labels = String(properties.labels ?? '').split(',');
+  const badBounds =
+    bounds.length > 100 ||
+    bounds.some((n, i) => typeof n !== 'number' || (i > 0 && n <= Number(bounds[i - 1])));
+  const badLabels =
+    properties.labels !== undefined &&
+    (labels.length !== bounds.length + 1 ||
+      labels.some((part) => !part.trim() || part.includes('\0')));
+  return (
+    <>
+      <label>
+        Разбиение
+        <select
+          value={manual ? 'manual' : 'equal'}
+          onChange={(e) => onChange('mode', e.target.value)}
+        >
+          <option value="equal">Равные интервалы</option>
+          <option value="manual">Ручные пороги</option>
+        </select>
+      </label>
+      {manual ? (
+        <>
+          <label>
+            Пороги
+            <input
+              required
+              name="/properties/bounds"
+              aria-describedby={hint}
+              aria-invalid={badBounds}
+              placeholder="18, 65"
+              value={String(properties.bounds)}
+              onChange={(e) => onChange('bounds', e.target.value)}
+            />
+          </label>
+          <p id={hint} className={badBounds ? styles.error : styles.help}>
+            От 1 до 100 чисел по возрастанию через запятую. Дроби пишите с точкой. Порог входит в
+            группу справа.
+          </p>
+          <label>
+            Подписи
+            <input
+              name="/properties/labels"
+              aria-describedby={hint + 'labels'}
+              aria-invalid={badLabels}
+              placeholder="Дети, Взрослые, Старшие"
+              value={String(properties.labels ?? '')}
+              onChange={(e) => onChange('labels', e.target.value || undefined)}
+            />
+          </label>
+          <p id={hint + 'labels'} className={badLabels ? styles.error : styles.help}>
+            По одной на группу через запятую. Без подписей для порогов 18 и 65 получатся «&lt;18»,
+            «18–65», «≥65».
+          </p>
+        </>
+      ) : (
+        <>
+          <NumberField
+            {...props}
+            name="low"
+            label="Нижняя граница"
+            placeholder="0"
+            hint={hint}
+            invalid={badLow}
+          />
+          <NumberField
+            {...props}
+            name="high"
+            label="Верхняя граница"
+            placeholder="100"
+            hint={hint}
+            invalid={badHigh}
+          />
+          <NumberField
+            {...props}
+            name="buckets"
+            label="Число интервалов"
+            placeholder="10"
+            hint={hint}
+            invalid={badCount}
+          />
+          <p id={hint} className={badLow || badHigh || badCount ? styles.error : styles.help}>
+            {(badLow || badHigh) && 'Введите числа. Верхняя граница должна быть больше нижней. '}
+            {badCount && 'Введите целое число от 1 до 100. '}
+            Интервалы нумеруются с 1. Левая граница входит в интервал. Ниже диапазона получится 0,
+            на верхней границе и выше — следующий номер.
+          </p>
+        </>
+      )}
     </>
   );
 }

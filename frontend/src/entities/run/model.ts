@@ -168,6 +168,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.num.mod',
         'xf.num.abs',
         'xf.num.sqrt',
+        'xf.num.bucketize',
         'xf.num.log',
         'xf.num.power',
         'xf.dt.parse',
@@ -201,6 +202,8 @@ export function nodeOutcome(node: RunJournalNode) {
             return 'Не удалось возвести в степень. Проверьте числовое поле и показатель степени.';
           if (node.component === 'xf.num.log')
             return 'Не удалось вычислить логарифм. Проверьте числовое поле и основание.';
+          if (node.component === 'xf.num.bucketize')
+            return 'Не удалось разбить значения на интервалы. Проверьте числовое поле и границы.';
           if (node.component === 'xf.num.sqrt')
             return 'Не удалось вычислить квадратный корень. Выберите числовое поле.';
           if (node.component === 'xf.num.abs')

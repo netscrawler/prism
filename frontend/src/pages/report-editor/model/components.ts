@@ -87,6 +87,7 @@ export const stringOperations = new Set([
   'xf.num.mod',
   'xf.num.abs',
   'xf.num.sqrt',
+  'xf.num.bucketize',
   'xf.num.log',
   'xf.num.power',
   'xf.dt.parse',
@@ -196,12 +197,17 @@ export function unsupported(
     }
   } else {
     // Пока автор набирает экспоненту, «1e-» должно оставаться в редактируемой форме.
-    if (
-      (path === 'xf.num.log/properties/base' || path === 'xf.num.power/properties/exponent') &&
-      schema.type === 'number' &&
-      typeof value === 'string'
-    )
-      return;
+    if (typeof value === 'string') {
+      if (schema.type === 'integer' && path === 'xf.num.bucketize/properties/buckets') return;
+      if (
+        schema.type === 'number' &&
+        (path === 'xf.num.log/properties/base' ||
+          path === 'xf.num.power/properties/exponent' ||
+          path === 'xf.num.bucketize/properties/low' ||
+          path === 'xf.num.bucketize/properties/high')
+      )
+        return;
+    }
     // Дробное значение исправляется в самой форме.
     if (
       schema.type === 'integer' &&

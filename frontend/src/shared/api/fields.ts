@@ -61,6 +61,10 @@ const labels: Record<string, string> = {
   divisor: 'Делитель',
   base: 'Основание',
   exponent: 'Показатель степени',
+  low: 'Нижняя граница',
+  high: 'Верхняя граница',
+  bounds: 'Пороги',
+  labels: 'Подписи',
   on_precision_loss: 'При нехватке точности',
   amount: 'Количество',
   seed: 'Зерно выборки',
@@ -170,6 +174,8 @@ export function fieldLabel(
   const object =
     (node ? 'Узел ' : 'Параметр ') + (typeof name === 'string' && name ? name : '№ ' + (i + 1));
   if (part === 'parameters') return object;
+  if (part === 'buckets' && nodes?.[i]?.component === 'xf.num.bucketize')
+    return object + ' · Число интервалов';
   if (path.endsWith('/properties/pattern'))
     return (
       object +

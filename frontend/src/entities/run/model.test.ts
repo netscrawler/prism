@@ -9,6 +9,9 @@ test('Причина отказа и действие не зависят от �
     duration_ms: 2,
     message: 'private-marker',
   } as const;
+  expect(nodeOutcome({ ...failed, component: 'xf.num.bucketize', code: 'string_failed' })).toBe(
+    'Не удалось разбить значения на интервалы. Проверьте числовое поле и границы.',
+  );
   expect(nodeOutcome({ ...failed, component: 'xf.num.sqrt', code: 'string_failed' })).toBe(
     'Не удалось вычислить квадратный корень. Выберите числовое поле.',
   );

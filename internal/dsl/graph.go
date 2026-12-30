@@ -19,6 +19,7 @@ const (
 	regexExtractComponent = "xf.regex.extract"
 	regexMatchComponent   = "xf.regex.match"
 	formatComponent       = "xf.format"
+	bucketComponent       = "xf.num.bucketize"
 )
 
 type tableOutput struct {
@@ -325,6 +326,11 @@ func (g *graph) checkCycle() {
 }
 
 type transformProperties struct {
+	Low           jsontext.Value      `json:"low"`
+	High          jsontext.Value      `json:"high"`
+	Buckets       *float64            `json:"buckets"`
+	Bounds        *string             `json:"bounds"`
+	Labels        *string             `json:"labels"`
 	Base          jsontext.Value      `json:"base"`
 	Exponent      jsontext.Value      `json:"exponent"`
 	Table         string              `json:"table"`
@@ -425,6 +431,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.num.log",
 		"xf.num.power",
 		"xf.num.sqrt",
+		bucketComponent,
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",
@@ -479,6 +486,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"xf.num.log",
 			"xf.num.power",
 			"xf.num.sqrt",
+			bucketComponent,
 			"xf.dt.now",
 			"xf.text.slug",
 			"xf.text.strip_html",
@@ -506,6 +514,10 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			)
 
 			g.checkTransformLiterals(fieldsPath, &props)
+
+			if node.Component == bucketComponent {
+				g.checkBuckets(fieldsPath, &props)
+			}
 
 		case "xf.sessionize":
 			g.checkFieldName(fieldsPath.AppendToken("table"), props.Table)
@@ -571,6 +583,52 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	}
 }
 
+func (g *graph) checkBuckets(
+	fields jsontext.Pointer,
+	props *transformProperties,
+) {
+	parse := func(key string, raw jsontext.Value) *float64 {
+		if raw == nil {
+			return nil
+		}
+
+		n, ok := component.ParseFiniteNumber(string(raw))
+		if !ok {
+			g.issues = addIssue(
+				g.issues,
+				fields.AppendToken(key),
+				"invalid_schema",
+				"Укажите границу в диапазоне DOUBLE.",
+			)
+
+			return nil
+		}
+
+		return &n
+	}
+
+	options := component.BucketOptions{
+		Low:     parse("low", props.Low),
+		High:    parse("high", props.High),
+		Buckets: props.Buckets,
+		Bounds:  props.Bounds,
+		Labels:  props.Labels,
+	}
+	if props.Low != nil && options.Low == nil ||
+		props.High != nil && options.High == nil {
+		return
+	}
+
+	if _, _, field, err := options.Intervals(); err != nil {
+		g.issues = addIssue(
+			g.issues,
+			fields.AppendToken(field),
+			"invalid_schema",
+			err.Error(),
+		)
+	}
+}
+
 func (g *graph) checkTransformLiterals(
 	fields jsontext.Pointer,
 	props *transformProperties,
@@ -604,12 +662,7 @@ func (g *graph) checkTransformLiterals(
 	}
 
 	if props.Exponent != nil {
-		raw := string(props.Exponent)
-		exponent, err := strconv.ParseFloat(raw, 64)
-		mantissa, _, _ := strings.Cut(strings.ToLower(raw), "e")
-		underflow := exponent == 0 && strings.ContainsAny(mantissa, "123456789")
-
-		if err != nil || underflow {
+		if _, ok := component.ParseFiniteNumber(string(props.Exponent)); !ok {
 			g.issues = addIssue(
 				g.issues, fields.AppendToken("exponent"), "invalid_schema",
 				"Укажите показатель степени в диапазоне DOUBLE.",

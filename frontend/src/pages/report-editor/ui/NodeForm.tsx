@@ -89,6 +89,14 @@ export function NodeForm({
   }
   if (name === 'snk.report') delete fields.layout;
   function change(key: string, value: unknown) {
+    if (name === 'xf.num.bucketize' && key === 'mode') {
+      onChange(
+        value === 'manual'
+          ? { low: undefined, high: undefined, buckets: undefined, bounds: '' }
+          : { bounds: undefined, labels: undefined },
+      );
+      return;
+    }
     if (key === 'emit_seq' && !value) {
       onChange({ emit_seq: false, seq_column: undefined });
       return;

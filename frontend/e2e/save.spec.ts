@@ -3732,3 +3732,86 @@ for (const { title, component, property, label, row } of [
     await expect(table).toHaveValue('totals');
   });
 }
+
+for (const manual of [false, true]) {
+  test(
+    '@D11.17.7 № 037 · проба и сохранение ' + (manual ? 'ручных порогов' : 'равных интервалов'),
+    async ({ page }) => {
+      const operation = {
+        id: 'bucketize',
+        component: 'xf.num.bucketize',
+        inputs: [source.id],
+        output: 'orders',
+        properties: { table: 'raw', column: 'age' },
+      };
+      const { selectOperation, saved } = await fieldOperation(
+        page,
+        operation,
+        undefined,
+        'select 65 as age',
+      );
+      const mode = page.getByRole('combobox', { name: 'Разбиение', exact: true });
+      const result = field(page, 'Имя результата');
+      const table = field(page, 'Выходная таблица');
+      const count = field(page, 'Число интервалов');
+      await field(page, 'Поле').press('Tab');
+      await expect(mode).toBeFocused();
+      await result.fill('group_name');
+      await table.fill('groups');
+      await count.pressSequentially('1e-');
+      await count.press('Tab');
+      await expect(count).toHaveValue('1e-');
+      await expect(count).toHaveAttribute('aria-invalid', 'true');
+      await count.clear();
+      await expect(count).toHaveValue('');
+      await expect(count).toHaveAttribute('aria-invalid', 'false');
+      await count.fill('2');
+      await mode.selectOption('manual');
+      await field(page, 'Пороги').fill('18, 65');
+      await field(page, 'Подписи').fill('Дети, Взрослые, Старшие');
+      if (!manual) {
+        await mode.selectOption('equal');
+        await field(page, 'Нижняя граница').fill('-0.5');
+        await field(page, 'Верхняя граница').fill('65');
+        await count.fill('4');
+      }
+      const settings = manual
+        ? { bounds: '18, 65', labels: 'Дети, Взрослые, Старшие' }
+        : { low: -0.5, high: 65, buckets: 4 };
+      const expected = {
+        ...operation,
+        output: 'groups',
+        properties: { ...operation.properties, output_column: 'group_name', ...settings },
+      };
+      const answer = manual ? 'Старшие' : 5;
+      await mock(page, {
+        tables: [
+          {
+            name: 'groups',
+            columns: [
+              { name: 'age', type: 'integer' },
+              { name: 'group_name', type: typeof answer },
+            ],
+            rows: [[65, answer]],
+            row_count: 1,
+          },
+        ],
+      });
+      const preview = page.waitForRequest('**/api/v1/runs/preview');
+      await button(page, 'Предпросмотр узла').click();
+      expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+      await expect(page.getByRole('cell', { name: String(answer), exact: true })).toBeVisible();
+      expect(saved()).toEqual(operation);
+      await save(page);
+      await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+      expect(saved()).toEqual(expected);
+      await selectOperation();
+      await expect(mode).toHaveValue(manual ? 'manual' : 'equal');
+      await expect(result).toHaveValue('group_name');
+      await expect(table).toHaveValue('groups');
+      for (const [key, value] of Object.entries(settings)) {
+        await expect(page.locator('[name="/properties/' + key + '"]')).toHaveValue(String(value));
+      }
+    },
+  );
+}

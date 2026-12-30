@@ -1028,8 +1028,8 @@ func TestNumericPower(t *testing.T) {
 	}
 }
 
-// @D11.17.6 № 037.
-func TestNumericSqrt(t *testing.T) {
+// @D11.17.6 @D11.17.7 № 037.
+func TestNumericSqrtAndBucketize(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
@@ -1041,15 +1041,17 @@ func TestNumericSqrt(t *testing.T) {
 	_, err = s.Materialize(ctx, "sales", "SELECT '9' AS label, 9 AS area")
 	require.NoError(t, err)
 
-	rule := duck.StringRule{Operation: "xf.num.sqrt", Column: "label"}
-
-	_, err = s.TransformString(ctx, "bad", "sales", rule)
-	require.Error(t, err)
-
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 
-	rule.Column = "area"
-	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
-	require.ErrorIs(t, err, context.Canceled)
+	for _, operation := range []string{"xf.num.sqrt", "xf.num.bucketize"} {
+		rule := duck.StringRule{Operation: operation, Column: "label"}
+
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err)
+
+		rule.Column = "area"
+		_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+		require.ErrorIs(t, err, context.Canceled)
+	}
 }

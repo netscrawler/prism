@@ -22,6 +22,7 @@ const (
 	// MaxRoundDecimals ограничивает число разрядов по обе стороны запятой.
 	MaxRoundDecimals = 18
 
+	numericBucket = "xf.num.bucketize"
 	numericLog    = "xf.num.log"
 	numericMod    = "xf.num.mod"
 	numericPower  = "xf.num.power"
@@ -546,6 +547,17 @@ func stringChoice(values ...string) map[string]any {
 
 func numericTransformSchema(name string, props map[string]any) map[string]any {
 	switch name {
+	case numericBucket:
+		props["low"] = map[string]any{schemaType: schemaNumber}
+		props["high"] = map[string]any{schemaType: schemaNumber}
+		props["buckets"] = map[string]any{
+			schemaType:    schemaInteger,
+			schemaMinimum: 1,
+			schemaMaximum: maxBuckets,
+		}
+		props[boundsKey] = nonEmptyString()
+		props["labels"] = nonEmptyString()
+
 	case numericPower:
 		props["exponent"] = map[string]any{schemaType: schemaNumber}
 
@@ -586,7 +598,7 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
-	case numericLog, numericMod, numericPower, numericRound:
+	case numericBucket, numericLog, numericMod, numericPower, numericRound:
 		return numericTransformSchema(name, props)
 
 	case dateEpoch:
