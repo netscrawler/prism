@@ -158,6 +158,7 @@ export function nodeOutcome(node: RunJournalNode) {
         'xf.text.tocolumns',
         'xf.dt.parse',
         'xf.dt.format',
+        'xf.dt.epoch',
         'xf.dt.extract',
         'xf.dt.diff',
         'xf.dt.bin',
@@ -182,6 +183,8 @@ export function nodeOutcome(node: RunJournalNode) {
         case 'table_not_found':
           return 'Таблица не найдена. Проверьте выход предыдущего узла.';
         case 'string_failed':
+          if (node.component === 'xf.dt.epoch')
+            return 'Не удалось преобразовать время Unix. Проверьте направление, тип поля и диапазон значений.';
           if (node.component === 'xf.dt.bin')
             return 'Не удалось определить начало интервала. Проверьте тип поля и размер интервала.';
           if (node.component === 'xf.dt.tz')

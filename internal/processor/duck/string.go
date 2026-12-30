@@ -22,6 +22,7 @@ const (
 	padLeft       = "left"
 	dateTrunc     = "xf.dt.trunc"
 	dateBin       = "xf.dt.bin"
+	dateEpoch     = "xf.dt.epoch"
 	dateZone      = "xf.dt.tz"
 )
 
@@ -125,6 +126,7 @@ func (s *Session) TransformString(
 		"xf.dt.add",
 		dateTrunc,
 		dateZone,
+		dateEpoch,
 		dateBin:
 		typ, err := s.physicalType(
 			ctx,
@@ -273,9 +275,20 @@ func dateTimeFormat(format string) string {
 }
 
 func (rule StringRule) dateTimeExpression(field, typ string) string {
-	if rule.Operation == dateTrunc || rule.Operation == dateZone ||
-		rule.Operation == dateBin {
-		field = finiteDateTime(field, typ)
+	if rule.Operation == dateEpoch {
+		switch rule.Mode {
+		case "from":
+			return fromEpoch(field, typ)
+		case "", "to":
+			rule.Unit = "epoch"
+		default:
+			return ""
+		}
+	}
+
+	switch rule.Operation {
+	case dateTrunc, dateZone, dateBin, dateEpoch:
+		field = rule.finiteDateTime(field, typ)
 	}
 
 	if rule.Operation == dateZone {
@@ -292,7 +305,7 @@ func (rule StringRule) dateTimeExpression(field, typ string) string {
 		return rule.dateAdd(field, typ)
 	case dateBin:
 		return rule.dateBin(field)
-	case "xf.dt.extract", dateTrunc:
+	case "xf.dt.extract", dateTrunc, dateEpoch:
 		unit := dateTimeUnit(rule.Unit, component.DateTimeUnits())
 		if unit == "" {
 			return ""

@@ -569,6 +569,7 @@ func TestFieldExpressions(t *testing.T) {
 		dateAdd  = `{"id":"pick","component":"xf.dt.add","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week","amount":-1}}`
 		dateDiff = `{"id":"pick","component":"xf.dt.diff","inputs":["a"],"properties":{"table":"archived","start_column":"opened","end_column":"closed","unit":"week"}}`
 		datePart = `{"id":"pick","component":"xf.dt.extract","inputs":["a"],"properties":{"table":"archived","column":"day","unit":"week"}}`
+		dtEpoch  = `{"id":"pick","component":"xf.dt.epoch","inputs":["a"],"properties":{"table":"archived","column":"sec","mode":"from"}}`
 		dtNow    = `{"id":"pick","component":"xf.dt.now","inputs":["a"],"properties":{"table":"archived","column":"loaded_at"}}`
 		dtBin    = `{"id":"pick","component":"xf.dt.bin","inputs":["a"],"properties":{"table":"archived","column":"day","count":7,"unit":"hour"}}`
 		dtZone   = `{"id":"pick","component":"xf.dt.tz","inputs":["a"],"properties":{"table":"archived","column":"day","timezone":"Europe/Moscow"}}`
@@ -774,6 +775,13 @@ func TestFieldExpressions(t *testing.T) {
 		{lua, strings.Replace(repeat, "0", "null", 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "0", `"private-marker"`, 1), "count invalid_schema"},
 		{lua, strings.Replace(repeat, "count", "extra", 1), "extra unknown_field"},
+		// № 037 @D11.16.10.
+		{declared, dtEpoch, ""},
+		{declared, strings.Replace(dtEpoch, `,"mode":"from"`, "", 1), ""},
+		{declared, strings.Replace(dtEpoch, "archived", "orders", 1), "table unknown_table"},
+		{lua, strings.Replace(dtEpoch, "from", "to", 1), ""},
+		{lua, strings.Replace(dtEpoch, "from", "milliseconds", 1), "mode invalid_schema"},
+		{lua, strings.Replace(dtEpoch, "sec", "  ", 1), "column invalid_schema"},
 		// № 037 @D11.16.9.
 		{declared, dtNow, ""},
 		{declared, strings.Replace(dtNow, "archived", "orders", 1), "table unknown_table"},

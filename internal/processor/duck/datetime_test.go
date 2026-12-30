@@ -584,3 +584,83 @@ func TestDateTimeNow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, time.UnixMicro(-1).UTC(), out.Rows[0][1])
 }
+
+// @D11.16.10 № 037.
+func TestDateTimeEpoch(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+
+	defer func() { require.NoError(t, s.Close()) }()
+
+	require.NoError(t, s.Exec(ctx, "SET TimeZone = 'Asia/Tokyo'"))
+
+	_, err = s.Materialize(ctx, "sales", `SELECT
+		TIMESTAMP_NS '1969-12-31 23:59:59.999999999' AS before_epoch,
+		TIMESTAMPTZ '1970-01-01 00:00:00.5+03' AS instant,
+		TIMESTAMPTZ 'infinity' AS unbounded, DATE '-infinity' AS early,
+		'NaN'::DOUBLE AS nan_value, 'inf'::FLOAT AS inf_value,
+		-62167219200.0000005 AS too_early, 253402300799.9999995 AS too_late,
+		18446744073709551616::UHUGEINT AS overflow_value`)
+	require.NoError(t, err)
+
+	rule := duck.StringRule{Operation: "xf.dt.epoch"}
+	for i, column := range []string{"before_epoch", "instant"} {
+		rule.Column = column
+
+		out, epochErr := s.TransformString(ctx, column, "sales", rule)
+		require.NoError(t, epochErr)
+
+		part, partErr := s.TransformString(
+			ctx,
+			column+"_part",
+			"sales",
+			duck.StringRule{
+				Operation: "xf.dt.extract", Column: column, Unit: "epoch",
+			},
+		)
+		require.NoError(t, partErr)
+		require.Equal(t, part.Rows[0][i], out.Rows[0][i])
+	}
+
+	for _, column := range []string{"unbounded", "early"} {
+		rule.Column = column
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err, column)
+	}
+
+	rule.Mode, rule.Column = "from", "instant"
+
+	restored, err := s.TransformString(ctx, "restored", "instant", rule)
+	require.NoError(t, err)
+	require.Equal(t, time.UnixMicro(-10799500000).UTC(), restored.Rows[0][1])
+
+	_, err = s.Materialize(ctx, "seconds", `SELECT unnest([
+		1700000000.0000004::DOUBLE, -1700000000.0000004::DOUBLE, 253402300799.99994::DOUBLE
+	]) AS sec`)
+	require.NoError(t, err)
+
+	rule.Column = "sec"
+
+	rounded, err := s.TransformString(ctx, "rounded", "seconds", rule)
+	require.NoError(t, err)
+	require.Equal(t, [][]any{
+		{time.Unix(1700000000, 0).UTC()},
+		{time.Unix(-1700000000, 0).UTC()},
+		{time.UnixMicro(253402300799999939).UTC()},
+	}, rounded.Rows)
+
+	for _, column := range []string{"instant", "nan_value", "inf_value", "too_early", "too_late", "overflow_value"} {
+		rule.Column = column
+		_, err = s.TransformString(ctx, "bad", "sales", rule)
+		require.Error(t, err, column)
+	}
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, err = s.TransformString(cancelled, "cancelled", "sales", rule)
+	require.ErrorIs(t, err, context.Canceled)
+}

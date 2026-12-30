@@ -161,6 +161,9 @@ func TestFieldListFailures(t *testing.T) {
 		data                   *table.Table
 		component, props, code string
 	}{
+		{&table.Table{Columns: input.Columns}, "xf.dt.epoch", `{"table":"orders","column":"id"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.epoch", `{"table":"orders","column":"id","mode":"from"}`, "string_failed"},
+		{&table.Table{Columns: input.Columns}, "xf.dt.epoch", `{"table":"orders","column":"id","output_column":"ID"}`, "duplicate_field"},
 		{minDate, "xf.dt.tz", `{"table":"orders","column":"id","timezone":"Europe/Moscow"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.tz", `{"table":"orders","column":"id","timezone":"UTC"}`, "string_failed"},
 		{&table.Table{Columns: input.Columns}, "xf.dt.tz", `{"table":"orders","column":"ID","timezone":"UTC"}`, "field_not_found"},
@@ -1543,6 +1546,16 @@ func TestTextFieldTransforms(t *testing.T) {
 			{int64(1), "Ая "}, {int64(2), "👍🏽👩‍💻éя"}, {int64(3), ""}, {int64(4), nil},
 		}},
 		{
+			"xf.dt.epoch", "(1, -0.125), (2, NULL)", `,"mode":"from","output_column":"ts"`,
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}, {Name: "ts", Type: table.DateTime}},
+			[][]any{{int64(1), -0.125, time.UnixMicro(-125000).UTC()}, {int64(2), nil, nil}},
+		},
+		{
+			"xf.dt.epoch", "(1, TIMESTAMP '1969-12-31 23:59:59.5'), (2, NULL)", "",
+			[]table.Column{columns[0], {Name: "code", Type: table.Number}},
+			[][]any{{int64(1), -0.5}, {int64(2), nil}},
+		},
+		{
 			"xf.dt.tz", "(1, TIMESTAMPTZ '2024-01-01 01:00:00+00'), (2, NULL)", `,"timezone":"America/New_York","output_column":"local_time"`,
 			[]table.Column{columns[0], {Name: "code", Type: table.DateTime}, {Name: "local_time", Type: table.DateTime}},
 			[][]any{{int64(1), time.Date(2024, 1, 1, 1, 0, 0, 0, time.UTC), time.Date(2023, 12, 31, 20, 0, 0, 0, time.UTC)}, {int64(2), nil, nil}},
@@ -1767,7 +1780,7 @@ func TestDateTimeParse(t *testing.T) {
 	}
 }
 
-// @D11.16.3 @D11.16.5 @D11.16.6 @D11.16.8 № 037.
+// @D11.16.3 @D11.16.5 @D11.16.6 @D11.16.8 @D11.16.10 № 037.
 func TestDateTimeTransforms(t *testing.T) {
 	t.Parallel()
 
@@ -1783,6 +1796,14 @@ func TestDateTimeTransforms(t *testing.T) {
 		component, options, input, sqlType string
 		want                               any
 	}{
+		{"xf.dt.epoch", "", "DATE '1970-01-02'", "DOUBLE", 86400.0},
+		{"xf.dt.epoch", `,"mode":"to"`, instant, "DOUBLE", -10799.5},
+		{"xf.dt.epoch", `,"mode":"from"`, "0", "TIMESTAMP", time.Unix(0, 0).UTC()},
+		{"xf.dt.epoch", `,"mode":"from"`, "-0.5::DOUBLE", "TIMESTAMP", time.UnixMicro(-500000).UTC()},
+		{"xf.dt.epoch", `,"mode":"from"`, "-0.0000005", "TIMESTAMP", time.UnixMicro(-1).UTC()},
+		{"xf.dt.epoch", `,"mode":"from"`, "0.0000005", "TIMESTAMP", time.UnixMicro(1).UTC()},
+		{"xf.dt.epoch", `,"mode":"from"`, "-62167219200::HUGEINT", "TIMESTAMP", time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"xf.dt.epoch", `,"mode":"from"`, "253402300799.999999", "TIMESTAMP", time.Date(9999, 12, 31, 23, 59, 59, 999999000, time.UTC)},
 		{"xf.dt.extract", "", "DATE '2024-02-29'", "BIGINT", int64(29)},
 		{"xf.dt.extract", `,"unit":"day"`, instant, "BIGINT", int64(31)},
 		{"xf.dt.extract", `,"unit":"hour"`, instant, "BIGINT", int64(21)},

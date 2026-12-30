@@ -660,3 +660,11 @@ it('@D11.16.8 № 037 · ошибки размера интервала и ед�
     { label: 'Узел bin · Единица времени' },
   ]);
 });
+
+it('@D11.16.10 № 037 · ошибка mode ведёт к выбору направления', () => {
+  const text = JSON.stringify({ nodes: [{ id: 'epoch', component: 'xf.dt.epoch' }] });
+  const path = '/dsl/nodes/0/properties/mode';
+  expect(reportIssues(text, [{ path, code: 'invalid_schema' }])).toMatchObject([
+    { path, label: 'Узел epoch · Направление' },
+  ]);
+});

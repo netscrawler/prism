@@ -17,7 +17,7 @@ func TestRegistry(t *testing.T) {
 	t.Parallel()
 
 	definitions := component.All()
-	require.Len(t, definitions, 90)
+	require.Len(t, definitions, 91)
 
 	seen := make(map[string]bool)
 	for _, def := range definitions {
@@ -1606,4 +1606,25 @@ func TestDateBin(t *testing.T) {
 		"enum":    []string{"minute", "second", "hour", "day"},
 		"default": "minute",
 	}, props["unit"])
+}
+
+// № 037 @D11.16.10.
+func TestDateEpoch(t *testing.T) {
+	t.Parallel()
+
+	def, ok := component.Lookup("xf.dt.epoch")
+	require.True(t, ok)
+	require.Equal(t, "Время Unix", def.Title)
+	require.Equal(t, component.InputRule{Min: 1, Max: 1}, def.Inputs)
+	require.Equal(t, 1, def.Outputs)
+
+	schema := def.Schema()
+	require.ElementsMatch(t, []string{"table", "column"}, schema["required"])
+
+	props, ok := schema["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, props, "output_column")
+	require.Equal(t, map[string]any{
+		"type": "string", "enum": []string{"to", "from"}, "default": "to",
+	}, props["mode"])
 }

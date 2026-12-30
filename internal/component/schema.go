@@ -18,6 +18,7 @@ const (
 	// MaxDateBinCount ограничивает длительность даже в днях диапазоном микросекунд DuckDB.
 	MaxDateBinCount = 100_000_000
 
+	dateEpoch     = "xf.dt.epoch"
 	dateBin       = "xf.dt.bin"
 	dateAdd       = "xf.dt.add"
 	dateTrunc     = "xf.dt.trunc"
@@ -509,6 +510,14 @@ func ValidTimeZone(name string) bool {
 	return err == nil
 }
 
+func stringChoice(values ...string) map[string]any {
+	return map[string]any{
+		schemaType:    schemaString,
+		schemaEnum:    values,
+		schemaDefault: values[0],
+	}
+}
+
 func stringTransformSchema(name string) map[string]any {
 	props := map[string]any{
 		tableKey:     nonEmptyString(),
@@ -516,6 +525,9 @@ func stringTransformSchema(name string) map[string]any {
 		outputColKey: nonEmptyString(),
 	}
 	switch name {
+	case dateEpoch:
+		props["mode"] = stringChoice("to", "from")
+
 	case dateZone:
 		props["timezone"] = nonEmptyString()
 
@@ -543,11 +555,7 @@ func stringTransformSchema(name string) map[string]any {
 			props["amount"] = amount
 		}
 
-		props["unit"] = map[string]any{
-			schemaType:    schemaString,
-			schemaEnum:    units,
-			schemaDefault: units[0],
-		}
+		props["unit"] = stringChoice(units...)
 
 		if name == dateDiff {
 			delete(props, columnKey)
@@ -564,13 +572,7 @@ func stringTransformSchema(name string) map[string]any {
 		}
 
 	case "xf.dt.parse", "xf.dt.format":
-		formats := DateTimeFormats()
-
-		props["format"] = map[string]any{
-			schemaType:    schemaString,
-			schemaEnum:    formats,
-			schemaDefault: formats[0],
-		}
+		props["format"] = stringChoice(DateTimeFormats()...)
 
 	case "xf.text.tocolumns":
 		delete(props, outputColKey)
@@ -608,14 +610,8 @@ func stringTransformSchema(name string) map[string]any {
 		return object(props, tableKey, columnKey, "search")
 
 	case "xf.text.match":
-		const defaultMode = "contains"
-
 		props["needle"] = literalTextSchema(1)
-		props["mode"] = map[string]any{
-			schemaType:    schemaString,
-			schemaEnum:    []string{defaultMode, "starts_with", "ends_with"},
-			schemaDefault: defaultMode,
-		}
+		props["mode"] = stringChoice("contains", "starts_with", "ends_with")
 
 		return object(props, tableKey, columnKey, "needle")
 

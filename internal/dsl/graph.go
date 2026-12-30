@@ -324,6 +324,33 @@ func (g *graph) checkCycle() {
 	)
 }
 
+type transformProperties struct {
+	Table         string              `json:"table"`
+	Column        string              `json:"column"`
+	Suffix        string              `json:"suffix"`
+	GroupIndex    float64             `json:"group_index"`
+	GroupNames    string              `json:"group_names"`
+	Pattern       string              `json:"pattern"`
+	Replacement   string              `json:"replacement"`
+	Separator     string              `json:"separator"`
+	StartColumn   string              `json:"start_column"`
+	EndColumn     string              `json:"end_column"`
+	LeftColumn    string              `json:"left_column"`
+	RightColumn   string              `json:"right_column"`
+	Timezone      string              `json:"timezone"`
+	TimeColumn    string              `json:"time_column"`
+	SessionColumn string              `json:"session_column"`
+	SeqColumn     string              `json:"seq_column"`
+	GroupBy       []string            `json:"group_by"`
+	OutputColumns string              `json:"output_columns"`
+	OutputColumn  string              `json:"output_column"`
+	Fields        []string            `json:"fields"`
+	Mapping       []map[string]string `json:"mapping"`
+	Casts         []map[string]string `json:"casts"`
+	TargetType    string              `json:"target_type"`
+	Rounding      string              `json:"rounding"`
+}
+
 func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 	def := g.definitions[index]
 	path := nodePath(index)
@@ -389,6 +416,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.dt.parse",
 		"xf.dt.format",
 		"xf.dt.extract", "xf.dt.diff", "xf.dt.add", "xf.dt.trunc", "xf.dt.tz", "xf.dt.bin",
+		"xf.dt.epoch",
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",
@@ -396,32 +424,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 		"xf.sessionize",
 		"xf.approx.quantile",
 		"xf.count":
-		var props struct {
-			Table         string              `json:"table"`
-			Column        string              `json:"column"`
-			Suffix        string              `json:"suffix"`
-			GroupIndex    float64             `json:"group_index"`
-			GroupNames    string              `json:"group_names"`
-			Pattern       string              `json:"pattern"`
-			Replacement   string              `json:"replacement"`
-			Separator     string              `json:"separator"`
-			StartColumn   string              `json:"start_column"`
-			EndColumn     string              `json:"end_column"`
-			LeftColumn    string              `json:"left_column"`
-			RightColumn   string              `json:"right_column"`
-			Timezone      string              `json:"timezone"`
-			TimeColumn    string              `json:"time_column"`
-			SessionColumn string              `json:"session_column"`
-			SeqColumn     string              `json:"seq_column"`
-			GroupBy       []string            `json:"group_by"`
-			OutputColumns string              `json:"output_columns"`
-			OutputColumn  string              `json:"output_column"`
-			Fields        []string            `json:"fields"`
-			Mapping       []map[string]string `json:"mapping"`
-			Casts         []map[string]string `json:"casts"`
-			TargetType    string              `json:"target_type"`
-			Rounding      string              `json:"rounding"`
-		}
+		var props transformProperties
 
 		err := json.Unmarshal(node.Properties, &props)
 		fieldsPath := path.AppendToken(propertiesKey)
@@ -461,6 +464,7 @@ func (g *graph) checkComponent(index int, node Node, ctx ValidationContext) {
 			"xf.dt.trunc",
 			"xf.dt.tz",
 			"xf.dt.bin",
+			"xf.dt.epoch",
 			"xf.dt.now",
 			"xf.text.slug",
 			"xf.text.strip_html",

@@ -373,6 +373,7 @@ function StringOperation(props: ListProps & { component: string }) {
   const split = component === 'xf.split';
   const extract = component === 'xf.regex.extract';
   const dateTrunc = component === 'xf.dt.trunc';
+  const epoch = component === 'xf.dt.epoch';
   const dateBin = component === 'xf.dt.bin';
   const dateAdd = component === 'xf.dt.add';
   const dateDiff = component === 'xf.dt.diff';
@@ -471,6 +472,7 @@ function StringOperation(props: ListProps & { component: string }) {
           name={'/properties/' + key}
           value={current}
           aria-describedby={
+            epoch ||
             dateBin ||
             dateTrunc ||
             dateAdd ||
@@ -579,6 +581,20 @@ function StringOperation(props: ListProps & { component: string }) {
           })}
           <p className={styles.help} id={hint}>
             Неделя начинается с понедельника. Для моментов используется UTC.
+          </p>
+        </>
+      )}
+      {epoch && (
+        <>
+          {choice('mode', 'Направление', {
+            to: 'В секунды Unix',
+            from: 'Из секунд Unix',
+          })}
+          <p className={styles.help} id={hint}>
+            Секунды отсчитываются от полуночи 1 января 1970 года по UTC.{' '}
+            {properties.mode === 'from'
+              ? 'Выберите числовое поле. Время округляется до микросекунды.'
+              : 'Выберите поле с датой или датой и временем.'}
           </p>
         </>
       )}

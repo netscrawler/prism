@@ -287,6 +287,8 @@ export function fieldLabel(
     return object + ' · Часть даты';
   if (path.endsWith('/properties/kind') && nodes?.[i]?.component === 'xf.url.parse')
     return object + ' · Часть URL';
+  if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.dt.epoch')
+    return object + ' · Направление';
   if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.text.base64')
     return object + ' · Режим';
   if (path.endsWith('/properties/mode') && nodes?.[i]?.component === 'xf.case')

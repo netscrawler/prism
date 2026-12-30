@@ -3385,3 +3385,56 @@ test('@D11.16.9 № 037 · момент расчёта, проба и повто
   await expect(field(page, 'Входная таблица')).toHaveValue('raw');
   await expect(field(page, 'Выходная таблица')).toHaveValue('orders');
 });
+
+test('@D11.16.10 № 037 · из секунд Unix в дату, проба и повторное открытие', async ({ page }) => {
+  const operation = {
+    id: 'epoch',
+    component: 'xf.dt.epoch',
+    inputs: [source.id],
+    output: 'orders',
+    properties: { table: 'raw', column: 'sec' },
+  };
+  const { selectOperation, saved } = await fieldOperation(
+    page,
+    operation,
+    undefined,
+    'select -0.125 as sec',
+  );
+  const mode = page.getByRole('combobox', { name: 'Направление', exact: true });
+  const result = field(page, 'Имя результата');
+  await expect(mode).toHaveValue('to');
+  await expect(mode).toHaveAccessibleDescription(/UTC/);
+  await mode.selectOption({ label: 'Из секунд Unix' });
+  await expect(mode).toHaveAccessibleDescription(/микросекунды/);
+  await mode.press('Tab');
+  await expect(result).toBeFocused();
+  await result.fill('ts');
+  const expected = {
+    ...operation,
+    properties: { ...operation.properties, mode: 'from', output_column: 'ts' },
+  };
+  await mock(page, {
+    tables: [
+      {
+        name: 'orders',
+        columns: [
+          { name: 'sec', type: 'number' },
+          { name: 'ts', type: 'datetime' },
+        ],
+        rows: [[-0.125, '1969-12-31T23:59:59.875Z']],
+        row_count: 1,
+      },
+    ],
+  });
+  const preview = page.waitForRequest('**/api/v1/runs/preview');
+  await button(page, 'Предпросмотр узла').click();
+  expect((await preview).postDataJSON().dsl.nodes[1]).toEqual(expected);
+  await expect(page.getByRole('cell', { name: /1969|1970/ })).toBeVisible();
+  expect(saved()).toEqual(operation);
+  await save(page);
+  await expect(page.getByText('Версия 2 · Ревизия 2')).toBeVisible();
+  expect(saved()).toEqual(expected);
+  await selectOperation();
+  await expect(mode).toHaveValue('from');
+  await expect(result).toHaveValue('ts');
+});

@@ -1130,3 +1130,17 @@ it('@D11.16.8 № 037 · размер интервала и фиксирован
   expect(custom).toContain('value="7"');
   expect(custom).toContain('month · недоступно');
 });
+
+it('@D11.16.10 № 037 · направление преобразования времени Unix', () => {
+  const values = { table: 'events', column: 'sec' };
+  const form = renderColumn('xf.dt.epoch', values);
+  expect(form).toContain('name="/properties/mode"');
+  expect(form).toContain('value="to" selected="">В секунды Unix');
+  expect(form).toContain('1 января 1970 года');
+  expect(form).toContain('UTC');
+  expect(form).toContain('заменит');
+  expect(renderColumn('xf.dt.epoch', { ...values, mode: 'from' })).toContain(
+    'value="from" selected="">Из секунд Unix',
+  );
+  expect(renderColumn('xf.dt.epoch', { ...values, mode: 'ms' })).toContain('ms · недоступно');
+});

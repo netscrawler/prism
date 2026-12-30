@@ -101,6 +101,22 @@ func (rule StringRule) dateBin(field string) string {
 	return checkedDateTime(expr, "TIMESTAMP")
 }
 
+func fromEpoch(field, typ string) string {
+	kind, _, err := outputType(typ, field)
+	if err != nil || (kind != table.Integer && kind != table.Number) {
+		return ""
+	}
+
+	// Округляем десятичные секунды без DOUBLE, расширяем произведение до 128 бит.
+	micros := "(" + field + "::DECIMAL(18,6) * 1000000::HUGEINT)::BIGINT"
+	if typ == typeFloat || typ == typeDouble {
+		// Масштабирование всего числа в DOUBLE теряет микросекунды на больших датах.
+		micros = "trunc(" + field + ")::BIGINT * 1000000 + round((" + field + "::DOUBLE % 1) * 1000000)::BIGINT"
+	}
+
+	return checkedDateTime("make_timestamp("+micros+")", "TIMESTAMP")
+}
+
 func checkedDateTime(expr, typ string) string {
 	// JSON-проба поддерживает только четырёхзначный год.
 	expr = "CASE WHEN year(" + expr + ") NOT BETWEEN 0 AND 9999 " +
@@ -132,9 +148,9 @@ func (rule StringRule) dateTimeZone(field, typ string) string {
 	)
 }
 
-func finiteDateTime(field, typ string) string {
+func (rule StringRule) finiteDateTime(field, typ string) string {
 	value := field
-	if typ == typeTimestampNS {
+	if typ == typeTimestampNS && rule.Operation != dateEpoch {
 		// Приведение к TIMESTAMP округляет до ближайшей микросекунды, нужна нижняя граница.
 		ns := "epoch_ns(" + field + ")"
 

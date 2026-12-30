@@ -342,6 +342,7 @@ func TestEditorComponents(t *testing.T) {
 		"xf.dt.tz",
 		"xf.dt.bin",
 		"xf.dt.now",
+		"xf.dt.epoch",
 		"xf.text.slug",
 		"xf.text.strip_html",
 		"xf.text.tocolumns",
