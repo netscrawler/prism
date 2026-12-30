@@ -57,6 +57,7 @@ export function OutputView({
   onApplied,
   switching,
   showAction,
+  returned,
   initialInterval = 0,
 }: Props) {
   const { node_id: node, title } = selected;
@@ -279,6 +280,7 @@ export function OutputView({
     >
       {canReceive ? (
         <Receive
+          returned={returned}
           applied={state.applied}
           viewBlocked={
             error && applied

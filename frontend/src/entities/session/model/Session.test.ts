@@ -195,3 +195,18 @@ it('при сверке созданной группы сбрасывает ф�
   expect((await session.refreshProfile(undefined, { name: 'Север' })).ok).toBe(false);
   expect(session.getVersion()).toBeGreaterThan(version);
 });
+
+it('отказ Telegram снимает привязку до новой проверки профиля', async () => {
+  const session = createSession(new QueryClient());
+  const linked = {
+    ...editor,
+    telegram_linked: true,
+    personal_delivery: { email: null, telegram: 'v1' },
+  };
+  session.replace(linked);
+  session.telegramUnlinked();
+  expect(session.getState()).toEqual({ status: 'authenticated', me: editor });
+  network.mockResolvedValueOnce(Response.json(linked));
+  await session.refreshProfile();
+  expect(session.getState()).toEqual({ status: 'authenticated', me: linked });
+});

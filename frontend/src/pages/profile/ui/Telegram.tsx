@@ -1,6 +1,8 @@
+import { skipToken, useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, CircleMinus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { reportDeliveryKey } from '../../../entities/report';
 import { isReportPath } from '../../../shared/routes';
 import { useSession, useSessionState } from '../../../entities/session';
 import { apiError, createTelegramLink, deleteTelegramLink } from '../../../shared/api';
@@ -48,7 +50,12 @@ export function Telegram({
 }: ReturnType<typeof useTelegramCode>) {
   const { state: origin } = useLocation();
   const linked = useSession().telegram_linked;
-  const { refreshProfile, clearFailure, state } = useSessionState();
+  const { refreshProfile, clearFailure, state, version } = useSessionState();
+  // Код привязки живёт дольше стандартных пяти минут хранения неактивного запроса.
+  useQuery({
+    queryKey: reportDeliveryKey(version, origin?.reportId, origin?.deliveryKey),
+    queryFn: skipToken,
+  });
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState<'issue' | 'check' | 'unlink'>();
   const [checked, setChecked] = useState<'check' | 'unlink' | 'failed'>();
@@ -206,6 +213,7 @@ export function Telegram({
             state={{
               fromCatalog: origin.fromCatalog,
               file: origin.file,
+              deliveryKey: origin.deliveryKey,
             }}
           >
             Вернуться к отчёту

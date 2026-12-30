@@ -937,3 +937,134 @@ test('@UX01.06 удалённый параметр блокирует повто
   await expect(submit).toBeDisabled();
   expect(requests).toHaveLength(0);
 });
+
+const unlinked = {
+  ...me,
+  telegram_linked: false,
+  personal_delivery: { email: null, telegram: null },
+  email: '',
+};
+
+test('@UX01.07 привязка помогает только при выборе подходящего формата', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: unlinked }));
+  await page.route('**/api/v1' + path, (r) =>
+    r.fulfill({
+      json: {
+        ...report,
+        outputs: [{ ...report.outputs[0], formats: ['html'] }, report.outputs[1]],
+      },
+    }),
+  );
+  const requests = await trackRuns(page);
+  await page.goto(path);
+  await page.getByRole('button', { name: 'Отправить себе' }).click();
+  const link = page.getByRole('link', { name: /Привязать Telegram/ });
+  await expect(page.getByText(/HTML не отправляется/)).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(page.getByText(/администратору/)).toBeVisible();
+  await page.getByRole('checkbox', { name: /south/ }).check();
+  await expect(link).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Все выходы' }).uncheck();
+  await expect(link).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /north/ }).check();
+  await openReceipt(page);
+  await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeEnabled();
+  expect(requests).toHaveLength(0);
+});
+
+for (const outcome of ['отмена', 'привязка', 'новая редакция', 'отзыв права', 'смена сессии']) {
+  test('@UX01.07 возврат из профиля · ' + outcome, async ({ page }) => {
+    if (outcome === 'привязка') await page.clock.install();
+    let profile: typeof me | typeof unlinked = unlinked;
+    let reads = 0;
+    const source = {
+      ...report,
+      uses_period: true,
+      period_presets: ['today', 'yesterday'],
+      parameters: [{ name: 'city', title: 'Город', type: 'string', default: 'Москва' }],
+    };
+    await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: profile }));
+    await page.route('**/api/v1/auth/sessions', (r) =>
+      r.fulfill({ json: { items: [], total: 0 } }),
+    );
+    await page.route('**/api/v1' + path, (r) => {
+      reads++;
+      return r.fulfill({ json: source });
+    });
+    const requests = await trackRuns(page);
+    await page.goto(path);
+    await page.getByRole('link', { name: /south/ }).click();
+    const city = page.getByLabel('Город');
+    const period = page.getByLabel('Период', { exact: true });
+    await city.fill('Рязань');
+    await period.selectOption('yesterday');
+    await page.getByRole('button', { name: 'Применить', exact: true }).click();
+    const send = page.getByRole('button', { name: 'Отправить себе' });
+    await send.click();
+    await expect(page.getByText('Город = Рязань').first()).toBeVisible();
+    await page.getByRole('checkbox', { name: /total/ }).check();
+    await page.getByRole('link', { name: /Привязать Telegram/ }).click();
+    await expect(page).toHaveURL('/profile');
+    expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('Рязань');
+    await expect(page.getByRole('link', { name: 'Вернуться к отчёту' })).toBeVisible();
+    if (outcome === 'привязка' || outcome === 'смена сессии') {
+      if (outcome === 'привязка') await page.clock.fastForward(360000);
+      profile = outcome === 'привязка' ? me : { ...unlinked, csrf_token: 'another' };
+      await page.getByRole('button', { name: 'Проверить привязку' }).click();
+      if (outcome === 'привязка') await expect(page.getByText('Привязка найдена.')).toBeVisible();
+      else await expect(page.getByRole('button', { name: 'Проверить привязку' })).toBeEnabled();
+    }
+    if (outcome === 'новая редакция') {
+      source.revision++;
+      await page.route('**/outputs/south/view', (r) =>
+        r.fulfill({ json: { ...ready, revision: source.revision, no_data: true } }),
+      );
+    }
+    if (outcome === 'отзыв права') source.actions = { ...source.actions, use: false };
+    const before = reads;
+    await page.getByRole('link', { name: 'Вернуться к отчёту' }).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole('link', { name: /south/ })).toHaveAttribute('aria-current', 'page');
+    expect(reads).toBeGreaterThan(before);
+    if (outcome === 'привязка' || outcome === 'отмена') {
+      await expect(city).toHaveValue('Рязань');
+      await expect(period).toHaveValue('yesterday');
+      await send.click();
+      await expect(page.getByRole('checkbox', { name: /total/ })).toBeChecked();
+      await expect(page.getByRole('button', { name: 'В мой Telegram' })).toBeEnabled({
+        enabled: outcome === 'привязка',
+      });
+    } else {
+      await expect(page.getByText(/Выберите условия заново/)).toBeVisible();
+      await expect(page.locator('input[value="Рязань"]')).toHaveCount(0);
+      if (outcome === 'отзыв права') await expect(send).toHaveCount(0);
+    }
+    expect(requests).toHaveLength(0);
+  });
+}
+
+test('@UX01.07 отказ Telegram сохраняется при возврате без проверки', async ({ page }) => {
+  await page.route('**/api/v1/auth/sessions', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  let posts = 0;
+  await page.route(runs, (r) => {
+    posts++;
+    return r.fulfill({ status: 409, json: { error: 'telegram_not_linked' } });
+  });
+  await page.goto(path);
+  const send = page.getByRole('button', { name: 'Отправить себе' });
+  await send.click();
+  const telegram = page.getByRole('button', { name: 'В мой Telegram' });
+  await telegram.click();
+  const link = page.getByRole('link', { name: /Привязать Telegram/ });
+  await expect(link).toBeVisible();
+  const north = page.getByRole('checkbox', { name: /north/ });
+  await north.uncheck();
+  await expect(page.getByRole('alert')).not.toContainText('профиле');
+  await north.check();
+  await link.click();
+  await expect(page.getByRole('button', { name: 'Привязать Telegram' })).toBeVisible();
+  await page.getByRole('link', { name: 'Вернуться к отчёту' }).click();
+  await send.click();
+  await expect(telegram).toBeDisabled();
+  expect(posts).toBe(1);
+});

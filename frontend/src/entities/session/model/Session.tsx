@@ -268,6 +268,15 @@ export function createSession(
   }
 
   return {
+    telegramUnlinked() {
+      const me = getMe();
+      if (me?.telegram_linked)
+        apply({
+          ...me,
+          telegram_linked: false,
+          personal_delivery: { ...me.personal_delivery, telegram: null },
+        });
+    },
     beforeCheck,
     check,
     clearFailure,
@@ -298,6 +307,7 @@ export function useSessionState() {
     check: session.check,
     clearFailure: session.clearFailure,
     refreshProfile: session.refreshProfile,
+    telegramUnlinked: session.telegramUnlinked,
     logout: session.logout,
     replace: session.replace,
   };

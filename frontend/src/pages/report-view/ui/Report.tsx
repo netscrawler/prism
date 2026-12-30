@@ -7,6 +7,7 @@ import {
   AccessSummary,
   ReportActions,
   reportActionKey,
+  reportDeliveryKey,
   readReport,
   selectOutput,
 } from '../../../entities/report';
@@ -16,6 +17,7 @@ import { can, useSession, useSessionState } from '../../../entities/session';
 import { recordHomeVisit } from '../../../shared/api';
 import { linkTo, usePageError } from '../../../shared/routes';
 import { Confirm } from '../../../shared/ui/Confirm';
+import type { DeliveryReturn } from '../model/delivery';
 import type { ShowAction } from '../model/filters';
 import { AppliedConditions, type Applied } from './AppliedConditions';
 import { OutputView } from './OutputView';
@@ -93,6 +95,11 @@ export function Report({
       (selectedLink.current ?? missing.current)?.focus();
   }, [location, isFetchedAfterMount]);
   const canReceive = !!(data?.actions.use && data.active && !data.archived);
+  const { data: delivery } = useQuery<DeliveryReturn>({
+    queryKey: reportDeliveryKey(version, id, location?.deliveryKey),
+    queryFn: skipToken,
+  });
+  const returned = canReceive && delivery?.revision === data?.revision ? delivery : undefined;
   const dashboard = selected?.dashboard
     ? linkTo('/reports/:id/dashboards/:node', { id, node: selected.node_id })
     : undefined;
@@ -208,7 +215,7 @@ export function Report({
     };
   }
   const form = data && {
-    initial: remembered?.input ?? (changed ? undefined : transfer),
+    initial: remembered?.input ?? returned?.input ?? (changed ? undefined : transfer),
     onUnavailable: setUnavailable,
     reportId: id,
     zone: me.report_timezone,
@@ -380,6 +387,9 @@ export function Report({
           {location?.historyOnly && !dashboard && (
             <p role="status">У этого выхода нет истории HTML. Открыт текущий просмотр.</p>
           )}
+          {location?.deliveryKey && !returned && (
+            <p role="status">Не удалось восстановить параметры отчёта. Выберите условия заново.</p>
+          )}
           {changed && <p role="status">Описание отчёта изменилось. Проверьте новые параметры.</p>}
           {(location?.fromLive || transfer?.filter) && !live && !history && (
             <p role="status">Для этого выхода нет живого режима. Открыт текущий просмотр.</p>
@@ -398,6 +408,7 @@ export function Report({
           ) : !history && form ? (
             <OutputView
               key={key + ':' + data.revision + ':' + selected.node_id}
+              returned={returned}
               form={form}
               selected={selected}
               outputs={data.outputs}
@@ -418,7 +429,7 @@ export function Report({
               runId={runId}
               receive={
                 form && canReceive
-                  ? { form, selected, outputs: data.outputs, revision: data.revision }
+                  ? { form, returned, selected, outputs: data.outputs, revision: data.revision }
                   : undefined
               }
               showAction={showAction}

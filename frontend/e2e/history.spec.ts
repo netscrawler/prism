@@ -222,6 +222,7 @@ test('@F12 повторная проверка версии скрывает с�
 test('@F12 повтор после ошибки показывает загрузку вместо старого сообщения', async ({ page }) => {
   await page.goto(dashboard);
   await page.getByRole('link', { name: 'Готовые отчёты' }).click();
+  await expect(page).toHaveURL(dashboard + '/versions/' + manual.run_id);
   await expect(page.locator('iframe')).toBeVisible();
   const refresh = page.getByRole('button', { name: 'Обновить', exact: true });
   await page.route(versions, (r) => r.fulfill({ status: 500, json: { error: 'internal' } }));
@@ -478,4 +479,27 @@ test('@UX01.05 ссылка на готовый отчёт сохраняет с
   await expect(page.getByText(/Версия недоступна/)).toBeVisible();
   await expect(page.locator('iframe')).toHaveCount(0);
   await expect(page).toHaveURL(pinned);
+});
+
+test('@UX01.07 возврат к точной версии и вводу пересчёта', async ({ page }) => {
+  await page.route('**/api/v1/auth/sessions', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/reports/1', (r) =>
+    r.fulfill({
+      json: { ...report, outputs: report.outputs.map((o) => ({ ...o, formats: ['html', 'pdf'] })) },
+    }),
+  );
+  await page.goto(old);
+  const send = page.getByRole('button', { name: 'Отправить себе' });
+  await send.click();
+  await page.getByRole('button', { name: 'Текущие значения по умолчанию' }).click();
+  const city = page.getByLabel('Город');
+  await city.fill('Рязань');
+  await page.getByRole('link', { name: /Привязать Telegram/ }).click();
+  await page.getByRole('link', { name: 'Вернуться к отчёту' }).click();
+  await expect(page).toHaveURL(old);
+  await expect(page.frameLocator('iframe').locator('body')).toHaveText('Старый макет');
+  await send.click();
+  await expect(city).toHaveValue('Рязань');
+  await expect(page.getByRole('button', { name: 'На мою почту' })).toBeDisabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

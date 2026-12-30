@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, FileDown, Send } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { reportDeliveryKey } from '../../../entities/report';
 import { useSession, useSessionState } from '../../../entities/session';
 import {
   parameterDraft,
@@ -11,6 +12,7 @@ import {
 } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import { linkTo } from '../../../shared/routes';
+import { deliveryFormats, type DeliveryReturn } from '../model/delivery';
 import { recalculate } from '../model/recalculate';
 import { Caption } from './Caption';
 import type { DashboardVersionMetadata, readError, ReportOutputViewer } from '../../../shared/api';
@@ -38,6 +40,7 @@ type Receipt = {
 };
 
 type Props = {
+  returned?: DeliveryReturn;
   form: ComponentProps<typeof Parameters> & {
     reportId: string;
     onUnavailable: (error: Error) => void;
@@ -53,6 +56,7 @@ type Props = {
 
 export function Receive({
   form,
+  returned,
   selected,
   outputs,
   revision,
@@ -62,19 +66,22 @@ export function Receive({
   viewBlocked,
 }: Props) {
   const { pathname, key, state: origin } = useLocation();
-  const [unlinked, setUnlinked] = useState(false);
-  const { telegram_linked, email, personal_delivery } = useSession();
-  const linked = telegram_linked && !unlinked;
-  const { version, refreshProfile } = useSessionState();
+  const { telegram_linked: linked, email, personal_delivery } = useSession();
+  const { version, refreshProfile, telegramUnlinked } = useSessionState();
   const client = useQueryClient();
   const queryKey = ['report-parameters', version, form.reportId, key, revision, 'delivery'];
   const [receipt, setReceipt] = useState<Receipt>(
-    () => client.getQueryData<Receipt>(queryKey) ?? { nodes: [selected.node_id], personal: false },
+    () =>
+      client.getQueryData<Receipt>(queryKey) ?? {
+        nodes: returned?.nodes ?? [selected.node_id],
+        personal: false,
+      },
   );
   const { nodes, personal, error, sent, until } = receipt;
   const [open, setOpen] = useState(!!error);
   const [expanded, setExpanded] = useState(!!error);
-  const [useDefaults, setUseDefaults] = useState(false);
+  const [useDefaults, setUseDefaults] = useState(returned?.useDefaults ?? false);
+  const historyInput = useRef<Partial<ParameterDraft> | undefined>(returned?.input);
   const saved = snapshot && recalculate(form, snapshot);
   const fromSnapshot = saved && !useDefaults;
   const blocked = fromSnapshot && saved.removed.length > 0;
@@ -108,18 +115,16 @@ export function Receive({
     return () => clearTimeout(timer);
   }, [until]);
   const all = nodes.length === outputs.length;
-  const formats = new Set(
-    outputs.filter((o) => nodes.includes(o.node_id)).flatMap((o) => o.formats),
-  );
+  const { formats, telegram } = deliveryFormats(outputs, nodes);
   const excluded = personal && formats.has('html');
-  const needsLink = personal && !linked;
+  const needsLink = personal && !linked && telegram;
   const retryBlocked = receipt.retry && (receipt.retry.mode !== 'file') !== personal;
   function disabled(mode: Mode) {
     if (blocked || pending || until || !draft || !formats.size || changed || viewBlocked)
       return true;
     if (mode === 'file') return false;
     if (!personal_delivery[mode]) return true;
-    return mode === 'email' ? !email.trim() : !linked || (excluded && formats.size === 1);
+    return mode === 'email' ? !email.trim() : !linked || !telegram;
   }
   // BrowserRouter меняет запись истории до размонтирования прежнего отчёта.
   function onReport() {
@@ -190,8 +195,8 @@ export function Receive({
       if (failure.code === 'nothing_to_deliver')
         failure.message = 'Нет форматов для Telegram. Измените выбор выходов или скачайте файл.';
       if (failure.code === 'telegram_not_linked') {
-        setUnlinked(true);
-        failure.message = 'Telegram не привязан. Проверьте привязку в профиле.';
+        telegramUnlinked();
+        failure.message = 'Telegram не привязан.';
       }
       if (failure.code === 'recipient_changed')
         failure.message =
@@ -223,7 +228,13 @@ export function Receive({
   const parameters = (
     <Parameters
       {...form}
-      initial={saved?.input ?? form.initial}
+      initial={onApply ? form.initial : (returned?.input ?? saved?.input ?? form.initial)}
+      remember={
+        form.remember ??
+        ((input) => {
+          historyInput.current = input;
+        })
+      }
       fields={fromSnapshot ? saved.fields : form.fields}
       hideReset={!!saved}
       ref={restore}
@@ -318,14 +329,24 @@ export function Receive({
           : formats.size
             ? 'Форматы · ' + [...formats].join(', ').toUpperCase()
             : 'Нет доступных форматов.'}{' '}
-        {excluded && 'HTML не отправляется в Telegram.'}
+        {excluded && 'HTML не отправляется в Telegram. Для получения файла выберите «Скачать».'}
       </p>
       {needsLink && (
         <Link
           className={styles.back}
           to="/profile"
+          onClick={() =>
+            client.setQueryData<DeliveryReturn>(reportDeliveryKey(version, form.reportId, panel), {
+              revision,
+              nodes,
+              useDefaults,
+              input: applied?.input ?? historyInput.current ?? form.initial,
+            })
+          }
           state={{
             reportPath: pathname,
+            deliveryKey: panel,
+            reportId: form.reportId,
             fromCatalog: origin?.fromCatalog,
             file: selected.dashboard ? undefined : selected.node_id,
           }}
@@ -338,7 +359,7 @@ export function Receive({
           {linked && !personal_delivery.telegram && <p>Отправка в Telegram недоступна.</p>}
           {email && <strong>{email}</strong>}
           {!email.trim() ? (
-            <p>В профиле нет адреса почты.</p>
+            <p>В профиле нет адреса почты. Обратитесь к администратору.</p>
           ) : (
             !personal_delivery.email && <p>Отправка на почту недоступна.</p>
           )}
