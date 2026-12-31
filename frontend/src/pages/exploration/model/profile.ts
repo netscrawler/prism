@@ -32,13 +32,14 @@ function field(rows: Row[], column: Table['columns'][number], index: number) {
     )
   )
     type = 'Дата';
+  const numericColumn = ['integer', 'number', 'duration'].includes(column.type);
   const numbers =
-    type === 'Число'
+    type === 'Число' && numericColumn
       ? rows.map((row) => (row[index] == null || row[index] === '' ? NaN : Number(row[index])))
       : undefined;
   // Числа в текстовом поле могут ссылаться на числовой ключ без смены типа самого поля.
   const domain =
-    numbers && !['integer', 'number', 'duration'].includes(column.type)
+    type === 'Число' && !numericColumn
       ? new Set(values.map((value) => groupKey(value.trim(), 'number')))
       : counts;
   const scale =

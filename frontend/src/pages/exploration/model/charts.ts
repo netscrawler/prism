@@ -2,7 +2,7 @@ import type {
   DashboardVisualization,
   ExecuteExplorationResponse as Table,
 } from '../../../shared/api';
-import { numeric } from './columns';
+import { looksNumeric, numeric } from './columns';
 import { histogram } from './profile';
 
 type Field = { label: string; options: string[] };
@@ -38,6 +38,46 @@ export function fields({ columns, rows }: Table) {
     else categories.push(i);
   });
   return { metrics, times, categories };
+}
+
+export function chartHint(data: Table, saved?: { kind: string; names: string[] }) {
+  const change = 'На вкладке «Таблица» нажмите заголовок и выберите «Изменить тип».';
+  if (saved) {
+    const { metrics, categories, times } = fields(data);
+    const { kind, names } = saved;
+    for (const [i, name] of names.entries()) {
+      const column = data.columns.findIndex((c) => c.name === name);
+      if (column < 0) return 'Колонки «' + name + '» нет в результате. Выберите другую колонку.';
+      const category =
+        (kind === 'heatmap' && i < 2) || (i === 0 && ['pie', 'doughnut'].includes(kind));
+      const axis = i === 0 && ['line', 'bar', 'area', 'combo'].includes(kind);
+      if (category || axis) {
+        if (categories.includes(column) || (axis && times.includes(column))) continue;
+        return (
+          'Для поля «' + name + '» нужен тип «Текст»' + (axis ? ' или дата' : '') + '. ' + change
+        );
+      }
+      if (!metrics.includes(column)) return 'Для поля «' + name + '» нужен тип «Число». ' + change;
+    }
+    return 'Проверьте значения и привязки полей ' + names.join(', ') + '.';
+  }
+
+  const convertible: string[] = [],
+    check: string[] = [];
+  data.columns.forEach(({ name }, i) => {
+    const values = data.rows.map((row) => row[i]).filter(present);
+    if (!values.length || !values.some(numeric)) return;
+    const safe = values.every(looksNumeric) && !data.rows.some((row) => row[i] === '');
+    const list = safe ? convertible : check;
+    list.push('«' + name + '»');
+  });
+  const hints = ['Для показателя нужен тип «Число».'];
+  if (convertible.length)
+    hints.push('Можно преобразовать ' + convertible.slice(0, 8).join(', ') + '.');
+  if (!convertible.length && !check.length)
+    check.push(...data.columns.slice(0, 8).map((c) => '«' + c.name + '»'));
+  if (check.length) hints.push('Проверьте значения в полях ' + check.slice(0, 8).join(', ') + '.');
+  return [...hints, change].join(' ');
 }
 
 export function charts(data: Table): Chart[] {

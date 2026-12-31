@@ -1,5 +1,5 @@
 import { decimalSeries } from './numbers';
-import type { Step } from './columns';
+import { castValue, groupKey, type Step } from './columns';
 import type { ExecuteExplorationResponse } from '../../../shared/api';
 
 export type Row = ExecuteExplorationResponse['rows'][number];
@@ -28,22 +28,16 @@ export function historyReducer(
   return { past, present, future };
 }
 
-export function applyFilters(rows: Row[], filters: Filter[]) {
-  if (!filters.length) return rows;
-  return rows.filter((row) =>
-    filters.every(({ column, op, value }) => {
-      const cell = row[column];
-      if (op === 'contains')
-        return cell != null && String(cell).toLowerCase().includes(String(value).toLowerCase());
-      return op === 'keep' ? cell === value : cell !== value;
-    }),
-  );
-}
-
-export function related(rows: Row[], row: Row, column: number) {
-  const key = row[column];
-  if (key == null || key === '') return [];
-  return rows.filter((other) => other !== row && other[column] === key);
+export function related(rows: Row[], row: Row, column: number, type: string) {
+  const key = groupKey(row[column] ?? null, type);
+  if (key === null || key === '') return [];
+  return rows.filter((other) => {
+    const cell = other[column];
+    if (other === row || cell == null) return false;
+    // Среди исключённых строк могут остаться значения, не прошедшие приведение.
+    if (typeof cell === 'string' && castValue(cell, type) === null) return false;
+    return groupKey(cell, type) === key;
+  });
 }
 
 export function selection(

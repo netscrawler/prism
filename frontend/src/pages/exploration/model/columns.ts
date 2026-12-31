@@ -1,6 +1,6 @@
 import { decimalSeries } from './numbers';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
-import { applyFilters, type Filter, type Row } from './cells';
+import type { Filter, Row } from './cells';
 
 export type ColumnStep = {
   column: number;
@@ -63,6 +63,17 @@ export function numeric(value: Cell) {
   return (
     /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) && Number.isFinite(Number(text))
   );
+}
+
+export function looksNumeric(value: Cell) {
+  return numeric(value) && !/^[+-]?0\d/.test(String(value).trim());
+}
+
+export function castValue(text: string, type: string) {
+  if (type === 'integer')
+    return /^[+-]?\d+$/.test(text.trim()) ? String(BigInt(text.trim())) : null;
+  if (type === 'number') return numeric(text) ? text.trim() : null;
+  return text;
 }
 
 function finite(value: number) {
@@ -168,9 +179,18 @@ export function transform(data: Table, steps: Step[]) {
     if (!field) throw new Error('В предыдущем шаге нет выбранной колонки.');
     names.push(field.name);
     if ('value' in step) {
-      const matches = applyFilters(rows, [step]);
-      const kept = new Set(matches);
-      for (const row of rows) if (!kept.has(row)) excluded.push(row);
+      const { value } = step;
+      const key = op === 'contains' ? String(value).toLowerCase() : groupKey(value, field.type);
+      const matches: Row[] = [];
+      for (const row of rows) {
+        const cell = row[column]!;
+        const match =
+          op === 'contains'
+            ? cell != null && String(cell).toLowerCase().includes(String(key))
+            : groupKey(cell, field.type) === key;
+        if (op === 'exclude' ? !match : match) matches.push(row);
+        else excluded.push(row);
+      }
       rows = matches;
       continue;
     }
@@ -260,13 +280,11 @@ export function transform(data: Table, steps: Step[]) {
           } else if (op === 'trim') next[column] = text.trim();
           else if (op === 'replace')
             next[column] = text.replaceAll(arg, () => step.replacement ?? '');
-          else if (arg === 'integer') {
-            if (!/^[+-]?\d+$/.test(text.trim())) return null;
-            next[column] = String(BigInt(text.trim()));
-          } else if (arg === 'number') {
-            if (!numeric(text)) return null;
-            next[column] = text.trim();
-          } else next[column] = text;
+          else {
+            const converted = castValue(text, arg);
+            if (converted === null) return null;
+            next[column] = converted;
+          }
           return next;
         });
         break;

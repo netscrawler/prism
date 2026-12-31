@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Upload } from 'lucide-react';
+import { filePreview } from '../model/filePreview';
 import type { FileRequest } from '../model/session';
 import type { Props } from './PrismTable';
 import css from './Exploration.module.css';
@@ -7,6 +8,33 @@ import css from './Exploration.module.css';
 function fileFormat(file?: File) {
   const name = file?.name.toLowerCase();
   return (['csv', 'xlsx', 'json', 'parquet'] as const).find((value) => name?.endsWith('.' + value));
+}
+
+function Sample({ source }: { source: string | File }) {
+  const [preview, setPreview] = useState<{ source: File | string; hint: string }>();
+  useEffect(() => {
+    let active = true;
+    void filePreview(source).then(
+      (sample) => {
+        if (!active) return;
+        const hint = sample?.count
+          ? `Возможные типы по образцу (строк — ${sample.count}) · ${sample.columns.join(' · ')}`
+          : 'Недостаточно данных для разбора образца.';
+        setPreview({ source, hint });
+      },
+      () => {
+        if (active) setPreview({ source, hint: 'Не удалось прочитать образец.' });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  return (
+    <span role="status">
+      Все поля загрузятся как текст. {preview?.source === source && preview.hint}
+    </span>
+  );
 }
 
 export function FileSource({
@@ -19,6 +47,7 @@ export function FileSource({
   const [file, setFile] = useState<File>();
   const [text, setText] = useState('');
   const format = fileFormat(file);
+  const source = paste ? text : format === 'csv' ? file : undefined;
   return (
     <form
       className={css.fields}
@@ -78,6 +107,11 @@ export function FileSource({
       <button type="submit" disabled={busy || (paste ? !text.trim() : !format)}>
         <Upload size={14} aria-hidden /> Загрузить
       </button>
+      {source && <Sample source={source} />}
+      {format === 'xlsx' && <span role="status">Поля первого листа загрузятся как текст.</span>}
+      {(format === 'json' || format === 'parquet') && (
+        <span role="status">Типы полей определит сервер при загрузке {format.toUpperCase()}.</span>
+      )}
       {file && !format && <span role="alert">Выберите файл CSV, XLSX, JSON или Parquet.</span>}
     </form>
   );

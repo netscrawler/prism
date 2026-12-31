@@ -1,13 +1,6 @@
 import { expect, it } from 'vitest';
-import {
-  applyFilters,
-  historyReducer,
-  initialHistory,
-  related,
-  selection,
-  type Filter,
-  type Row,
-} from './cells';
+import { historyReducer, initialHistory, related, selection, type Filter, type Row } from './cells';
+import { transform } from './columns';
 
 const columns = [
   { name: 'Сумма', type: 'number' },
@@ -21,11 +14,19 @@ const rows: Row[] = [
 ];
 
 it('отличает NULL, текст и пустое значение и применяет все шаги к исходным строкам', () => {
-  expect(applyFilters(rows, [{ column: 0, op: 'keep', value: null }])).toEqual([rows[1]]);
-  expect(applyFilters(rows, [{ column: 1, op: 'contains', value: 'ul' }])).toEqual([rows[1]]);
-  expect(applyFilters(rows, [{ column: 0, op: 'contains', value: 'null' }])).toEqual([]);
+  const data = {
+    name: 'Таблица',
+    columns,
+    rows,
+    row_limit: 100000,
+    completeness: 'complete',
+  } as const;
+  const filtered = (steps: Filter[]) => transform(data, steps).table.rows;
+  expect(filtered([{ column: 0, op: 'keep', value: null }])).toEqual([rows[1]]);
+  expect(filtered([{ column: 1, op: 'contains', value: 'ul' }])).toEqual([rows[1]]);
+  expect(filtered([{ column: 0, op: 'contains', value: 'null' }])).toEqual([]);
   expect(
-    applyFilters(rows, [
+    filtered([
       { column: 2, op: 'keep', value: '9007199254740993' },
       { column: 1, op: 'exclude', value: '' },
     ]),
@@ -45,10 +46,10 @@ it('отменяет и повторяет правку, сбрасывает п
 it('находит другие строки по непустому ключу и различает совпадающие записи', () => {
   const source = rows[0]!;
   const duplicate = [...source];
-  const matches = related([...rows, duplicate], source, 2);
+  const matches = related([...rows, duplicate], source, 2, 'integer');
   expect(matches).toEqual([rows[2], duplicate]);
   expect(matches).not.toContain(source);
-  for (const key of [null, '']) expect(related([[key]], [key], 0)).toEqual([]);
+  for (const key of [null, '']) expect(related([[key]], [key], 0, 'string')).toEqual([]);
 });
 
 it('считает числа внутри обратного выделения, сохраняя порядок и точность при копировании', () => {

@@ -535,7 +535,7 @@ test('Колонки результата, сводка и возврат к о�
   await button('Копировать').click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Омск\t6');
   await action('Комментарий', 'cast');
-  await apply();
+  await expect(dialog.getByRole('button', { name: 'Применить' })).toBeDisabled();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
@@ -3578,4 +3578,107 @@ test('@UX05.05 Источник восстанавливается, секрет
   await expect(button('Применить шаг')).toBeDisabled();
   await expect(page.getByText('Сохраняем…')).toHaveCount(0);
   expect(writes.join('')).not.toContain('private-value');
+});
+
+test('@UX05.07 D02 · отбор по числовому коду совпадает с детализацией', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/execute', (r) =>
+    r.fulfill({
+      json: {
+        name: 'orders',
+        columns: [
+          { name: 'code', type: 'string' },
+          { name: 'amount', type: 'integer' },
+        ],
+        rows: [
+          ['001', 100],
+          ['1', 150],
+          ['01', 250],
+          ['2', 100],
+        ],
+      },
+    }),
+  );
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('db');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  await button('Выполнить').click();
+  const records = page.getByRole('table', { name: 'orders' }).locator('tbody tr');
+  await button('001').click();
+  await button('Оставить').click();
+  await expect(records).toHaveCount(1);
+  await button('Отменить шаг').click();
+  const cast = async () => {
+    await button('Колонка code').click();
+    await page.getByRole('combobox', { name: 'Действие', exact: true }).selectOption('cast');
+  };
+  await cast();
+  await expect(page.getByRole('dialog')).toContainText('001');
+  await button('Отмена').click();
+  await expect(button('Колонка code')).toContainText('Текст');
+  await checkThemes(page, 'ux507', cast);
+  await cast();
+  await button('Применить').click();
+  await expect(button('Колонка code')).toContainText('Число');
+  await button('Детализация').click();
+  await page.getByRole('combobox', { name: 'Показатель', exact: true }).selectOption('1');
+  await page.getByRole('combobox', { name: 'Измерение' }).selectOption('0');
+  await button('001').click();
+  await expect(page.getByText('Итого 500', { exact: true })).toBeVisible();
+  await button('Таблица').click();
+  await button('001').click();
+  await button('Оставить').click();
+  await expect(records).toHaveCount(3);
+  await expect(records.locator('td:last-child')).toHaveText(['100', '150', '250']);
+});
+
+test('@UX05.07 X02 · типы до загрузки и ошибка в числовой колонке', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  const rows = [...Array.from({ length: 100 }, () => ['001', '100']), ['1', 'ошибка']];
+  const tsv = ['code\tпродажи', ...rows.map((row) => row.join('\t'))].join('\n');
+  await page.route(sessions + '/' + id + '/files?*', (r) => {
+    expect(r.request().postDataBuffer()?.toString()).toBe(tsv);
+    return r.fulfill({
+      json: {
+        name: 'orders',
+        columns: [
+          { name: 'code', type: 'string' },
+          { name: 'продажи', type: 'string' },
+        ],
+        rows,
+      },
+    });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await button('Файл или вставка').click();
+  await page.getByLabel('Выберите файл CSV').setInputFiles({
+    name: 'sample.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('old_code,amount\n001,50'),
+  });
+  await expect(page.getByText(/old_code/)).toBeVisible();
+  await page.getByLabel('Способ загрузки').selectOption('tsv');
+  await page.getByLabel('Вставьте таблицу из Excel').fill(tsv);
+  await expect(page.getByText(/old_code/)).toHaveCount(0);
+  await expect(page.getByText(/продажи/).first()).toBeVisible();
+  await button('Загрузить').click();
+  await expect(button('Колонка продажи')).toContainText('Текст');
+  await button('График').click();
+  await expect(page.locator('p[role=status]').filter({ hasText: 'продажи' })).toContainText(
+    'Число',
+  );
+  await button('Таблица').click();
+  await button('Колонка продажи').click();
+  await page.getByRole('combobox', { name: 'Действие', exact: true }).selectOption('cast');
+  await expect(page.getByRole('dialog')).toContainText('ошибка');
+  await expect(button('Применить')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(button('Колонка продажи')).toContainText('Текст');
+  await expect(button('Отменить шаг')).toHaveCount(0);
 });

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
-import { charts } from './charts';
+import { chartHint, charts } from './charts';
 import { transform } from './columns';
 
 function table(schema: Record<string, string>, rows: Table['rows']): Table {
@@ -148,4 +148,25 @@ it('не передаёт десятичную дробь в целочисле�
   expect(views.find((c) => c.kind === 'sparkline')?.render(['n'])).toMatchObject({
     values: [2, 1.5],
   });
+});
+
+it('объясняет недоступные оси даже при исчезновении вида графика', () => {
+  const data = table({ code: 'string', amount: 'string', n: 'integer', empty: 'string' }, [
+    ['001', '10', 5, null],
+    ['1', 'Х', 7, null],
+  ]);
+  expect(chartHint(data)).toContain('Проверьте значения в полях «code», «amount»');
+  expect(chartHint(data, { kind: 'scatter', names: ['n', 'amount'] })).toContain('«amount»');
+  expect(chartHint(data, { kind: 'bar', names: ['n', 'amount'] })).toContain('«n»');
+  expect(chartHint(data, { kind: 'pie', names: ['n', 'amount'] })).toContain('Текст');
+  expect(chartHint(table({ code: 'string', sales: 'string' }, [['001', '15']]))).toContain(
+    'Можно преобразовать «sales»',
+  );
+});
+
+it('гистограмма использует числовой ключ после смены типа', () => {
+  const data = table({ code: 'string' }, [['001'], ['01'], ['1']]);
+  expect(charts(data)).toEqual([]);
+  const cast = transform(data, [{ op: 'cast', arg: 'number', column: 0 }]).table;
+  expect(suggested(cast)).toMatchObject({ kind: 'histogram', samples: [[1, 1, 3]] });
 });

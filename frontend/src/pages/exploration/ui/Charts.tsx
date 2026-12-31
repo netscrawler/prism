@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import { Visualization } from '../../../shared/ui/Visualization';
-import { charts } from '../model/charts';
+import { chartHint, charts } from '../model/charts';
 import { Export, type CheckExport } from './Export';
 import css from './Result.module.css';
 
@@ -50,11 +50,9 @@ export function Charts({
   const choices = useMemo(() => charts(data), [data]);
   const first = choices[0];
   if (!data.rows.length) return <p role="status">В таблице нет строк.</p>;
-  if (!first)
-    return (
-      <p role="status">Для графика нужны числовые данные. Проверьте типы колонок в таблице.</p>
-    );
-  const { items, active } = read(saved) ?? { items: [defaults(first)], active: 0 };
+  const settings = read(saved);
+  if (!first) return <p role="status">{chartHint(data, settings?.items[settings.active])}</p>;
+  const { items, active } = settings ?? { items: [defaults(first)], active: 0 };
   const current = items[active]!;
   const choice = choices.find((item) => item.kind === current.kind);
   const view = choice?.render(current.names);
@@ -157,7 +155,7 @@ export function Charts({
           <Visualization view={view} />
         </div>
       ) : (
-        <p role="status">График недоступен. Проверьте вид и выбранные колонки.</p>
+        <p role="status">График недоступен. {chartHint(data, current)} </p>
       )}
     </div>
   );

@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { historyReducer, initialHistory, related, selection } from './cells';
 import { removeStep, transform, type Step } from './columns';
+import { drilldown } from './drilldown';
+import { profile } from './profile';
 
 const complete = { row_limit: 100000, completeness: 'complete' } as const;
 const orders = {
@@ -36,7 +38,7 @@ it('сортирует точные числа и согласует выдел�
     'Омск\t9007199254740992\nОмск\t9007199254740993',
   );
   const filtered = transform(orders, [{ op: 'keep', column: 2, value: '2' }, ...steps]);
-  expect(related(filtered.relatedRows, filtered.table.rows[0]!, 0)).toEqual([
+  expect(related(filtered.relatedRows, filtered.table.rows[0]!, 0, 'string')).toEqual([
     ['Омск', '9007199254740992'],
   ]);
   expect(transform(orders, [...steps, { op: 'unpin', column: 0 }]).pinned).toBe(false);
@@ -186,7 +188,9 @@ it('не теряет связанные записи при приведени�
     { op: 'cast', column: 2, arg: 'number' },
     { op: 'calculate', column: 2, arg: '1' },
   ]);
-  expect(related(relatedRows, table.rows[0]!, 1)).toEqual([['2', 'Омск', 'неизвестно', null]]);
+  expect(related(relatedRows, table.rows[0]!, 1, 'string')).toEqual([
+    ['2', 'Омск', 'неизвестно', null],
+  ]);
 });
 
 it('объединяет равные числа при сохранении исходной записи и точности', () => {
@@ -223,4 +227,62 @@ it('сортирует DECIMAL и считает сводку без округ�
   expect(transform(data, [{ op: 'aggregate', column: 0, fn: 'sum' }]).table.rows).toEqual([
     [values[0]],
   ]);
+});
+
+it('согласует отбор, группировку, профиль и детализацию по типу на момент шага', () => {
+  const data = {
+    ...complete,
+    name: 'Операции',
+    columns: [
+      { name: 'code', type: 'string' },
+      { name: 'amount', type: 'integer' },
+    ],
+    rows: [
+      ['001', 100],
+      ['01', 300],
+      ['1', 100],
+      [null, 50],
+    ],
+  };
+  const filter = { op: 'keep', column: 0, value: '001' } as const;
+  const cast: Step = { op: 'cast', column: 0, arg: 'number' };
+  const history = historyReducer(initialHistory, [cast]);
+  const original = transform(data, historyReducer(history, 'undo').present).table;
+  expect(profile(original).columns[0]?.distinct).toBe(4);
+  expect(transform(original, [filter]).table.rows).toEqual([data.rows[0]]);
+  expect(transform(data, [filter, cast]).table.rows).toEqual([data.rows[0]]);
+  const numeric = transform(data, history.present).table;
+  const detail = drilldown(numeric, [filter], 1, -1, -1);
+  expect(detail.rows).toHaveLength(3);
+  expect(detail.total).toBe(500);
+  expect(profile(numeric).frequencies[0]).toEqual({ value: '001', count: 3 });
+  expect(transform(numeric, [{ op: 'group', column: 0, metric: 1, fn: 'sum' }]).table.rows).toEqual(
+    [
+      ['001', 500],
+      [null, 50],
+    ],
+  );
+  expect(transform(numeric, [filter]).table.rows).toEqual(detail.rows);
+  expect(transform(numeric, [{ ...filter, op: 'exclude' }]).table.rows).toEqual([[null, 50]]);
+  expect(related(numeric.rows, numeric.rows[0]!, 0, 'number')).toEqual(detail.rows.slice(1));
+});
+
+it('при отборе различает соседние сотые DECIMAL и объединяет равные записи', () => {
+  const data = {
+    ...orders,
+    columns: [orders.columns[2]!],
+    rows: [['123456789012345.680'], ['123456789012345.68'], ['123456789012345.69'], [null]],
+  };
+  expect(
+    transform(data, [{ op: 'keep', column: 0, value: '123456789012345.68' }]).table.rows,
+  ).toEqual(data.rows.slice(0, 2));
+});
+
+it('не связывает отброшенные неверные числа с ключом после смены типа', () => {
+  const data = { ...orders, columns: [orders.columns[1]!], rows: [['1'], ['1e'], ['01']] };
+  const { table, relatedRows } = transform(data, [
+    { op: 'exclude', column: 0, value: '1e' },
+    { op: 'cast', column: 0, arg: 'number' },
+  ]);
+  expect(related(relatedRows, table.rows[0]!, 0, 'number')).toEqual([['01']]);
 });

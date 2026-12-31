@@ -106,7 +106,8 @@ it('сопоставляет поля только с выбранным и уч
   expect(result.columns[2]?.type).toBe('Число');
   expect(result.links).toEqual([{ from: 'Родитель', to: 'Код' }]);
   expect(profile(data, false, 1).links).toEqual(result.links);
-  expect(result.correlations).toEqual([{ name: 'Текст', r: expect.closeTo(-1) }]);
+  expect(result.correlations).toEqual([]);
+  expect(profile(data, false, 2).numeric).toBeUndefined();
   expect(profile(data, false, 3).numeric).toMatchObject({
     bins: [{ from: 7, to: 7, count: 4 }],
     deviation: 0,

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { castPreview } from '../model/castPreview';
+import { useState, useMemo } from 'react';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import type { Step, ColumnStep } from '../model/columns';
 import css from './Result.module.css';
@@ -23,8 +24,27 @@ export const labels = {
   exclude: 'не равно',
 };
 
+const types: Record<string, string> = {
+  string: 'Текст',
+  number: 'Число',
+  integer: 'Целое',
+  boolean: 'Логический',
+  date: 'Дата',
+  datetime: 'Дата и время',
+  duration: 'Длительность',
+};
+export function typeLabel(type: string) {
+  return types[type] ?? type;
+}
+
+function examples(values: string[]) {
+  return values
+    .map((value) => '«' + value.slice(0, 80) + (value.length > 80 ? '…' : '') + '»')
+    .join(', ');
+}
+
 type Props = {
-  columns: Table['columns'];
+  data: Table;
   pinned: boolean;
   initial: Step;
   editing: boolean;
@@ -37,7 +57,8 @@ function show(node: HTMLDialogElement | null) {
   node?.showModal();
 }
 
-export function ColumnAction({ columns, pinned, initial, editing, last, apply, close }: Props) {
+export function ColumnAction({ data, pinned, initial, editing, last, apply, close }: Props) {
+  const { columns, rows } = data;
   const { column } = initial;
   const field = columns[column]!;
   const [op, setOp] = useState(initial.op);
@@ -52,6 +73,16 @@ export function ColumnAction({ columns, pinned, initial, editing, last, apply, c
     return key !== 'keep' && key !== 'exclude';
   });
   const defaults: Partial<ColumnStep> = 'value' in initial ? {} : initial;
+  const [target, setTarget] = useState(
+    initial.op === 'cast' ? (initial.arg ?? 'number') : 'number',
+  );
+  const preview = useMemo(
+    () =>
+      op === 'cast' && target !== field.type && target !== 'string'
+        ? castPreview(rows, column, field.type, target)
+        : undefined,
+    [op, target, rows, column, field.type],
+  );
   function save(step?: Step) {
     try {
       apply(step);
@@ -78,7 +109,7 @@ export function ColumnAction({ columns, pinned, initial, editing, last, apply, c
   return (
     <dialog className={css.card} ref={show} aria-label="Действия с колонкой" onClose={close}>
       <strong>
-        {field.name} · {field.type}
+        {field.name} · {typeLabel(field.type)}
       </strong>
       <form
         className={css.action}
@@ -125,7 +156,14 @@ export function ColumnAction({ columns, pinned, initial, editing, last, apply, c
         {op === 'cast' && (
           <label>
             Тип данных
-            <select name="arg" defaultValue={defaults.arg ?? 'number'}>
+            <select
+              name="arg"
+              value={target}
+              onChange={(event) => {
+                setTarget(event.target.value);
+                setError('');
+              }}
+            >
               <option value="number">Число</option>
               <option value="integer">Целое</option>
               <option value="string">Текст</option>
@@ -191,9 +229,20 @@ export function ColumnAction({ columns, pinned, initial, editing, last, apply, c
             </select>
           </label>
         )}
+        {!!preview?.merged.length && (
+          <span role="status">
+            Значения {examples(preview.merged)} станут одним ключом при отборе и группировке.
+          </span>
+        )}
+        {!!preview?.errors.length && (
+          <span role="alert">
+            Не удалось преобразовать в тип «{typeLabel(target)}» значения {examples(preview.errors)}
+            . Исправьте их или исключите строки.
+          </span>
+        )}
         {error && <span role="alert">{error}</span>}
         <div className={css.tools}>
-          <button>Применить</button>
+          <button disabled={!!preview?.errors.length}>Применить</button>
           {editing &&
             (last ||
               !['pin', 'split', 'calculate', 'group', 'aggregate', 'unique'].includes(

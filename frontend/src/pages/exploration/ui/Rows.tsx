@@ -4,7 +4,7 @@ import { Paging } from '../../../shared/ui/Paging';
 import { historyReducer, initialHistory, related, selection, type Row } from '../model/cells';
 import { removeStep, transform, type Step } from '../model/columns';
 import { tableJson } from '../model/exportTable';
-import { ColumnAction, labels } from './ColumnAction';
+import { ColumnAction, labels, typeLabel } from './ColumnAction';
 import { ChevronDown, Pin } from 'lucide-react';
 import { Drilldown, type DrillState } from './Drilldown';
 import { Export, type CheckExport } from './Export';
@@ -29,6 +29,10 @@ function display(value: Row[number]) {
   return value === '' ? <em>«»</em> : String(value);
 }
 
+function stepLabel(step: Step) {
+  return step.op === 'cast' && step.arg ? '→ ' + typeLabel(step.arg) : labels[step.op];
+}
+
 function Grid({ data, rows, page, setPage, range, pick, pinned, choose }: GridProps) {
   const { limit } = pageParams();
   const offset = (page - 1) * limit;
@@ -51,16 +55,17 @@ function Grid({ data, rows, page, setPage, range, pick, pinned, choose }: GridPr
         <table aria-label={pick ? data.name : 'Связанные записи'}>
           <thead>
             <tr>
-              {data.columns.map(({ name }, i) => (
+              {data.columns.map(({ name, type }, i) => (
                 <th key={i} scope="col" className={alignment[i]}>
                   {choose ? (
                     <button
                       className={css.cell}
                       aria-label={'Колонка ' + name}
+                      aria-description={typeLabel(type)}
                       aria-haspopup="dialog"
                       onClick={() => choose(i)}
                     >
-                      {name}{' '}
+                      {name} <small>{typeLabel(type)}</small>{' '}
                       {pinned && i === 0 ? (
                         <Pin size={13} aria-hidden />
                       ) : (
@@ -145,7 +150,10 @@ function RecordCard({
 }) {
   const [column, setColumn] = useState(initial);
   const [page, setPage] = useState(1);
-  const matches = useMemo(() => related(data.rows, row, column), [data, row, column]);
+  const matches = useMemo(
+    () => related(data.rows, row, column, data.columns[column]!.type),
+    [data, row, column],
+  );
   return (
     <dialog ref={openDialog} aria-label="Карточка записи" className={css.card} onClose={close}>
       <div className={css.tools}>
@@ -242,8 +250,7 @@ export function Rows({
         <div className={css.tools}>
           {steps.map((step, index) => (
             <span key={index}>
-              {names[index]} {step.op === 'cast' ? '→ ' + step.arg : labels[step.op]}{' '}
-              {'value' in step && display(step.value)} ·
+              {names[index]} {stepLabel(step)} {'value' in step && display(step.value)} ·
             </span>
           ))}
           {checkExport ? (
@@ -318,7 +325,7 @@ export function Rows({
                 setEdit({ index, step, before: transform(source, steps.slice(0, index)) })
               }
             >
-              {names[index]} {labels[step.op]} {'value' in step && display(step.value)}
+              {names[index]} {stepLabel(step)} {'value' in step && display(step.value)}
             </button>
           ))}
           <button disabled={!past.length} onClick={() => change('undo')}>
@@ -352,7 +359,7 @@ export function Rows({
       {edit ? (
         <ColumnAction
           initial={edit.step}
-          columns={edit.before.table.columns}
+          data={edit.before.table}
           pinned={edit.before.pinned}
           editing={edit.index < steps.length}
           last={edit.index === steps.length - 1}
