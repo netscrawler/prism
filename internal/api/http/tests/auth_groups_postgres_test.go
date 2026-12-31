@@ -568,7 +568,7 @@ func TestPostgresG13PersonalTokens(t *testing.T) {
 
 		return id.String(), token
 	}
-	_, own := issue(auth.RoleAdmin)
+	owner, own := issue(auth.RoleAdmin)
 	id, other := issue(auth.RoleViewer)
 	admin := authClient{bearer: own.Token}
 	user := authClient{bearer: other.Token}
@@ -600,7 +600,23 @@ func TestPostgresG13PersonalTokens(t *testing.T) {
 	require.NotContains(t, managed, other.Token)
 	call(admin, http.MethodDelete, path+key, "", http.StatusNoContent)
 	call(user, http.MethodGet, "me", "", http.StatusUnauthorized)
+
+	_, err := pool.Exec(
+		t.Context(),
+		"update accounts set role='viewer' where id=$1",
+		owner,
+	)
+	require.NoError(t, err)
+	call(admin, http.MethodGet, path, "", http.StatusForbidden)
 	call(admin, http.MethodGet, "me", "", http.StatusOK)
+
+	_, err = pool.Exec(
+		t.Context(),
+		"update api_tokens set expires_at=now() where id=$1",
+		own.ID,
+	)
+	require.NoError(t, err)
+	call(admin, http.MethodGet, "me", "", http.StatusUnauthorized)
 }
 
 // TestPostgresGroupRoster проверяет единое сохранение группы и локальных участников.

@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
   await page.route(tokens, (route) => route.fulfill({ json: { items: [], total: 0 } }));
 });
 
-test('@F05 разовая выдача и отзыв по ID', async ({ page }) => {
+test('@F05 @UX09.02 разовая выдача и отзыв по ID', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   let active = false;
   await page.route(tokens, (route) => {
@@ -67,7 +67,12 @@ test('@F05 разовая выдача и отзыв по ID', async ({ page }) 
       JSON.stringify([location.href, localStorage, sessionStorage, history.state]),
     ),
   ).not.toContain(secret);
+  const verified = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await verified;
+  await expect(page.getByText('Скопировано.')).toBeVisible();
   await button(page, 'Закрыть').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText(secret);
   await page.reload();
   await expect(page.getByText(token.prefix, { exact: true })).toBeVisible();
@@ -132,7 +137,7 @@ test('@F05 замена и истечение кода, проверка и от
   await expect(button(page, 'Привязать Telegram')).toBeVisible();
 });
 
-test('@F05 потеря ответа не повторяет выпуск даже при ошибке сверки', async ({ page }) => {
+test('@F05 @UX09.02 потеря ответа не повторяет выпуск даже при ошибке сверки', async ({ page }) => {
   let posts = 0;
   let reads = 0;
   await page.route(tokens, (route) => {
@@ -150,6 +155,9 @@ test('@F05 потеря ответа не повторяет выпуск даж
   await expect(page.getByText(/отозвать|отзовите/i).first()).toBeVisible();
   await button(page, 'Обновить список токенов').click();
   await expect(page.getByText(token.prefix, { exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: token.prefix })).toContainText(
+    'Сверьте выпуск',
+  );
   expect(posts).toBe(1);
 });
 
@@ -721,3 +729,106 @@ test('@A06 № 078 проверка после ошибки и закрытия 
   await expect(page.getByText('Привязка найдена.')).toBeVisible();
   expect(posts).toBe(1);
 });
+
+for (const [role, label, rights] of [
+  ['viewer', 'Зритель', 'Дополнительных полномочий нет'],
+  ['editor', 'Редактор', 'Публикация отчётов'],
+  ['admin', 'Администратор', 'Полный доступ'],
+] as const) {
+  test(`@UX09.02 права до выпуска — ${role}`, async ({ page }) => {
+    const permissions = role === 'editor' ? ['publish_reports'] : [];
+    await page.route('**/api/v1/auth/me', (route) =>
+      route.fulfill({ json: { ...me, login: 'user42', role, permissions } }),
+    );
+    await page.goto('/profile/tokens');
+    await button(page, 'Создать токен').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('spinbutton').fill('7');
+    for (const text of [
+      'user42',
+      label,
+      rights,
+      'групп',
+      'объект',
+      'парол',
+      'Telegram',
+      'сеанс',
+      'отозвать',
+      'один раз',
+    ]) {
+      await expect(dialog).toContainText(text);
+    }
+    await expect(dialog.getByRole('spinbutton')).toHaveValue('7');
+  });
+}
+
+for (const outcome of ['вручную', 'отзыв', 'обрыв']) {
+  test(`@UX09.02 закрытие без копирования — ${outcome}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, 'clipboard', { value: undefined }),
+    );
+    const other = { ...token, id: me.id, prefix: 'api_12345678' };
+    let posts = 0;
+    let deletes = 0;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(tokens, async (route) => {
+      if (route.request().method() === 'POST') {
+        posts++;
+        return route.fulfill({ status: 201, json: { ...token, token: secret } });
+      }
+      if (!posts && outcome === 'отзыв')
+        return route.fulfill({ status: 500, json: { error: 'internal' } });
+      const items = posts && (!deletes || outcome === 'обрыв') ? [other, token] : [other];
+      if (posts && !deletes) await pending;
+      return route.fulfill({ json: { items, total: items.length } });
+    });
+    await page.route(tokens + '/' + token.id, (route) => {
+      expect(route.request().method()).toBe('DELETE');
+      deletes++;
+      return outcome === 'обрыв' ? route.abort() : route.fulfill({ status: 204 });
+    });
+    await page.goto('/profile/tokens');
+    await button(page, 'Создать токен').click();
+    await page.getByLabel('Имя токена').fill(token.name);
+    await button(page, 'Выпустить').click();
+    await button(page, 'Скопировать токен').click();
+    await expect(page.getByText(/Выделите и скопируйте/)).toBeVisible();
+    if (outcome === 'вручную') await page.keyboard.press('Escape');
+    else await button(page, 'Закрыть').click();
+    const back = button(page, 'Вернуться к значению');
+    await expect(back).toBeFocused();
+    if (outcome === 'вручную') await page.keyboard.press('Escape');
+    else await back.click();
+    await expect(page.getByRole('dialog')).toContainText(secret);
+    await button(page, 'Закрыть').click();
+    await expect(page.getByRole('dialog').filter({ has: back })).toContainText(token.prefix);
+    if (outcome === 'вручную') {
+      await button(page, 'Я сохранил вручную').click();
+      await expect(
+        page.getByRole('heading', { name: 'Токены доступа', exact: true }).last(),
+      ).toBeFocused();
+      release();
+      await expect(page.getByText(token.prefix, { exact: true })).toBeVisible();
+    } else {
+      await button(page, 'Отозвать токен').click();
+      await expect(
+        page.getByText(outcome === 'обрыв' ? /Не удалось подтвердить отзыв/ : 'Токен отозван.'),
+      ).toBeVisible();
+      release();
+      if (outcome === 'обрыв') {
+        const marked = page.getByRole('row').filter({ hasText: 'Сверьте отзыв' });
+        await expect(marked).toContainText(token.prefix);
+      }
+    }
+    await expect(page.getByText(other.prefix, { exact: true })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText(secret);
+    expect(posts).toBe(1);
+    if (outcome === 'отзыв')
+      await expect(page.getByText(token.prefix, { exact: true })).toHaveCount(0);
+    expect(deletes).toBe(outcome === 'вручную' ? 0 : 1);
+  });
+}

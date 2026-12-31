@@ -79,6 +79,11 @@ export function Profile({
   const [issue, setIssue] = useState<TokenIssue>();
   const telegram = useTelegramCode(me?.telegram_linked);
   if (!me) return null;
+  const rights =
+    me.role === 'admin'
+      ? 'Полный доступ'
+      : me.permissions.map((permission) => permissions[permission]).join(', ') ||
+        'Дополнительных полномочий нет';
   const isAD = me.source === 'ldap';
   const source =
     me.source === 'local' ? 'Локальная учётная запись' : isAD ? 'Active Directory' : me.source;
@@ -102,7 +107,11 @@ export function Profile({
         <NavLink to="/profile/tokens">Токены доступа</NavLink>
       </nav>
       {tokens ? (
-        <Tokens issue={issue} setIssue={setIssue} />
+        <Tokens
+          access={`${me.login} · ${roles[me.role]}. ${rights}`}
+          issue={issue}
+          setIssue={setIssue}
+        />
       ) : (
         <>
           <div className={styles.sections}>
@@ -126,12 +135,7 @@ export function Profile({
                 <dt>Роль</dt>
                 <dd>{roles[me.role]}</dd>
                 <dt>Полномочия</dt>
-                <dd>
-                  {me.role === 'admin'
-                    ? 'Полный доступ'
-                    : me.permissions.map((permission) => permissions[permission]).join(', ') ||
-                      'Дополнительных полномочий нет'}
-                </dd>
+                <dd>{rights}</dd>
                 <dt>Группы</dt>
                 <dd>
                   {me.group_details?.length ? (

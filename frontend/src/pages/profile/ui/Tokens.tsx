@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
   CircleAlert,
@@ -8,7 +8,14 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
 import { useSession, useSessionState } from '../../../entities/session';
 import {
   apiError,
@@ -26,9 +33,21 @@ import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
 import css from './Tokens.module.css';
 
-export type TokenIssue = 'pending' | { value: string } | undefined;
-type Issuance = { issue: TokenIssue; setIssue: (issue: TokenIssue) => void };
-type Notice = { message: string; success?: boolean; requestId?: string | null };
+type RevokeTarget = Pick<ApiToken, 'id' | 'name' | 'prefix' | 'expires_at'>;
+export type TokenIssue =
+  'pending' | { value: string; target: RevokeTarget; copied: boolean } | undefined;
+type Issuance = {
+  access: string;
+  issue: TokenIssue;
+  setIssue: Dispatch<SetStateAction<TokenIssue>>;
+};
+type Notice = {
+  checkId?: string;
+  checkName?: string;
+  message: string;
+  success?: boolean;
+  requestId?: string | null;
+};
 type FormError = Notice & { name?: boolean; ttl?: boolean };
 const lostToken =
   'Не удалось подтвердить выпуск. Проверьте список и отзовите потерянный токен, если он появился.';
@@ -37,10 +56,12 @@ const ttlHint = 'Укажите целое число дней от 1 до 365.'
 
 function TokenRow({
   token,
+  check,
   onRevoke,
   disabled,
 }: {
   token: ApiToken;
+  check?: string;
   onRevoke: () => void;
   disabled: boolean;
 }) {
@@ -61,6 +82,7 @@ function TokenRow({
             <ChevronDown size={13} aria-hidden />
           </button>
           <code className={css.prefix}>{token.prefix}</code>
+          {check && <span className={styles.current}>{check}</span>}
         </td>
         <td className={styles.desktop}>
           <ProfileTime value={token.created_at} />
@@ -99,11 +121,14 @@ function TokenRow({
 }
 
 function IssueDialog({
+  access,
+  confirmClose,
   close,
   refresh,
   issue,
   setIssue,
 }: Issuance & {
+  confirmClose: (target: RevokeTarget) => void;
   close: (notice?: Notice) => void;
   refresh: () => void;
 }) {
@@ -113,7 +138,7 @@ function IssueDialog({
   const ttl = useRef<HTMLInputElement>(null);
   const pending = useRef<AbortController | null>(null);
   const busy = issue === 'pending';
-  const secret = issue && !busy ? issue.value : undefined;
+  const issued = busy ? undefined : issue;
   const [error, setError] = useState<FormError>();
   const [submitted, setSubmitted] = useState(false);
 
@@ -122,12 +147,20 @@ function IssueDialog({
     return () => pending.current?.abort();
   }, []);
   useEffect(() => {
-    if (secret) title.current?.focus();
-  }, [secret]);
+    if (issued?.value) title.current?.focus();
+  }, [issued?.value]);
 
   function finish(notice?: Notice) {
     dialog.current?.close();
     close(notice);
+  }
+
+  function requestClose() {
+    if (busy) return;
+    if (issued && !issued.copied) {
+      dialog.current?.close();
+      confirmClose(issued.target);
+    } else finish();
   }
 
   function validate(edited?: EventTarget) {
@@ -172,7 +205,8 @@ function IssueDialog({
       data.token.startsWith(data.prefix) &&
       data.token.length > data.prefix.length
     ) {
-      setIssue({ value: data.token });
+      const { id, name, prefix, expires_at } = data;
+      setIssue({ value: data.token, copied: false, target: { id, name, prefix, expires_at } });
       refresh();
       return;
     }
@@ -180,7 +214,7 @@ function IssueDialog({
     setIssue(undefined);
     const { status, message, error: code, fields, requestId } = apiError(result);
     if (!status || status >= 500 || result.response?.ok) {
-      finish({ message: lostToken, requestId });
+      finish({ message: lostToken, requestId, checkName: body.name });
       refresh();
     } else if (status === 409 && code === 'credential_limit') {
       finish({
@@ -207,25 +241,32 @@ function IssueDialog({
       ref={dialog}
       className={dialogStyles.dialog}
       aria-labelledby="token-title"
-      aria-describedby={secret ? 'token-warning' : undefined}
+      aria-describedby={issued ? 'token-warning' : undefined}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) finish();
+        requestClose();
       }}
     >
       <h3 id="token-title" ref={title} tabIndex={-1}>
-        {secret ? 'Токен выпущен' : 'Создать токен'}
+        {issued ? 'Токен выпущен' : 'Создать токен'}
       </h3>
-      {secret ? (
+      {issued ? (
         <>
           <p id="token-warning" role="status">
             Скопируйте токен сейчас. После закрытия увидеть его снова будет невозможно.
           </p>
           <div className={css.content}>
-            <SecretCopy value={secret} label="Скопировать токен" />
+            <SecretCopy
+              value={issued.value}
+              label="Скопировать токен"
+              autoNotice={issued.copied ? 'Скопировано.' : undefined}
+              onCopied={() =>
+                setIssue((current) => (current === issued ? { ...issued, copied: true } : current))
+              }
+            />
           </div>
           <div className={dialogStyles.actions}>
-            <button type="button" className={css.primary} onClick={() => finish()}>
+            <button type="button" className={css.primary} onClick={requestClose}>
               Закрыть
             </button>
           </div>
@@ -238,6 +279,18 @@ function IssueDialog({
             if (submitted) validate(event.target);
           }}
         >
+          <p>
+            Скрипт обращается к API от имени <strong>{access}</strong>.
+          </p>
+          <p>
+            Изменения роли, полномочий, групп и прав на объекты действуют сразу. Токен не позволяет
+            выпускать другие токены, менять или сбрасывать пароли, управлять сеансами и привязкой
+            Telegram.
+          </p>
+          <p>
+            Значение появится один раз. До истечения срока вы или администратор можете отозвать
+            токен в списке. Доступ прекратится сразу.
+          </p>
           {error && (
             <div role="alert" className={css.summary}>
               <p>{error.message}</p>
@@ -296,11 +349,13 @@ function IssueDialog({
   );
 }
 
-export function Tokens({ issue, setIssue }: Issuance) {
+export function Tokens({ access, issue, setIssue }: Issuance) {
   const { id } = useSession();
   const { clearFailure, state } = useSessionState();
+  const client = useQueryClient();
+  const queryKey = ['profile', 'tokens', id];
   const query = useQuery<ApiToken[], Error & { requestId?: string | null; status?: number }>({
-    queryKey: ['profile', 'tokens', id],
+    queryKey,
     queryFn: ({ signal }) => readTokens(signal),
     networkMode: 'always',
     retry: false,
@@ -308,7 +363,7 @@ export function Tokens({ issue, setIssue }: Issuance) {
     refetchOnReconnect: false,
   });
   const [creating, setCreating] = useState(typeof issue === 'object');
-  const [target, setTarget] = useState<ApiToken>();
+  const [target, setTarget] = useState<RevokeTarget>();
   const [notice, setNotice] = useState<Notice | undefined>(
     issue === 'pending' && state.failure?.path !== '/api/v1/auth/tokens'
       ? { message: lostToken }
@@ -333,12 +388,24 @@ export function Tokens({ issue, setIssue }: Issuance) {
 
   function refresh() {
     clearFailure('/api/v1/auth/tokens');
+    // Без данных в кеше refetch может вернуть снимок, запрошенный до отзыва.
+    if (query.isFetching) void client.cancelQueries({ queryKey });
     void query.refetch();
+  }
+
+  function closeIssue(result?: Notice) {
+    setIssue(undefined);
+    setCreating(false);
+    setTarget(undefined);
+    setNotice(result);
+    queueMicrotask(() => {
+      if (document.activeElement === document.body) heading.current?.focus();
+    });
   }
 
   async function revoke() {
     if (!target || pending.current) return;
-    setTarget(undefined);
+    closeIssue();
     heading.current?.focus();
     if (Date.parse(target.expires_at) <= Date.now()) {
       setNotice({ message: 'Срок действия токена истёк.' });
@@ -347,7 +414,6 @@ export function Tokens({ issue, setIssue }: Issuance) {
     const request = new AbortController();
     pending.current = request;
     setBusy(true);
-    setNotice(undefined);
     clearFailure('/api/v1/auth/tokens/' + target.id);
     const result = await revokeToken({
       path: { token_id: target.id },
@@ -362,7 +428,8 @@ export function Tokens({ issue, setIssue }: Issuance) {
       refresh();
     } else if (!status || status >= 500 || result.response?.ok) {
       setNotice({
-        message: 'Не удалось подтвердить отзыв. Проверьте обновлённый список.',
+        checkId: target.id,
+        message: `Не удалось подтвердить отзыв токена ${target.prefix}. Проверьте обновлённый список.`,
         requestId,
       });
       refresh();
@@ -464,6 +531,13 @@ export function Tokens({ issue, setIssue }: Issuance) {
             <TokenRow
               key={token.id}
               token={token}
+              check={
+                notice?.checkId === token.id
+                  ? 'Сверьте отзыв'
+                  : notice?.checkName === token.name
+                    ? 'Сверьте выпуск'
+                    : undefined
+              }
               disabled={busy}
               onRevoke={() => setTarget(token)}
             />
@@ -475,28 +549,35 @@ export function Tokens({ issue, setIssue }: Issuance) {
           Действующих токенов нет.
         </p>
       )}
-      {creating && (
+      {creating && !target && (
         <IssueDialog
+          access={access}
+          confirmClose={setTarget}
           issue={issue}
           setIssue={setIssue}
           refresh={refresh}
-          close={(result) => {
-            setIssue(undefined);
-            setCreating(false);
-            setNotice(result);
-          }}
+          close={closeIssue}
         />
       )}
       {target && (
         <Confirm
-          title="Отозвать токен?"
-          action="Отозвать"
+          title={creating ? 'Вы сохранили токен?' : 'Отозвать токен?'}
+          action={creating ? 'Отозвать токен' : 'Отозвать'}
+          cancel={creating ? 'Вернуться к значению' : 'Отмена'}
+          secondary={
+            creating && (
+              <button type="button" onClick={() => closeIssue()}>
+                Я сохранил вручную
+              </button>
+            )
+          }
           onCancel={() => setTarget(undefined)}
           onConfirm={() => void revoke()}
         >
+          {creating && <p>После закрытия значение больше не появится.</p>}
           <p>
-            Клиенты, использующие токен «{target.name}» (<code>{target.prefix}</code>), потеряют
-            доступ к API.
+            При отзыве клиенты, использующие токен «{target.name}» (<code>{target.prefix}</code>),
+            потеряют доступ к API.
           </p>
         </Confirm>
       )}
