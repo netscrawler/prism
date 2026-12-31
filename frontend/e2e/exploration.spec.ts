@@ -3306,3 +3306,128 @@ test('@UX05.04 Предпросмотр id > 90 до итога конструк
   await expect(page.getByText(/Ответ устарел/)).toBeVisible();
   await expect(button('Скачать')).toHaveCount(0);
 });
+
+test('@UX05.05 Группировка и условие остаются у своего шага и вкладки', async ({ page }) => {
+  await session(page, 'viewer');
+  const query = {
+    source: { kind: 'postgres', connection: 'sales', schema: 'public', table: 'orders' },
+    steps: [
+      {
+        kind: 'filter',
+        condition: { logic: 'AND', conditions: [{ column: 'id', op: '>', value: '90' }] },
+      },
+      { kind: 'limit', count: 10 },
+    ],
+  };
+  const tabs = ['tab1', 'tab2'].map((id) => ({
+    id,
+    state: { builder: true, builderStep: 'b' },
+    steps: [{ id: 'b', mode: 'builder', execution: 'source', query }],
+  }));
+  let saved = JSON.stringify({ schema_version: 2, tabs });
+  await page.route(draft, (r) => {
+    if (r.request().method() === 'PUT') saved = r.request().postData()!;
+    return r.fulfill({ body: saved, headers: { ETag: '"1"' } });
+  });
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  let runs = 0;
+  await page.route(sessions + '/' + id + '/sql', (r) => {
+    runs++;
+    return r.fulfill({
+      json: { name: 'orders', columns: [{ name: 'id', type: 'integer' }], rows: [[91]] },
+    });
+  });
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  await button('Выполнить').click();
+  await expect(page.getByRole('cell', { name: '91' })).toBeVisible();
+  await page.getByLabel('Новый шаг').selectOption('group');
+  await button('Добавить шаг').click();
+  await field('Группировать по 1').fill('city');
+  await page.getByLabel('Агрегация').selectOption('SUM');
+  await field('Колонка для расчёта').fill('amount');
+  const alias = field('Имя результата');
+  const title = 'Суммарные продажи по городу';
+  await alias.fill(title);
+  await alias.press('ArrowLeft');
+  await button('Вкладка 2').click();
+  await button('Изменить шаг 1').click();
+  await field('Значение').fill('1234');
+  await button('Вкладка 1').click();
+  await expect(alias).toHaveValue(title);
+  await expect(alias).toBeFocused();
+  await expect(alias).toHaveJSProperty('selectionStart', title.length - 1);
+  await expect(page.getByLabel('Агрегация')).toHaveValue('SUM');
+  await expect(field('Колонка для расчёта')).toHaveValue('amount');
+  await expect(page.getByText('Шаг не применён', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: '91' })).toBeVisible();
+  await expect(button('Скачать')).toBeVisible();
+  expect(runs).toBe(1);
+  await checkThemes(page, 'q505');
+  await button('Отменить правку').click();
+  await button('Вкладка 2').click();
+  await expect(field('Значение')).toHaveValue('1234');
+  await button('SQL').click();
+  await button('Конструктор').click();
+  await expect(field('Значение')).toHaveValue('1234');
+  await expect(field('Значение')).toBeFocused();
+  await button('Изменить шаг 2').click();
+  await field('Число строк').fill('');
+  await expect(button('Применить шаг')).toBeDisabled();
+  await button('Изменить шаг 1').click();
+  await expect(field('Значение')).toHaveValue('1234');
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  expect(saved).not.toContain(title);
+  expect(saved).not.toContain('1234');
+  await button('Применить шаг').click();
+  await expect.poll(() => saved).toContain('1234');
+  const applied = JSON.parse(saved).tabs;
+  expect(applied[0].steps[0].query).toEqual(query);
+  expect(applied[1].steps[0].query.steps[1]).toEqual(query.steps[1]);
+  await expect(field('Число строк')).toHaveValue('');
+  await expect(button('Применить шаг')).toBeDisabled();
+  await expect(page.getByText('Укажите положительный лимит строк.')).toBeVisible();
+  await button('Закрыть текущую вкладку').click();
+  await button('Новая вкладка').click();
+  await button('Конструктор').click();
+  await expect(button('Применить источник')).toBeVisible();
+  await button('Применить источник').click();
+  await expect(field('Число строк')).toHaveCount(0);
+  expect(runs).toBe(1);
+});
+
+test('@UX05.05 Источник восстанавливается, секрет фильтра запрашивается заново', async ({
+  page,
+}) => {
+  await session(page, 'viewer');
+  const writes: string[] = [];
+  await page.route(draft, (r) => {
+    const body = r.request().postData() ?? 'null';
+    if (r.request().method() === 'PUT') writes.push(body);
+    return r.fulfill({ body, headers: { ETag: '"1"' } });
+  });
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Конструктор').click();
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  const table = page.getByLabel('Таблица', { exact: true });
+  await table.fill('orders');
+  await button('Новая вкладка').click();
+  await button('Вкладка 1').click();
+  await expect(table).toHaveValue('orders');
+  await expect(table).toBeFocused();
+  await button('Применить источник').click();
+  await page.getByLabel('Новый шаг').selectOption('filter');
+  await button('Добавить шаг').click();
+  await page.getByLabel('Колонка', { exact: true }).fill('api_token');
+  const secret = page.getByLabel(/^Значение/);
+  await secret.fill('private-value');
+  await button('Вкладка 2').click();
+  await button('Вкладка 1').click();
+  await expect(secret).toHaveAttribute('type', 'password');
+  await expect(secret).toHaveValue('');
+  await expect(button('Применить шаг')).toBeDisabled();
+  await expect(page.getByText('Сохраняем…')).toHaveCount(0);
+  expect(writes.join('')).not.toContain('private-value');
+});

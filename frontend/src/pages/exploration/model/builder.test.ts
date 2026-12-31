@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { buildSQL, draftQuery, isBuilderQuery, outputColumns, type BuilderQuery } from './builder';
+import {
+  buildSQL,
+  draftQuery,
+  editStep,
+  finishEdit,
+  isBuilderQuery,
+  outputColumns,
+  type BuilderQuery,
+} from './builder';
 
 const query: BuilderQuery = {
   source: { kind: 'postgres', connection: 'sales', schema: 'public', table: 'or"ders' },
@@ -262,6 +270,10 @@ it('скрывает значение фильтра по переименова
   expect(buildSQL(input).params).toEqual({ secret_p1: 'hidden' });
   expect(JSON.stringify(draftQuery(input))).not.toContain('hidden');
   expect(() => buildSQL(draftQuery(input))).toThrow('clientid');
+  const filter = editStep(input, [], 1);
+  expect(() =>
+    buildSQL({ source: input.source, steps: [filter[0]!.value] }, [], input.steps.slice(0, 1)),
+  ).toThrow('clientid');
 });
 
 it('не скрывает ранний фильтр из-за последующего JOIN с тем же именем', () => {
@@ -291,4 +303,34 @@ it('после отбора колонок позволяет повторно �
   };
   expect(buildSQL(input).params).toEqual({ p1: '1' });
   expect(draftQuery(input)).toEqual(input);
+});
+
+it('UX05.05 · правки независимы от документа и возвращаются к своему шагу без секретов', () => {
+  const saved = draftQuery(query);
+  const limiting = editStep(saved, [], 5, { kind: 'limit', count: 7 });
+  const filter = editStep(saved, limiting, 1, {
+    kind: 'filter',
+    condition: { column: 'api_token', op: '=', value: 'hidden' },
+  });
+  const edits = editStep(saved, filter, 5);
+  expect(edits[0]?.value).toEqual({ kind: 'limit', count: 7 });
+  expect(edits.slice(1)).toEqual([
+    { index: 1, value: { kind: 'filter', condition: { column: 'api_token', op: '=', value: '' } } },
+  ]);
+  expect(filter.slice(1)).toEqual(limiting);
+  expect(saved).toEqual(query);
+});
+
+it('UX05.05 · применение JOIN меняет маску отложенного фильтра, отмена сохраняет ввод', () => {
+  const base: BuilderQuery = { source: query.source, steps: [join] };
+  const pending = editStep(base, [], 1, {
+    kind: 'filter',
+    condition: { column: 'client', op: '=', value: 'visible' },
+  });
+  const changed = { ...join, fields: [{ column: 'api_key', alias: 'client' }] };
+  const edits = editStep(base, pending, 0, changed);
+  const applied = { ...base, steps: [changed] };
+  expect(JSON.stringify(finishEdit(applied, edits))).not.toContain('visible');
+  expect(finishEdit(base, edits)).toEqual(pending);
+  expect(base.steps).toEqual([join]);
 });

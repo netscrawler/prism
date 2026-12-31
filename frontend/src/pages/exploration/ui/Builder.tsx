@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useState, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useDebouncedValue } from '@mantine/hooks';
 import type { ExplorationDsl } from '../../../shared/api';
 import { useCatalog } from '../api/useCatalog';
 import {
   buildSQL,
   draftQuery,
+  editStep,
+  finishEdit,
+  type FieldPosition,
+  type StepEdit,
   isBuilderQuery,
   isSensitiveColumn,
   outputColumns,
@@ -19,7 +23,61 @@ import { OperationFields, newOperation, operationNames, tableFields } from './Op
 import css from './Exploration.module.css';
 
 type Tab = ExplorationDsl['tabs'][number];
-export type BuilderHistory = { past: BuilderQuery[]; future: BuilderQuery[]; preview?: number };
+export type BuilderHistory = {
+  past: BuilderQuery[];
+  future: BuilderQuery[];
+  preview?: number;
+  edits?: StepEdit[];
+  draft?: Source;
+  sourceFocus?: FieldPosition;
+  kind?: Operation['kind'];
+};
+
+function EditFields({
+  className,
+  focus,
+  remember,
+  children,
+}: {
+  className?: string;
+  focus?: FieldPosition;
+  remember: (focus: FieldPosition) => void;
+  children: ReactNode;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [initial] = useState(focus);
+  useLayoutEffect(() => {
+    if (!initial) return;
+    const field = root.current?.querySelectorAll<HTMLElement>('input,select')[initial.field];
+    field?.focus();
+    if (
+      field instanceof HTMLInputElement &&
+      initial.start !== undefined &&
+      field.selectionStart !== null
+    )
+      field.setSelectionRange(initial.start, initial.end ?? initial.start);
+  }, [initial]);
+  return (
+    <div
+      ref={root}
+      className={className}
+      onBlur={({ target, currentTarget }) => {
+        if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+        const field = Array.from(currentTarget.querySelectorAll('input,select')).indexOf(target);
+        if (
+          target instanceof HTMLInputElement &&
+          target.type !== 'password' &&
+          target.selectionStart !== null
+        )
+          remember({ field, start: target.selectionStart, end: target.selectionEnd ?? undefined });
+        else remember({ field });
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 type Props = {
   tab: Tab;
   convert: (
@@ -34,9 +92,9 @@ type Props = {
   remember: (history: BuilderHistory) => void;
 };
 
-function generate(query: BuilderQuery, columns?: string[]) {
+function generate(query: BuilderQuery, columns?: string[], previous?: Operation[]) {
   try {
-    return buildSQL(query, columns);
+    return buildSQL(query, columns, previous);
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Проверьте настройки шага.' };
   }
@@ -58,9 +116,19 @@ export function Builder({
   const [applied, setApplied] = useState<{ saved: BuilderQuery; query: BuilderQuery }>();
   const query = applied && applied.saved === saved ? applied.query : saved;
   const steps = query?.steps ?? [];
-  const [editing, setEditing] = useState<{ index: number; value: Operation }>();
-  const [draft, setDraft] = useState<Source>();
-  const [kind, setKind] = useState<Operation['kind']>('columns');
+  const { draft, edits = [], kind = 'columns' } = history;
+  // Значения паролей живут только в открытой форме.
+  const [raw, setRaw] = useState<Operation>();
+  const editing = edits[0];
+  const value = raw ?? editing?.value;
+  function setDraft(draft?: Source) {
+    setRaw(undefined);
+    remember({ ...history, draft, sourceFocus: draft ? history.sourceFocus : undefined });
+  }
+  function edit(index: number, value: Operation) {
+    setRaw(value);
+    remember({ ...history, edits: editStep(query!, edits, index, value) });
+  }
   const table = session.tables.at(-1);
   const source: Source =
     draft ??
@@ -107,9 +175,8 @@ export function Builder({
       state: { ...tab.state, builderStep: item.id },
       steps: current ? items.map((s) => (s === current ? item : s)) : [...items, item],
     });
-    remember(changes);
-    setDraft(undefined);
-    setEditing(undefined);
+    remember({ ...changes, kind, edits: finishEdit(clean, edits) });
+    setRaw(undefined);
   }
   function revise(index: number, value?: Operation) {
     const next = steps.slice();
@@ -150,7 +217,11 @@ export function Builder({
             Не удалось прочитать шаги. Выбор источника заменит настройки конструктора.
           </p>
         )}
-        <div className={css.fields}>
+        <EditFields
+          className={css.fields}
+          focus={history.sourceFocus}
+          remember={(sourceFocus) => remember({ ...history, sourceFocus })}
+        >
           <label>
             Источник конструктора
             <select
@@ -185,7 +256,7 @@ export function Builder({
             </>
           )}
           {tableFields(source, relations, setDraft)}
-        </div>
+        </EditFields>
         {source.kind === 'duckdb' && !table && <p>Сначала прочитайте таблицу или выполните SQL.</p>}
         <div className={css.bar}>
           <button
@@ -199,13 +270,15 @@ export function Builder({
           >
             Применить источник
           </button>
-          {query && <button onClick={() => setDraft(undefined)}>Отменить правку</button>}
+          {(query || draft) && <button onClick={() => setDraft(undefined)}>Отменить правку</button>}
+          {draft && <span role="status">Шаг не применён</span>}
         </div>
       </div>
     );
   }
-  const inputs = editing ? outputColumns(columns, steps.slice(0, editing.index)) : columns;
-  const active = editing && generate({ source, steps: [editing.value] }, inputs);
+  const previous = editing ? steps.slice(0, editing.index) : [];
+  const inputs = outputColumns(columns, previous);
+  const active = value && generate({ source, steps: [value] }, inputs, previous);
   return (
     <div className={css.sql}>
       <div className={css.bar}>
@@ -243,11 +316,12 @@ export function Builder({
               {title}
             </button>
             <button
-              disabled={busy || !!editing}
+              disabled={busy || (i === 0 ? !!editing : editing?.index === i - 1)}
               aria-label={i ? 'Изменить шаг ' + i : 'Изменить источник'}
               onClick={() => {
                 if (!i) return setDraft(source);
-                let value = steps[i - 1]!;
+                const pending = edits.find((edit) => edit.index === i - 1);
+                let value = pending?.value ?? steps[i - 1]!;
                 if (
                   value.kind === 'join' &&
                   (value.source.kind !== source.kind ||
@@ -260,11 +334,14 @@ export function Builder({
                         ? { kind: 'duckdb', table: '' }
                         : { ...source, table: '' },
                   };
-                setEditing({ index: i - 1, value });
+                edit(i - 1, value);
               }}
             >
               Изменить
             </button>
+            {i > 0 && edits.some((e) => e.index === i - 1 && e !== editing) && (
+              <span>Шаг не применён</span>
+            )}
             {i > 0 && (
               <button
                 disabled={busy || !!editing}
@@ -280,34 +357,62 @@ export function Builder({
       {missing && (
         <p role="alert">Результат недоступен. Загрузите данные заново и измените источник.</p>
       )}
-      {editing ? (
-        <div className={css.sql}>
+      {editing && value ? (
+        <EditFields
+          key={editing.index}
+          className={css.sql}
+          focus={editing.focus}
+          remember={(focus) =>
+            remember({ ...history, edits: [{ ...editing, focus }, ...edits.slice(1)] })
+          }
+        >
           <h3>
-            {operationNames[editing.value.kind]} · шаг {editing.index + 1}
+            {operationNames[value.kind]} · шаг {editing.index + 1}
           </h3>
           <OperationFields
             columns={inputs}
             tables={tables}
             sensitive={(column) => isSensitiveColumn(query, editing.index, column)}
-            value={editing.value}
-            onChange={(value) => setEditing({ ...editing, value })}
+            value={value}
+            onChange={(value) => edit(editing.index, value)}
           />
           {active && 'error' in active && <p role="alert">{active.error}</p>}
           <div className={css.bar}>
             <button
               disabled={!!active && 'error' in active}
-              onClick={() => revise(editing.index, editing.value)}
+              onClick={() => revise(editing.index, value)}
             >
               Применить шаг
             </button>
-            <button onClick={() => setEditing(undefined)}>Отменить правку</button>
+            <button
+              onClick={() => {
+                setRaw(undefined);
+                remember({ ...history, edits: finishEdit(query, edits) });
+              }}
+            >
+              Отменить правку
+            </button>
+            <span role="status">Шаг не применён</span>
+            {editing.index !== steps.length && edits.some((e) => e.index === steps.length) && (
+              <button
+                onClick={() => {
+                  setRaw(undefined);
+                  remember({ ...history, edits: editStep(query, edits, steps.length) });
+                }}
+              >
+                Продолжить новый шаг
+              </button>
+            )}
           </div>
-        </div>
+        </EditFields>
       ) : (
         <div className={css.fields}>
           <label>
             Новый шаг
-            <select value={kind} onChange={(e) => setKind(e.target.value as Operation['kind'])}>
+            <select
+              value={kind}
+              onChange={(e) => remember({ ...history, kind: e.target.value as Operation['kind'] })}
+            >
               {Object.entries(operationNames).map(([key, title]) => (
                 <option key={key} value={key}>
                   {title}
@@ -318,10 +423,7 @@ export function Builder({
           <button
             disabled={busy}
             onClick={() =>
-              setEditing({
-                index: steps.length,
-                value: newOperation(kind, outputColumns(columns, steps), source),
-              })
+              edit(steps.length, newOperation(kind, outputColumns(columns, steps), source))
             }
           >
             Добавить шаг

@@ -194,18 +194,41 @@ export function isSensitiveColumn({ source, steps }: BuilderQuery, index: number
   return false;
 }
 
-export function draftQuery(query: BuilderQuery): BuilderQuery {
-  function redact(item: Condition, index: number): Condition {
-    if ('logic' in item)
-      return { ...item, conditions: item.conditions.map((child) => redact(child, index)) };
+function draftStep(query: BuilderQuery, index: number, step: Operation): Operation {
+  function redact(item: Condition): Condition {
+    if ('logic' in item) return { ...item, conditions: item.conditions.map(redact) };
     return isSensitiveColumn(query, index, item.column) ? { ...item, value: '' } : item;
   }
-  return {
-    ...query,
-    steps: query.steps.map((step, index) =>
-      step.kind === 'filter' ? { ...step, condition: redact(step.condition, index) } : step,
-    ),
-  };
+  return step.kind === 'filter' ? { ...step, condition: redact(step.condition) } : step;
+}
+
+export function draftQuery(query: BuilderQuery): BuilderQuery {
+  return { ...query, steps: query.steps.map((step, index) => draftStep(query, index, step)) };
+}
+
+export type FieldPosition = { field: number; start?: number; end?: number };
+export type StepEdit = { index: number; value: Operation; focus?: FieldPosition };
+
+// Первая правка открыта. После применения или отмены возвращаемся к предыдущей.
+export function editStep(
+  query: BuilderQuery,
+  edits: StepEdit[],
+  index: number,
+  value?: Operation,
+): StepEdit[] {
+  const previous = edits.find((e) => e.index === index);
+  const step = value ?? previous?.value ?? query.steps[index]!;
+  return [
+    { ...previous, index, value: draftStep(query, index, step) },
+    ...edits.filter((e) => e.index !== index),
+  ];
+}
+
+// Применённый JOIN может сделать колонку отложенного фильтра чувствительной.
+export function finishEdit(query: BuilderQuery, edits: StepEdit[]) {
+  return edits
+    .slice(1)
+    .map((edit) => ({ ...edit, value: draftStep(query, edit.index, edit.value) }));
 }
 
 function tableName(source: Source) {
@@ -215,10 +238,12 @@ function tableName(source: Source) {
   return (source.kind === 'postgres' ? quote(source.schema) + '.' : '') + quote(source.table);
 }
 
-export function buildSQL(query: BuilderQuery, columns: string[] = []) {
+export function buildSQL(query: BuilderQuery, columns: string[] = [], previous: Operation[] = []) {
   if (!isBuilderQuery(query)) throw new Error('Проверьте настройки шагов конструктора.');
   const { source, steps } = query;
 
+  // При проверке отдельного шага маски зависят и от уже применённых JOIN.
+  const context = previous.length ? { source, steps: [...previous, ...steps] } : query;
   const params: Record<string, string> = {};
   let sequence = 0;
   function where(item: Condition, index: number): string {
@@ -230,7 +255,7 @@ export function buildSQL(query: BuilderQuery, columns: string[] = []) {
     }
     const test = quote(item.column) + ' ' + item.op;
     if (item.op === 'IS NULL' || item.op === 'IS NOT NULL') return test;
-    const secret = isSensitiveColumn(query, index, item.column);
+    const secret = isSensitiveColumn(context, previous.length + index, item.column);
     if (secret && !item.value)
       throw new Error('Введите значение для «' + item.column + '» в настройках фильтра.');
     const name = (secret ? 'secret_p' : 'p') + ++sequence;
