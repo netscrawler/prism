@@ -111,11 +111,13 @@ func TestPostgresExplorationApplication(t *testing.T) {
 	)
 	require.Contains(t, empty, `"name":"value"`)
 	require.Contains(t, empty, `"rows":[]`)
+	require.Contains(t, empty, `"completeness":"unknown"`)
 
 	var result exploration.Result
 
 	require.NoError(t, json.Unmarshal([]byte(execute(input, 200)), &result))
 	require.Len(t, result.Rows, 1)
+	require.Equal(t, "truncated", result.Completeness)
 	require.Contains(t, result.Rows[0], "QA-1")
 
 	sql := fmt.Sprintf(
@@ -126,6 +128,7 @@ func TestPostgresExplorationApplication(t *testing.T) {
 	joined := call(user, http.MethodPost, session+"/sql", sql, 200)
 	require.NoError(t, json.Unmarshal(joined.Body.Bytes(), &result))
 	require.Equal(t, [][]any{{"QA-1", "Support"}}, result.Rows)
+	require.Equal(t, "unknown", result.Completeness)
 
 	const history = "/api/v1/exploration-history"
 

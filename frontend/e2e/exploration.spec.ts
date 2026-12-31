@@ -363,7 +363,9 @@ test('Колонки результата, сводка и возврат к о�
   expect(reads).toBe(1);
 });
 
-test('Статистика по выборке и по всем полученным строкам с учётом фильтра', async ({ page }) => {
+test('@UX05.01 Статистика по выборке и по всем полученным строкам с учётом фильтра', async ({
+  page,
+}) => {
   await session(page, 'viewer');
   let saved = 'null';
   await page.route(draft, (r) => {
@@ -378,6 +380,8 @@ test('Статистика по выборке и по всем полученн
       json: {
         name: 'orders',
         warning: 'Достигнут лимит источника',
+        row_limit: 501,
+        completeness: 'unknown',
         columns: [
           { name: 'Заказ', type: 'integer' },
           { name: 'Цена', type: 'number' },
@@ -411,7 +415,7 @@ test('Статистика по выборке и по всем полученн
   await expect(dialog).toHaveCount(0);
   await button('Цена').click();
   await expect(page.getByText(/1\s735\s689\s600,4/).first()).toBeVisible();
-  await button('Полный анализ').press('Enter');
+  await button('Анализ всех строк таблицы').press('Enter');
   await expect(page.getByText('501 из 501')).toBeVisible();
   await button('Город').click();
   await expect(page.getByText('"Омск"', { exact: true }).locator('..')).toHaveText('"Омск"2');
@@ -424,6 +428,7 @@ test('Статистика по выборке и по всем полученн
   await button('Статистика').click();
   await button('На весь экран').click();
   await expect(dialog.getByText('2 из 2')).toBeVisible();
+  await expect(dialog.getByText('Полнота неизвестна · Получено 501 · Лимит 501')).toBeVisible();
   await dialog.getByText('JSON', { exact: true }).click();
   await expect(dialog.locator('pre')).toContainText('Тула');
   await page.keyboard.press('Escape');
@@ -433,7 +438,7 @@ test('Статистика по выборке и по всем полученн
   await button('Статистика').click();
   await expect(sample).toBeVisible();
   expect(reads).toBe(1);
-  await button('Полный анализ').click();
+  await button('Анализ всех строк таблицы').click();
   await button('Выполнить').click();
   await expect(sample).toBeVisible();
   expect(reads).toBe(2);
@@ -1873,7 +1878,7 @@ test('@UX02.09 Графики одного результата сохраняю
   expect(reads).toBe(3);
 });
 
-test('Сравнение снимков истории, периодов и экспорт различий', async ({ page }) => {
+test('@UX05.01 Сравнение снимков истории, периодов и экспорт различий', async ({ page }) => {
   await session(page, 'viewer');
   await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
   let runs = 0;
@@ -1906,6 +1911,8 @@ test('Сравнение снимков истории, периодов и эк
     { name: ' Сумма ', type: 'integer' },
   ];
   const a = {
+    row_limit: 2,
+    completeness: 'truncated',
     columns,
     rows: [
       ['Омск', '2026-01-01', 80, 0],
@@ -1937,6 +1944,9 @@ test('Сравнение снимков истории, периодов и эк
   await expect(page.getByText('Загружаем снимки…')).toBeVisible();
   await (await held).fulfill({ json: b });
   await expect(page.getByText('Скидка', { exact: true })).toBeVisible();
+  const comparison = page.getByRole('region', { name: 'Сравнение выполнений' });
+  await expect(comparison).toContainText('База · Результат усечён · Получено 2 · Лимит 2');
+  await expect(comparison).toContainText('Сравнение · Полнота неизвестна · Получено 2');
   const key = page.getByLabel('Добавить в ключ');
   await key.selectOption('Город');
   const rows = page.getByRole('table', { name: 'Различия строк' });
@@ -1956,7 +1966,9 @@ test('Сравнение снимков истории, периодов и эк
   await expect(save).toBeFocused();
   const pending = page.waitForEvent('download');
   await save.press('Enter');
-  const file = await readFile(await (await pending).path(), 'utf8');
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('comparison-truncated.json');
+  const file = await readFile(await download.path(), 'utf8');
   expect(file).not.toContain('private_column');
   expect(JSON.parse(file)).toMatchObject({
     keys: ['Город'],
@@ -2361,7 +2373,9 @@ test('Экспорт выборки и графика проверяет дос�
     const pending = page.waitForEvent('download');
     await button('Скачать').press('Enter');
     const item = await pending;
-    expect(item.suggestedFilename()).toMatch(new RegExp('\\.' + format.toLowerCase() + '$'));
+    expect(item.suggestedFilename()).toBe(
+      (['PNG', 'PDF'].includes(format) ? 'chart' : 'result') + '-unknown.' + format.toLowerCase(),
+    );
     if (process.env.PRISM_SCREENSHOTS)
       await item.saveAs(process.env.TMPDIR + '/result26.' + format.toLowerCase());
     return readFile(await item.path());
@@ -2889,4 +2903,58 @@ test('@UX03.06 Повтор проверки набора и отзыв дост
   await button(second, 'История').click();
   await expect(button(second, 'Повторить')).toBeVisible();
   await closed(second);
+});
+
+test('@UX05.01 полнота ответа, анализ доступных строк и CSV', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume?export=true', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id + '/sql', (r) => {
+    const { kind, sql } = r.request().postDataJSON();
+    expect(kind).toBe('duckdb');
+    const size = Number(sql.match(/range\((\d+)\)/)[1]);
+    const limit = size > 4 ? 100000 : 3;
+    return r.fulfill({
+      json: {
+        name: 'orders',
+        duration_ms: 20,
+        columns: [{ name: 'amount', type: 'integer' }],
+        rows: Array.from({ length: Math.min(size, limit) }, () => [1]),
+        row_limit: limit,
+        completeness: size > limit ? 'truncated' : 'complete',
+      },
+    });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await button('SQL').click();
+  await page.getByLabel('Место выполнения').selectOption('duckdb');
+  const field = page.getByRole('textbox', { name: 'SQL-запрос', exact: true });
+  for (const size of [2, 3, 4, 100001]) {
+    await field.fill(
+      `select case when i=100000 then 900001 else 1 end as amount from range(${size}) as t(i) order by i`,
+    );
+    await button('Выполнить').click();
+    const limit = size > 4 ? 100000 : 3;
+    const label = size > limit ? 'Результат усечён' : 'Результат полный';
+    await expect(
+      page.getByText(label + ' · Получено ' + Math.min(size, limit) + ' · Лимит ' + limit),
+    ).toBeVisible();
+  }
+  await expect(page.getByText('Строк в файле · 100000')).toBeVisible();
+  const file = page.waitForEvent('download');
+  await button('Скачать').press('Enter');
+  const csv = await file;
+  expect(csv.suggestedFilename()).toBe('result-truncated.csv');
+  const lines = (await readFile(await csv.path(), 'utf8')).trim().split('\r\n');
+  expect(lines.shift()).toBe('amount');
+  expect(lines).toHaveLength(100000);
+  expect(lines.every((value) => value === '1')).toBe(true);
+  await button('Статистика').click();
+  await expect(page.getByText('500 из 100000')).toBeVisible();
+  await button('Анализ всех строк таблицы').click();
+  await expect(page.getByText('100000 из 100000')).toBeVisible();
+  await expect(page.getByText('Результат усечён')).toBeVisible();
+  await checkThemes(page, 'ux501');
 });

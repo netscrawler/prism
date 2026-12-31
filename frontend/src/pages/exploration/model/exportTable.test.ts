@@ -4,6 +4,8 @@ import { expect, it } from 'vitest';
 import { exportTable } from './exportTable';
 
 const table = {
+  row_limit: 100000,
+  completeness: 'complete' as const,
   name: 'result_1',
   warning: 'Служебное сообщение',
   columns: [

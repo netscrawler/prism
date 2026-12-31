@@ -2,7 +2,9 @@ import { expect, it } from 'vitest';
 import { historyReducer, initialHistory, related, selection } from './cells';
 import { removeStep, transform, type Step } from './columns';
 
+const complete = { row_limit: 100000, completeness: 'complete' } as const;
 const orders = {
+  ...complete,
   name: 'Заказы',
   warning: 'Первые 100 строк',
   columns: [
@@ -56,6 +58,7 @@ it('правит условие, отменяет и повторяет сорт
 
 it('приводит текст к числу и сохраняет NULL при вычислении', () => {
   const data = {
+    ...complete,
     name: 'Коды',
     columns: [{ name: 'Код', type: 'string' }],
     rows: [[' А-12 '], [null], ['Б-ошибка']],
@@ -139,6 +142,7 @@ it('различает десятичные значения, которые о�
     '1.0',
   ];
   const data = {
+    ...complete,
     name: 'Дроби',
     columns: [{ name: 'Доля', type: 'number' }],
     rows: values.map((x) => [x]),
@@ -187,6 +191,7 @@ it('не теряет связанные записи при приведени�
 
 it('объединяет равные числа при сохранении исходной записи и точности', () => {
   const data = {
+    ...complete,
     name: 'Значения',
     columns: [orders.columns[1]!],
     rows: ['2', '2.0', '2e0', '2.00000000000000001', '-0', '0'].map((x) => [x]),

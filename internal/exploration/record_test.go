@@ -251,3 +251,66 @@ func TestPostgresTableDependencies(t *testing.T) {
 		}
 	}
 }
+
+func TestResultCompleteness(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	h := History{Pool: testpostgres.NewPool(t, "../../migrations/init.sql")}
+	owner := uuid.New()
+	_, err := h.Pool.Exec(
+		ctx,
+		"insert into accounts(id,login,source,role) values($1,'owner','local','viewer')",
+		owner,
+	)
+	require.NoError(t, err)
+
+	m := newSessions(t)
+	limits, err := m.limits(ctx, owner)
+	require.NoError(t, err)
+
+	limits.Rows, limits.RetentionSeconds = 3, 600
+	m.limits = func(context.Context, uuid.UUID) (auth.EffectiveLimits, error) {
+		return limits, nil
+	}
+
+	id, err := m.Create(ctx, owner)
+	require.NoError(t, err)
+
+	check := func(query, want string, count int) *Result {
+		t.Helper()
+
+		req := SQLRequest{Kind: "duckdb", SQL: query}
+		result, execErr := m.Execute(ctx, owner, id, req, h, nil)
+		require.NoError(t, execErr)
+		require.Len(t, result.Rows, count)
+
+		require.Equal(t, want, result.Completeness)
+		require.Equal(t, limits.Rows, result.RowLimit)
+
+		return result
+	}
+	check("select * from range(2)", "complete", 2)
+	check("select * from range(3)", "complete", 3)
+	check("select * from range(4) limit 3", "complete", 3)
+
+	partial := check("select * from range(4)", "truncated", 3)
+
+	limits.Rows = 6
+
+	derived := check("select count(*) from "+partial.Name, "unknown", 1)
+	require.Equal(t, int64(3), derived.Rows[0][0])
+
+	entries, err := h.Search(ctx, owner, "")
+	require.NoError(t, err)
+	require.Len(t, entries, 5)
+
+	snapshot, err := h.Result(ctx, owner, entries[1].ID)
+	require.NoError(t, err)
+	require.Equal(t, entries[1].Bytes, int64(len(snapshot)))
+	require.JSONEq(
+		t,
+		`{"columns":[{"name":"range","type":"integer"}],"rows":[[0],[1],[2]],"completeness":"truncated","row_limit":3}`,
+		string(snapshot),
+	)
+}

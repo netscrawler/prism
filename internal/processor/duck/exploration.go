@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"io"
 
 	"prism/internal/export/table"
@@ -18,21 +19,35 @@ func (s *Session) ReadSQL(
 	ctx context.Context,
 	query string,
 	params map[string]string,
-) (*table.Table, error) {
+	limit int64,
+) (*table.Table, bool, error) {
 	tx, err := s.begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer tx.Rollback() //nolint:errcheck // Промежуточная таблица живёт только в транзакции.
 
 	const target = "memory.main.__prism_sql_read"
 
-	_, err = s.LocalCommand(ctx, "CREATE TABLE "+target+" AS "+query, params)
+	created, err := s.LocalCommand(
+		ctx,
+		"CREATE TABLE "+target+" AS "+query,
+		params,
+	)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	return readTable(ctx, tx, target, false)
+	// Делаем проекции типов только для выдаваемых строк.
+	n, ok := created.Rows[0][0].(int64)
+	if !ok {
+		return nil, false, errors.New("unexpected DuckDB row count")
+	}
+
+	relation := fmt.Sprintf("(SELECT * FROM %s LIMIT %d)", target, limit)
+	data, err := readTable(ctx, tx, relation, false)
+
+	return data, n > limit, err
 }
 
 // LocalCommand выполняет одну проверенную команду с именованными параметрами.

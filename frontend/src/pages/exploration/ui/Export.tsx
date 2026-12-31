@@ -2,6 +2,7 @@ import { Download } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ExecuteExplorationResponse } from '../../../shared/api';
 import { download } from '../../../shared/download';
+import { exportSuffix } from '../model/completeness';
 import { exportTable } from '../model/exportTable';
 import { exportChart } from './exportChart';
 
@@ -43,7 +44,7 @@ export function Export({ data, chart, checkExport }: Props) {
       if (signal.aborted) return;
       const allowed = await checkExport(signal);
       if (signal.aborted) return;
-      if (allowed) download(file, (chart ? 'chart.' : 'result.') + format);
+      if (allowed) download(file, (chart ? 'chart' : 'result') + exportSuffix(data) + '.' + format);
       else setError('Не удалось подтвердить доступ. Проверьте сессию и права на данные.');
     } catch {
       if (!signal.aborted) setError('Не удалось скачать файл. Повторите попытку.');
@@ -54,6 +55,7 @@ export function Export({ data, chart, checkExport }: Props) {
 
   return (
     <>
+      {!chart && <span>Строк в файле · {data.rows.length}</span>}
       <select
         aria-label="Формат файла"
         value={index}

@@ -117,40 +117,30 @@ func (req SQLRequest) postgres(
 	ctx context.Context,
 	entry connection.Entry,
 	limit int64,
-) (*table.Table, error) {
+) (*table.Table, bool, error) {
 	query, values, err := req.bindPostgres()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	tree, err := pg.Parse(query)
 	if err != nil || len(tree.GetStmts()) != 1 {
-		return nil, ErrInvalidSQL
+		return nil, false, ErrInvalidSQL
 	}
 
 	root := tree.GetStmts()[0].GetStmt()
 	if explain := root.GetExplainStmt(); explain != nil {
 		root = explain.GetQuery()
 	} else {
-		query = limitedRead(query, limit)
+		query = limitedRead(query, probeRows(limit))
 	}
 
 	if root.GetSelectStmt() == nil ||
 		protorange.Range(root.ProtoReflect(), checkRead) != nil {
-		return nil, ErrInvalidSQL
+		return nil, false, ErrInvalidSQL
 	}
 
-	data, err := postgres.ReadSQL(ctx, entry, query, values)
-	if err != nil {
-		return nil, err
-	}
-
-	// Текстовый EXPLAIN выдаёт по строке на узел плана.
-	if int64(len(data.Rows)) > limit {
-		data.Rows = data.Rows[:limit]
-	}
-
-	return data, nil
+	return postgres.ReadSQL(ctx, entry, query, values, limit)
 }
 
 // READ ONLY не защищает от вызова функций с внешними побочными эффектами.
@@ -200,10 +190,10 @@ func (req SQLRequest) local(
 	ctx context.Context,
 	db *duck.Session,
 	limit int64,
-) (*table.Table, error) {
+) (*table.Table, bool, error) {
 	tokens, err := statement(req.SQL)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	query := req.SQL[tokens[0].GetStart():tokens[len(tokens)-1].GetEnd()]
@@ -212,7 +202,7 @@ func (req SQLRequest) local(
 		if len(tokens) < 4 ||
 			(tokens[1].GetToken() != pg.Token_TEMP && tokens[1].GetToken() != pg.Token_TEMPORARY) ||
 			tokens[2].GetToken() != pg.Token_TABLE {
-			return nil, ErrInvalidSQL
+			return nil, false, ErrInvalidSQL
 		}
 
 	case pg.Token_UPDATE, pg.Token_DELETE_P, pg.Token_INSERT:
@@ -228,7 +218,7 @@ func (req SQLRequest) local(
 		}
 
 		if len(tokens) == 0 {
-			return nil, ErrInvalidSQL
+			return nil, false, ErrInvalidSQL
 		}
 
 		query = prefix + limitedRead(
@@ -242,10 +232,18 @@ func (req SQLRequest) local(
 		pg.Token_TABLE,
 		pg.Token_VALUES,
 		pg.Token_ASCII_40:
-		return db.ReadSQL(ctx, limitedRead(query, limit), req.Params)
+		return db.ReadSQL(
+			ctx,
+			limitedRead(query, probeRows(limit)),
+			req.Params,
+			limit,
+		)
+
 	default:
-		return nil, ErrInvalidSQL
+		return nil, false, ErrInvalidSQL
 	}
 
-	return db.LocalCommand(ctx, query, req.Params)
+	data, err := db.LocalCommand(ctx, query, req.Params)
+
+	return data, false, err
 }

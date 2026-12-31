@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"regexp"
 	"time"
 
@@ -21,12 +22,47 @@ var sensitiveParam = regexp.MustCompile(
 	`(?i)password|passwd|secret|token|api_?key|authorization|credential|private_?key`,
 )
 
-type Result struct {
+// Snapshot хранит границу результата на момент выполнения.
+type Snapshot struct {
 	*table.Table
+
+	RowLimit     int64  `json:"row_limit"`
+	Completeness string `json:"completeness"`
+}
+
+type Result struct {
+	Snapshot
 
 	Warning    string `json:"warning,omitempty"`
 	Name       string `json:"name"`
 	DurationMS *int64 `json:"duration_ms,omitempty"`
+}
+
+// Пробная строка нужна только до регистрации результата в DuckDB.
+func probeRows(rows int64) int64 {
+	if rows == math.MaxInt64 {
+		return rows
+	}
+
+	return rows + 1
+}
+
+func (s *Snapshot) bound(data *table.Table, truncated, uncertain bool) {
+	s.Table = data
+	s.Completeness = "complete"
+
+	if int64(len(data.Rows)) > s.RowLimit {
+		s.Rows = data.Rows[:s.RowLimit:s.RowLimit]
+		truncated = true
+	}
+
+	switch {
+	case truncated:
+		s.Completeness = "truncated"
+
+	case uncertain:
+		s.Completeness = "unknown"
+	}
 }
 
 func publicParams[T any](values map[string]T) map[string]T {
@@ -131,58 +167,83 @@ func (m *Sessions) Execute(
 	var (
 		snapshot []byte
 		ids      dependencies
-		warning  string
+		result   Result
 	)
 
+	result.RowLimit = limits.Rows
+
 	read := func(ctx context.Context, s *session, rows int64) (*table.Table, dependencies, error) {
-		if req.File != nil {
-			data, err := readFile(ctx, s.dir, req.Table, req.File, limits)
+		var (
+			data                 *table.Table
+			readErr              error
+			uncertain, truncated bool
+		)
+
+		local := req.Kind == "duckdb"
+		q := sqlcgen.New(history.Pool)
+
+		switch {
+		case req.File != nil:
+			data, readErr = readFile(ctx, s.dir, req.Table, req.File, limits)
+
+		case req.ReadTable != nil:
+			input, err := req.ReadTable(ctx, probeRows(rows))
 			if err != nil {
 				return nil, dependencies{}, err
 			}
 
-			// Parquet допускает NaN и Inf. Проверяем ответ до регистрации таблицы.
-			snapshot, err = json.Marshal(data)
-			if err != nil {
-				return nil, dependencies{}, ErrInvalidSQL
-			}
+			data, result.Warning = input.Table, input.Warning
+			ids, readErr = req.dependencies(input)
 
-			return data, dependencies{}, nil
-		}
-
-		if req.ReadTable != nil {
-			data, readErr := req.ReadTable(ctx, rows)
-			if readErr != nil {
-				return nil, dependencies{}, readErr
-			}
-
-			warning = data.Warning
-			ids, readErr = req.dependencies(data)
-
-			return data.Table, ids, readErr
-		}
-
-		q := sqlcgen.New(history.Pool)
-		if req.Kind == "duckdb" {
+		case local:
 			ids = s.sources
+			uncertain = ids.incomplete
 
 			if err := history.checkSources(ctx, owner, ids); err != nil {
 				return nil, dependencies{}, err
 			}
 
-			data, localErr := req.local(ctx, s.db, rows)
-			if localErr == nil {
-				localErr = dashboardAccess{}.check(ctx, q, ids.dashboards)
+			data, truncated, readErr = req.local(ctx, s.db, rows)
+			if readErr == nil {
+				readErr = dashboardAccess{}.check(ctx, q, ids.dashboards)
 			}
 
-			return data, dependencies{}, localErr
+		default:
+			data, ids.connections, truncated, readErr = req.read(
+				ctx,
+				owner,
+				q,
+				sources,
+				rows,
+			)
+			// Приложения могут ограничить ответ у себя, а для таблицы PostgreSQL
+			// лимит действует на само чтение без пробной строки.
+			uncertain = req.Kind != connection.Postgres ||
+				(req.SQL == "" && data != nil && int64(len(data.Rows)) == rows)
 		}
 
-		data, connections, readErr := req.read(ctx, owner, q, sources, rows)
+		if readErr != nil {
+			return nil, dependencies{}, readErr
+		}
 
-		ids.connections = connections
+		result.bound(data, truncated, uncertain)
 
-		return data, ids, readErr
+		if req.File != nil {
+			// Parquet допускает NaN и Inf. Проверяем ответ до регистрации таблицы.
+			snapshot, readErr = json.Marshal(result.Snapshot)
+			if readErr != nil {
+				return nil, dependencies{}, ErrInvalidSQL
+			}
+		}
+
+		source := ids
+		if local {
+			source = dependencies{}
+		}
+
+		source.incomplete = result.Completeness != "complete"
+
+		return data, source, nil
 	}
 	name, data, execErr := m.execute(ctx, owner, id, limits, read)
 
@@ -194,7 +255,7 @@ func (m *Sessions) Execute(
 	e.DurationMS = e.finishedAt.Sub(e.StartedAt).Milliseconds()
 
 	if execErr == nil && snapshot == nil {
-		snapshot, execErr = json.Marshal(data)
+		snapshot, execErr = json.Marshal(result.Snapshot)
 	}
 
 	if execErr == nil {
@@ -228,12 +289,12 @@ func (m *Sessions) Execute(
 		return nil, execErr
 	}
 
-	result := &Result{Table: data, Name: name, Warning: warning}
+	result.Name = name
 	if req.SQL != "" {
 		result.DurationMS = &e.DurationMS
 	}
 
-	return result, nil
+	return &result, nil
 }
 
 func executionStatus(err error) (string, string) {

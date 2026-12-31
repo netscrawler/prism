@@ -35,7 +35,7 @@ func TestTableRequest(t *testing.T) {
 	)
 
 	req.Connection = "@report:private"
-	_, _, err = (SQLRequest{TableRequest: req}).read(
+	_, _, _, err = (SQLRequest{TableRequest: req}).read(
 		t.Context(),
 		uuid.New(),
 		nil,

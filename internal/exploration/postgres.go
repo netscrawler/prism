@@ -117,24 +117,29 @@ func (req SQLRequest) read(
 	queries *sqlcgen.Queries,
 	sources connection.Provider,
 	rows int64,
-) (*table.Table, []pgtype.UUID, error) {
+) (*table.Table, []pgtype.UUID, bool, error) {
 	if req.Kind != connection.Postgres {
-		return req.readApplication(ctx, owner, queries, sources, rows)
+		data, ids, err := req.readApplication(ctx, owner, queries, sources)
+
+		return data, ids, false, err
 	}
 
 	if req.SQL == "" && !req.Valid() {
-		return nil, nil, connection.ErrNotFound
+		return nil, nil, false, connection.ErrNotFound
 	}
 
 	entry, err := PostgresSource(ctx, owner, queries, sources, req.Connection)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 
-	var data *table.Table
+	var (
+		data      *table.Table
+		truncated bool
+	)
 
 	if req.SQL != "" {
-		data, err = req.postgres(ctx, entry, rows)
+		data, truncated, err = req.postgres(ctx, entry, rows)
 	} else {
 		c := postgres.New()
 		defer c.Close()
@@ -146,7 +151,7 @@ func (req SQLRequest) read(
 	}
 
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 
 	// PostgreSQL допускает даты, которые time.Time не сможет отдать в JSON.
@@ -157,15 +162,15 @@ func (req SQLRequest) read(
 
 		for _, row := range data.Rows {
 			if err := ctx.Err(); err != nil {
-				return nil, nil, err
+				return nil, nil, false, err
 			}
 
 			if date, ok := row[i].(time.Time); ok &&
 				(date.Year() < 0 || date.Year() > 9999) {
-				return nil, nil, errors.New("date outside JSON range")
+				return nil, nil, false, errors.New("date outside JSON range")
 			}
 		}
 	}
 
-	return data, []pgtype.UUID{entry.ID}, nil
+	return data, []pgtype.UUID{entry.ID}, truncated, nil
 }

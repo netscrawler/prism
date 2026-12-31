@@ -17,6 +17,7 @@ import (
 )
 
 type dependencies struct {
+	incomplete             bool
 	dashboards             []service.DashboardPublication
 	connections, artifacts []pgtype.UUID
 	datasets               []sqlcgen.ResolveDatasetVersionParams
@@ -110,10 +111,13 @@ func (m *Sessions) execute(
 				return err
 			}
 
+			// Как и права источников, учитываем все зарегистрированные входы сессии.
+			s.sources.incomplete = s.sources.incomplete || source.incomplete
 			s.sources.connections = mergeIDs(
 				s.sources.connections,
 				source.connections,
 			)
+
 			for _, p := range source.dashboards {
 				s.sources.addDashboard(p)
 			}

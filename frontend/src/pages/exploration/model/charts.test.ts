@@ -5,6 +5,8 @@ import { transform } from './columns';
 
 function table(schema: Record<string, string>, rows: Table['rows']): Table {
   return {
+    row_limit: 100000,
+    completeness: 'complete' as const,
     name: 'result',
     columns: Object.entries(schema).map(([name, type]) => ({ name, type })),
     rows,

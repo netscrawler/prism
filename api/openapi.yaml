@@ -1735,10 +1735,18 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [name, columns, rows]
+                required: [name, columns, rows, row_limit, completeness]
                 properties:
                   name: {type: string, minLength: 1}
                   warning: {type: string, description: Предупреждение об использовании предыдущего результата набора}
+                  row_limit: &explorationRowLimit
+                    type: integer
+                    minimum: 1
+                    description: Лимит строк при выполнении запроса.
+                  completeness: &explorationCompleteness
+                    type: string
+                    enum: [complete, truncated, unknown]
+                    description: Полный ответ запроса, доказанное усечение или неизвестная полнота. У старых снимков отсутствие поля означает неизвестную полноту.
                   columns: &explorationColumns
                     type: array
                     items:
@@ -1823,10 +1831,12 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [name, columns, rows, duration_ms]
+                required: [name, columns, rows, duration_ms, row_limit, completeness]
                 properties:
                   name: {type: string, minLength: 1}
                   duration_ms: {type: integer, minimum: 0}
+                  row_limit: *explorationRowLimit
+                  completeness: *explorationCompleteness
                   columns: *explorationColumns
                   rows: *explorationRows
         "400":
@@ -1887,9 +1897,11 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [name, columns, rows]
+                required: [name, columns, rows, row_limit, completeness]
                 properties:
                   name: {type: string, minLength: 1}
+                  row_limit: *explorationRowLimit
+                  completeness: *explorationCompleteness
                   columns: *explorationColumns
                   rows: *explorationRows
         "400":
@@ -2062,6 +2074,8 @@ paths:
                 additionalProperties: false
                 required: [columns, rows]
                 properties:
+                  row_limit: *explorationRowLimit
+                  completeness: *explorationCompleteness
                   columns: *explorationColumns
                   rows: *explorationRows
         "400":

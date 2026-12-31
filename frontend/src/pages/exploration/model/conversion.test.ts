@@ -7,6 +7,8 @@ const requests: TransferRequest[] = [
   { kind: 'duckdb', previous: true, sql: 'select city, amount, paid from input' },
 ];
 const data = {
+  row_limit: 100000,
+  completeness: 'complete' as const,
   name: 'tmp_session',
   columns: [
     { name: 'city', type: 'string' },

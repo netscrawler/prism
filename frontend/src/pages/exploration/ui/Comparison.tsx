@@ -7,6 +7,7 @@ import {
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { download } from '../../../shared/download';
 import { Visualization } from '../../../shared/ui/Visualization';
+import { exportSuffix, resultSummary } from '../model/completeness';
 import { comparison } from '../model/comparison';
 import { preserveNumber } from '../model/numbers';
 import css from './Result.module.css';
@@ -148,10 +149,18 @@ function Difference({
   );
   function save() {
     const json = JSON.stringify({ base, target, keys, metric, date, schema, rows, error, periods });
-    download(new Blob([json], { type: 'application/json' }), 'comparison.json');
+    download(
+      new Blob([json], { type: 'application/json' }),
+      'comparison' + exportSuffix(...data) + '.json',
+    );
   }
   return (
     <section aria-label="Сравнение выполнений" className={css.panel}>
+      <p>
+        База · {resultSummary(data[0])}
+        <br />
+        Сравнение · {resultSummary(data[1])}
+      </p>
       {schema.length ? (
         <Grid
           title="Различия схемы"

@@ -5241,6 +5241,14 @@ export type ExecuteExplorationResponses = {
          * Предупреждение об использовании предыдущего результата набора
          */
         warning?: string;
+        /**
+         * Лимит строк при выполнении запроса.
+         */
+        row_limit: number;
+        /**
+         * Полный ответ запроса, доказанное усечение или неизвестная полнота. У старых снимков отсутствие поля означает неизвестную полноту.
+         */
+        completeness: 'complete' | 'truncated' | 'unknown';
         columns: Array<{
             name: string;
             type: string;
@@ -5325,6 +5333,14 @@ export type ExecuteExplorationSqlResponses = {
     200: {
         name: string;
         duration_ms: number;
+        /**
+         * Лимит строк при выполнении запроса.
+         */
+        row_limit: number;
+        /**
+         * Полный ответ запроса, доказанное усечение или неизвестная полнота. У старых снимков отсутствие поля означает неизвестную полноту.
+         */
+        completeness: 'complete' | 'truncated' | 'unknown';
         columns: Array<{
             name: string;
             type: string;
@@ -5397,6 +5413,14 @@ export type ImportExplorationFileResponses = {
      */
     200: {
         name: string;
+        /**
+         * Лимит строк при выполнении запроса.
+         */
+        row_limit: number;
+        /**
+         * Полный ответ запроса, доказанное усечение или неизвестная полнота. У старых снимков отсутствие поля означает неизвестную полноту.
+         */
+        completeness: 'complete' | 'truncated' | 'unknown';
         columns: Array<{
             name: string;
             type: string;
@@ -5633,6 +5657,14 @@ export type GetExplorationResultResponses = {
      * Исходный результат независимо от состояния рабочей сессии
      */
     200: {
+        /**
+         * Лимит строк при выполнении запроса.
+         */
+        row_limit?: number;
+        /**
+         * Полный ответ запроса, доказанное усечение или неизвестная полнота. У старых снимков отсутствие поля означает неизвестную полноту.
+         */
+        completeness?: 'complete' | 'truncated' | 'unknown';
         columns: Array<{
             name: string;
             type: string;

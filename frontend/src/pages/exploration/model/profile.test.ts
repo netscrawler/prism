@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest';
 import { profile } from './profile';
 
+const complete = { row_limit: 100000, completeness: 'complete' } as const;
 const column = { name: 'Код', type: 'integer' };
 
 it('ограничивает выборку первыми 500 строками до явного полного расчёта', () => {
   const data = {
+    ...complete,
     name: 'Коды',
     columns: [column],
     rows: Array.from({ length: 500 }, (_, i) => [i]),
@@ -21,6 +23,7 @@ it('ограничивает выборку первыми 500 строками 
 
 it('различает NULL, текст и пустую строку, считает повторы сверх первого вхождения', () => {
   const result = profile({
+    ...complete,
     name: 'Имена',
     columns: [{ name: 'Имя', type: 'string' }],
     rows: [[null], [''], ['NULL'], ['А'], ['А']],
@@ -40,6 +43,7 @@ it('различает NULL, текст и пустую строку, счита
 
 it('применяет правила группировки к составным строкам и точным числам', () => {
   const result = profile({
+    ...complete,
     name: 'Коды',
     columns: [column, { name: 'Цена', type: 'number' }],
     rows: [
@@ -59,6 +63,7 @@ it('применяет правила группировки к составны
 
 it('считает перцентили, выбросы, частоты интервалов и отклонение без пропусков', () => {
   const data = {
+    ...complete,
     name: 'Ряд',
     columns: [column],
     rows: [1, 2, 3, 4, 100, null, ''].map((x) => [x]),
@@ -81,6 +86,7 @@ it('считает перцентили, выбросы, частоты инте
 });
 it('сопоставляет поля только с выбранным и учитывает пропуски попарно', () => {
   const data = {
+    ...complete,
     name: 'Дерево',
     columns: [
       column,
@@ -108,7 +114,7 @@ it('сопоставляет поля только с выбранным и уч
 });
 it('не создаёт гипотез из пустой таблицы и пропусков', () => {
   for (const rows of [[], [[null], ['']]]) {
-    const result = profile({ name: 'Данные', columns: [column], rows });
+    const result = profile({ ...complete, name: 'Данные', columns: [column], rows });
     expect(result.numeric).toBeUndefined();
     expect(result.columns[0]?.key).toBe(false);
     expect(result.correlations).toEqual([]);
@@ -117,7 +123,7 @@ it('не создаёт гипотез из пустой таблицы и пр�
 });
 
 it('пустой ответ без колонок не даёт сводки', () => {
-  expect(profile({ name: 'Данные', columns: [], rows: [] })).toMatchObject({
+  expect(profile({ ...complete, name: 'Данные', columns: [], rows: [] })).toMatchObject({
     columns: [],
     count: 0,
     frequencies: [],
@@ -125,6 +131,7 @@ it('пустой ответ без колонок не даёт сводки', (
 });
 it('проверяет связь числового ключа с текстом без изменения уникальности текста', () => {
   const data = {
+    ...complete,
     name: 'Дерево',
     columns: [column, { name: 'Родитель', type: 'string' }],
     rows: [
@@ -139,6 +146,7 @@ it('проверяет связь числового ключа с тексто�
 });
 it('считает корреляцию при очень больших и малых значениях', () => {
   const data = {
+    ...complete,
     name: 'Данные',
     columns: [column, { name: 'Доля', type: 'number' }],
     rows: [
@@ -154,6 +162,11 @@ it('считает корреляцию при очень больших и ма
 });
 
 it('относит значения на внутренней границе к следующему интервалу', () => {
-  const result = profile({ name: 'Ряд', columns: [column], rows: [[27], [28], [28], [29], [30]] });
+  const result = profile({
+    ...complete,
+    name: 'Ряд',
+    columns: [column],
+    rows: [[27], [28], [28], [29], [30]],
+  });
   expect(result.numeric?.bins.map((bin) => bin.count)).toEqual([1, 2, 2]);
 });

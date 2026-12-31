@@ -46,7 +46,7 @@ func TestSQLPostgresRead(t *testing.T) {
 		"select @missing",
 		"select $1",
 	} {
-		_, err := (SQLRequest{SQL: query}).postgres(
+		_, _, err := (SQLRequest{SQL: query}).postgres(
 			t.Context(),
 			connection.Entry{},
 			2,
@@ -68,7 +68,7 @@ func TestSQLPostgresRead(t *testing.T) {
 		SQL:    `select 1, 2, $$a@example.com$$, @v::text as id, 3.25::numeric as id, 4 as "ID"`,
 		Params: map[string]string{"v": "value"},
 	}
-	result, readErr := req.postgres(t.Context(), entry, 2)
+	result, _, readErr := req.postgres(t.Context(), entry, 2)
 	require.NoError(t, readErr)
 	require.Equal(
 		t,
@@ -80,6 +80,21 @@ func TestSQLPostgresRead(t *testing.T) {
 		require.Equal(t, name, result.Columns[i].Name)
 	}
 
+	probe := SQLRequest{
+		SQL: "SELECT CASE WHEN i = 4 THEN 1e500::numeric ELSE 1 END AS n FROM generate_series(1,4) AS s(i) ORDER BY i",
+	}
+	got, truncated, err := probe.postgres(t.Context(), entry, 3)
+	require.NoError(t, err)
+	require.True(t, truncated)
+	require.Equal(
+		t,
+		[][]any{{float64(1)}, {float64(1)}, {float64(1)}},
+		got.Rows,
+	)
+
+	_, _, err = probe.postgres(t.Context(), entry, 4)
+	require.Error(t, err)
+
 	for _, prefix := range []string{
 		"",
 		"explain ",
@@ -89,7 +104,7 @@ func TestSQLPostgresRead(t *testing.T) {
 			SQL:    prefix + "with t as (select generate_series(1,5) as i) select @v::text as msg, i from t; -- end",
 			Params: map[string]string{"v": "'; delete from t"},
 		}
-		got, err := req.postgres(t.Context(), entry, 2)
+		got, _, err := req.postgres(t.Context(), entry, 2)
 		require.NoError(t, err)
 		require.NotEmpty(t, got.Rows)
 		require.LessOrEqual(t, len(got.Rows), 2)
@@ -124,7 +139,7 @@ func TestSQLDuckDB(t *testing.T) {
 	} {
 		req.SQL = q
 
-		got, err := req.local(ctx, db, 2)
+		got, _, err := req.local(ctx, db, 2)
 		require.NoError(t, err, q)
 		require.NotEmpty(t, got.Rows, q)
 	}
@@ -145,14 +160,37 @@ func TestSQLDuckDB(t *testing.T) {
 	} {
 		req.SQL = q
 
-		_, err := req.local(ctx, db, 2)
+		_, _, err := req.local(ctx, db, 2)
 		require.ErrorIs(t, err, ErrInvalidSQL, q)
 	}
 
 	req.SQL = "/* ; */ select * from t order by i; -- ;"
 
-	got, err := req.local(ctx, db, 2)
+	got, _, err := req.local(ctx, db, 2)
 	require.NoError(t, err)
 	require.Len(t, got.Rows, 2)
 	require.Equal(t, []any{int64(1), req.Params["v"]}, got.Rows[0])
+}
+
+func TestDuckDBProbe(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	db, err := duck.NewSession(ctx, t.TempDir(), duck.Config{Threads: 1})
+	require.NoError(t, err)
+
+	defer db.Close()
+
+	for _, query := range []string{
+		"SELECT CASE WHEN i = 3 THEN INTERVAL '500 years' ELSE INTERVAL '1 day' END AS d FROM range(4) AS t(i) ORDER BY i",
+		"SELECT CASE WHEN i = 3 THEN 18446744073709551615::UBIGINT ELSE 1::UBIGINT END AS n FROM range(4) AS t(i) ORDER BY i",
+	} {
+		got, truncated, err := (SQLRequest{SQL: query}).local(ctx, db, 3)
+		require.NoError(t, err)
+		require.True(t, truncated)
+		require.Len(t, got.Rows, 3)
+
+		_, _, err = (SQLRequest{SQL: query}).local(ctx, db, 4)
+		require.Error(t, err)
+	}
 }

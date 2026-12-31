@@ -4,6 +4,8 @@ import { fields } from './charts';
 import { drilldown } from './drilldown';
 
 const tickets: Table = {
+  row_limit: 100000,
+  completeness: 'complete' as const,
   name: 'Обращения',
   columns: [
     { name: 'Отдел', type: 'string' },

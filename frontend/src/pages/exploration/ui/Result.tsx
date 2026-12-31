@@ -1,5 +1,6 @@
 import { CircleAlert, LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { resultSummary } from '../model/completeness';
 import type { CheckExport } from './Export';
 import { Conversion, hasConversionDraft } from './Conversion';
 import { Rows } from './Rows';
@@ -98,6 +99,10 @@ export function Result({
     if (!data) return <p>Выберите таблицу и нажмите «Выполнить».</p>;
     return (
       <>
+        <p role="status">
+          {data.completeness !== 'complete' && <CircleAlert size={15} aria-hidden />}{' '}
+          {resultSummary(data)}
+        </p>
         {data.warning && (
           <p role="status">
             <CircleAlert size={15} aria-hidden /> {data.warning}

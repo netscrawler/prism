@@ -126,7 +126,6 @@ func (req SQLRequest) readApplication(
 	owner uuid.UUID,
 	queries *sqlcgen.Queries,
 	sources connection.Provider,
-	rows int64,
 ) (*table.Table, []pgtype.UUID, error) {
 	if !req.ValidApplication() || connection.IsLocal(req.Connection) {
 		return nil, nil, connection.ErrNotFound
@@ -182,10 +181,6 @@ func (req SQLRequest) readApplication(
 		if checkErr := checkSource(ctx, queries, id, actor); checkErr != nil {
 			return nil, nil, checkErr
 		}
-	}
-
-	if int64(len(data.Rows)) > rows {
-		data.Rows = data.Rows[:rows]
 	}
 
 	// Пустой JSON-массив не содержит схемы, а DuckDB требует хотя бы одну колонку.

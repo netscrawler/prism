@@ -29,20 +29,29 @@ func (c *Collector) FetchSource(
 		args[k] = v
 	}
 
-	return c.fetch(ctx, req.Connection, req.Query, []any{args}, false)
+	return c.fetch(ctx, req.Connection, req.Query, []any{args}, nil)
 }
 
-// ReadSQL выполняет запрос исследования с готовыми позиционными параметрами.
+type sqlRead struct {
+	limit     int64
+	truncated bool
+}
+
+// ReadSQL выполняет запрос исследования и сообщает, была ли строка за границей выдачи.
 func ReadSQL(
 	ctx context.Context,
 	entry connection.Entry,
 	query string,
 	args []any,
-) (*table.Table, error) {
+	limit int64,
+) (*table.Table, bool, error) {
 	c := New()
 	defer c.Close()
 
-	return c.fetch(ctx, entry, query, args, true)
+	read := sqlRead{limit: limit}
+	data, err := c.fetch(ctx, entry, query, args, &read)
+
+	return data, read.truncated, err
 }
 
 func (c *Collector) fetch(
@@ -50,7 +59,7 @@ func (c *Collector) fetch(
 	entry connection.Entry,
 	query string,
 	args []any,
-	unique bool,
+	read *sqlRead,
 ) (*table.Table, error) {
 	t, release, err := c.acquireSnapshot(ctx, entry)
 	if err != nil {
@@ -58,7 +67,7 @@ func (c *Collector) fetch(
 	}
 	defer release()
 
-	result, err := t.query(ctx, query, args, unique)
+	result, err := t.query(ctx, query, args, read)
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
 
 	if ok && pgErr.Code == "42601" {
@@ -93,9 +102,9 @@ func distinctFields(
 	return fields
 }
 
-func sourceTable(rows pgx.Rows, unique bool) (*table.Table, error) {
+func sourceTable(rows pgx.Rows, read *sqlRead) (*table.Table, error) {
 	fields := rows.FieldDescriptions()
-	if unique {
+	if read != nil {
 		fields = distinctFields(fields)
 	}
 
@@ -105,23 +114,33 @@ func sourceTable(rows pgx.Rows, unique bool) (*table.Table, error) {
 		order[i] = field.Name
 	}
 
-	values, err := pgx.CollectRows(
-		rows,
-		func(row pgx.CollectableRow) (map[string]any, error) {
-			cells, err := row.Values()
-			if err != nil {
-				return nil, err
-			}
+	defer rows.Close()
 
-			record := make(map[string]any, len(cells))
-			for i, cell := range cells {
-				record[order[i]] = cell
-			}
+	var values []map[string]any
 
-			return record, nil
-		},
-	)
-	if err != nil {
+	for rows.Next() {
+		if read != nil && int64(len(values)) == read.limit {
+			read.truncated = true
+
+			break
+		}
+
+		cells, err := rows.Values()
+		if err != nil {
+			return nil, err
+		}
+
+		record := make(map[string]any, len(cells))
+		for i, cell := range cells {
+			record[order[i]] = cell
+		}
+
+		values = append(values, record)
+	}
+
+	rows.Close()
+
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
@@ -190,7 +209,7 @@ func decodeNumerics(
 func (t *target) query(
 	ctx context.Context,
 	sql string,
-	args []any, unique bool,
+	args []any, read *sqlRead,
 ) (*table.Table, error) {
 	// Только чтение и никогда Commit: любая запись откатывается (граница безопасности).
 	tx, err := t.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -230,7 +249,7 @@ func (t *target) query(
 		return nil, fmt.Errorf("query: %w", err)
 	}
 
-	result, err := sourceTable(rows, unique)
+	result, err := sourceTable(rows, read)
 	if err != nil {
 		return nil, fmt.Errorf("collect rows: %w", err)
 	}

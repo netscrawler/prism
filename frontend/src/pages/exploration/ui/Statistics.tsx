@@ -61,12 +61,14 @@ export function Statistics({
     <div className={css.profile} role="region" aria-label="Статистика результата" tabIndex={0}>
       <div className={css.summary}>
         <strong role="status">
-          {full ? 'Строк в результате ·' : 'Строк в выборке · первые'} {count} из {total}
+          {full ? 'Обработано строк ·' : 'Строк в выборке · первые'} {count} из {total}
         </strong>
         <span>
           Различных строк · {result.distinct} · Повторов · {result.duplicates}
         </span>
-        {!full && <button onClick={() => analyze(selected, true)}>Полный анализ</button>}
+        {!full && (
+          <button onClick={() => analyze(selected, true)}>Анализ всех строк таблицы</button>
+        )}
       </div>
       <div className={css.scroll} tabIndex={0} role="region" aria-label="Сводка по колонкам">
         <table>

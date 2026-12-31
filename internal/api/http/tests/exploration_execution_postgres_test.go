@@ -118,9 +118,10 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	validateOpenAPIResponse(t, operation, success)
 
 	var result struct {
-		Name    string              `json:"name"`
-		Columns []map[string]string `json:"columns"`
-		Rows    [][]any             `json:"rows"`
+		Name         string              `json:"name"`
+		Completeness string              `json:"completeness"`
+		Columns      []map[string]string `json:"columns"`
+		Rows         [][]any             `json:"rows"`
 	}
 
 	require.NoError(t, json.Unmarshal(success.Body.Bytes(), &result))
@@ -229,7 +230,7 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	)
 	require.JSONEq(
 		t,
-		`{"columns":[{"name":"n","type":"integer"},{"name":"comment","type":"string"}],"rows":[[1,null],[1,null]]}`,
+		`{"columns":[{"name":"n","type":"integer"},{"name":"comment","type":"string"}],"rows":[[1,null],[1,null]],"row_limit":2,"completeness":"unknown"}`,
 		got.Body.String(),
 	)
 
@@ -348,6 +349,7 @@ func TestPostgresExplorationExecution(t *testing.T) {
 	validateOpenAPIResponse(t, "POST "+path+"/{session_id}/sql", response)
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	require.Len(t, result.Rows, 2)
+	require.Equal(t, "truncated", result.Completeness)
 
 	local := fmt.Sprintf(
 		`{"kind":"duckdb","sql":"select msg, n + 1 as n from %s order by n"}`,
@@ -527,4 +529,60 @@ func TestPostgresExplorationSQLLibrary(t *testing.T) {
 		http.StatusOK,
 	)
 	require.JSONEq(t, "[]", foreign.Body.String())
+}
+
+func TestPostgresExplorationCompleteness(t *testing.T) {
+	t.Parallel()
+
+	const sessions = "/api/v1/exploration-sessions"
+
+	pool := testpostgres.NewPool(t, testMigrations)
+	fixture := webRunFixture{pool: pool, sessions: auth.NewSessions(pool)}
+	_, token := fixture.account(t, auth.RoleViewer)
+	user := authClient{bearer: token}
+	call := newAuthCall(t, pool)
+
+	var session struct {
+		ID string `json:"id"`
+	}
+
+	created := call(user, http.MethodPost, sessions, "", http.StatusCreated)
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &session))
+
+	query := func(sql string) exploration.Result {
+		t.Helper()
+
+		body := fmt.Sprintf(`{"kind":"duckdb","sql":%q}`, sql)
+		response := call(
+			user,
+			http.MethodPost,
+			sessions+"/"+session.ID+"/sql",
+			body,
+			http.StatusOK,
+		)
+
+		var result exploration.Result
+
+		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+
+		return result
+	}
+
+	const sql = "select case when i=100001 then 900001 else 1 end as amount " +
+		"from range(1,100002) as src(i) order by i"
+
+	require.Equal(
+		t,
+		[][]any{{float64(1000001)}},
+		query("select sum(amount) from ("+sql+") as t").Rows,
+	)
+
+	large := query(sql)
+	require.Len(t, large.Rows, 100000)
+	require.Equal(t, "truncated", large.Completeness)
+	require.Equal(
+		t,
+		[][]any{{float64(100000)}},
+		query("select sum(amount) from "+large.Name).Rows,
+	)
 }

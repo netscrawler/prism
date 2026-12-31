@@ -114,7 +114,8 @@ export function History({
                   ),
                 )}
                 <small>
-                  {item.duration_ms} мс · Строки {item.rows} · Объём {item.bytes} Б
+                  {item.duration_ms} мс · Строки {item.rows}
+                  {item.row_limit && <> · Лимит {item.row_limit}</>} · Объём {item.bytes} Б
                 </small>
               </div>
               {item.available && choice(item)}
