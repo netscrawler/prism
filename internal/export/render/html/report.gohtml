@@ -6,7 +6,9 @@
     <style>{{template "report.css"}}</style>
 </head>
 <body>
-<main id="prism-window" class="report-page{{if eq .Page.Orientation "landscape"}} landscape{{end}}">
+<span hidden id="prism-window"></span>
+<span hidden id="prism-phone"></span>
+<main class="report-page{{if eq .Page.Orientation "landscape"}} landscape{{end}}">
     {{with .Page.Header}}<header class="report-header">{{.}}</header>{{end}}
     {{if .Tabs}}
         {{if and (eq (len .Tabs) 1) (not (index .Tabs 0).ID) (not (index .Tabs 0).Title)}}

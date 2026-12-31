@@ -131,7 +131,7 @@ func TestPostgresPublicReportAccessAndLimits(t *testing.T) {
 
 	view := call(encoded, http.StatusOK)
 	require.Contains(t, view.Body.String(), `href="?download=csv"`)
-	require.Contains(t, view.Body.String(), `src="?content=html"`)
+	require.Contains(t, view.Body.String(), `src="?content=html#prism-phone"`)
 	require.NotContains(t, view.Body.String(), encoded)
 	require.Equal(t, "no-referrer", view.Header().Get(httplib.ReferrerPolicy))
 	call(encoded+"?download=csv&download=pdf", http.StatusNotFound)

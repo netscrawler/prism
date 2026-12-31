@@ -59,6 +59,7 @@ func tableGroups(view *document.TableView) []document.Group {
 }
 
 type totalCell struct {
+	Title string
 	Text  string
 	Align string
 }
@@ -77,6 +78,7 @@ func makeTotalRow(
 
 	for i, column := range columns {
 		row.Cells[i] = totalCell{
+			Title: column.Title,
 			Text:  totals[column.Field].Text,
 			Align: columnAlignment(column.Align),
 		}

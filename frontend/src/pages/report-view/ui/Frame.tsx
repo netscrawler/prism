@@ -185,7 +185,8 @@ export function Frame({
   const { ref, width } = useElementSize();
   const [original, setOriginal] = useState(false);
   const [fitWindow, setFitWindow] = useState(adjustable);
-  const narrow = !fitWindow && width > 0 && width < sheetWidth;
+  const [sheetOpened, setSheetOpened] = useState(!adjustable);
+  const narrow = width > 0 && width < sheetWidth;
   const scale = narrow && !original ? width / sheetWidth : 1;
   return (
     <>
@@ -213,19 +214,15 @@ export function Frame({
           onChange={(event) => {
             if (!visible) return;
             const fit = event.target.value === 'window';
-            // Меняем только фрагмент, чтобы «Назад» возвращала к предыдущей странице.
-            iframe.current?.contentWindow?.location.replace(
-              src + (fit ? '#prism-window' : '#prism-sheet'),
-            );
+            if (!fit) setSheetOpened(true);
             setFitWindow(fit);
-            setOriginal(false);
           }}
         >
           <option value="window">По ширине окна</option>
           <option value="sheet">По ширине листа</option>
         </select>
       )}
-      {narrow && visible && (
+      {!fitWindow && narrow && visible && (
         <button type="button" onClick={() => setOriginal(!original)}>
           {original ? (
             <>
@@ -242,24 +239,41 @@ export function Frame({
       )}
       <div
         ref={ref}
-        className={styles.viewport}
-        style={{
-          visibility: visible ? 'visible' : 'hidden',
-          overflowX: original ? 'auto' : 'hidden',
-        }}
+        style={{ width: '100%', minWidth: 0, visibility: visible ? 'visible' : 'hidden' }}
       >
-        <iframe
-          ref={iframe}
-          onLoad={onLoad}
-          sandbox="allow-scripts"
-          title={title}
-          src={adjustable ? src + '#prism-window' : src}
-          style={{
-            width: narrow ? sheetWidth : '100%',
-            height: 100 / scale + '%',
-            transform: 'scale(' + scale + ')',
-          }}
-        />
+        {/* У изолированных документов независимая прокрутка. Загружаем лист только по запросу. */}
+        {adjustable && (
+          <div className={styles.viewport} hidden={!fitWindow}>
+            <iframe
+              ref={fitWindow ? iframe : null}
+              onLoad={onLoad}
+              sandbox="allow-scripts"
+              title={title}
+              src={src + '#prism-window'}
+              style={{ width: '100%', height: '100%' }}
+            />
+          </div>
+        )}
+        {sheetOpened && (
+          <div
+            className={styles.viewport}
+            hidden={fitWindow}
+            style={{ overflowX: original ? 'auto' : 'hidden' }}
+          >
+            <iframe
+              ref={fitWindow ? null : iframe}
+              onLoad={onLoad}
+              sandbox="allow-scripts"
+              title={title}
+              src={src}
+              style={{
+                width: narrow ? sheetWidth : '100%',
+                height: 100 / scale + '%',
+                transform: 'scale(' + scale + ')',
+              }}
+            />
+          </div>
+        )}
       </div>
     </>
   );

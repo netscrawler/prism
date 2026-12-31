@@ -34,6 +34,10 @@
 {{define "table"}}
     {{$table := .}}
     {{$rowIndex := 0}}
+    {{if gt (len .Columns) 1}}
+        <label class="table-mode"><input type="checkbox">По полям</label>
+        {{if gt (len .Columns) 2}}<span class="table-hint">↔ Столбцов {{len .Columns}}</span>{{end}}
+    {{end}}
     <div class="table-scroll">
         <table class="report-table">
             <colgroup>
@@ -60,7 +64,7 @@
                             <tr class="table-row"{{if $table.Clickable}} data-row-index="{{$rowIndex}}"{{end}}>
                                 {{range $i, $cell := .}}
                                     {{$column := index $table.Columns $i}}
-                                    <td class="align-{{alignment $column.Align}}{{if .Style.Bold}} cell-bold{{end}}{{if .Style.Italic}} cell-italic{{end}}"
+                                    <td data-field="{{$column.Title}}" class="align-{{alignment $column.Align}}{{if .Style.Bold}} cell-bold{{end}}{{if .Style.Italic}} cell-italic{{end}}"
                                         style="{{with cssColor .Style.BG}}background-color: {{.}};{{end}}{{with cssColor .Style.FG}}color: {{.}};{{end}}">
                                         {{- .Text -}}
                                         {{- with miniBar $cell.Bar $table.BarColors $i -}}
@@ -86,7 +90,7 @@
 {{define "totals"}}
     <tr class="table-totals" aria-label="{{.Label}}">
         {{range $i, $cell := .Cells}}
-            <td class="align-{{.Align}}">
+            <td data-field="{{.Title}}" class="align-{{.Align}}">
                 {{- if eq $i 0}}{{$.Label}}{{if .Text}}<br>{{end}}{{end -}}
                 {{.Text -}}
             </td>

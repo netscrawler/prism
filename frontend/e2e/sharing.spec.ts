@@ -488,7 +488,7 @@ if (fixtures) {
       expect(view.headers.get('referrer-policy')).toBe('no-referrer');
       const body = await view.text();
       expect(body.includes('Скачать')).toBe(true);
-      expect(body.includes('src="?content=html"')).toBe(true);
+      expect(body.includes('src="?content=html#prism-phone"')).toBe(true);
       const content = await fetch(new URL('?content=html', view.url), { redirect: 'error' });
       expect(content.status).toBe(200);
       expect(content.headers.get('content-type')).toContain('text/html');

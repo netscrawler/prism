@@ -42,13 +42,19 @@ label report-tab-1 Регионы
 panel report-panel-1 report-label-1 regions
 row
 block regional-revenue grid-column: span 12
+table-mode
+checkbox
 footer Дней в отчёте: 3`, reportStructure(root))
 
 	markup := string(result.HTML)
 	require.Contains(t, markup, "width: 210mm")
 	require.Contains(t, markup, `id="prism-window"`)
 	require.Contains(t, markup, "@media screen")
-	require.Contains(t, markup, "#prism-window:target .report-text")
+	require.Contains(
+		t,
+		markup,
+		"#prism-window:target ~ .report-page .report-text",
+	)
 	require.Contains(t, markup, "Arial, \"Liberation Sans\", sans-serif")
 	require.Contains(
 		t,
@@ -133,6 +139,8 @@ func structuralLine(node *html.Node) string {
 			attr(node, "data-tab-id"),
 		}, " ")
 
+	case "table-mode":
+		return "table-mode"
 	case "report-row":
 		return "row"
 	case "blk":
@@ -153,6 +161,10 @@ func structuralLine(node *html.Node) string {
 	case "main":
 		return "main " + attr(node, "class")
 	case "input":
+		if attr(node, "type") == "checkbox" {
+			return "checkbox"
+		}
+
 		line := attr(node, "type") + " " + attr(node, "id") + " " +
 			attr(node, "aria-controls")
 		for _, attribute := range node.Attr {

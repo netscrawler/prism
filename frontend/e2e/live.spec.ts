@@ -305,7 +305,7 @@ test('@UX02.04 ширина меняет график без нового рас
     route.fulfill({
       contentType: 'text/html',
       body: `<style>${readFileSync('../internal/export/render/html/report.css', 'utf8')}</style>
-      <main class="report-page" id="prism-window">
+      <span hidden id="prism-window"></span><main class="report-page">
         <svg width="100%"></svg><div class="report-text">Пояснение</div>
       </main>`,
     }),
@@ -313,7 +313,7 @@ test('@UX02.04 ширина меняет график без нового рас
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto(dashboard);
   const width = page.getByRole('combobox', { name: 'Ширина отчёта' });
-  const chart = page.frameLocator('iframe').locator('svg');
+  const chart = page.frameLocator('iframe:visible').locator('svg');
   const size = () => chart.evaluate((el) => el.getBoundingClientRect().width);
   await expect(width).toBeEnabled();
   await expect(width).toHaveValue('window');
@@ -712,4 +712,78 @@ test('@UX01.04 повторный выбор текущего выхода от�
   await page.getByRole('link', { name: /Файл file/ }).click();
   await expect(page.getByText('Получение отчёта больше недоступно.')).toBeVisible();
   await expect(page.getByLabel('Город')).toHaveCount(0);
+});
+
+test('@UX02.06 регион виден у края таблицы, возврат к листу сохраняет позицию', async ({
+  page,
+}) => {
+  let calculations = 0;
+  await page.route(live, (route) => {
+    calculations++;
+    return route.fulfill({ json: ready });
+  });
+  const row =
+    '<tr class="table-row"><td data-field="Регион">Нижний Новгород</td><td data-field="Заказы">12</td><td data-field="Выручка">57 600</td></tr>';
+  await page.route('**' + current, (route) =>
+    route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!doctype html><style>${readFileSync('../internal/export/render/html/report.css', 'utf8')}</style>
+    <span hidden id="prism-window"></span><main class="report-page"><section class="blk">
+    <label class="table-mode"><input type="checkbox">По полям</label><span class="table-hint">↔ Столбцов 3</span>
+    <div class="table-scroll"><table class="report-table"><colgroup><col><col><col></colgroup>
+    <thead><tr><th>Регион</th><th>Заказы</th><th>Выручка</th></tr></thead>
+    <tbody>${row.repeat(120)}</tbody></table></div></section></main>`,
+    }),
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(dashboard);
+  const frame = page.frameLocator('iframe:visible');
+  const scroll = frame.locator('.table-scroll');
+  await expect(frame.locator('.table-hint')).toBeVisible();
+  const rows = frame.locator('.table-row');
+  for (const row of [rows.first(), rows.last()]) {
+    await scroll.evaluate((el) => (el.scrollLeft = 0));
+    await row.scrollIntoViewIfNeeded();
+    const key = row.locator('td').first();
+    await expect(key).toHaveCSS('font-size', '14px');
+    const left = await key.evaluate((el) => el.getBoundingClientRect().left);
+    expect(
+      await scroll.evaluate((el) => (el.scrollLeft = el.scrollWidth - el.clientWidth)),
+    ).toBeGreaterThan(0);
+    expect(
+      Math.abs((await key.evaluate((el) => el.getBoundingClientRect().left)) - left),
+    ).toBeLessThan(1);
+    await expect(row.locator('td').last()).toBeInViewport({ ratio: 0.99 });
+  }
+  const pairs = frame.getByRole('checkbox', { name: 'По полям' });
+  await pairs.focus();
+  await pairs.press('Space');
+  expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(
+    await rows
+      .first()
+      .locator('td')
+      .last()
+      .evaluate((el) => getComputedStyle(el, '::before').content),
+  ).toContain('Выручка');
+  await page.getByLabel('Город').fill('Москва');
+  const width = page.getByRole('combobox', { name: 'Ширина отчёта' });
+  await width.selectOption('sheet');
+  await expect(pairs).toBeHidden();
+  await page.getByRole('button', { name: 'Исходный размер' }).click();
+  const body = frame.locator('body');
+  const viewport = page.locator('iframe:visible').locator('..');
+  await viewport.evaluate((el) => (el.scrollLeft = 300));
+  await body.evaluate(() => window.scrollTo(0, 600));
+  await width.selectOption('window');
+  await expect(pairs).toBeVisible();
+  await body.evaluate(() => window.scrollTo(0, 1200));
+  expect(await body.evaluate(() => window.scrollY)).toBe(1200);
+  await width.selectOption('sheet');
+  await expect(pairs).toBeHidden();
+  await expect.poll(() => body.evaluate(() => window.scrollY)).toBe(600);
+  expect(await viewport.evaluate((el) => el.scrollLeft)).toBe(300);
+  await expect(page.getByRole('button', { name: 'По ширине', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Город')).toHaveValue('Москва');
+  expect(calculations).toBe(1);
 });

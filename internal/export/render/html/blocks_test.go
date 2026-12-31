@@ -77,6 +77,11 @@ func TestRenderTableCells(t *testing.T) {
 		for columnIndex, cell := range cells {
 			require.Equal(
 				t,
+				view.Columns[columnIndex].Title,
+				attr(cell, "data-field"),
+			)
+			require.Equal(
+				t,
 				view.Cells[rowIndex][columnIndex].Text,
 				nodeText(cell),
 			)

@@ -84,8 +84,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function click(page: Page) {
-  await expect(page.locator('iframe')).toBeVisible();
-  await page.frameLocator('iframe').getByRole('button', { name: 'Строка' }).click();
+  await expect(page.locator('iframe:visible')).toBeVisible();
+  await page.frameLocator('iframe:visible').getByRole('button', { name: 'Строка' }).click();
 }
 
 for (const source of [version, dashboard]) {
@@ -118,7 +118,11 @@ for (const source of [version, dashboard]) {
       }
       await page.getByLabel('Город').fill('Черновик');
       await page.getByRole('combobox', { name: 'Период', exact: true }).selectOption('week');
-      if (saved) await page.keyboard.press('Escape');
+      if (saved) {
+        await page.getByRole('button', { name: 'Скачать', exact: true }).click();
+      } else {
+        await page.getByRole('combobox', { name: 'Ширина отчёта' }).selectOption('sheet');
+      }
       const next = page.waitForRequest(api + '/live', { timeout: 5000 });
       await click(page);
       const request = await next;

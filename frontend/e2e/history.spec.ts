@@ -180,13 +180,15 @@ test('@F12 смена выхода во время чтения истории �
   await expect(page.locator('iframe')).toHaveCount(0);
 });
 
-test('@UX02.04 @F12 на телефоне исходный размер прокручивается внутри результата', async ({
+test('@UX02.06 @UX02.04 @F12 на телефоне исходный размер прокручивается внутри результата', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(dashboard);
   await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  await expect(page.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(page.frameLocator('iframe').locator('script')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Ширина отчёта' })).toHaveCount(0);
   const width = () => page.locator('iframe').evaluate((el) => el.getBoundingClientRect().width);
   expect(await width()).toBeLessThanOrEqual(360);
@@ -383,7 +385,7 @@ for (const [url, run, body] of [
   [dashboard, manual.run_id, '<p>Новый макет</p>'],
 ] as const) {
   test(
-    '@UX01.06 @C07 № 038 скачивается показанная версия без расчёта · ' + url,
+    '@UX02.06 @UX01.06 @C07 № 038 скачивается показанная версия без расчёта · ' + url,
     async ({ page }) => {
       if (url === old) {
         await page.route('**/api/v1/auth/me', (r) =>
