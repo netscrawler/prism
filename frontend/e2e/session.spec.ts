@@ -1,6 +1,6 @@
 import { contracts } from './contracts';
-import { accountAction, accountLink } from './account-menu';
-import { expect, test, type Route } from '@playwright/test';
+import { accountAction, accountLink, avatar } from './account-menu';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Me } from '../src/shared/api';
 
 const firstAccount: Me = {
@@ -84,6 +84,20 @@ test('@F04 прямая ссылка защищена до обязательн�
   await expect(page.getByText(changed.email, { exact: true })).toBeVisible();
 });
 
+function keepNextSessionResponse() {
+  const fetch = window.fetch.bind(window);
+  let firstMe = true;
+  window.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    if (firstMe && url.pathname === '/api/v1/auth/me') {
+      firstMe = false;
+      // Доставляем запоздалый ответ даже после отмены чтения приложением.
+      return fetch(input, { ...init, signal: null });
+    }
+    return fetch(input, init);
+  };
+}
+
 test('@F04 запоздалый профиль не меняет права и CSRF другой учётки', async ({ context, page }) => {
   const secondAccount: Me = {
     ...firstAccount,
@@ -101,19 +115,7 @@ test('@F04 запоздалый профиль не меняет права и C
     releaseOldMe = resolve;
   });
 
-  await page.addInitScript(() => {
-    const fetch = window.fetch.bind(window);
-    let firstMe = true;
-    window.fetch = (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : input, location.href);
-      if (firstMe && url.pathname === '/api/v1/auth/me') {
-        firstMe = false;
-        // Доставляем запоздалый ответ даже после отмены чтения приложением.
-        return fetch(input, { ...init, signal: null });
-      }
-      return fetch(input, init);
-    };
-  });
+  await page.addInitScript(keepNextSessionResponse);
   await context.route(mePath, async (route) => {
     if (!oldMeStarted && route.request().frame().page() === page) {
       oldMeStarted = true;
@@ -405,6 +407,7 @@ test('@F04 @R02 при ошибке выхода скрывает данные �
   await page.goto('/profile');
   const email = page.getByText(firstAccount.email, { exact: true });
   await accountLink(page, 'Пароль');
+  await expect(page).toHaveURL('/password');
   await page.goBack();
   await expect(email).toBeVisible();
 
@@ -528,4 +531,138 @@ test('@R02 ошибка выхода видна и на неизвестной �
   await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible();
   await accountAction(page, 'Выйти');
   await expect(page.getByRole('alert')).toContainText('Не удалось подтвердить выход.');
+});
+
+async function openSecretDraft(page: Page) {
+  const context = page.context();
+  const admin: Me = { ...firstAccount, role: 'admin' };
+  const session: { current: Me | null; logouts: number } = { current: admin, logouts: 0 };
+  await context.route(mePath, (r) =>
+    session.current
+      ? r.fulfill({ json: session.current })
+      : r.fulfill({ status: 401, json: { error: 'unauthorized' } }),
+  );
+  await context.route(reportsPath, (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await context.route('**/api/v1/auth/logout', (r) => {
+    expect(r.request().method()).toBe('POST');
+    session.logouts++;
+    session.current = null;
+    return r.fulfill({ status: 204 });
+  });
+  const draft = await context.newPage();
+  await draft.route('**/api/v1/secrets?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await draft.goto('/secrets');
+  await draft.getByRole('link', { name: 'Создать секрет' }).click();
+  const secret = draft.getByLabel('Значение *', { exact: true });
+  await secret.fill('private-draft');
+  await page.goto('/reports');
+  return { draft, secret, session, admin };
+}
+
+test('@UX03.02 выход из чистой вкладки предупреждает о потере секрета в другой', async ({
+  page,
+}) => {
+  const { draft, secret, session, admin } = await openSecretDraft(page);
+  await accountAction(page, 'Выйти');
+  const dialog = page.getByRole('dialog', { name: 'Уйти без сохранения?' });
+  const stay = dialog.getByRole('button', { name: 'Остаться' });
+  await expect(stay).toBeFocused();
+  await expect(dialog).toContainText(/других вкладках/i);
+  await page.keyboard.press('Escape');
+  await expect(avatar(page)).toBeFocused();
+  await expect(page).toHaveURL('/reports');
+  await expect(draft).toHaveURL('/secrets/new');
+  await expect(secret).toHaveValue('private-draft');
+  expect(session.logouts).toBe(0);
+
+  await contracts(page);
+  await page.goto('/reports/new');
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Показатели команды за декабрь');
+  await accountAction(page, 'Выйти');
+  await expect(dialog).toContainText(/других вкладках/i);
+  await stay.click();
+  await expect(avatar(page)).toBeFocused();
+  await expect(title).toHaveValue('Показатели команды за декабрь');
+  await expect(secret).toHaveValue('private-draft');
+  await accountAction(page, 'Выйти');
+  await expect(stay).toBeFocused();
+  expect(session.logouts).toBe(0);
+
+  let delayed: Route | undefined;
+  await draft.route(
+    mePath,
+    (r) => {
+      delayed = r;
+    },
+    { times: 1 },
+  );
+  await draft.evaluate(keepNextSessionResponse);
+  await draft.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => Boolean(delayed)).toBe(true);
+  await dialog.getByRole('button', { name: 'Уйти без сохранения' }).click();
+  const login = draft.getByRole('button', { name: 'Войти', exact: true });
+  await expect(login).toBeVisible();
+  await expect(page).toHaveURL('/login');
+  expect(session.logouts).toBe(1);
+  await expect(secret).toHaveCount(0);
+  await expect(title).toHaveCount(0);
+  const old = draft.waitForResponse(mePath);
+  await delayed!.fulfill({ json: admin });
+  await (await old).finished();
+  await expect(login).toBeVisible();
+  await draft.goBack();
+  await expect(draft).toHaveURL('/secrets');
+  await expect(login).toBeVisible();
+  await draft.goForward();
+  await expect(login).toBeVisible();
+  const next = {
+    ...admin,
+    id: '00000000-0000-0000-0000-000000000002',
+    login: 'next',
+    csrf_token: 'next-csrf',
+  };
+  await draft.route('**/api/v1/auth/login', (r) => {
+    session.current = next;
+    return r.fulfill({ json: next });
+  });
+  await draft.getByLabel('Логин', { exact: true }).fill(next.login);
+  await draft.getByLabel('Пароль', { exact: true }).fill(initialPassword);
+  await login.click();
+  await expect(secret).toHaveValue('');
+  expect(session.logouts).toBe(1);
+});
+
+test('@UX03.02 закрытая вкладка не мешает выходу', async ({ page }) => {
+  const { draft, session } = await openSecretDraft(page);
+  await draft.close();
+  await accountAction(page, 'Выйти');
+  await expect(page).toHaveURL('/login');
+  expect(session.logouts).toBe(1);
+});
+
+test('@UX03.02 отзыв сессии закрывает диалог и форму без подтверждения', async ({ page }) => {
+  const { draft, session, secret } = await openSecretDraft(page);
+  await accountAction(page, 'Выйти');
+  const dialog = page.getByRole('dialog', { name: 'Уйти без сохранения?' });
+  await expect(dialog).toBeVisible();
+  session.current = null;
+  for (const tab of [page, draft]) {
+    await tab.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(tab.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
+  }
+  await expect(dialog).toHaveCount(0);
+  await expect(secret).toHaveCount(0);
+  expect(session.logouts).toBe(0);
+});
+
+test('@UX03.02 задержка регистрации правок не разрешает выход', async ({ page }) => {
+  await page.context().addInitScript(() => {
+    if (location.pathname === '/secrets')
+      Object.defineProperty(navigator.locks, 'request', { value: () => new Promise(() => {}) });
+  });
+  const { session } = await openSecretDraft(page);
+  await accountAction(page, 'Выйти');
+  await expect(page.getByRole('button', { name: 'Остаться' })).toBeFocused();
+  expect(session.logouts).toBe(0);
 });

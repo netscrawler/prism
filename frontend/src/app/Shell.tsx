@@ -23,6 +23,7 @@ import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router'
 import { can, useSessionState } from '../entities/session';
 import { useDraft, dirty } from '../entities/report-draft';
 import { LeaveConfirm } from '../shared/ui/Confirm';
+import { checkTabs, type TabStatus } from './unsavedTabs';
 import { DocumentPage } from './DocumentPage';
 import { PageErrorContext, UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
@@ -111,18 +112,21 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   const [resourceDirty] = useContext(UnsavedResourceContext);
   const reportDirty = draft && dirty(draft);
   const unsaved = !!(reportDirty || resourceDirty);
-  const [confirmLogout, setConfirmLogout] = useState<number>();
-  useEffect(() => {
-    if (confirmLogout !== version) return;
-    if (!unsaved && state.status === 'authenticated') {
+  const [confirmLogout, setConfirmLogout] = useState<{ version: number; tabs: TabStatus }>();
+  const pendingLogout = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    if (!unsaved && state.status === 'authenticated' && confirmLogout?.tabs === 'clean')
       setConfirmLogout(undefined);
-      return;
+    function cancelLogout() {
+      pendingLogout.current?.();
+      setConfirmLogout(undefined);
     }
-    // При переходе по истории решение об уходе принимает DraftProvider.
-    const cancelLogout = () => setConfirmLogout(undefined);
     window.addEventListener('popstate', cancelLogout);
-    return () => window.removeEventListener('popstate', cancelLogout);
-  }, [confirmLogout, version, unsaved, state.status]);
+    return () => {
+      pendingLogout.current?.();
+      window.removeEventListener('popstate', cancelLogout);
+    };
+  }, [key, version, state.status, unsaved, confirmLogout]);
   const compact = useMediaQuery('(max-width: 960px)');
   const copyDraft = useRef<{ owner: string; id: string; name: string; comment: string } | null>(
     null,
@@ -304,10 +308,14 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
 
   return (
     <PageErrorContext value={setPageError}>
-      {confirmLogout === version && unsaved && (
+      {confirmLogout?.version === version && account && (
         <LeaveConfirm
+          otherTabs={confirmLogout.tabs}
           resourceWithReport={reportDirty ? resourceDirty : undefined}
-          onCancel={() => setConfirmLogout(undefined)}
+          onCancel={() => {
+            setConfirmLogout(undefined);
+            requestAnimationFrame(() => document.getElementById('account-menu-trigger')?.focus());
+          }}
           onConfirm={() => {
             setConfirmLogout(undefined);
             void endSession();
@@ -376,8 +384,12 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           mode={mode}
           setMode={setMode}
           onLogout={() => {
-            if (unsaved) setConfirmLogout(version);
-            else void endSession();
+            if (!account?.csrf_token) return;
+            pendingLogout.current?.();
+            pendingLogout.current = checkTabs(account.csrf_token, unsaved, (tabs) => {
+              if (unsaved || tabs !== 'clean') setConfirmLogout({ version, tabs });
+              else void endSession();
+            });
           }}
         />
       </header>

@@ -9,11 +9,20 @@ type Actions = {
 
 export function LeaveConfirm({
   resourceWithReport,
+  otherTabs,
   ...props
-}: Actions & { resourceWithReport?: string }) {
+}: Actions & { resourceWithReport?: string; otherTabs?: 'other' | 'unknown' | 'clean' }) {
   return (
     <Confirm title="Уйти без сохранения?" action="Уйти без сохранения" cancel="Остаться" {...props}>
       <p>Несохранённые изменения будут потеряны.</p>
+      {otherTabs && otherTabs !== 'clean' && (
+        <p>
+          {otherTabs === 'other'
+            ? 'В других вкладках есть несохранённые изменения.'
+            : 'Не удалось проверить правки в других вкладках.'}{' '}
+          Чтобы продолжить работу, нажмите «Остаться» и переключитесь в нужную вкладку.
+        </p>
+      )}
       {resourceWithReport && <p>Вы потеряете правки {resourceWithReport} и черновик отчёта.</p>}
     </Confirm>
   );

@@ -24,6 +24,7 @@ import {
   linkTo,
   UnsavedResourceContext,
 } from '../../shared/routes';
+import { markUnsaved } from '../unsavedTabs';
 import { loadPage } from '../pageModules';
 import { pageModules } from '../sessionRoutes';
 import { Confirm, LeaveConfirm } from '../../shared/ui/Confirm';
@@ -108,7 +109,11 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const [resourceDirty] = resourceState;
   const openingSave = useRef(false);
   const reportDirty = stored && dirty(stored);
-  const unsaved = resourceDirty || reportDirty;
+  const unsaved = !!(resourceDirty || reportDirty);
+  // При перепроверке той же сессии форма скрыта, но правки остаются.
+  useLayoutEffect(() => {
+    if (unsaved && 'me' in state && state.me.csrf_token) return markUnsaved(state.me.csrf_token);
+  }, [unsaved, version]);
   useEffect(() => {
     if (!unsaved) return;
     function warn(event: BeforeUnloadEvent) {

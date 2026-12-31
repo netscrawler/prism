@@ -273,6 +273,7 @@ test('@R01 @G02 № 042 возврат фокуса и клики вне ком�
 test('@R02 аватар раскрывает меню без перехода, Escape возвращает фокус', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/password');
+  await expect(page.getByLabel('Текущий пароль', { exact: true })).toBeVisible();
   const menu = avatar(page);
   await menu.press('Enter');
   await expect(page).toHaveURL('/password');
