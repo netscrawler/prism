@@ -387,6 +387,7 @@ test('@F16 ошибки получения не скрывают последу�
   await page.getByRole('button', { name: 'Скачать', exact: true }).click();
   await page.getByRole('button', { name: 'Сформировать заново', exact: true }).click();
   await expect(city).toHaveAccessibleDescription(/Значение не соответствует шаблону/);
+  await page.getByRole('button', { name: 'Скачать', exact: true }).click();
   await city.fill('Казань');
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect(city).toHaveAccessibleDescription(/Выберите значение из списка/);
@@ -664,6 +665,9 @@ for (const [action, city, preset] of [
     const period = page.getByLabel('Период', { exact: true });
     await field.fill('Рязань');
     await period.selectOption('yesterday');
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Изменения не применены' }),
+    ).toContainText('Сегодня');
     await page.getByRole('button', { name: 'Отправить себе' }).click();
     await expect(page.getByRole('button', { name: 'На мою почту' })).toBeDisabled();
     await openReceipt(page);

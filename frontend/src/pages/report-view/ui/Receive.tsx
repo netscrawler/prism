@@ -401,7 +401,6 @@ export function Receive({
   );
   return (
     <>
-      {onApply && parameters}
       <div
         className={styles.receipt}
         onKeyDown={(event) => {
@@ -516,6 +515,7 @@ export function Receive({
         {(!open || personal) && readyFile?.error}
         {!open && failure && <p role="alert">{failure.message}</p>}
       </div>
+      {onApply && parameters}
     </>
   );
 }

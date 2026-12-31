@@ -221,7 +221,7 @@ test('@UX01.04 @F14 старое и чужое окна, подделка и п�
   const other = '/reports/1/dashboards/other';
   await expect(page.locator('iframe')).toHaveAttribute(
     'src',
-    '/api/v1' + other + '/live/' + result_id,
+    '/api/v1' + other + '/live/' + result_id + '#prism-window',
   );
   await expect(page.locator('iframe')).toBeVisible();
   await clicks[0]!.fulfill({ json: { action: 'url', url } });

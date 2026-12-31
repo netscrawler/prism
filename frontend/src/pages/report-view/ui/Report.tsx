@@ -88,6 +88,14 @@ export function Report({
     queries.removeQueries({ queryKey: ['dashboard-version', version, id] });
   }, [unavailable, denied, queries, version, id]);
   const selected = data && selectOutput(data.outputs, node, location?.file);
+  const onlyOutput = data?.outputs.length === 1 ? selected : undefined;
+  const outputInfo = onlyOutput && (
+    <p>
+      Выход {onlyOutput.title !== data?.title && onlyOutput.title} <code>{onlyOutput.node_id}</code>
+      {' · '}
+      {onlyOutput.formats.join(', ').toUpperCase()}
+    </p>
+  );
   const selectedLink = useRef<HTMLAnchorElement>(null);
   const missing = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
@@ -236,6 +244,7 @@ export function Report({
               <p>
                 <strong>{data.title}</strong> · <code>{data.name}</code>
               </p>
+              {outputInfo}
               <dl>
                 <dt>Состояние</dt>
                 <dd>{data.archived ? 'В архиве' : data.active ? 'Активен' : 'Выключен'}</dd>
@@ -291,56 +300,61 @@ export function Report({
             )}
           <header>
             <h2>{data.title}</h2>
-            <code>{data.name}</code>
             {history && <small>Текущие названия отчёта и выходов</small>}
+            {!data.actions.edit && (
+              <details>
+                <summary>Об отчёте</summary>
+                <p>
+                  Имя <code>{data.name}</code>
+                </p>
+                {outputInfo}
+                <strong>Ваш доступ</strong> · <AccessSummary report={data} />
+              </details>
+            )}
           </header>
-          {!data.actions.edit && (
-            <details>
-              <summary>Ваш доступ</summary>
-              <AccessSummary report={data} />
-            </details>
+          {!onlyOutput && (
+            <nav className={styles.outputs} aria-label="Выходы отчёта">
+              {data.outputs.map((output) => {
+                const file = output.dashboard ? undefined : output.node_id;
+                const to = !output.dashboard
+                  ? linkTo('/reports/:id', { id })
+                  : outputPath(output.node_id);
+                return (
+                  <Link
+                    key={output.node_id}
+                    ref={output === selected ? selectedLink : undefined}
+                    replace={history}
+                    to={to}
+                    state={outputState(file)}
+                    onClick={(event) => {
+                      if (output === selected && (check || node || !output.dashboard)) {
+                        pending.current?.abort();
+                        setCheck(undefined);
+                        return event.preventDefault();
+                      }
+                      if (!checkConditions) return;
+                      if (
+                        event.button !== 0 ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.altKey ||
+                        event.shiftKey
+                      )
+                        return;
+                      event.preventDefault();
+                      void checkOutput(to, file);
+                    }}
+                    aria-current={output === selected ? 'page' : undefined}
+                  >
+                    <span>
+                      {output.title} <code>{output.node_id}</code>
+                    </span>
+                    <small>{output.formats.join(', ').toUpperCase()}</small>
+                  </Link>
+                );
+              })}
+            </nav>
           )}
-          <nav className={styles.outputs} aria-label="Выходы отчёта">
-            {data.outputs.map((output) => {
-              const file = output.dashboard ? undefined : output.node_id;
-              const to = !output.dashboard
-                ? linkTo('/reports/:id', { id })
-                : outputPath(output.node_id);
-              return (
-                <Link
-                  key={output.node_id}
-                  ref={output === selected ? selectedLink : undefined}
-                  replace={history}
-                  to={to}
-                  state={outputState(file)}
-                  onClick={(event) => {
-                    if (output === selected && (check || node || !output.dashboard)) {
-                      pending.current?.abort();
-                      setCheck(undefined);
-                      return event.preventDefault();
-                    }
-                    if (!checkConditions) return;
-                    if (
-                      event.button !== 0 ||
-                      event.ctrlKey ||
-                      event.metaKey ||
-                      event.altKey ||
-                      event.shiftKey
-                    )
-                      return;
-                    event.preventDefault();
-                    void checkOutput(to, file);
-                  }}
-                  aria-current={output === selected ? 'page' : undefined}
-                >
-                  <span>
-                    {output.title} <code>{output.node_id}</code>
-                  </span>
-                  <small>{output.formats.join(', ').toUpperCase()}</small>
-                </Link>
-              );
-            })}
-          </nav>
           {check === 'pending' && <span role="status">Проверяем условия…</span>}
           {check === 'failed' && (
             <p role="alert">Не удалось проверить условия. Выберите выход ещё раз.</p>

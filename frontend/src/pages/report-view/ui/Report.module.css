@@ -71,6 +71,15 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+  overflow-wrap: anywhere;
+}
+.report header summary {
+  cursor: pointer;
+  line-height: 30px;
+  color: var(--second);
+}
+.report header details[open] {
+  width: 100%;
 }
 
 .history {
@@ -169,7 +178,6 @@ a.caption[aria-current] {
 .report:has(.modes) header {
   flex: 1 1 60%;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 .report:has(.modes) .outputs {
   flex: 1 1 48%;

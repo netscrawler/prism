@@ -46,6 +46,9 @@ footer Дней в отчёте: 3`, reportStructure(root))
 
 	markup := string(result.HTML)
 	require.Contains(t, markup, "width: 210mm")
+	require.Contains(t, markup, `id="prism-window"`)
+	require.Contains(t, markup, "@media screen")
+	require.Contains(t, markup, "#prism-window:target .report-text")
 	require.Contains(t, markup, "Arial, \"Liberation Sans\", sans-serif")
 	require.Contains(
 		t,

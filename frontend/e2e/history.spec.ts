@@ -180,11 +180,14 @@ test('@F12 смена выхода во время чтения истории �
   await expect(page.locator('iframe')).toHaveCount(0);
 });
 
-test('@F12 на телефоне исходный размер прокручивается внутри результата', async ({ page }) => {
+test('@UX02.04 @F12 на телефоне исходный размер прокручивается внутри результата', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(dashboard);
   await page.getByRole('link', { name: 'Готовые отчёты' }).click();
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
+  await expect(page.getByRole('combobox', { name: 'Ширина отчёта' })).toHaveCount(0);
   const width = () => page.locator('iframe').evaluate((el) => el.getBoundingClientRect().width);
   expect(await width()).toBeLessThanOrEqual(360);
   await page.getByRole('button', { name: 'Исходный размер' }).click();
@@ -455,7 +458,9 @@ test('@UX01.05 ссылка на готовый отчёт сохраняет с
   await page.reload();
   await expect(page.getByRole('heading', { name: renamed.title })).toBeVisible();
   await expect(page.getByText('Текущие названия отчёта и выходов')).toBeVisible();
-  await expect(page.getByRole('link', { name: /Суммы после сверки/ })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Выходы отчёта' })).toHaveCount(0);
+  await page.getByText('Об отчёте').click();
+  await expect(page.getByText(/Выход Суммы после сверки/)).toBeVisible();
   await expect(page.getByText('Редакция 1').filter({ visible: true })).toBeVisible();
   await expect(page.frameLocator('iframe').locator('body')).toHaveText('Новый макет');
 

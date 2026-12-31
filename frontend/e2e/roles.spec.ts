@@ -113,9 +113,7 @@ for (const role of ['viewer', 'editor', 'admin']) {
     }
     await list.getByRole('link', { name: /Контроль/ }).click();
     await expect(page).toHaveURL('/reports/' + id);
-    await expect(
-      page.locator('main [aria-label="Выходы отчёта"] [aria-current="page"]'),
-    ).toContainText('out');
+    await expect(page.getByRole('navigation', { name: 'Выходы отчёта' })).toHaveCount(0);
     await expect
       .poll(() => [...requests].sort())
       .toEqual([

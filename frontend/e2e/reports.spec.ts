@@ -48,6 +48,38 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: me }));
 });
 
+test('@UX02.04 единственный выход не повторяет длинный заголовок и не вытесняет команды', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const parameters = Array.from({ length: 5 }, (_, i) => ({
+    name: 'field' + i,
+    title: 'Поле ' + i,
+    type: 'string',
+    default: 'Москва',
+  }));
+  const title = 'Продажи по регионам за период ' + 'Север'.repeat(10);
+  await page.route('**/api/v1/reports/1', (r) =>
+    r.fulfill({ json: { ...items[0], title, parameters, outputs: [{ ...outputs[1], title }] } }),
+  );
+  await page.goto('/reports/1');
+  const main = page.getByRole('main');
+  const heading = main.getByRole('heading', { name: title });
+  await expect(heading).toBeVisible();
+  await expect(main.getByRole('navigation', { name: 'Выходы отчёта' })).toHaveCount(0);
+  await expect(main.getByText(title, { exact: true })).toHaveCount(1);
+  await expect(main.getByLabel('Период', { exact: true })).toBeVisible();
+  for (const name of ['Скачать', 'Отправить себе'])
+    await expect(main.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await main.getByRole('button', { name: 'Скачать', exact: true }).press('Tab');
+  await expect(main.getByRole('button', { name: 'Отправить себе' })).toBeFocused();
+  const name = main.getByText('sales_1', { exact: true });
+  await expect(name).toBeHidden();
+  await main.getByText('Об отчёте').click();
+  await expect(name).toBeVisible();
+});
+
 test('@UX02.01 быстрый поиск по отчётам сохраняет запрос и не мешает вводу', async ({ page }) => {
   await page.route('**/api/v1/reports**', (r) => r.fulfill({ json: { items: [], total: 0 } }));
   await page.goto('/reports');
@@ -669,7 +701,8 @@ test('@G10 редактор с просмотром видит результа�
   await expect(main.getByRole('link', { name: 'Редактировать' })).toHaveCount(0);
   await main.getByRole('link', { name: /Продажи 1/ }).click();
   await expect(main.getByText(/Готовый результат недоступен/)).toBeVisible();
-  await main.getByText('Ваш доступ').click();
+  await main.getByText('Об отчёте').click();
+  await expect(main.getByText('Ваш доступ')).toBeVisible();
   await expect(main).toContainText('Логистика');
   await expect(main).toContainText('Часть групп скрыта');
   await expect(main).not.toContainText(me.group_details[0]!.id);

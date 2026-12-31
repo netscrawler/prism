@@ -101,6 +101,7 @@ type Props = {
   src: string;
   title: string;
   visible: boolean;
+  adjustable?: boolean;
   onLoad: () => void;
   onUnavailable: (error: Error) => void;
   onAction?: (
@@ -111,7 +112,17 @@ type Props = {
 
 type Failure = Error & Partial<ReturnType<typeof readError>>;
 
-export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnavailable }: Props) {
+export function Frame({
+  id,
+  node,
+  src,
+  title,
+  visible,
+  adjustable = false,
+  onLoad,
+  onAction,
+  onUnavailable,
+}: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const { version } = useSessionState();
   const full = can(useSession(), 'edit_reports');
@@ -173,7 +184,8 @@ export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnava
 
   const { ref, width } = useElementSize();
   const [original, setOriginal] = useState(false);
-  const narrow = width > 0 && width < sheetWidth;
+  const [fitWindow, setFitWindow] = useState(adjustable);
+  const narrow = !fitWindow && width > 0 && width < sheetWidth;
   const scale = narrow && !original ? width / sheetWidth : 1;
   return (
     <>
@@ -193,6 +205,26 @@ export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnava
               notice.fields?.map((field, i) => <div key={i}>{fieldSummary(field)}</div>)}
           </div>
         ))}
+      {adjustable && (
+        <select
+          aria-label="Ширина отчёта"
+          aria-disabled={!visible}
+          value={fitWindow ? 'window' : 'sheet'}
+          onChange={(event) => {
+            if (!visible) return;
+            const fit = event.target.value === 'window';
+            // Меняем только фрагмент, чтобы «Назад» возвращала к предыдущей странице.
+            iframe.current?.contentWindow?.location.replace(
+              src + (fit ? '#prism-window' : '#prism-sheet'),
+            );
+            setFitWindow(fit);
+            setOriginal(false);
+          }}
+        >
+          <option value="window">По ширине окна</option>
+          <option value="sheet">По ширине листа</option>
+        </select>
+      )}
       {narrow && visible && (
         <button type="button" onClick={() => setOriginal(!original)}>
           {original ? (
@@ -221,7 +253,7 @@ export function Frame({ id, node, src, title, visible, onLoad, onAction, onUnava
           onLoad={onLoad}
           sandbox="allow-scripts"
           title={title}
-          src={src}
+          src={adjustable ? src + '#prism-window' : src}
           style={{
             width: narrow ? sheetWidth : '100%',
             height: 100 / scale + '%',

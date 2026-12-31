@@ -17,6 +17,12 @@ body {
 
 .report-page.landscape { width: 297mm; }
 
+@media screen {
+    #prism-window:target { width: 100%; padding: 12px; }
+    #prism-window:target .report-table:not(:has(col:nth-child(4))) { max-width: 900px; }
+    #prism-window:target .report-text { max-width: 72ch; }
+}
+
 .report-header {
     color: #4c5773;
     font-weight: 600;

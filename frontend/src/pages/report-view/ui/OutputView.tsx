@@ -327,7 +327,14 @@ export function OutputView({
           <span className={styles.caption}>Сервер может вернуть данные из кеша ({ttl} мин).</span>
         </>
       )}
-      {applied && draft !== applied && <span role="status">Изменения не применены.</span>}
+      {state.applied && draft !== applied && (
+        <span role="status">
+          Изменения не применены.
+          {error?.code !== 'view_superseded' && (
+            <AppliedConditions applied={state.applied} fields={[]} />
+          )}
+        </span>
+      )}
       {error && (
         <p role="alert">
           <CircleAlert size={15} aria-hidden /> {error.message}
@@ -383,6 +390,7 @@ export function OutputView({
           <Frame
             key={frame.src + ':' + finished}
             src={frame.src}
+            adjustable={frame.kind !== 'versions'}
             title={
               title + ' · ' + (pending || previous ? 'Прежние данные' : ttl ? 'Сейчас' : 'Просмотр')
             }

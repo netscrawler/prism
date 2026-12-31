@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { accountAction } from './account-menu';
 import { readerRights } from './report-rights';
 import { expect, test, type Page, type Route } from '@playwright/test';
@@ -237,7 +238,7 @@ test('@F13 присоединение без run_id, повтор статуса
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(frame).toHaveAttribute('title', /\S/);
-  await expect(frame).toHaveAttribute('src', current);
+  await expect(frame).toHaveAttribute('src', current + '#prism-window');
   await expect(page.getByText(/Последний успешный запрос/)).toBeVisible();
   await expect(page.getByText(/Сформировано/).locator('time')).toHaveAttribute(
     'datetime',
@@ -294,7 +295,56 @@ test('@F13 поздний ответ не подменяет историю, о�
   expect(starts).toBe(2);
 });
 
+test('@UX02.04 ширина меняет график без нового расчёта или перехода', async ({ page }) => {
+  let calculations = 0;
+  await page.route(live, (route) => {
+    calculations++;
+    return route.fulfill({ json: ready });
+  });
+  await page.route('**' + current, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<style>${readFileSync('../internal/export/render/html/report.css', 'utf8')}</style>
+      <main class="report-page" id="prism-window">
+        <svg width="100%"></svg><div class="report-text">Пояснение</div>
+      </main>`,
+    }),
+  );
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(dashboard);
+  const width = page.getByRole('combobox', { name: 'Ширина отчёта' });
+  const chart = page.frameLocator('iframe').locator('svg');
+  const size = () => chart.evaluate((el) => el.getBoundingClientRect().width);
+  await expect(width).toBeEnabled();
+  await expect(width).toHaveValue('window');
+  expect(await size()).toBeGreaterThan(1700);
+  const historyLength = await page.evaluate(() => history.length);
+  await page.getByLabel('Город').fill('Москва');
+  expect(
+    await page
+      .frameLocator('iframe')
+      .locator('.report-text')
+      .evaluate((el) => el.clientWidth),
+  ).toBeLessThan(800);
+  await width.focus();
+  await width.selectOption('sheet');
+  await expect.poll(size).toBeCloseTo(673, 0);
+  await expect(width).toBeEnabled();
+  await expect(width).toBeFocused();
+  await width.selectOption('window');
+  await expect.poll(size).toBeGreaterThan(1700);
+  await expect(page.getByLabel('Город')).toHaveValue('Москва');
+  await expect(page.getByText(/Сформировано/).locator('time')).toHaveAttribute(
+    'datetime',
+    metadata.generated_at,
+  );
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  expect(calculations).toBe(1);
+});
+
 test('@G16 явный выбор первого живого выхода создаёт отдельный визит', async ({ page }) => {
+  const outputs = [...report.outputs, { node_id: 'file', title: 'Файл', formats: ['csv'] }];
+  await page.route(details, (r) => r.fulfill({ json: { ...defaults, outputs } }));
   const visits: unknown[] = [];
   await page.route('**/api/v1/home/visits', (r) => {
     visits.push(r.request().postDataJSON());
