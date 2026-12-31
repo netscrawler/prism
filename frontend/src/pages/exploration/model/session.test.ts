@@ -370,7 +370,8 @@ it('для повторов и всей цепочки SQL использует 
     .spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ id }, { status: 201 }))
     .mockImplementation(async () => new Response(raw));
-  const session = createExecution('a', vi.fn(), undefined, id);
+  const session = createExecution('a', vi.fn());
+  session.setExploration(id);
   await session.run('tab1', { ...source, exploration_id: 'old' }, { repeat: true });
   await session.run('tab1', [
     { kind: 'duckdb', sql: 'select 1' },
@@ -434,7 +435,8 @@ it('отказ экспорта закрывает сессию для прос�
     .mockResolvedValueOnce(new Response(raw))
     .mockReturnValueOnce(late)
     .mockResolvedValueOnce(missing());
-  const model = createExecution('a', vi.fn(), undefined, id);
+  const model = createExecution('a', vi.fn());
+  model.setExploration(id);
   await model.run('first', request);
   await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
   const pending = model.run('late', request);
@@ -459,4 +461,23 @@ it('при отказе PostgreSQL убирает SQL и зависимый ре
   await model.run('derived', [{ ...next, previous: false }]);
   await model.run('other', [first]);
   expect([...model.getState().results.keys()]).toEqual(['other']);
+});
+
+it('привязывает живые вкладки к созданному исследованию для выгрузки и следующих чтений', async () => {
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw));
+  const model = createExecution('a', vi.fn());
+  await model.run('first', source);
+  const original = model.getState().results.get('first')![0]!.data;
+  model.setExploration('new');
+  expect(await model.checkExport(new AbortController().signal)).toBe(true);
+  await model.run('second', source);
+  expect(model.getState().results.get('first')![0]!.data).toBe(original);
+  const requests = fetch.mock.calls.map(([r]) => r as Request);
+  expect(new URL(requests[2]!.url).searchParams.get('exploration_id')).toBe('new');
+  expect(await requests[3]!.json()).toMatchObject({ exploration_id: 'new' });
 });

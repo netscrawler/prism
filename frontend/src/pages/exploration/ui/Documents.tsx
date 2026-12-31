@@ -10,7 +10,7 @@ import {
   type ExplorationVersion,
 } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
-import { saveNamed, type useWorkspace } from '../model/draft';
+import type { useWorkspace } from '../model/draft';
 import { Access } from './Access';
 import { Comments } from './Comments';
 import css from './Exploration.module.css';
@@ -63,16 +63,19 @@ export function Documents({
   workspace,
   account,
   historical,
+  hasResults,
 }: {
   workspace: ReturnType<typeof useWorkspace>;
   account: string;
   historical: boolean;
+  hasResults: boolean;
 }) {
-  const { formDirty, setFormDirty, base, doc, update, setBase, dirty, editable, saving, error } =
+  const { formDirty, setFormDirty, base, doc, update, save, dirty, editable, saving, error } =
     workspace;
   const { panel, setPanel } = workspace;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  const [written, setWritten] = useState<number>();
   const [notice, setNotice] = useState('');
   const navigate = useNavigate();
   if (!doc || !base) return null;
@@ -92,6 +95,7 @@ export function Documents({
   );
   async function perform(action: () => Promise<void>) {
     setBusy(true);
+    setWritten(undefined);
     setFailure('');
     setNotice('');
     try {
@@ -166,11 +170,7 @@ export function Documents({
             }
             onClick={() =>
               void perform(async () => {
-                const next = await saveNamed(base, doc);
-                if (!saved) return navigate(link(next.saved.id));
-                setBase(next);
-                update((previous) => (previous === doc ? next.doc : previous));
-                setNotice('Сохранена версия ' + next.saved.version);
+                setWritten(await save(base, doc));
               })
             }
           >
@@ -184,6 +184,21 @@ export function Documents({
           {panel === 'Доступ'
             ? 'Сохраните или отмените изменения прав перед переходом.'
             : 'Отправьте или очистите комментарий перед переходом.'}
+        </small>
+      )}
+      {saved && dirty && current ? (
+        <p role="status">
+          Есть изменения относительно версии {saved.version}. По ссылке откроется сохранённая версия
+          без текущих правок и результатов.
+        </p>
+      ) : (
+        written && <p role="status">Сохранена версия {written}</p>
+      )}
+      {hasResults && (
+        <small>
+          Сохраняется только описание. Перед закрытием скачайте обработанные строки актуального
+          ответа через «Текущий результат» → «Скачать JSON». При следующем открытии заново загрузите
+          файл или выполните запрос и повторите локальные преобразования.
         </small>
       )}
       {notice && <p role="status">{notice}</p>}

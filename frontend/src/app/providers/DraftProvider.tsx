@@ -158,6 +158,9 @@ export function DraftProvider({ children }: PropsWithChildren) {
     const created =
       historyAction === 'REPLACE' &&
       (pathname === '/datasets/new' ||
+        (pathname === '/exploration' &&
+          !new URLSearchParams(search).has('id') &&
+          nextLocation.state?.draftKey === key) ||
         pathname === '/scripts/new' ||
         pathname === '/crons/new' ||
         pathname === '/alert-rules/new' ||

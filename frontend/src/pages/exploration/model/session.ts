@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Tab } from './pipeline';
 import type { TransferRequest } from './transfer';
@@ -80,8 +80,8 @@ export function createExecution(
   account: string,
   notify: () => void,
   reset?: (scope: 'catalog' | 'history' | 'datasets') => void,
-  exploration?: string,
 ) {
+  let exploration: string | undefined;
   const key = 'prism.exploration.' + account;
   const requests = new Map<string, AbortController>();
   // Секреты живут только в полях редактора. После их сброса сравнить значения нельзя.
@@ -433,6 +433,9 @@ export function createExecution(
 
   return {
     start,
+    setExploration(value?: string) {
+      exploration = value;
+    },
     checkExport,
     unavailable,
     run,
@@ -463,19 +466,15 @@ export function useExecution(account: string, exploration?: string) {
   const client = useQueryClient();
   const model = useMemo(
     () =>
-      createExecution(
-        account,
-        notify,
-        (scope) => {
-          if (scope === 'datasets') {
-            void client.resetQueries({ queryKey: ['published-datasets'] });
-            void client.resetQueries({ queryKey: ['dataset-source'] });
-          } else void client.resetQueries({ queryKey: ['exploration', account, scope] });
-        },
-        exploration,
-      ),
-    [account, client, exploration],
+      createExecution(account, notify, (scope) => {
+        if (scope === 'datasets') {
+          void client.resetQueries({ queryKey: ['published-datasets'] });
+          void client.resetQueries({ queryKey: ['dataset-source'] });
+        } else void client.resetQueries({ queryKey: ['exploration', account, scope] });
+      }),
+    [account, client],
   );
+  useLayoutEffect(() => model.setExploration(exploration), [model, exploration]);
   useEffect(() => (account ? model.start() : undefined), [model, account]);
   const { forgetInputs, select, run, clear, cancel, end, unavailable, checkExport } = model;
   return {

@@ -1,4 +1,5 @@
-import { useContext, useEffect, useLayoutEffect, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { hashKey } from '@tanstack/react-query';
 import { useSessionState } from '../../../entities/session';
 import {
   createExploration,
@@ -62,7 +63,7 @@ async function namedBase(response: Response, historical = false) {
   return { saved, doc: saved.document, etag: historical ? '' : revision(response) };
 }
 
-export async function saveNamed(base: Base, doc: ExplorationDsl) {
+async function saveNamed(base: Base, doc: ExplorationDsl) {
   const { saved, etag } = base;
   const body = { ...doc, name: doc.name! };
   const result = saved
@@ -88,7 +89,10 @@ export function useWorkspace(id: string | null, version?: number) {
   const [doc, update] = useState<ExplorationDsl>();
   const [error, setError] = useState<string>();
   const [writing, setWriting] = useState(false);
-  const dirty = doc !== base?.doc;
+  const dirty = useMemo(
+    () => doc !== base?.doc && (!base?.saved || hashKey([doc]) !== hashKey([base.doc])),
+    [doc, base],
+  );
   const editable =
     version === undefined && (base?.saved?.level === 'edit' || base?.saved?.level === 'manage');
   const [formDirty, setFormDirty] = useState(false);
@@ -117,7 +121,7 @@ export function useWorkspace(id: string | null, version?: number) {
   }, [active, error, base, id, version]);
 
   useLayoutEffect(() => {
-    if (id !== null || !active || error || writing || !dirty || !doc || !base) return;
+    if (id !== null || !active || error || writing || !dirty || !doc || !base || base.saved) return;
     const timer = setTimeout(() => {
       setWriting(true);
       saveDraft(doc, base.etag)
@@ -131,6 +135,21 @@ export function useWorkspace(id: string | null, version?: number) {
   }, [id, active, error, writing, dirty, doc, base]);
 
   const [panel, setPanel] = useState('');
+  if (base?.saved && panel === 'Сохранить как…') setPanel(dirty ? 'Описание и заметки' : '');
+
+  async function save(current: Base, submitted: ExplorationDsl) {
+    // Пока создаётся версия 1, поздний ввод не должен запускать запись старого черновика.
+    setWriting(true);
+    try {
+      const next = await saveNamed(current, submitted);
+      setBase(next);
+      update((previous) => (previous === submitted ? next.doc : previous));
+      return next.saved.version;
+    } finally {
+      setWriting(false);
+    }
+  }
+
   function accessChanged(etag: string, account: string) {
     if (base?.saved?.owner_id === account) return setBase({ ...base, etag });
     // Управляющий мог снять собственное назначение. Заново проверяем доступ к документу.
@@ -146,12 +165,12 @@ export function useWorkspace(id: string | null, version?: number) {
     doc,
     update,
     base,
-    setBase,
+    save,
     formDirty,
     setFormDirty,
     editable,
     dirty,
-    saving: id === null && dirty && !error,
+    saving: writing || (id === null && !base?.saved && dirty && !error),
     error,
     retry: () => setError(undefined),
   };

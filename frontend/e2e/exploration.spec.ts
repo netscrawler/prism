@@ -32,11 +32,10 @@ async function checkThemes(page: Page, prefix: string, dialog?: () => Promise<vo
   }
 }
 
-test('@UX05.04 X04 · исходный JSON и текущие строки после преобразований', async ({ page }) => {
+async function transformedSales(page: Page) {
   await session(page, 'viewer');
   await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
   await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
-  await page.route(sessions + '/' + id + '/resume?export=true', (r) => r.fulfill({ json: { id } }));
   const source = {
     name: 'sales',
     columns: [{ name: 'Продажи', type: 'string' }],
@@ -44,7 +43,11 @@ test('@UX05.04 X04 · исходный JSON и текущие строки по�
     row_limit: 100000,
     completeness: 'complete',
   };
-  await page.route(sessions + '/' + id + '/execute', (r) => r.fulfill({ json: source }));
+  const reads: unknown[] = [];
+  await page.route(sessions + '/' + id + '/execute', (r) => {
+    reads.push(r.request().postDataJSON().exploration_id);
+    return r.fulfill({ json: source });
+  });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto('/exploration');
   await page.getByLabel('Подключение', { exact: true }).fill('sales');
@@ -56,6 +59,151 @@ test('@UX05.04 X04 · исходный JSON и текущие строки по�
   await page.getByRole('combobox', { name: 'Действие', exact: true }).selectOption('cast');
   await page.getByLabel('Тип данных').selectOption('number');
   await button('Применить').click();
+  return { button, source, reads };
+}
+
+test('@UX05.06 X05 · сохранение описания оставляет обработанные строки во вкладке', async ({
+  page,
+}) => {
+  const { button, reads } = await transformedSales(page);
+  const api = '**/api/v1/explorations';
+  const headers = { ETag: '"1"' };
+  const saved = { id, owner_id: id, level: 'manage', version: 1, document: {} };
+  const creating = new Promise<Route>((resolve) => {
+    void page.route(api, (route) => resolve(route));
+  });
+  await page.route(api + '/' + id, (route) => route.fulfill({ headers, json: saved }));
+  await page.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await page.route(sessions + '/' + id + '/resume?export=true&exploration_id=' + id, (r) =>
+    r.fulfill({ json: { id } }),
+  );
+  await button('Текущий результат').click();
+  await expect(page.getByText('Продажи не равно 6700')).toBeVisible();
+  await expect(page.getByText('Сохраняем…', { exact: true })).toHaveCount(0);
+  await button('Развернуть меню').click();
+  await page.getByRole('link', { name: 'Исследование', exact: true }).click();
+  await expect(page.getByText('Продажи не равно 6700')).toBeVisible();
+  await button('Сохранить как…').click();
+  const name = page.getByLabel('Название исследования');
+  await name.fill('Продажи');
+  await page.route(
+    api,
+    (route) => route.fulfill({ status: 400, json: { error: 'invalid_document' } }),
+    { times: 1 },
+  );
+  await button('Сохранить исследование').click();
+  await expect(
+    page.getByRole('region', { name: 'Документ исследования' }).getByRole('alert'),
+  ).toBeVisible();
+  await expect(name).toHaveValue('Продажи');
+  await expect(page.getByText('Продажи не равно 6700')).toBeVisible();
+  await button('Сохранить исследование').click();
+  const post = await creating;
+  saved.document = post.request().postDataJSON();
+  await name.fill('Продажи за месяц');
+  await post.fulfill({ status: 201, headers, json: saved });
+  await expect(page).toHaveURL('/exploration?id=' + id);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('Продажи за месяц');
+  await expect(page.getByText(/Есть изменения относительно версии 1/)).toBeVisible();
+  await name.fill('Продажи');
+  await expect(button('Сохранить версию')).toBeDisabled();
+  await expect(page.getByText('Продажи не равно 6700')).toBeVisible();
+  await expect(
+    page.getByText(/Перед закрытием скачайте.*повторите локальные преобразования/),
+  ).toBeVisible();
+  expect(JSON.stringify(saved.document)).not.toMatch(/6700|12000|cast/);
+  const pending = page.waitForEvent('download');
+  await button('Скачать JSON').click();
+  expect(JSON.parse(await readFile(await (await pending).path(), 'utf8'))).toEqual({
+    columns: [{ name: 'Продажи', type: 'number' }],
+    rows: [[12000], [9300], [8400]],
+  });
+  expect(reads).toEqual([undefined]);
+  await button('Выполнить').click();
+  await expect.poll(() => reads).toEqual([undefined, id]);
+  await expect(page.getByText('Строк в файле · 4')).toBeVisible();
+  const copy = { ...saved, id: '00000000-0000-4000-8000-000000000003' };
+  await page.route(api + '/' + id + '/copy', (r) => r.fulfill({ status: 201, json: copy }));
+  await page.route(api + '/' + copy.id, (r) => r.fulfill({ headers, json: copy }));
+  await button('Создать копию').click();
+  await expect(page).toHaveURL('/exploration?id=' + copy.id);
+  await expect(page.getByText('Версия 1 · Управление')).toBeVisible();
+  await expect(page.locator('section[aria-label="Результат"] time')).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/exploration?id=' + id);
+  await expect(page.getByText('Версия 1 · Управление')).toBeVisible();
+  await expect(page.locator('section[aria-label="Результат"] time')).toHaveCount(0);
+  await expect(page.getByText('Продажи не равно 6700')).toHaveCount(0);
+  expect(reads).toHaveLength(2);
+});
+
+test('@UX05.06 C01 · новая правка SQL во время записи версии и после ответа', async ({ page }) => {
+  await session(page);
+  const api = '**/api/v1/explorations/' + id;
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const document = {
+    schema_version: 2,
+    name: 'Заказы',
+    tabs: [
+      {
+        id: 'tab1',
+        state: { sql: true, sqlStep: 'q' },
+        steps: [{ id: 'q', mode: 'sql', execution: 'duckdb', query: 'select 1' }],
+      },
+    ],
+  };
+  const saved = { id, owner_id: id, level: 'manage', version: 2, document };
+  const pending = new Promise<Route>((resolve) =>
+    page.route(api, (r) => {
+      if (r.request().method() === 'GET')
+        return r.fulfill({ headers: { ETag: '"2"' }, json: saved });
+      if (r.request().headers()['if-match'] === '"2"') return resolve(r);
+      expect(r.request().headers()['if-match']).toBe('"3"');
+      expect(r.request().postDataJSON().tabs[0].steps[0].query).toBe('select 1400');
+      return r.fulfill({ status: 409, json: { error: 'version_conflict' } });
+    }),
+  );
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/sql', (r) =>
+    r.fulfill({
+      json: { name: 'orders', columns: [{ name: 'Заказы', type: 'integer' }], rows: [[14]] },
+    }),
+  );
+  await page.goto('/exploration?id=' + id);
+  const sql = page.getByRole('textbox', { name: 'SQL-запрос', exact: true });
+  await sql.fill('select 14');
+  await button('Выполнить').click();
+  await expect(button('14')).toBeVisible();
+  await button('Сохранить версию').click();
+  const route = await pending;
+  const sent = route.request().postDataJSON();
+  expect(sent.tabs[0].steps[0].query).toBe('select 14');
+  await sql.fill('select 140');
+  await route.fulfill({ headers: { ETag: '"3"' }, json: { ...saved, version: 3, document: sent } });
+  await expect(page.getByText('Версия 3 · Управление')).toBeVisible();
+  await expect(sql).toHaveValue('select 140');
+  const changed = page.getByText(/Есть изменения относительно версии 3/);
+  await expect(changed).toBeVisible();
+  await expect(page.getByText('Сохранена версия 3')).toHaveCount(0);
+  await sql.fill('select 14');
+  await expect(changed).toHaveCount(0);
+  await sql.fill('select 1400');
+  await expect(changed).toBeVisible();
+  await expect(page.getByText(/Ответ устарел/)).toBeVisible();
+  await expect(button('14')).toBeVisible();
+  await button('Скопировать ссылку').click();
+  await expect(page.getByText(/По ссылке откроется сохранённая версия/)).toBeVisible();
+  await checkThemes(page, 'ux506');
+  await button('Сохранить версию').click();
+  await expect(page.getByText(/Исследование изменено/)).toBeVisible();
+  await expect(sql).toHaveValue('select 1400');
+  await expect(changed).toBeVisible();
+});
+
+test('@UX05.04 X04 · исходный JSON и текущие строки после преобразований', async ({ page }) => {
+  const { button, source } = await transformedSales(page);
+  await page.route(sessions + '/' + id + '/resume?export=true', (r) => r.fulfill({ json: { id } }));
   await button('Исходный JSON').click();
   await expect(page.getByText(/Получено 4/)).toBeVisible();
   expect(JSON.parse(await page.locator('pre').innerText())).toEqual(source);

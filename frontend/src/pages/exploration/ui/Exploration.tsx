@@ -1,7 +1,7 @@
 import { Database, PanelLeft, Play, Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router';
 import { panelActionKey } from '../../../features/dashboard-filters';
 import { can, useSessionState } from '../../../entities/session';
 import { availableConnections, kindNames } from '../../../features/connection-form';
@@ -65,6 +65,14 @@ export function Exploration() {
   if (me && account !== me.id) setAccount(me.id);
   const [params] = useSearchParams();
   const id = params.get('id');
+  const location = useLocation();
+  const navigation = useNavigationType();
+  const [workspace, setWorkspace] = useState({ id, key: 0 });
+  if (workspace.id !== id) {
+    // Возврат через историю не должен переносить результаты в другой документ.
+    const created = workspace.id === null && navigation === 'REPLACE' && location.state?.draftKey;
+    setWorkspace({ id, key: created ? workspace.key : workspace.key + 1 });
+  }
   const revision = params.has('version') ? Number(params.get('version')) : undefined;
   if (
     (id !== null && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) ||
@@ -77,7 +85,7 @@ export function Exploration() {
     );
   return (
     <Workspace
-      key={JSON.stringify([me?.id ?? account, id, revision])}
+      key={JSON.stringify([me?.id ?? account, workspace.key, revision])}
       id={id}
       revision={revision}
       account={me?.id ?? account ?? ''}
@@ -104,10 +112,20 @@ function Workspace({
   const { doc, update, error, saving, retry, base } = workspace;
   const changingAccess = workspace.panel === 'Доступ' && base?.saved?.owner_id !== account;
   const viewOnly = id !== null && (!base || base.saved?.level === 'view' || revision !== undefined);
-  const execution = useExecution(viewOnly ? '' : account, id ?? undefined);
+  const execution = useExecution(viewOnly ? '' : account, base?.saved?.id);
+  const navigate = useNavigate();
+  const { key, state: route } = useLocation();
+  const created = id === null && base?.saved?.id;
+  useEffect(() => {
+    if (created && me)
+      void navigate('/exploration?id=' + created, {
+        replace: true,
+        state: { created: true, draftKey: key },
+      });
+  }, [created, me, key, navigate]);
   const session = viewOnly ? { ...execution, busy: true } : execution;
   const client = useQueryClient();
-  const panelKey = useLocation().state?.panelKey;
+  const panelKey = route?.panelKey;
   const [opening, setOpening] = useState<{ settings: object; source: PanelRequest }>();
   useEffect(() => {
     if (id || !doc || !me || session.busy || typeof panelKey !== 'string') return;
@@ -244,7 +262,14 @@ function Workspace({
           </button>
         )}
       </div>
-      <Documents workspace={workspace} account={account} historical={revision !== undefined} />
+      <Documents
+        hasResults={Array.from(session.results.values()).some((items) =>
+          items.some((item) => item.data),
+        )}
+        workspace={workspace}
+        account={account}
+        historical={revision !== undefined}
+      />
       {warning}
       {session.message && <p role="status">{session.message}</p>}
       <div
