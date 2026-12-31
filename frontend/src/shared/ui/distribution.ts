@@ -2,7 +2,11 @@ import type { DashboardVisualization } from '../api';
 
 export type DistributionView = Extract<DashboardVisualization, { samples: unknown }>;
 
-export function distribution({ kind, samples }: DistributionView, color: (name: string) => string) {
+export function distribution(
+  { kind, samples }: DistributionView,
+  color: (name: string) => string,
+  forced = false,
+) {
   const axisLabel = {
     color: color('--third'),
     fontSize: 11,
@@ -85,7 +89,7 @@ export function distribution({ kind, samples }: DistributionView, color: (name: 
           nodeWidth: 12,
           nodeGap: Math.min(8, 80 / nodes.size),
           labelLayout: { hideOverlap: true },
-          lineStyle: { color: 'source', opacity: 0.4 },
+          lineStyle: { color: 'source', opacity: forced ? 0.65 : 0.4 },
           label: {
             color: color('--fg'),
             fontSize: 12,

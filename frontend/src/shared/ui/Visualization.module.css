@@ -316,3 +316,36 @@
   text-align: right;
   font-weight: 550;
 }
+
+@media (forced-colors: active) {
+  .plot {
+    color: CanvasText;
+    background: Canvas;
+  }
+  .legend .hatch {
+    forced-color-adjust: none;
+    width: 18px;
+    height: 14px;
+    border: 1px solid CanvasText;
+  }
+  .world,
+  .world + .legend {
+    forced-color-adjust: none;
+    --sky: color-mix(in srgb, CanvasText 60%, Canvas);
+    --orange: CanvasText;
+    --bg3: Canvas;
+    --fg: CanvasText;
+    --bg1: Canvas;
+    color: CanvasText;
+  }
+  .world path {
+    stroke: CanvasText;
+  }
+  .world + .legend b {
+    border: 1px solid CanvasText;
+  }
+  .world path[fill^='color-mix'],
+  .world circle {
+    stroke: Canvas;
+  }
+}

@@ -757,7 +757,7 @@ test('Пересечения временных панелей видны в о�
   await expect.poll(() => calendar.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 });
 
-test('Карта, точки и регионы читаются без наведения в обеих темах', async ({ page }) => {
+test('@UX02.09 Карта, точки и регионы читаются без наведения в обеих темах', async ({ page }) => {
   const coordinates = ['Долгота', 'Широта'];
   await showViews(page, {
     sites: {
@@ -805,6 +805,21 @@ test('Карта, точки и регионы читаются без наве�
   await expect(regions.locator('tbody td:last-child')).toHaveText(['0', '5', '60']);
   await expect(page.locator('[data-panel="empty"]')).toContainText('Нет данных');
   await checkThemes(page, sites.getByRole('img'), '04022');
+  await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' });
+  await expect(sites.locator('text').first()).toHaveCSS('fill', 'rgb(255, 255, 255)');
+  await expect(regions.locator('[data-code="DE"]')).toHaveCSS('stroke', 'rgb(0, 0, 0)');
+  async function fillCount(elements: Locator) {
+    return elements.evaluateAll(
+      (nodes) => new Set(nodes.map((n) => getComputedStyle(n).fill)).size,
+    );
+  }
+  expect(
+    await fillCount(
+      regions.locator('[data-code="DE"], [data-code="FR"], [data-code="BR"], [data-code="US"]'),
+    ),
+  ).toBe(4);
+  expect(await fillCount(page.locator('[data-panel="points"] svg[role="img"] circle'))).toBe(3);
+  await expect(regions.locator('[data-code="US"]')).toHaveCSS('fill', 'rgb(0, 0, 0)');
 });
 
 test('Длинная таблица точек прокручивается внутри панели с клавиатуры', async ({ page }) => {
@@ -1528,4 +1543,108 @@ test.describe('@UX02.08 Касание и поворот', () => {
     await expect(city).toBeFocused();
     await expect(city).toBeInViewport();
   });
+});
+
+async function cityChart(page: Page) {
+  const cities = ['Казань', 'Омск'];
+  await page.route(api, (r) => {
+    const city = r.request().postDataJSON().values?.city;
+    const series = cities
+      .map((label, i) => ({ label, as: 'bar', points: [{ x: 'Июнь', position: 0, y: 45 + i }] }))
+      .filter((s) => !city || s.label === city);
+    return r.fulfill({
+      json: {
+        ...result,
+        tabs: [],
+        items: [{ panel: 'orders' }],
+        filters: [{ id: 'city', type: 'single', scope: 'dashboard' }],
+        options: { city: cities },
+        panels: {
+          orders: {
+            visualization: { kind: 'bar', series },
+            actions: [{ kind: 'filter', params: { city: 'series' } }],
+          },
+        },
+      },
+    });
+  });
+  const panel = page.locator('[data-panel="orders"]');
+  const canvas = panel.locator('canvas').first();
+  await page.goto(path);
+  return { panel, canvas };
+}
+
+test('@UX02.09 Подписи графика следуют системной палитре', async ({ page }) => {
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (text === 'Июнь') this.canvas.dataset.labelColor = String(this.fillStyle);
+      draw.call(this, text, ...args);
+    };
+  });
+  const { panel, canvas } = await cityChart(page);
+  await checkThemes(page, canvas, 'ux209');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  for (const [theme, colorScheme, ink] of [
+    ['Светлая', 'dark', '#ffffff'],
+    ['Тёмная', 'light', '#000000'],
+  ] as const) {
+    await accountAction(page, theme);
+    await page.emulateMedia({ forcedColors: 'active', colorScheme });
+    await expect(canvas).toHaveAttribute('data-label-color', ink);
+    await expect(panel.getByRole('img')).toHaveCSS(
+      'background-color',
+      colorScheme === 'dark' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)',
+    );
+  }
+  const patterns = await panel
+    .getByRole('listitem')
+    .locator('b')
+    .evaluateAll((marks) => marks.map((mark) => getComputedStyle(mark).backgroundImage));
+  expect(new Set(patterns).size).toBe(2);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(canvas).toHaveAttribute('data-label-color', '#ffffff');
+  await page.emulateMedia({ forcedColors: 'none' });
+  await expect(canvas).toHaveAttribute('data-label-color', '#929db2');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(canvas).toHaveAttribute('data-label-color', '#ffffff');
+});
+
+test('@UX02.09 Выбор города на графике и с клавиатуры даёт один отбор', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const { panel, canvas } = await cityChart(page);
+  await expect(canvas).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: box.width * 0.4, y: box.height / 2 } });
+  const legend = panel.getByRole('list', { name: 'Серии графика' });
+  const value = panel.getByRole('button', { name: '45', exact: true });
+  async function selected() {
+    await expect(legend.getByRole('listitem')).toHaveCount(1);
+    await expect(legend).toContainText('Казань');
+    expect(new URL(page.url()).searchParams.get('filters')).toBe('{"city":"Казань"}');
+    await panel.locator('summary').press('Enter');
+    await expect(value).toBeVisible();
+  }
+  await selected();
+  await page.goto(path);
+  await panel.locator('summary').press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(value).toBeFocused();
+  await expect(value).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Enter');
+  await selected();
+});
+
+test('@UX02.09 Секторы с одинаковым штрихом различаются по номеру', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  const points = Array.from({ length: 22 }, (_, i) => ({
+    x: 'Город ' + i,
+    position: i,
+    y: Number(i > 0),
+  }));
+  await showViews(page, { pie: { kind: 'pie', label: 'Выручка', points } });
+  const labels = page.getByRole('list', { name: 'Серии графика' }).getByRole('listitem');
+  await expect(labels.first()).toContainText('1. Город 1');
+  await expect(labels.last()).toContainText('21. Город 21');
 });

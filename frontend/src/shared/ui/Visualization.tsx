@@ -1,8 +1,10 @@
 import { useComputedColorScheme, VisuallyHidden } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { Clock, Server } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardAction, DashboardResult, DashboardVisualization } from '../api';
+import { hatch, marker } from './chartMarks';
 import { distribution, type DistributionView } from './distribution';
 import { GeoPanel, geoTitles } from './GeoPanel';
 import { alerts, format, Indicator } from './Indicator';
@@ -233,6 +235,8 @@ function usePlot(
   );
   const ref = useRef<HTMLDivElement>(null);
   const colorScheme = useComputedColorScheme('dark');
+  const forced = useMediaQuery('(forced-colors: active)');
+  const darkCanvas = useMediaQuery('(forced-colors: active) and (prefers-color-scheme: dark)');
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -242,7 +246,10 @@ function usePlot(
     // Mantine меняет атрибут темы после эффектов дочерних элементов.
     const frame = requestAnimationFrame(() => {
       const style = getComputedStyle(element);
-      const color = (name: string) => style.getPropertyValue(name).trim();
+      function color(name: string) {
+        if (!forced) return style.getPropertyValue(name).trim();
+        return name.startsWith('--bg') || name === '--ink' ? style.backgroundColor : style.color;
+      }
 
       chart.setOption({
         animation: false,
@@ -257,13 +264,13 @@ function usePlot(
       observer.disconnect();
       chart.dispose();
     };
-  }, [view, colorScheme]);
+  }, [view, colorScheme, forced, darkCanvas]);
 
-  return { ref, colorScheme };
+  return { ref, colorScheme, forced };
 }
 
 function Distribution({ view }: { view: DistributionView }) {
-  const { ref } = usePlot(view, (color) => distribution(view, color));
+  const { ref, forced } = usePlot(view, (color) => distribution(view, color, forced));
   const title = view.columns.join(', ');
   const weighted = view.kind === 'treemap' || view.kind === 'sankey';
   const categories =
@@ -305,6 +312,28 @@ function Distribution({ view }: { view: DistributionView }) {
   );
 }
 
+function ContrastMark({ index, as }: { index: number; as: keyof typeof marks }) {
+  if (as === 'bar' || as === 'pie') {
+    const { angle, width, gap } = hatch(index);
+    return (
+      <b
+        aria-hidden
+        className={styles.hatch}
+        style={{
+          background: `repeating-linear-gradient(${angle}deg, CanvasText 0 ${width}px, Canvas ${width}px ${width + gap}px)`,
+        }}
+      />
+    );
+  }
+  const { path, dash } = marker(index);
+  return (
+    <svg aria-hidden width="26" height="12" fill="currentColor">
+      <path d="M0 6h26" stroke="currentColor" strokeDasharray={dash.join(' ')} strokeWidth="2" />
+      <path d={path} />
+    </svg>
+  );
+}
+
 function Chart({
   view,
   actions,
@@ -336,6 +365,7 @@ function Chart({
   const { time_zone, time_offset_seconds, date_only } = view;
 
   function paint(index: number, resolve = (name: string) => `var(${name})`) {
+    if (forced) return resolve('--fg');
     const token = view.kind === 'line' ? '--sky' : palette[index];
     return token
       ? resolve(token)
@@ -343,17 +373,39 @@ function Chart({
   }
 
   function options(color: (name: string) => string) {
+    function fill(i: number) {
+      if (!forced) return { color: paint(i, color) };
+      const { angle, width, gap } = hatch(i);
+      return {
+        color: color('--bg1'),
+        borderColor: color('--fg'),
+        borderWidth: 1,
+        decal: {
+          color: color('--fg'),
+          rotation: (angle * Math.PI) / 180,
+          dashArrayX: [1, 0],
+          dashArrayY: [width, gap],
+        },
+      };
+    }
+
     if (slices) {
       return {
         series: [
           {
             type: 'pie',
             radius: view.kind === 'pie' ? '90%' : ['54%', '90%'],
-            label: { show: false },
+            label: numbered
+              ? {
+                  color: color('--fg'),
+                  formatter: ({ dataIndex }: { dataIndex: number }) => String(dataIndex + 1),
+                }
+              : { show: false },
+            labelLine: { lineStyle: { color: color('--fg') } },
             data: slices.map(({ x, y }, i) => ({
               name: x,
               value: y,
-              itemStyle: { color: paint(i, color) },
+              itemStyle: fill(i),
             })),
           },
         ],
@@ -390,13 +442,22 @@ function Chart({
         areaStyle: as === 'area' ? { opacity: 0.22 } : undefined,
         data: points.map(({ position, y }) => [position, y]),
         color: paint(i, color),
+        itemStyle: as === 'bar' ? fill(i) : undefined,
+        ...(forced &&
+          as !== 'bar' &&
+          view.kind !== 'line' && {
+            symbol: 'path://' + marker(i).path,
+            symbolSize: 8,
+            lineStyle: { type: marker(i).dash },
+          }),
       })),
     };
   }
 
-  const { ref, colorScheme } = usePlot(view, options, (i, index) => {
+  const { ref, colorScheme, forced } = usePlot(view, options, (i, index) => {
     activate(i, (slices ?? series[i]?.points)?.[index])?.();
   });
+  const numbered = forced && slices && slices.length > 20;
 
   return (
     <>
@@ -414,9 +475,16 @@ function Chart({
             <ul className={styles.legend} aria-label="Серии графика">
               {legend.map(({ label, as }, i) => (
                 <li key={i}>
-                  <b className={styles[as]} style={{ backgroundColor: paint(i) }} />
+                  {forced ? (
+                    <ContrastMark index={i} as={as} />
+                  ) : (
+                    <b className={styles[as]} style={{ backgroundColor: paint(i) }} />
+                  )}
                   <VisuallyHidden>{marks[as]}</VisuallyHidden>
-                  <span>{label}</span>
+                  <span>
+                    {numbered && `${i + 1}. `}
+                    {label}
+                  </span>
                 </li>
               ))}
             </ul>

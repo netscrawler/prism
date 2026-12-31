@@ -181,3 +181,11 @@ it.each([1e-21, 1e308])('сохраняет размах каскада при �
   });
   expect(view).toMatchObject({ yAxis: { axisLabel: { formatter: expect.any(Function) } } });
 });
+
+it('в системном контрасте поток Санкея виден на белом фоне', () => {
+  expect(
+    distribution({ kind: 'sankey', columns: [], samples: [['А', 'Б', 5]] }, (name) => name, true),
+  ).toMatchObject({
+    series: [{ lineStyle: { opacity: 0.65 } }],
+  });
+});

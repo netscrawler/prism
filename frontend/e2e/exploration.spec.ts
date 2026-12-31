@@ -1792,7 +1792,7 @@ test('Пайплайн передаёт результат PostgreSQL в DuckDB'
   expect(sent).toHaveLength(2);
 });
 
-test('Графики одного результата сохраняют поля и выбор без строк', async ({ page }) => {
+test('@UX02.09 Графики одного результата сохраняют поля и выбор без строк', async ({ page }) => {
   await session(page, 'viewer');
   let saved = 'null',
     reads = 0;
@@ -1831,6 +1831,12 @@ test('Графики одного результата сохраняют пол
   await expect(button('График')).toBeFocused();
   await kind.selectOption('bar');
   await metric.selectOption('Заказы');
+  await page.emulateMedia({ forcedColors: 'active' });
+  const values = page.locator('details').filter({ hasText: 'Значения графика' });
+  await values.locator('summary').press('Enter');
+  await expect(values.getByRole('row', { name: 'Омск 4' })).toBeVisible();
+  await expect(values.getByRole('button')).toHaveCount(0);
+  await page.emulateMedia({ forcedColors: 'none' });
   await button('Добавить график').click();
   await kind.selectOption('histogram');
   await metric.selectOption('Цена');

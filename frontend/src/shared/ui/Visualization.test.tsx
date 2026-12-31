@@ -2,7 +2,15 @@ import { MantineProvider } from '@mantine/core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import type { DashboardVisualization } from '../api';
+import { hatch, marker } from './chartMarks';
 import { Visualization } from './Visualization';
+
+it('в системном контрасте все 20 серий различаются штрихом или маркером', () => {
+  for (const mark of [hatch, marker]) {
+    const symbols = Array.from({ length: 20 }, (_, i) => JSON.stringify(mark(i)));
+    expect(new Set(symbols).size).toBe(20);
+  }
+});
 
 it('доступны только настроенные ячейки с однозначными заголовками', () => {
   const render = (columns: string[]) =>
