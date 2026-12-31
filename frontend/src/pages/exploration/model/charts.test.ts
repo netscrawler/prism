@@ -1,6 +1,14 @@
 import { expect, it } from 'vitest';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
-import { changeChart, chartHint, charts } from './charts';
+import {
+  type ChartConfig,
+  fields,
+  timeChart,
+  checkChartTransfer,
+  changeChart,
+  chartHint,
+  charts,
+} from './charts';
 import { transform } from './columns';
 
 function table(schema: Record<string, string>, rows: Table['rows']): Table {
@@ -236,4 +244,63 @@ it('переносит сумму и выбранные поля по роли �
       heat,
     ),
   ).toEqual(pie);
+});
+
+it('отличает время от текста и не переносит 30 февраля в март', () => {
+  const text = table({ day: 'string', sales: 'number' }, [['2026-02-28', 1]]);
+  expect(fields(text)).toMatchObject({ categories: [0], times: [] });
+  const invalid = table({ day: 'date', sales: 'number' }, [['2026-02-30', 1]]);
+  expect(fields(invalid)).toMatchObject({ categories: [], times: [] });
+  expect(chartHint(invalid, { kind: 'line', names: ['day', 'sales'] })).toContain('day');
+});
+
+it('разбивает даты по городу и требует выбора суммы при повторе', () => {
+  const data = table({ day: 'date', city: 'string', sales: 'number' }, [
+    ['2026-12-29', 'Казань', 8400],
+    ['2026-12-28T00:00:00+05:00', 'Пермь', 12000],
+    ['2026-12-28', 'Казань', 9300],
+  ]);
+  const names = ['day', 'sales'];
+  const config = { kind: 'line', names };
+  const line = charts(data)[0]!;
+  const view = line.render(names)!;
+  const render = (settings: Partial<ChartConfig>) =>
+    timeChart(data, line.render(names)!, { ...config, ...settings }, line.splitOptions);
+  expect(render({})).toMatchObject({ repeated: true });
+  expect(render({ split: 'city' })).toMatchObject({
+    repeated: false,
+    view: {
+      series: [
+        { label: 'Казань', points: [{ y: 9300 }, { y: 8400 }] },
+        { label: 'Пермь', points: [{ y: 12000 }, { y: null }] },
+      ],
+    },
+  });
+  expect(render({ calculation: 'sum' })).toMatchObject({
+    view: { points: [{ y: 21300 }, { y: 8400 }] },
+  });
+  expect(() => checkChartTransfer(data, view, { split: 'city' })).toThrow(/запрос/);
+  expect(() => checkChartTransfer(data, view, { calculation: 'sum' })).toThrow(/запрос/);
+  expect(render({ split: 'missing' }).error).toContain('missing');
+  data.rows.push(['2026-12-29', 'Пермь', null], ['2026-12-29', 'Пермь', 0]);
+  expect(render({ split: 'city', calculation: 'sum' })).toMatchObject({
+    repeated: true,
+    view: { series: [{}, { points: [{ y: 12000 }, { y: 0 }] }] },
+  });
+});
+
+it('не создаёт тысячи серий из поля идентификатора и не показывает бесконечную сумму', () => {
+  const data = table(
+    { day: 'date', id: 'string', amount: 'number' },
+    Array.from({ length: 101 }, (_, i) => ['2026-12-28', String(i), 1e308]),
+  );
+  const line = charts(data)[0]!;
+  const config = { kind: 'line', names: ['day', 'amount'] };
+  const base = line.render(config.names)!;
+  expect(timeChart(data, base, { ...config, split: 'id' }, line.splitOptions).error).toContain(
+    '100 серий',
+  );
+  expect(
+    timeChart(data, base, { ...config, calculation: 'sum' }, line.splitOptions).error,
+  ).toContain('Сумма слишком велика');
 });

@@ -1719,3 +1719,109 @@ test('@UX05.09 Оба края столбца и клавиатура откры
   await canvas.click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('@UX05.10 Временная ось показывает обе границы без повторов', async ({ page }) => {
+  await page.addInitScript(() => {
+    const context = CanvasRenderingContext2D.prototype;
+    const clear = context.clearRect;
+    context.clearRect = function (...args) {
+      this.canvas.dataset.dates = '';
+      this.canvas.dataset.offsets = '';
+      this.canvas.dataset.positions = '';
+      clear.call(this, ...args);
+    };
+    const draw = context.fillText;
+    context.fillText = function (text, ...args) {
+      if (/\d{2}\.\d{2}\.\d{4}/.test(text)) {
+        this.canvas.dataset.dates = (this.canvas.dataset.dates ?? '') + text + ' ';
+        this.canvas.dataset.positions += this.getTransform().e + args[0] + ',';
+      }
+      if (text.includes('GMT')) this.canvas.dataset.offsets += text + ' ';
+      draw.call(this, text, ...args);
+    };
+  });
+  function sales(days: number[]) {
+    return {
+      visualization: {
+        kind: 'line',
+        label: 'Продажи',
+        time_zone: 'Europe/Moscow',
+        date_only: true,
+        points: days.map((day) => ({
+          x: day + '.12.2026',
+          position: Date.UTC(2026, 11, day) - 3 * 3600000,
+          y: day === 28 ? 21300 : 8400,
+        })),
+      },
+    };
+  }
+  const { points, time_zone, date_only } = sales([28, 29]).visualization;
+  const bars = {
+    visualization: {
+      kind: 'bar',
+      time_zone,
+      date_only,
+      series: [{ label: 'Продажи', as: 'bar', points }],
+    },
+    actions: [{ kind: 'details' }],
+  };
+  const dst = {
+    visualization: {
+      kind: 'line',
+      label: 'Часы',
+      time_zone: 'America/New_York',
+      points: [5, 6].map((hour) => ({
+        x: String(hour),
+        position: Date.UTC(2026, 10, 1, hour, 30),
+        y: hour,
+      })),
+    },
+  };
+  const panels = {
+    orders: sales([28, 29]),
+    bars,
+    range: sales([28, 29, 31]),
+    day: sales([28]),
+    narrow: sales([1, 5]),
+    dst,
+  };
+  const items = Object.keys(panels).map((panel) => ({ panel }));
+  await page.route(api, (r) => r.fulfill({ json: { ...result, tabs: [], items, panels } }));
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(path);
+    await expect(page.locator('[data-panel="orders"] canvas')).toHaveAttribute(
+      'data-dates',
+      '28.12.2026 29.12.2026 ',
+    );
+    const canvas = page.locator('[data-panel="bars"] canvas');
+    await expect(canvas).toHaveAttribute('data-dates', '28.12.2026 29.12.2026 ');
+    const positions = (await canvas.getAttribute('data-positions'))!.split(',').map(Number);
+    for (const [index, point] of points.entries()) {
+      await canvas.click({ position: { x: positions[index]!, y: 165 } });
+      await expect(page.getByRole('dialog')).toContainText(String(point.y));
+      await page.keyboard.press('Escape');
+    }
+    await expect(page.locator('[data-panel="dst"] canvas')).toHaveAttribute(
+      'data-offsets',
+      /01:30 GMT-4 .*01:30 GMT-5/,
+    );
+    if (width === 360) {
+      await page.addStyleTag({ content: '[data-panel="narrow"] [role=img]{width:250px}' });
+      await expect(page.locator('[data-panel="narrow"] canvas')).toHaveAttribute('width', '250');
+      await expect(page.locator('[data-panel="narrow"] canvas')).toHaveAttribute(
+        'data-dates',
+        /^01\.12\.2026 .*05\.12\.2026 $/,
+      );
+    }
+    if (width === 1280)
+      await expect(page.locator('[data-panel="range"] canvas')).toHaveAttribute(
+        'data-dates',
+        '28.12.2026 29.12.2026 30.12.2026 31.12.2026 ',
+      );
+    await expect(page.locator('[data-panel="day"] canvas')).toHaveAttribute(
+      'data-dates',
+      '28.12.2026 ',
+    );
+  }
+});

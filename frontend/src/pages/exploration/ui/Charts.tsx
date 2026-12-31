@@ -7,6 +7,7 @@ import {
   changeChart,
   needsSum,
   repeatsCategory,
+  timeChart,
   type ChartConfig as Config,
 } from '../model/charts';
 import { Export, type CheckExport } from './Export';
@@ -24,6 +25,7 @@ export function read(value: unknown): Saved | undefined {
         (item.calculation === undefined ||
           item.calculation === 'sum' ||
           item.calculation === 'rows') &&
+        (item.split === undefined || typeof item.split === 'string') &&
         Array.isArray(item.names) &&
         item.names.every((name: unknown) => typeof name === 'string'),
     )
@@ -58,10 +60,12 @@ export function Charts({
   const { items, active } = settings ?? { items: [changeChart(first)], active: 0 };
   const current = items[active]!;
   const choice = choices.find((item) => item.kind === current.kind);
-  const view = choice?.render(current.names);
+  const base = choice?.render(current.names);
+  const time = choice && base && timeChart(data, base, current, choice.splitOptions);
+  const view = time?.view;
   const calculation = current.calculation ?? 'rows';
   const confirmSum = view && needsSum(data, view, calculation);
-  const showCalculation = view && repeatsCategory(view);
+  const showCalculation = time?.repeated || (view && repeatsCategory(view));
   const sectors =
     calculation === 'rows' && (view?.kind === 'pie' || view?.kind === 'doughnut')
       ? view.points.filter((p) => p.y !== null && p.y > 0).length
@@ -123,7 +127,7 @@ export function Charts({
                 onChange={(e) =>
                   edit({
                     ...current,
-                    ...(i === 0 && current.calculation === 'sum' && { calculation: 'rows' }),
+                    ...(i === 0 && { calculation: 'rows', split: undefined }),
                     names: choice.fields.map((_, j) =>
                       j === i ? e.target.value : (current.names[j] ?? ''),
                     ),
@@ -144,6 +148,27 @@ export function Charts({
             </label>
           );
         })}
+        {time?.options && (time.options.length > 0 || current.split !== undefined) && (
+          <label>
+            Разбить по
+            <select
+              value={current.split ?? ''}
+              onChange={(e) =>
+                edit({ ...current, split: e.target.value || undefined, calculation: 'rows' })
+              }
+            >
+              <option value="">Без разбиения</option>
+              {current.split && !time.options.includes(current.split) && (
+                <option disabled value={current.split}>
+                  {current.split}
+                </option>
+              )}
+              {time.options.map((name) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {showCalculation && (
           <label>
             Расчёт
@@ -153,7 +178,9 @@ export function Charts({
                 edit({ ...current, calculation: e.target.value === 'sum' ? 'sum' : 'rows' })
               }
             >
-              <option value="rows">Отдельные строки</option>
+              <option value="rows">
+                {time?.repeated ? 'Выберите расчёт' : 'Отдельные строки'}
+              </option>
               <option value="sum">Сумма по {current.names[0]}</option>
             </select>
           </label>
@@ -181,7 +208,9 @@ export function Charts({
           />
         )}
       </div>
-      {confirmSum ? (
+      {time?.error ? (
+        <p role="status">{time.error}</p>
+      ) : confirmSum ? (
         <div className={css.tools}>
           Для повторяющихся пар {current.names[0]} и {current.names[1]} нужна сумма{' '}
           {current.names[2]}.
@@ -194,6 +223,7 @@ export function Charts({
             {view.kind === 'heatmap'
               ? 'Сумма ' + current.names[2] + ' по ' + current.names[0] + ' и ' + current.names[1]
               : current.names.join(' · ')}
+            {current.split && ' · Серии по ' + current.split}
             {showCalculation &&
               (calculation === 'sum' ? ' · Сумма по ' + current.names[0] : ' · Отдельные строки')}
           </p>

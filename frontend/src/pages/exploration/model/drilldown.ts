@@ -1,6 +1,6 @@
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import type { Row } from './cells';
-import { timestamp } from './charts';
+import { timeKey, timestamp } from './charts';
 import { groupKey } from './columns';
 
 type Cell = Row[number];
@@ -29,7 +29,7 @@ export function drilldown(
   for (const row of rows) {
     if (dimension >= 0) append(groups, key(dimension, row[dimension]!), row);
     if (time >= 0) {
-      const position = timestamp(String(row[time]));
+      const position = timestamp(timeKey(String(row[time]), data.columns[time]!.type));
       if (Number.isFinite(position)) append(dates, position, row);
     }
   }
@@ -52,7 +52,7 @@ export function drilldown(
       total: total(group),
     })),
     points: Array.from(dates, ([position, group]) => ({
-      x: String(group[0]![time]),
+      x: timeKey(String(group[0]![time]), data.columns[time]!.type),
       position,
       y: total(group),
     })).sort((a, b) => a.position - b.position),

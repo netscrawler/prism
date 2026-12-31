@@ -77,7 +77,7 @@ function views(
       throw new Error('Проверьте поля и типы колонок графика.');
     const view = choice.render(names);
     if (!view) throw new Error('Проверьте поля и типы колонок графика.');
-    checkChartTransfer(data, view, item.calculation);
+    checkChartTransfer(data, view, item);
     if (!('value' in view) && data.rows.length * (view.kind === 'combo' ? 2 : 1) > 5000)
       throw new Error('Ограничьте выборку до 5000 точек.');
     return {

@@ -10,10 +10,16 @@ type Chart = {
   kind: DashboardVisualization['kind'];
   title: string;
   fields: Field[];
+  splitOptions: string[];
   render: (names: string[]) => DashboardVisualization | undefined;
 };
 
-export type ChartConfig = { kind: string; names: string[]; calculation?: 'rows' | 'sum' };
+export type ChartConfig = {
+  kind: string;
+  names: string[];
+  split?: string;
+  calculation?: 'rows' | 'sum';
+};
 
 const groupedKinds = ['bar', 'area', 'combo', 'line', 'pie', 'doughnut', 'heatmap'];
 
@@ -33,6 +39,7 @@ export function changeChart(choice: Chart, current?: ChartConfig): ChartConfig {
     const extra = kind === 'heatmap' ? 1 : 2;
     names[extra] = fields[extra]!.options.find((name) => name !== axis && name !== metric)!;
   }
+  if (current.split !== undefined) return { kind, names };
   return { ...current, kind, names };
 }
 
@@ -48,11 +55,19 @@ export function needsSum(data: Table, view: DashboardVisualization, calculation:
   return view.samples.length < data.rows.filter((row) => present(row[metric])).length;
 }
 
+function repeatedTime(view: DashboardVisualization) {
+  if (!('points' in view || 'series' in view) || !view.time_zone) return false;
+  const points = 'points' in view ? view.points : view.series[0]!.points;
+  return points.some((p, i) => p.position === points[i - 1]?.position);
+}
+
 export function checkChartTransfer(
   data: Table,
   view: DashboardVisualization,
-  calculation: unknown,
+  { calculation, split }: Pick<ChartConfig, 'split' | 'calculation'>,
 ) {
+  if (split !== undefined || repeatedTime(view))
+    throw new Error('Сгруппируйте данные по времени и сериям в запросе перед переносом графика.');
   if (needsSum(data, view, calculation)) throw new Error('Подтвердите сумму на тепловой карте.');
   if (calculation === 'sum' && repeatsCategory(view))
     throw new Error('Сгруппируйте данные и вычислите сумму в запросе перед переносом графика.');
@@ -70,6 +85,23 @@ export function timestamp(text: string) {
   return Date.parse(local ? text.replace(' ', 'T') + 'Z' : text);
 }
 
+// PostgreSQL может вернуть календарную дату как полночь со смещением.
+export function timeKey(value: string, type: string) {
+  return type === 'date' ? value.slice(0, 10) : value;
+}
+
+function validTime(value: unknown, type: string) {
+  if (typeof value !== 'string' || !Number.isFinite(timestamp(value))) return false;
+  if (
+    type === 'date' &&
+    value.length !== 10 &&
+    !/^[T ]00:00:00(?:\.0+)?(?:Z|[+-]\d\d:\d\d)?$/.test(value.slice(10))
+  )
+    return false;
+  const day = value.slice(0, 10);
+  return new Date(day).toISOString().startsWith(day);
+}
+
 export function fields({ columns, rows }: Table) {
   const metrics: number[] = [],
     times: number[] = [],
@@ -82,16 +114,27 @@ export function fields({ columns, rows }: Table) {
     }
     if (['integer', 'number', 'duration'].includes(type)) {
       if (values.every(numeric)) metrics.push(i);
-    } else if (values.every((value) => Number.isFinite(timestamp(String(value))))) times.push(i);
-    else categories.push(i);
+    } else if (type === 'date' || type === 'datetime') {
+      if (values.every((value) => validTime(value, type))) times.push(i);
+    } else categories.push(i);
   });
   return { metrics, times, categories };
 }
 
 export function chartHint(data: Table, saved?: { kind: string; names: string[] }) {
   const change = 'На вкладке «Таблица» нажмите заголовок и выберите «Изменить тип».';
+  const { metrics, categories, times } = fields(data);
+  const invalid = data.columns.find(
+    (c, i) =>
+      ['date', 'datetime'].includes(c.type) &&
+      !times.includes(i) &&
+      data.rows.some((row) => present(row[i])),
+  );
+  if (invalid)
+    return (
+      'Проверьте даты в поле «' + invalid.name + '». Исправьте значения в источнике или запросе.'
+    );
   if (saved) {
-    const { metrics, categories, times } = fields(data);
     const { kind, names } = saved;
     for (const [i, name] of names.entries()) {
       const column = data.columns.findIndex((c) => c.name === name);
@@ -151,6 +194,7 @@ export function charts(data: Table): Chart[] {
       kind,
       title,
       fields,
+      splitOptions: kind === 'line' ? categories.filter(Boolean) : [],
       render(names) {
         if (
           names.length !== fields.length ||
@@ -205,7 +249,9 @@ export function charts(data: Table): Chart[] {
           const key = row[indices[0]!],
             value = row[i];
           if (time && !present(key)) continue;
-          const x = time ? String(key) : categoryLabel(key ?? null);
+          const x = time
+            ? timeKey(String(key), columns[indices[0]!]!.type)
+            : categoryLabel(key ?? null);
           points.push({
             x,
             position: time ? timestamp(x) : points.length,
@@ -351,4 +397,101 @@ export function charts(data: Table): Chart[] {
   });
   if (rows.length > 1 && numbers.length === 1 && !axis.length) choices.unshift(choices.pop()!);
   return choices;
+}
+
+export function timeChart(
+  data: Table,
+  base: DashboardVisualization,
+  config: ChartConfig,
+  options: string[],
+): {
+  view?: DashboardVisualization;
+  repeated: boolean;
+  options?: string[];
+  error?: string;
+} {
+  if (!('points' in base || 'series' in base) || !base.time_zone) {
+    if (config.split !== undefined)
+      return {
+        options: [],
+        repeated: false,
+        error: 'Для разбиения по сериям выберите дату на оси X или снимите разбиение.',
+      };
+    return { view: base, repeated: false };
+  }
+  const { names, split, calculation } = config;
+  const points = 'points' in base ? base.points : base.series[0]!.points;
+  const dates = new Map<number, string>();
+  for (const { position, x } of points)
+    dates.set(position, base.date_only ? x.split('-').reverse().join('.') : x);
+  let repeated = false;
+  let overflow = false;
+  function align(entries: typeof points) {
+    const values = new Map<number, number | null>();
+    for (const { position, y } of entries) {
+      if (values.has(position)) repeated = true;
+      const previous = values.get(position) ?? null;
+      const total = y === null ? previous : (previous ?? 0) + y;
+      if (total !== null && !Number.isFinite(total)) overflow = true;
+      values.set(position, total);
+    }
+    return Array.from(dates, ([position, x]) => ({ position, x, y: values.get(position) ?? null }));
+  }
+  let view: DashboardVisualization;
+  if (split !== undefined) {
+    if (!options.includes(split))
+      return {
+        options,
+        repeated: false,
+        error: 'Поле «' + split + '» недоступно. Выберите другую серию.',
+      };
+    const [day, metric, by] = [...names, split].map((name) =>
+      data.columns.findIndex((c) => c.name === name),
+    );
+    const groups = new Map<string, typeof points>();
+    for (const row of data.rows) {
+      const key = row[day!],
+        value = row[metric!];
+      if (!present(key)) continue;
+      const label = categoryLabel(row[by!] ?? null);
+      const group = groups.get(label) ?? [];
+      const x = timeKey(String(key), data.columns[day!]!.type);
+      group.push({
+        position: timestamp(x),
+        x,
+        y: present(value) ? Number(value) : null,
+      });
+      groups.set(label, group);
+    }
+    if (groups.size * dates.size > 100000 || groups.size > 100)
+      return {
+        options,
+        repeated: false,
+        error:
+          'Можно показать до 100 серий и 100 000 точек. Сократите выборку или выберите другое поле.',
+      };
+    view = {
+      kind: 'combo',
+      time_zone: base.time_zone,
+      date_only: base.date_only,
+      series: Array.from(groups, ([label, entries]) => ({
+        label,
+        as: 'line',
+        points: align(entries),
+      })),
+    };
+  } else if ('points' in base) view = { ...base, points: align(points) };
+  else view = { ...base, series: base.series.map((s) => ({ ...s, points: align(s.points) })) };
+  if (repeated && calculation !== 'sum')
+    return {
+      options,
+      repeated,
+      error:
+        options.length && split === undefined
+          ? 'Время повторяется. Выберите разбиение или сумму по времени.'
+          : 'Время повторяется. Выберите сумму по времени.',
+    };
+  if (overflow)
+    return { options, repeated, error: 'Сумма слишком велика. Проверьте значения в запросе.' };
+  return { options, repeated, view };
 }

@@ -88,7 +88,7 @@ function reportRows(data: Table, table: string, saved: unknown) {
     const view = choice.render(names);
     if (!view || data.columns.some((c) => names.includes(c.name) && c.type === 'duration'))
       throw new Error(badFields);
-    checkChartTransfer(data, view, item.calculation);
+    checkChartTransfer(data, view, item);
     if (view.kind === 'heatmap' && view.samples.length !== data.rows.length)
       throw new Error(prefix + 'Сгруппируйте данные по обеим осям и исключите пропуски в запросе.');
     const kind = choice.kind;

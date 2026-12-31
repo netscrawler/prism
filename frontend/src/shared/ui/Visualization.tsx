@@ -446,13 +446,61 @@ function Chart({
     }
 
     const axisLabel = { color: color('--third'), fontSize: 11, hideOverlap: true };
-    const labelWidth = time_zone && !date_only ? 126 : 90;
+    const labelWidth = 90;
     const bars = series.some(({ as }) => as === 'bar');
-    const inset = bars && !time_zone ? 12 : labelWidth / 2;
+    const inset = bars && (!time_zone || points.length <= 2) ? 12 : labelWidth / 2;
     const categories: string[] = [];
-    if (!time_zone)
+    let single = false;
+    let customValues: number[] | undefined;
+    let formatter: ((value: number) => string) | undefined;
+    let minInterval = date_only ? 86400000 : 60000;
+    if (time_zone) {
+      let min = Infinity,
+        max = -Infinity;
+      for (const row of series) {
+        for (const { position } of row.points) {
+          min = Math.min(min, position);
+          max = Math.max(max, position);
+        }
+      }
+      const precision: Intl.DateTimeFormatOptions = {};
+      if (!date_only && (min % 60000 || max % 60000)) {
+        precision.second = '2-digit';
+        minInterval = 1000;
+        if (min % 1000 || max % 1000) {
+          precision.fractionalSecondDigits = 3;
+          minInterval = 1;
+        }
+      }
+      let date = timeLabels(time_zone, time_offset_seconds, date_only, precision);
+      if (!date_only && min < max && date(min) === date(max)) {
+        date = timeLabels(time_zone, time_offset_seconds, false, {
+          ...precision,
+          timeZoneName: 'shortOffset',
+        });
+      }
+      const label = (value: number) => date(value).replace(', ', '\n');
+      // Для одной точки ECharts сам добавляет соседние дни.
+      single = min === max;
+      if (single) categories.push(label(min));
+      else if (min < max) {
+        // ECharts расширяет временную шкалу за края столбцов.
+        if (bars) customValues = [min, max];
+        const first = label(min),
+          last = label(max);
+        formatter = (value) => {
+          // Оставляем место под ось Y и крайние подписи после изменения ширины.
+          const width = (ref.current?.clientWidth ?? 0) - 2 * inset - 50;
+          const distance = Math.min(value - min, max - value);
+          if (distance > 0 && distance * width < 70 * (max - min)) return '';
+          const text = label(value);
+          if (value !== min && value !== max && (text === first || text === last)) return '';
+          return text;
+        };
+      }
+    } else {
       for (const point of points) categories[point.position] = point.caption ?? point.x;
-    const formatter = time_zone ? timeLabels(time_zone, time_offset_seconds, date_only) : undefined;
+    }
     return {
       tooltip,
       useUTC: true,
@@ -464,18 +512,35 @@ function Chart({
         containLabel: true,
       },
       xAxis: {
-        type: time_zone ? 'time' : 'category',
+        type: formatter ? 'time' : 'category',
+        minInterval,
         boundaryGap: bars,
-        data: time_zone ? undefined : categories,
-        axisLabel: { ...axisLabel, formatter, width: labelWidth, overflow: 'truncate' },
+        data: formatter ? undefined : categories,
+        axisLabel: {
+          ...axisLabel,
+          formatter,
+          customValues,
+          ...(formatter && { showMinLabel: true, showMaxLabel: true }),
+          width: labelWidth,
+          overflow: 'truncate',
+        },
         axisLine: { lineStyle: { color: color('--rule') } },
       },
-      yAxis: { type: 'value', axisLabel, splitLine: { lineStyle: { color: color('--rule') } } },
+      yAxis: {
+        type: 'value',
+        axisLabel: {
+          ...axisLabel,
+          ...(time_zone && {
+            formatter: new Intl.NumberFormat('ru', { maximumSignificantDigits: 15 }).format,
+          }),
+        },
+        splitLine: { lineStyle: { color: color('--rule') } },
+      },
       series: series.map(({ label, as, points }, i) => ({
         name: label,
         type: as === 'bar' ? 'bar' : 'line',
         areaStyle: as === 'area' ? { opacity: 0.22 } : undefined,
-        data: points.map(({ position, y }) => [position, y]),
+        data: points.map(({ position, y }) => [single ? 0 : position, y]),
         color: paint(i, color),
         itemStyle: as === 'bar' ? fill(i) : undefined,
         ...(forced &&

@@ -113,6 +113,7 @@ export function Drilldown({ data, initial, remember, children }: Props) {
             points,
             label: measure(metric),
             time_zone: 'UTC',
+            date_only: data.columns[time]?.type === 'date',
           }}
         />
       ) : (

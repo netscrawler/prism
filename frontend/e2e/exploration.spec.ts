@@ -3839,3 +3839,65 @@ test('@UX05.09 Расчёт 505 заказов сохраняется между
   await page.getByRole('button', { name: 'Суммировать' }).press('Enter');
   await expect(values).toBeVisible();
 });
+
+test('@UX05.10 Продажи по городам и явная сумма за каждый день', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/execute', (r) =>
+    r.fulfill({
+      json: {
+        name: 'sales',
+        columns: [
+          { name: 'day', type: 'date' },
+          { name: 'city', type: 'string' },
+          { name: 'sales', type: 'number' },
+        ],
+        rows: [
+          ['2026-12-29', 'Казань', 8400],
+          ['2026-12-28T00:00:00Z', 'Пермь', 12000],
+          ['2026-12-28T00:00:00Z', 'Казань', 9300],
+        ],
+        completeness: 'complete',
+        row_limit: 100000,
+      },
+    }),
+  );
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('db');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('sales');
+  await button('Выполнить').click();
+  await button('График').press('Enter');
+  await expect(page.getByLabel('Вид графика')).toHaveValue('line');
+  const values = page.locator('details').filter({ hasText: 'Значения графика' });
+  await expect(values).toHaveCount(0);
+  const split = page.getByRole('combobox', { name: 'Разбить по', exact: true });
+  await split.selectOption('city');
+  await values.locator('summary').press('Enter');
+  await expect(values.locator('thead th')).toHaveText(['Точка', 'Казань', 'Пермь']);
+  await expect(values.locator('tbody td')).toHaveText([
+    '28.12.2026',
+    '9300',
+    '12000',
+    '29.12.2026',
+    '8400',
+    '—',
+  ]);
+  await checkThemes(page, 'ux510', async () => {
+    await button('На весь экран').press('Enter');
+    await expect(
+      page.getByRole('dialog').getByRole('list', { name: 'Серии графика' }),
+    ).toContainText('Пермь');
+  });
+  await split.selectOption('');
+  await expect(values).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Расчёт', exact: true }).selectOption('sum');
+  await values.locator('summary').press('Enter');
+  await expect(values.locator('tbody td')).toHaveText([
+    '28.12.2026',
+    '21300',
+    '29.12.2026',
+    '8400',
+  ]);
+});
