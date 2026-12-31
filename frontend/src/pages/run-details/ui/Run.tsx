@@ -1,7 +1,9 @@
+import { useForceUpdate } from '@mantine/hooks';
 import { ArrowLeft, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
+  runInstant,
   runReason,
   runContext,
   useRun,
@@ -10,6 +12,7 @@ import {
   RunStatus,
 } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
+import { isTemporaryReadError } from '../../../shared/api';
 import { usePageError } from '../../../shared/routes';
 import { ActionBar } from '../../../shared/ui/ActionBar';
 import { Deliveries } from './Deliveries';
@@ -36,13 +39,27 @@ export function Run({ id }: { id: string }) {
   const denied = failure === path || failure?.startsWith(path + '/artifacts/');
   const {
     data,
+    dataUpdatedAt,
+    retryAt,
     error: queryError,
     refetch,
     isFetchedAfterMount,
     isFetching,
   } = useRun(id, full, version, key, !denied);
   const run = data?.run;
-  const error = data?.unavailable ?? queryError;
+  const active = run?.state === 'queued' || run?.state === 'running';
+  const stale = run && queryError && isTemporaryReadError(queryError);
+  const error = data?.unavailable ?? (stale ? null : queryError);
+  const wake = useForceUpdate();
+  useEffect(() => {
+    const delay = retryAt - Date.now();
+    if (delay <= 0 || delay > 2_147_483_647) return;
+    const timer = setTimeout(wake, delay);
+    return () => clearTimeout(timer);
+  }, [retryAt, wake]);
+  const paused = Date.now() < retryAt;
+  const waiting = isFetching || paused;
+  const received = new Date(dataUpdatedAt).toISOString();
   usePageError(error, denied);
   const back = (
     <>
@@ -73,9 +90,9 @@ export function Run({ id }: { id: string }) {
           <Link to="/runs">{back}</Link>
         )}
         {run && isFetchedAfterMount && !denied && !error && (
-          <button type="button" disabled={isFetching} onClick={refresh}>
+          <button type="button" disabled={waiting} onClick={refresh}>
             <RefreshCw aria-hidden size={15} />
-            Обновить
+            {stale ? 'Проверить статус' : 'Обновить'}
           </button>
         )}
       </ActionBar>
@@ -91,14 +108,15 @@ export function Run({ id }: { id: string }) {
             <CircleAlert aria-hidden size={15} /> {error.message}
           </p>
           {!data?.unavailable && (
-            <button type="button" onClick={refresh}>
+            <button type="button" disabled={waiting} onClick={refresh}>
               Повторить
             </button>
           )}
         </>
       ) : !run || !isFetchedAfterMount ? (
         <p role="status">
-          <LoaderCircle aria-hidden size={15} /> Загружаем запуск…
+          <LoaderCircle aria-hidden size={15} />{' '}
+          {paused ? 'Проверим статус после паузы сервера.' : 'Загружаем запуск…'}
         </p>
       ) : (
         <>
@@ -108,6 +126,21 @@ export function Run({ id }: { id: string }) {
               <RunStatus state={run.state} />
             </span>
           </header>
+          {stale && (
+            <p role="alert">
+              <CircleAlert aria-hidden size={15} />{' '}
+              {'status' in queryError && queryError.status === 429
+                ? queryError.message
+                : 'Связь потеряна.'}{' '}
+              Последние данные получены <time dateTime={received}>{runInstant(received)}</time>.
+            </p>
+          )}
+          {active && (
+            <p>
+              Статус обновляется автоматически. Уход со страницы не отменяет запуск. Вернуться можно
+              через журнал.
+            </p>
+          )}
           {details && details.nodes.length > 0 && (
             <Timeline key={version + '/' + id} run={details} />
           )}
@@ -165,7 +198,7 @@ export function Run({ id }: { id: string }) {
               refresh={(issue) => {
                 if (issue.status === 410) return;
                 setMissing(issue.status === 404 ? issue : undefined);
-                void refetch();
+                if (!waiting) void refetch();
               }}
             />
           )}

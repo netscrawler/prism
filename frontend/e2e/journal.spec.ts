@@ -342,16 +342,163 @@ test('@F15 опрос учитывает Retry-After, увеличивает п�
   expect(reads).toBe(3);
 });
 
-test('@G05 № 009 @F15 возврат в журнал прекращает опрос без отмены запуска', async ({ page }) => {
+test('@UX19.02 при первом 429 ручное чтение ждёт окончания паузы', async ({ page }) => {
+  await page.clock.install();
+  let reads = 0;
+  await page.route(detail, (r) =>
+    ++reads === 1
+      ? r.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '10' },
+          json: { error: 'rate_limited' },
+        })
+      : r.fulfill({ json: { ...run, state: 'succeeded', error: null } }),
+  );
+  await page.goto(path);
+  const retry = page.getByRole('button', { name: 'Повторить', exact: true });
+  await expect(retry).toBeDisabled();
+  await page.clock.fastForward(8000);
+  await expect(retry).toBeDisabled();
+  await page.clock.fastForward(2500);
+  await expect(retry).toBeEnabled();
+  expect(reads).toBe(1);
+  await retry.click();
+  await expect(page.getByText('Успешно')).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+test('@UX19.02 обрыв и ограничение сохраняют карточку до восстановления связи', async ({
+  page,
+}) => {
   await page.clock.install();
   let reads = 0;
   await page.route(detail, (r) => {
     reads++;
-    return r.fulfill({ json: { ...run, state: 'running', error: null } });
+    if (reads === 2) return r.abort();
+    if (reads === 3)
+      return r.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '60' },
+        json: { error: 'rate_limited' },
+      });
+    return r.fulfill({
+      json: { ...run, state: reads === 1 ? 'running' : 'succeeded', error: null },
+    });
   });
-  await page.route(list, (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto(path);
+  const status = page.locator('main header [role="status"]');
+  await expect(status).toHaveText('Выполняется');
+  await page.clock.fastForward(2500);
+  const warning = page.locator('main [role="alert"]');
+  await expect(warning).toContainText('Связь потеряна');
+  await expect(status).toHaveText('Выполняется');
+  await expect(page.getByRole('heading', { name: run.report_title })).toBeVisible();
+  await expect(page.getByText(run.id)).toBeVisible();
+  const stamp = await warning.locator('time').getAttribute('datetime');
+  expect(stamp).toBeTruthy();
+  const check = page.getByRole('button', { name: 'Проверить статус' });
+  await expect(check).toBeEnabled();
+  await page.clock.fastForward(32000);
+  await expect(warning).toContainText('60');
+  await expect(warning.locator('time')).toHaveAttribute('datetime', stamp!);
+  await expect(check).toBeDisabled();
+  await page.clock.fastForward(55000);
+  expect(reads).toBe(3);
+  await page.clock.fastForward(5500);
+  await expect(status).toHaveText('Успешно');
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Отменить|Остановить/ })).toHaveCount(0);
+  await page.clock.fastForward(60000);
+  expect(reads).toBe(4);
+});
+
+test('@UX19.02 возврат фокуса не сокращает Retry-After', async ({ page }) => {
+  await page.clock.install();
+  let reads = 0;
+  await page.route(detail, (r) => {
+    reads++;
+    if (reads === 2)
+      return r.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '60' },
+        json: { error: 'rate_limited' },
+      });
+    return r.fulfill({
+      json: { ...run, state: reads === 1 ? 'running' : 'succeeded', error: null },
+    });
+  });
   await page.goto(path);
   await expect(page.getByText('Выполняется')).toBeVisible();
+  await page.clock.fastForward(2500);
+  await expect(page.locator('main [role="alert"]')).toContainText('60');
+  const verified = page.waitForResponse('**/api/v1/auth/me');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await verified;
+  await expect(page.getByText(/после паузы сервера/)).toBeVisible();
+  await page.clock.fastForward(55000);
+  await expect(page.locator('main')).not.toContainText(run.report_title);
+  expect(reads).toBe(2);
+  await page.clock.fastForward(5500);
+  await expect(page.getByText('Успешно')).toBeVisible();
+  expect(reads).toBe(3);
+});
+
+test('@UX19.02 потеря сети между проверками видна до восстановления', async ({ page, context }) => {
+  await page.clock.install();
+  await page.route(detail, (r) => r.fulfill({ json: { ...run, state: 'running', error: null } }), {
+    times: 1,
+  });
+  await page.goto(path);
+  await expect(page.getByText('Выполняется')).toBeVisible();
+  await context.setOffline(true);
+  await page.clock.fastForward(2500);
+  await expect(page.locator('main [role="alert"]')).toContainText('Связь потеряна');
+  await page.route(detail, (r) => r.fulfill({ json: { ...run, state: 'succeeded', error: null } }));
+  await context.setOffline(false);
+  await page.clock.fastForward(5000);
+  await expect(page.getByText('Успешно')).toBeVisible();
+});
+
+test('@UX19.02 ручная проверка после 503 закрывает карточку при отзыве', async ({ page }) => {
+  let reads = 0;
+  await page.route(detail, (r) => {
+    reads++;
+    if (reads === 1) return r.fulfill({ json: { ...run, state: 'queued', error: null } });
+    return r.fulfill({
+      status: reads === 2 ? 503 : 404,
+      json: { error: reads === 2 ? 'unavailable' : 'not_found' },
+    });
+  });
+  await page.goto(path);
+  await expect(page.getByText('В очереди')).toBeVisible();
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click();
+  await expect(page.getByText(run.id)).toBeVisible();
+  await page.getByRole('button', { name: 'Проверить статус' }).click();
+  await expect(page.locator('main')).toContainText(/недоступен|не найден/i);
+  await expect(page.locator('body')).not.toContainText(run.report_title);
+  await expect(page.getByText(run.id)).toHaveCount(0);
+  expect(reads).toBe(3);
+});
+
+test('@UX19.02 @G05 № 009 @F15 возврат в журнал прекращает опрос без отмены запуска', async ({
+  page,
+}) => {
+  await page.clock.install();
+  let reads = 0;
+  await page.route(detail, (r) => {
+    reads++;
+    return r.fulfill({
+      json: { ...run, state: reads === 1 ? 'running' : 'succeeded', error: null },
+    });
+  });
+  await page.route(list, (r) =>
+    r.fulfill({ json: { items: [{ ...run, state: 'succeeded', error: null }], total: 1 } }),
+  );
+  await page.goto(path);
+  await expect(page.getByText('Выполняется')).toBeVisible();
+  await expect(page.locator('main')).toContainText(/автоматически/);
+  await expect(page.locator('main')).toContainText(/не отменяет/);
+  await expect(page.getByRole('button', { name: /Отменить|Остановить/ })).toHaveCount(0);
   await page
     .getByRole('navigation', { name: 'Действия страницы' })
     .getByRole('link', { name: 'К журналу' })
@@ -359,6 +506,11 @@ test('@G05 № 009 @F15 возврат в журнал прекращает оп
   await expect(page.getByRole('heading', { name: 'Мои запуски' })).toBeVisible();
   await page.clock.fastForward(60000);
   expect(reads).toBe(1);
+  await page.getByRole('link', { name: /Динамика продаж/ }).click();
+  await expect(page.locator('main header [role="status"]')).toHaveText('Успешно');
+  await expect(page.getByText(run.id)).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('автоматически');
+  expect(reads).toBe(2);
 });
 
 test('@F10 409 возвращает к наблюдению, отзыв прав скрывает данные', async ({ page }) => {

@@ -1,3 +1,4 @@
+import { wait } from '../../../shared/wait';
 import { readPrecise } from '../../../entities/report';
 import { nodeOutcome, readRun, runReason, states } from '../../../entities/run';
 import {
@@ -75,21 +76,6 @@ async function decode(file: Blob) {
     sample.row_count = Number(sample.row_count);
   }
   return data;
-}
-
-function wait(ms: number, signal: AbortSignal) {
-  if (ms > 2147483647) throw new Error('Повторите проверку позже.');
-  return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', cancel);
-      resolve();
-    }, ms);
-    function cancel() {
-      clearTimeout(timer);
-      reject(signal.reason);
-    }
-    signal.addEventListener('abort', cancel, { once: true });
-  });
 }
 
 function checkExpiry(expires: number) {

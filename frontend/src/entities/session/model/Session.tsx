@@ -58,6 +58,7 @@ export function createSession(
   notifyChange: (event?: 'ended') => void = () => {},
 ) {
   queries.setQueryDefaults(['list-return'], { gcTime: Infinity });
+  queries.setQueryDefaults(['run-pause'], { gcTime: Infinity });
   queries.setQueryDefaults(['unconfirmed-run'], { gcTime: Infinity });
   queries.setQueryDefaults(['draft-test'], { gcTime: Infinity });
   queries.setQueryDefaults(sessionKey, { gcTime: Infinity });

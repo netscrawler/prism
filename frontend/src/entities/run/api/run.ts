@@ -136,8 +136,19 @@ export async function readRuns(
   return { items: rows, total };
 }
 
-export async function readRun(id: string, full: boolean, signal: AbortSignal) {
+export function retryAfterMs(value: unknown): number {
+  return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) * 1000 : 0;
+}
+
+export async function readRun(
+  id: string,
+  full: boolean,
+  signal: AbortSignal,
+  onPause?: (ms: number) => void,
+) {
   const result = await getRun({ path: { id }, signal, cache: 'no-store' });
+  const pause = retryAfterMs(result.response?.headers.get('Retry-After'));
+  if (pause && !signal.aborted) onPause?.(pause);
   if (!result.data) {
     const error = readError(result);
     // При отзыве доступа заменить в кэше прежнюю карточку безопасной ошибкой.
@@ -147,7 +158,5 @@ export async function readRun(id: string, full: boolean, signal: AbortSignal) {
   checkRun(result.data, full);
   if ('type' in result.data) checkDiagnostics(result.data);
   if (result.data.id.toLowerCase() !== id.toLowerCase()) invalid();
-  const seconds = result.response?.headers.get('Retry-After');
-  const retryAfterMs = seconds && /^\d+$/.test(seconds) ? Number(seconds) * 1000 : 0;
-  return { run: result.data, retryAfterMs };
+  return { run: result.data, retryAfterMs: pause };
 }
