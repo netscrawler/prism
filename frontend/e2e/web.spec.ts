@@ -43,7 +43,7 @@ test('@F01 отсутствующий файл и API сохраняют соб�
   expect(post.headers()['content-type']).not.toContain('text/html');
 });
 
-test('@F01 клавиатура и отказ от обновления сохраняют ввод', async ({ page }) => {
+test('@F01 клавиатура и тема на узком экране', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/');
   const theme = page.getByRole('button', { name: 'Тема Тёмная' });
@@ -58,23 +58,6 @@ test('@F01 клавиатура и отказ от обновления сохр
   await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'light');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 251, 253)');
 
-  await page.evaluate(() => {
-    const input = document.createElement('textarea');
-    input.setAttribute('aria-label', 'Черновик для проверки обновления');
-    document.querySelector('main')!.append(input);
-  });
-  const draft = page.getByRole('textbox', { name: 'Черновик для проверки обновления' });
-  await draft.fill('Несохранённые данные');
-  await page.evaluate(() =>
-    window.dispatchEvent(new Event('vite:preloadError', { cancelable: true })),
-  );
-  const update = page.getByRole('region', { name: 'Доступна новая версия кабинета' });
-  await expect(update.getByRole('alert')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Позже' })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(update).toHaveCount(0);
-  await expect(draft).toBeFocused();
-  await expect(draft).toHaveValue('Несохранённые данные');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 

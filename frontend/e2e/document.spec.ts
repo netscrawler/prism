@@ -249,6 +249,7 @@ test('@G03 № 148 @R04 @F19 @G02 № 042 журнал, новая ревизи�
   const source = page.getByLabel('JSON отчёта');
   await source.fill('{');
   await page.getByRole('link', { name: 'Журнал' }).click();
+  await expect(page).toHaveURL(/\/runs(?:\?|$)/);
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"2"' },
@@ -304,6 +305,7 @@ test('@F19 истечение сессии, возврат владельца и
   const title = page.getByLabel('Заголовок', { exact: true });
   await title.fill('Секрет');
   await page.getByRole('link', { name: 'Журнал' }).click();
+  await expect(page).toHaveURL(/\/runs(?:\?|$)/);
   active = false;
   await page.goBack();
   const login = page.getByRole('button', { name: 'Войти' });
@@ -411,6 +413,7 @@ test('@F19 отмена и повтор после смены ревизии в 
   const title = page.getByLabel('Заголовок', { exact: true });
   await title.fill('Вернуть');
   await page.getByRole('link', { name: 'Журнал' }).click();
+  await expect(page).toHaveURL(/\/runs(?:\?|$)/);
   await page.route('**/api/v1/reports/42', (r) =>
     r.fulfill({
       headers: { ETag: '"2"' },

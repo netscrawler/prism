@@ -133,3 +133,40 @@ func TestShellPageRoutes(t *testing.T) {
 		})
 	}
 }
+
+// TestModuleRetry проверяет, что повтор доступен только для хешированных модулей.
+func TestModuleRetry(t *testing.T) {
+	t.Parallel()
+
+	app := web.AppHandler(
+		fstest.MapFS{
+			"index.html":         {Data: []byte("shell")},
+			"assets/home-abc.js": {Data: []byte("module")},
+		},
+	)
+	for _, tt := range []struct {
+		method string
+		path   string
+		status int
+	}{
+		{http.MethodGet, "/assets/retry-1/home-abc.js", http.StatusOK},
+		{http.MethodHead, "/assets/retry-12/home-abc.js", http.StatusOK},
+		{http.MethodGet, "/assets/retry-x/home-abc.js", http.StatusNotFound},
+		{http.MethodGet, "/assets/retry-2/missing-abc.js", http.StatusNotFound},
+		{http.MethodGet, "/assets/retry-3/../index.html", http.StatusNotFound},
+		{http.MethodPost, "/assets/retry-1/home-abc.js", http.StatusNotFound},
+	} {
+		response := httptest.NewRecorder()
+		app.ServeHTTP(
+			response,
+			httptest.NewRequest(tt.method, tt.path, http.NoBody),
+		)
+		require.Equal(t, tt.status, response.Code, tt.path)
+
+		if tt.status == http.StatusOK && tt.method == http.MethodGet {
+			require.Equal(t, "module", response.Body.String())
+		} else {
+			require.NotContains(t, response.Body.String(), "shell")
+		}
+	}
+}

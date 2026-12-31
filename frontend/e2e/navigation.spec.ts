@@ -629,3 +629,127 @@ for (const width of [360, 1280]) {
     });
   }
 }
+
+const recipientModule =
+  /\/(assets\/(?:retry-\d+\/)?recipients-[^/]+\.js|src\/pages\/recipients\/index\.ts)(\?.*)?$/;
+
+for (const revoke of [false, true]) {
+  test(
+    '@UX03.01 сбой перехода из отчёта и ' + (revoke ? 'отзыв доступа' : 'возврат после повтора'),
+    async ({ page }) => {
+      const id = '00000000-0000-4000-8000-000000000002';
+      const person = {
+        id,
+        name: 'Склад',
+        available: true,
+        type: 'email',
+        revision: 1,
+        actions: { view: true, use: true },
+      };
+      await contracts(page);
+      await page.route('**/api/v1/recipients?*', (r) =>
+        r.fulfill({ json: { items: [person], total: 1 } }),
+      );
+      await page.route('**/api/v1/recipients/' + id, (r) =>
+        r.fulfill({ headers: { ETag: '"1"' }, json: person }),
+      );
+      await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+      const writes: string[] = [];
+      page.on('request', (r) => {
+        if (r.method() !== 'GET') writes.push(r.method());
+      });
+      await page.goto('/reports');
+      await page.getByRole('link', { name: 'Создать отчёт' }).click();
+      const field = page.getByLabel('Заголовок', { exact: true });
+      const title = 'Работа до потери соединения';
+      await field.fill(title);
+      const target = page.getByRole('link', { name: 'Открыть получателя Склад' });
+      await page.route(recipientModule, (r) => r.abort());
+      await target.click();
+      const dialog = page.getByRole('dialog', { name: 'Не удалось открыть раздел' });
+      const retry = dialog.getByRole('button', { name: 'Повторить переход' });
+      await expect(dialog).toBeVisible();
+      await expect(page).toHaveURL('/reports/new');
+      await expect(field).toHaveValue(title);
+      await expect(dialog.getByRole('button', { name: 'Отмена' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(target).toBeFocused();
+      await target.press('Enter');
+      await retry.click();
+      await expect(dialog).toBeVisible();
+      const checked = page.waitForResponse('**/api/v1/auth/me');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await checked;
+      await expect(dialog).toBeVisible();
+      await page.unroute(recipientModule);
+      if (revoke) {
+        await page.route('**/api/v1/auth/me', (r) =>
+          r.fulfill({ json: { ...editor, role: 'viewer' } }),
+        );
+        const request = page.waitForRequest(recipientModule);
+        let release!: () => void;
+        const pending = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route(recipientModule, async (r) => {
+          await pending;
+          await r.continue();
+        });
+        await retry.click();
+        await request;
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(page).toHaveURL('/reports');
+        const loaded = page.waitForResponse(recipientModule);
+        release();
+        await loaded;
+        await page.goBack();
+        await expect(page).toHaveURL('/reports');
+        await expect(field).toHaveCount(0);
+        await expect(dialog).toHaveCount(0);
+      } else {
+        await retry.click();
+        await expect(page).toHaveURL('/recipients/' + id);
+        await expect(page.getByRole('heading', { name: 'Склад' })).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL('/reports/new');
+        await expect(field).toHaveValue(title);
+      }
+      expect(writes).toEqual([]);
+    },
+  );
+}
+
+test('@UX03.01 при прямом входе недоступный модуль не означает новую версию', async ({ page }) => {
+  await page.route(recipientModule, (r) => r.abort());
+  await page.goto('/recipients');
+  await expect(page.getByRole('alert')).toContainText('несохранённые изменения пропадут');
+  await expect(page.getByText('Доступна новая версия кабинета')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
+});
+
+for (const kind of ['script', 'stylesheet']) {
+  test('@UX03.01 повтор после обрыва зависимости каталога ' + kind, async ({ page }) => {
+    await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+    await page.route('**/api/v1/groups*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+    await page.goto('/password');
+    const field = page.getByLabel('Текущий пароль', { exact: true });
+    await field.fill('черновик');
+    const asset =
+      kind === 'script'
+        ? /\/assets\/(?:retry-\d+\/)?RunStatus-.*\.js$/
+        : /\/assets\/report-catalog-.*\.css$/;
+    await page.route(asset, (r) =>
+      r.request().resourceType() === kind ? r.abort() : r.continue(),
+    );
+    await page.getByRole('link', { name: 'В рабочую область' }).click();
+    const retry = page.getByRole('button', { name: 'Повторить переход' });
+    await expect(retry).toBeVisible();
+    await expect(field).toHaveValue('черновик');
+    await retry.click();
+    await expect(retry).toBeVisible();
+    await page.unroute(asset);
+    await retry.click();
+    await expect(page).toHaveURL('/reports');
+    await expect(page.locator('main [class*="_filters_"]').first()).toHaveCSS('display', 'flex');
+  });
+}

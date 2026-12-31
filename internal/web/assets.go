@@ -33,6 +33,9 @@ var (
 	dashboardPage = regexp.MustCompile(
 		`^/reports/` + routeID + `/dashboards/[a-z0-9_]{1,64}(/versions(/` + routeID + `)?)?$`,
 	)
+	moduleRetry = regexp.MustCompile(
+		`^assets/retry-\d+/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.js)$`,
+	)
 	hashedAsset = regexp.MustCompile(
 		`^assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.[A-Za-z0-9]+$`,
 	)
@@ -69,6 +72,11 @@ func AppHandler(bundle fs.FS) http.Handler {
 		}
 
 		name := strings.TrimPrefix(r.URL.Path, "/")
+		// Отдельный путь обновляет URL всего дерева относительных импортов в браузере.
+		if match := moduleRetry.FindStringSubmatch(name); match != nil {
+			name = "assets/" + match[1]
+		}
+
 		if hashedAsset.MatchString(name) {
 			file, err := fs.ReadFile(bundle, name)
 			if err != nil {

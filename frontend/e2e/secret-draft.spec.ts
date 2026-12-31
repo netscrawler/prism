@@ -3,7 +3,8 @@ import { session } from './lua-fixture';
 import { button, open } from './graph-fixture';
 
 for (const role of ['editor', 'admin']) {
-  test(`@G02 № 087 @F33 ${role} · возврат из справочника сохраняет ссылку и обновляет подходящие секреты`, async ({
+  const tag = role === 'admin' ? '@UX03.01 ' : '';
+  test(`${tag}@G02 № 087 @F33 ${role} · возврат из справочника сохраняет ссылку и обновляет подходящие секреты`, async ({
     page,
   }) => {
     const host = 'orders.test';
@@ -33,6 +34,31 @@ for (const role of ['editor', 'admin']) {
     if (role === 'admin') {
       await page.getByRole('link', { name: 'Создать секрет' }).click();
       await page.locator('input[name=name]').fill('newSecret');
+      const value = page.getByLabel('Значение *', { exact: true });
+      await value.fill('draft-only');
+      const writes: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() !== 'GET' && request.url().includes('/api/v1/'))
+          writes.push(request.url());
+      });
+      const moduleUrl =
+        /\/(assets\/(?:retry-\d+\/)?runs-[^/]+\.js|src\/pages\/runs\/index\.ts)(\?.*)?$/;
+      await page.route(moduleUrl, (route) => route.abort());
+      const runs = page.locator('nav a[href="/runs"]');
+      const error = page.getByRole('dialog', { name: 'Не удалось открыть раздел' });
+      await runs.click();
+      await error.getByRole('button', { name: 'Отмена' }).click();
+      await expect(runs).toBeFocused();
+      await expect(page).toHaveURL('/secrets/new');
+      await expect(value).toHaveValue('draft-only');
+      await runs.press('Enter');
+      await expect(error).toBeVisible();
+      await page.unroute(moduleUrl);
+      await button(page, 'Повторить переход').click();
+      await button(page, 'Остаться').click();
+      await expect(page).toHaveURL('/secrets/new');
+      await expect(value).toHaveValue('draft-only');
+      expect(writes).toEqual([]);
       await page.goBack();
       await button(page, 'Уйти без сохранения').click();
       await expect(page).toHaveURL('/secrets');

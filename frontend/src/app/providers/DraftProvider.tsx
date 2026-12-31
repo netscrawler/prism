@@ -24,6 +24,8 @@ import {
   linkTo,
   UnsavedResourceContext,
 } from '../../shared/routes';
+import { loadPage } from '../pageModules';
+import { pageModules } from '../sessionRoutes';
 import { Confirm, LeaveConfirm } from '../../shared/ui/Confirm';
 
 type Temporary = { id: string; report?: string; owner: string };
@@ -124,6 +126,12 @@ export function DraftProvider({ children }: PropsWithChildren) {
     if (next !== '/reports/new' && next !== '/reports/:id/edit') return false;
     return pathname !== (id ? linkTo('/reports/:id/edit', { id }) : '/reports/new');
   }
+  function missingModules(next: string) {
+    if (state.status !== 'authenticated') return [];
+    const source = pageModules(pathname, state);
+    if (!source.length) return [];
+    return pageModules(next, state).filter((name) => !source.includes(name));
+  }
   const blocker = useBlocker(({ nextLocation, historyAction }) => {
     if (nextLocation.pathname === '/login' || openingSave.current) return false;
     const editing = datasetDraftId(pathname);
@@ -142,21 +150,47 @@ export function DraftProvider({ children }: PropsWithChildren) {
         pathname === '/recipients/new') &&
       nextLocation.state?.created;
     return (
+      missingModules(nextLocation.pathname).length > 0 ||
       (!!current.current.resourceDirty && !created) ||
       leavesReport(nextLocation.pathname, current.current.draft?.base.id)
     );
   });
   const accessDirty = resourceDirty && routePattern(pathname) === '/reports/:id/access';
   const askReport = blocker.state === 'blocked' && leavesReport(blocker.location.pathname);
+  const target = blocker.location;
+  const [result, setResult] = useState<{ target: typeof target; failed: boolean }>();
+  const settled = target && result?.target === target;
+  const ready = settled && !result.failed && state.status === 'authenticated';
+  useEffect(() => {
+    if (settled || !target || blocker.state !== 'blocked' || state.status !== 'authenticated')
+      return;
+    let active = true;
+    Promise.all(missingModules(target.pathname).map(loadPage)).then(
+      () => {
+        if (active) setResult({ target, failed: false });
+      },
+      () => {
+        if (active) setResult({ target, failed: true });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [target, blocker.state, settled, state, pathname]);
   useLayoutEffect(() => {
-    if (
-      blocker.state === 'blocked' &&
-      (current.current.version !== version || (!resourceDirty && !askReport))
-    )
-      blocker.reset();
+    if (blocker.state === 'blocked') {
+      if (
+        current.current.version !== version ||
+        state.status === 'guest' ||
+        state.status === 'restricted'
+      )
+        blocker.reset();
+      else if (ready && !resourceDirty && !askReport) blocker.proceed();
+    }
+    if (!target && result) setResult(undefined);
     current.current = { draft, version, resourceDirty };
     if (!draft && state.status !== 'checking') requestSave(0);
-  }, [blocker, resourceDirty, askReport, draft, version, state.status]);
+  }, [blocker, target, result, ready, resourceDirty, askReport, draft, version, state.status]);
   return (
     <DraftContext.Provider
       value={{
@@ -214,7 +248,28 @@ export function DraftProvider({ children }: PropsWithChildren) {
           </p>
         </Confirm>
       )}
-      {blocker.state === 'blocked' && (resourceDirty || (askReport && draft)) && (
+      {blocker.state === 'blocked' &&
+        settled &&
+        result.failed &&
+        state.status === 'authenticated' && (
+          <Confirm
+            title="Не удалось открыть раздел"
+            action="Обновить страницу"
+            onCancel={blocker.reset}
+            onConfirm={() => window.location.reload()}
+            secondary={
+              <button type="button" onClick={() => setResult(undefined)}>
+                Повторить переход
+              </button>
+            }
+          >
+            <p>
+              Проверьте соединение и повторите переход. При обновлении страницы несохранённые
+              изменения пропадут. Чтобы сохранить их, отмените переход.
+            </p>
+          </Confirm>
+        )}
+      {blocker.state === 'blocked' && ready && (resourceDirty || (askReport && draft)) && (
         <LeaveConfirm
           resourceWithReport={askReport ? resourceDirty : undefined}
           secondary={

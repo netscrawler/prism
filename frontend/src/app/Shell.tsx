@@ -7,7 +7,6 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
-  TriangleAlert,
   X,
 } from 'lucide-react';
 import {
@@ -88,7 +87,12 @@ class PageBoundary extends Component<{ children: ReactNode }> {
 
   render() {
     return this.state.failed ? (
-      <p role="alert">Не удалось открыть страницу. Обновите кабинет.</p>
+      <div role="alert">
+        <p>Не удалось открыть страницу. При обновлении несохранённые изменения пропадут.</p>
+        <button type="button" onClick={() => window.location.reload()}>
+          Обновить страницу
+        </button>
+      </div>
     ) : (
       this.props.children
     );
@@ -587,10 +591,6 @@ export function Shell({ token }: { token?: string }) {
   const [mode, setMode] = useState(() => themeMode.get('dark'));
   const system = useColorScheme(undefined, { getInitialValueInEffect: false });
   const scheme = mode === 'auto' ? system : mode;
-  const [updateAvailable, setUpdateAvailable] = useState(false);
-  const deferButton = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
-
   useEffect(() => {
     themeMode.subscribe(() => setMode(themeMode.get('dark')));
     return themeMode.unsubscribe;
@@ -599,28 +599,6 @@ export function Shell({ token }: { token?: string }) {
   function chooseMode(value: ThemeMode) {
     setMode(value);
     themeMode.set(value);
-  }
-
-  useEffect(() => {
-    function showUpdate(event: Event) {
-      event.preventDefault();
-      if (document.activeElement instanceof HTMLElement) {
-        returnFocus.current = document.activeElement;
-      }
-      setUpdateAvailable(true);
-    }
-
-    window.addEventListener('vite:preloadError', showUpdate);
-    return () => window.removeEventListener('vite:preloadError', showUpdate);
-  }, []);
-
-  useEffect(() => {
-    if (updateAvailable) deferButton.current?.focus();
-  }, [updateAvailable]);
-
-  function deferUpdate() {
-    setUpdateAvailable(false);
-    returnFocus.current?.focus();
   }
 
   return (
@@ -649,30 +627,6 @@ export function Shell({ token }: { token?: string }) {
             <SessionPage mode={mode} setMode={chooseMode} />
           )}
         </PageBoundary>
-        {updateAvailable && (
-          <section
-            className={styles.notice}
-            aria-labelledby="update-title"
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') deferUpdate();
-            }}
-          >
-            <div role="alert">
-              <h2 id="update-title">
-                <TriangleAlert aria-hidden size={15} /> Доступна новая версия кабинета
-              </h2>
-              <p>Часть страницы не загрузилась. Сохраните изменения перед обновлением.</p>
-            </div>
-            <div className={styles.actions}>
-              <button type="button" ref={deferButton} onClick={deferUpdate}>
-                Позже
-              </button>
-              <button type="button" onClick={() => window.location.reload()}>
-                Обновить страницу
-              </button>
-            </div>
-          </section>
-        )}
       </div>
     </MantineProvider>
   );

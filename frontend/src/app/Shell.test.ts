@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Me } from '../shared/api';
 import { paths, linkTo, reportReturnPath, routePattern } from '../shared/routes';
 import { permittedPage } from './Router';
-import { isShellPath, sessionPage, sessionReturnPath } from './sessionRoutes';
+import { retryURL } from './pageModules';
+import { pageModules, isShellPath, sessionPage, sessionReturnPath } from './sessionRoutes';
 
 vi.hoisted(() => vi.stubGlobal('location', new URL('https://cabinet.test/')));
 
@@ -247,5 +248,17 @@ it.each([
     const me = { ...local, role };
     expect(sessionPage(path, { status: 'authenticated', me })).toBe('redirect');
     expect(sessionReturnPath(path, me)).toBeUndefined();
+  }
+});
+
+it('при повторе меняет адрес модуля и его зависимостей, учитывает доступ и вложенные экраны', () => {
+  const session = { status: 'authenticated', me: local } as const;
+  expect(pageModules('/recipients', session)).toEqual(['recipients']);
+  expect(pageModules('/users', session)).toEqual([]);
+  expect(pageModules('/datasets/new', session)).toEqual(['datasets', 'report-editor']);
+  expect(pageModules('/runs/42', session)).toEqual(['run-details']);
+  for (const n of [1, 2]) {
+    const url = new URL(retryURL('/assets/home-abc.js', n), location.href);
+    expect(new URL('./dep-abc.js', url).pathname).toBe('/assets/retry-' + n + '/dep-abc.js');
   }
 });

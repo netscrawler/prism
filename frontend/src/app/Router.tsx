@@ -22,73 +22,58 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { lazy } from 'react';
+import { loadPage } from './pageModules';
 import { can, type Action } from '../entities/session';
 import type { Me } from '../shared/api';
 import { routePattern, type Path } from '../shared/routes';
 
-export const Login = lazy(async () => ({ default: (await import('../pages/auth')).Login }));
-export const Password = lazy(async () => ({ default: (await import('../pages/auth')).Password }));
-export const Profile = lazy(async () => ({ default: (await import('../pages/profile')).Profile }));
-
-export const Home = lazy(async () => ({ default: (await import('../pages/home')).Home }));
-export const Catalog = lazy(async () => ({
-  default: (await import('../pages/report-catalog')).Catalog,
-}));
+export const Login = lazy(async () => ({ default: (await loadPage('auth')).Login }));
+export const Password = lazy(async () => ({ default: (await loadPage('auth')).Password }));
+export const Profile = lazy(async () => ({ default: (await loadPage('profile')).Profile }));
+export const Home = lazy(async () => ({ default: (await loadPage('home')).Home }));
+export const Catalog = lazy(async () => ({ default: (await loadPage('report-catalog')).Catalog }));
 export const DatasetWorkspace = lazy(async () => ({
-  default: (await import('../pages/report-editor')).DatasetWorkspace,
+  default: (await loadPage('report-editor')).DatasetWorkspace,
 }));
 export const PublicViewer = lazy(async () => ({
-  default: (await import('../pages/dashboards')).PublicViewer,
+  default: (await loadPage('dashboards')).PublicViewer,
 }));
 export const Dashboards = lazy(async () => ({
-  default: (await import('../pages/dashboards')).Dashboards,
+  default: (await loadPage('dashboards')).Dashboards,
 }));
 export const Exploration = lazy(async () => ({
-  default: (await import('../pages/exploration')).Exploration,
+  default: (await loadPage('exploration')).Exploration,
 }));
-export const Datasets = lazy(async () => ({
-  default: (await import('../pages/datasets')).Datasets,
-}));
-export const Report = lazy(async () => ({
-  default: (await import('../pages/report-view')).Report,
-}));
-
-export const Editor = lazy(async () => ({
-  default: (await import('../pages/report-editor')).Editor,
-}));
-export const Access = lazy(async () => ({
-  default: (await import('../pages/report-access')).Access,
-}));
+export const Datasets = lazy(async () => ({ default: (await loadPage('datasets')).Datasets }));
+export const Report = lazy(async () => ({ default: (await loadPage('report-view')).Report }));
+export const Editor = lazy(async () => ({ default: (await loadPage('report-editor')).Editor }));
+export const Access = lazy(async () => ({ default: (await loadPage('report-access')).Access }));
 export const Versions = lazy(async () => ({
-  default: (await import('../pages/report-versions')).Versions,
+  default: (await loadPage('report-versions')).Versions,
 }));
 export const Connections = lazy(async () => ({
-  default: (await import('../pages/connections')).Connections,
+  default: (await loadPage('connections')).Connections,
 }));
-export const Secrets = lazy(async () => ({
-  default: (await import('../pages/secrets')).Secrets,
-}));
+export const Secrets = lazy(async () => ({ default: (await loadPage('secrets')).Secrets }));
 export const Recipients = lazy(async () => ({
-  default: (await import('../pages/recipients')).Recipients,
+  default: (await loadPage('recipients')).Recipients,
 }));
 export const AlertRules = lazy(async () => ({
-  default: (await import('../pages/alert-rules')).AlertRules,
+  default: (await loadPage('alert-rules')).AlertRules,
 }));
 export const Integrations = lazy(async () => ({
-  default: (await import('../pages/integrations')).Integrations,
+  default: (await loadPage('integrations')).Integrations,
 }));
-export const Audit = lazy(async () => ({ default: (await import('../pages/audit')).Audit }));
-export const System = lazy(async () => ({ default: (await import('../pages/system')).System }));
-export const Users = lazy(async () => ({ default: (await import('../pages/users')).Users }));
-export const Mappings = lazy(async () => ({
-  default: (await import('../pages/directory')).Mappings,
-}));
-export const Groups = lazy(async () => ({ default: (await import('../pages/groups')).Groups }));
-export const Crons = lazy(async () => ({ default: (await import('../pages/crons')).Crons }));
-export const Chats = lazy(async () => ({ default: (await import('../pages/chats')).Chats }));
-export const Scripts = lazy(async () => ({ default: (await import('../pages/scripts')).Scripts }));
-export const Journal = lazy(async () => ({ default: (await import('../pages/runs')).Journal }));
-export const Run = lazy(async () => ({ default: (await import('../pages/run-details')).Run }));
+export const Audit = lazy(async () => ({ default: (await loadPage('audit')).Audit }));
+export const System = lazy(async () => ({ default: (await loadPage('system')).System }));
+export const Users = lazy(async () => ({ default: (await loadPage('users')).Users }));
+export const Mappings = lazy(async () => ({ default: (await loadPage('directory')).Mappings }));
+export const Groups = lazy(async () => ({ default: (await loadPage('groups')).Groups }));
+export const Crons = lazy(async () => ({ default: (await loadPage('crons')).Crons }));
+export const Chats = lazy(async () => ({ default: (await loadPage('chats')).Chats }));
+export const Scripts = lazy(async () => ({ default: (await loadPage('scripts')).Scripts }));
+export const Journal = lazy(async () => ({ default: (await loadPage('runs')).Journal }));
+export const Run = lazy(async () => ({ default: (await loadPage('run-details')).Run }));
 
 export function NotFound() {
   return (

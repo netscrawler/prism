@@ -1,4 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { Editor } from './Editor';
+import { Viewer } from './Viewer';
 import type { TransferState } from './Transfer';
 import { levels } from '../model/levels';
 import { lazy, Suspense, useLayoutEffect, useState } from 'react';
@@ -18,8 +20,6 @@ import { Paging } from '../../../shared/ui/Paging';
 import styles from '../../../shared/ui/Resource.module.css';
 
 const Transfer = lazy(() => import('./Transfer'));
-const Editor = lazy(async () => ({ default: (await import('./Editor')).Editor }));
-const Viewer = lazy(async () => ({ default: (await import('./Viewer')).Viewer }));
 
 export function Dashboards({ id, trail }: { id?: string; trail: HTMLSpanElement | null }) {
   const location = useLocation();
