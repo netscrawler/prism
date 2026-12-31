@@ -72,19 +72,29 @@ export function panelSummary(
   id: string,
   values: Values,
   repeat?: Instance['repeat'],
+  detailed = false,
 ) {
-  if (!repeat && !Object.keys(values).length) return '';
+  if (!repeat && !Object.keys(values).length) return detailed ? 'Без фильтров' : '';
   const tab = board.tabs.find((t) =>
     t.items?.some((item) => item.panel === id || item.group?.panels.includes(id)),
   );
   const group = (tab?.items ?? board.items).find((item) => item.group?.panels.includes(id))?.group;
   const targets = { tab: tab?.id, group: group?.id, panel: id };
   const applied: Values = Object.create(null);
+  const conditions: string[] = [];
   for (const field of board.filters ?? []) {
     if (field.exclude?.includes(id)) continue;
     if (field.scope !== 'dashboard' && field.target !== targets[field.scope]) continue;
-    if (field.id === repeat?.id) applied[field.id] = repeat.value;
-    else if (Object.hasOwn(values, field.id)) applied[field.id] = values[field.id];
+    const key = field.id;
+    if (key !== repeat?.id && !Object.hasOwn(values, key)) continue;
+    const value = key === repeat?.id ? repeat.value : values[key];
+    if (!detailed) applied[key] = value;
+    else if (Array.isArray(value) && (field.type === 'range' || field.type === 'period'))
+      conditions.push(key + ' — ' + value.map(label).join(' … '));
+    else if (Array.isArray(value) && value.length > 2)
+      conditions.push(filterSummary({ [key]: value.slice(0, 2) }) + ' и ещё ' + (value.length - 2));
+    else conditions.push(filterSummary({ [key]: value }));
   }
+  if (detailed) return conditions.join(' · ') || 'Без фильтров';
   return Object.keys(applied).length ? compactSummary(applied) : '';
 }

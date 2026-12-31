@@ -1207,3 +1207,175 @@ test('@UX02.03 Общее время и индивидуальные состо�
   await expect(page.locator('article time')).toHaveCount(6);
   await expect(panels.nth(1).locator('time')).not.toHaveAttribute('datetime', old!);
 });
+
+test('@UX02.07 Разворот освобождает место и возвращает фокус на телефоне', async ({ page }) => {
+  const name = 'Продажи магазинов центрального региона за декабрь по городам и направлениям';
+  await page.route(api, (r) => r.fulfill({ json: { ...result, name } }));
+  await page.goto(path);
+  const menu = page.getByLabel('Меню дашборда');
+  const panel = page.locator('[data-panel="orders"]');
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(menu).toBeVisible();
+    const top = await panel.evaluate((e) => e.getBoundingClientRect().top);
+    await menu.click();
+    await page.getByRole('button', { name: 'На весь экран' }).click();
+    const exit = page.getByRole('button', { name: 'Выйти из полноэкранного режима' });
+    await expect(exit).toHaveText('Выйти');
+    await expect(menu).toBeHidden();
+    await expect(exit).toBeInViewport({ ratio: 1 });
+    expect(await panel.evaluate((e) => e.getBoundingClientRect().top)).toBeLessThan(200);
+    expect(await panel.evaluate((e) => e.getBoundingClientRect().top)).toBeLessThan(top);
+    if (width === 360) await exit.click();
+    else await page.keyboard.press('Escape');
+    await expect(menu).toBeFocused();
+    await expect(panel).toBeInViewport();
+  }
+});
+
+for (const width of [1280, 1920]) {
+  test('@UX02.07 Телевизор сохраняет срез и время при сбое ' + width, async ({ page }) => {
+    await page.clock.install();
+    await page.setViewportSize({ width, height: (width * 9) / 16 });
+    const cities = ['Рязань', 'Москва', 'Казань'];
+    const board = {
+      ...result,
+      items: [{ panel: 'total' }, { panel: 'orders' }],
+      tabs: [],
+      filters: [
+        { id: 'city', type: 'multi', scope: 'dashboard', exclude: ['orders'] },
+        { id: 'period', type: 'period', scope: 'dashboard' },
+      ],
+      options: { city: cities },
+      panels: {
+        total: { visualization: { kind: 'stat', value: 780, label: 'Выручка, ₽' } },
+        orders: { visualization: { kind: 'stat', value: -1250000.4, label: 'Сумма, ₽' } },
+      },
+    };
+    await page.route(api, (r) => r.fulfill({ json: board }));
+    const open = (city: string[]) =>
+      page.goto(
+        path +
+          '?filters=' +
+          encodeURIComponent(JSON.stringify({ city, period: ['2026-12-01', '2026-12-31'] })),
+      );
+    await open(['Рязань']);
+    const total = page.locator('[data-panel="total"]');
+    const orders = page.locator('[data-panel="orders"]');
+    const tv = page.getByRole('button', { name: 'Режим телевизора' });
+    await expect(total.locator('strong')).toHaveText('780');
+    await page.getByLabel('Автообновление', { exact: true }).selectOption('1');
+    const city = page.getByLabel('city', { exact: true });
+    await city.selectOption(['Москва']);
+    await tv.click();
+    await expect(total).toContainText('Рязань');
+    await expect(total).not.toContainText('Москва');
+    await expect(total).toContainText('2026-12-31');
+    await expect(orders).not.toContainText('Рязань');
+    expect(
+      await total.locator('strong').evaluate((e) => parseFloat(getComputedStyle(e).fontSize)),
+    ).toBeGreaterThan(100);
+    await expect(orders.locator('strong')).toBeInViewport({ ratio: 1 });
+    expect(
+      await orders
+        .locator('strong')
+        .evaluate(
+          (e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight),
+        ),
+    ).toBeLessThan(1.1);
+    const first = await page.locator('time').first().getAttribute('datetime');
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      api,
+      async (r) => {
+        await pending;
+        await r.fulfill({
+          json: { ...board, panels: { ...board.panels, total: result.panels.pending } },
+        });
+      },
+      { times: 1 },
+    );
+    await page.clock.fastForward(61000);
+    await expect(total).toContainText('Обновляем');
+    release();
+    await expect(total.getByRole('alert')).toBeVisible();
+    await expect(total.locator('strong')).toHaveText('780');
+    await expect(total.locator('time')).toHaveAttribute('datetime', first!);
+    await page.clock.fastForward(61000);
+    await expect(total.getByRole('alert')).toHaveCount(0);
+    await expect(page.locator('time').first()).not.toHaveAttribute('datetime', first!);
+    await page.keyboard.press('Escape');
+    await expect(tv).toBeFocused();
+    await expect(city).toHaveValues(['Москва']);
+    await open(cities);
+    await tv.click();
+    await expect(total).toContainText('Рязань, Москва и ещё 1');
+    await page.getByLabel('Предпросмотр телевизора').selectOption(width === 1280 ? '1920' : '1280');
+    await expect(total.locator('strong')).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test('@UX02.07 Предпросмотр увеличивает график в сетке и сохраняет пустую панель', async ({
+  page,
+}) => {
+  const board = {
+    ...result,
+    items: [{ panel: 'trend' }, { panel: 'summary' }],
+    tabs: [],
+    layout: { trend: { x: 0, y: 0, w: 6, h: 4 }, summary: { x: 6, y: 0, w: 6, h: 4 } },
+  };
+  await page.route(api, (r) => r.fulfill({ json: board }));
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(path);
+  const plot = page.getByRole('img', { name: /Линейный график/ });
+  await expect(plot).toBeVisible();
+  const height = () => plot.evaluate((e) => e.getBoundingClientRect().height);
+  const normal = await height();
+  await page.getByRole('button', { name: 'Режим телевизора' }).click();
+  const preview = page.getByLabel('Предпросмотр телевизора');
+  await preview.selectOption('1280');
+  await expect(page.getByText('Нет данных', { exact: true })).toBeInViewport();
+  const small = await height();
+  expect(small).toBeGreaterThan(normal);
+  await preview.selectOption('1920');
+  expect(await height()).toBeGreaterThan(small);
+  await expect(plot).toBeInViewport({ ratio: 1 });
+});
+
+test('@UX02.07 График вкладки растёт с окном, Escape после прокрутки возвращает к команде', async ({
+  page,
+}) => {
+  const items = Array.from({ length: 8 }, (_, i) => ({ panel: 'line' + i }));
+  const panels = Object.fromEntries(items.map(({ panel }) => [panel, result.panels.trend]));
+  await page.route(api, (r) =>
+    r.fulfill({
+      json: {
+        ...result,
+        items: [],
+        tabs: [
+          { id: 'Обзор', items: [items[0]] },
+          { id: 'Все', items },
+        ],
+        panels,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(path);
+  const tv = page.getByRole('button', { name: 'Режим телевизора' });
+  await tv.click();
+  const plot = page.getByRole('img', { name: /Линейный график/ }).first();
+  await expect(plot).toBeVisible();
+  expect(await plot.evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThan(300);
+  await page.getByRole('tab', { name: 'Все' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.keyboard.press('Escape');
+  const menu = page.getByLabel('Меню дашборда');
+  await expect(menu).toBeFocused();
+  await expect(menu).toBeInViewport();
+  await expect(page.getByRole('tab', { name: 'Все', selected: true })).toBeVisible();
+});

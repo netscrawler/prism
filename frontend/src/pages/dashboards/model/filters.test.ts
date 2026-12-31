@@ -77,3 +77,26 @@ it('срез таблицы ограничен областью фильтров
   expect(panelSummary(board, 'total', values)).toBe('');
   expect(panelSummary(board, 'orders', {})).toBe('');
 });
+
+it('в телевизоре период остаётся видимым рядом с городами конкретной панели', () => {
+  const board: DashboardResult = {
+    name: 'План',
+    tabs: [],
+    items: [{ panel: 'sales' }],
+    panels: {},
+    options: {},
+    option_warnings: {},
+    filters: [
+      { id: 'city', type: 'multi', scope: 'dashboard', exclude: ['total'] },
+      { id: 'period', type: 'period', scope: 'panel', target: 'sales' },
+    ],
+  };
+  const values = { city: ['Москва', 'Рязань', 'Казань'], period: ['2026-12-01', '2026-12-31'] };
+  expect(panelSummary(board, 'sales', values, undefined, true)).toBe(
+    'city — Москва, Рязань и ещё 1 · period — 2026-12-01 … 2026-12-31',
+  );
+  expect(panelSummary(board, 'sales', values, { id: 'city', value: 'Казань' }, true)).toBe(
+    'city — Казань · period — 2026-12-01 … 2026-12-31',
+  );
+  expect(panelSummary(board, 'total', values, undefined, true)).toBe('Без фильтров');
+});

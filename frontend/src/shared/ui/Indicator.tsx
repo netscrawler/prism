@@ -24,6 +24,7 @@ function status(value: number | bigint, warning?: number, critical?: number) {
 export function Indicator({ view }: { view: View }) {
   const { value, label, warning, critical } = view;
   if (value === null) return <p role="status">Нет данных</p>;
+  const text = format(value);
   const state = status(typeof value === 'string' ? BigInt(value) : value, warning, critical);
   return (
     <div className={css.indicator} style={{ color: state?.color ?? 'var(--sky)' }}>
@@ -37,7 +38,7 @@ export function Indicator({ view }: { view: View }) {
           value={value}
         />
       ) : (
-        <strong>{format(value)}</strong>
+        <strong style={{ '--characters': text.length } as React.CSSProperties}>{text}</strong>
       )}
       {view.kind === 'kpi' && view.delta !== undefined && (
         <span className={css.label}>

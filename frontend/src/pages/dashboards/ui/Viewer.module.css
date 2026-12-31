@@ -144,7 +144,7 @@ main:has(> .viewer[data-tv]) {
   }
 }
 
-.viewer[data-tv] .filters {
+.viewer:is([data-tv], :fullscreen) > .heading {
   display: none;
 }
 .filters,
@@ -303,12 +303,15 @@ main:has(> .viewer[data-tv]) {
   main:has(> .viewer:not([data-tv])) {
     padding-top: 6px;
   }
-  .viewer > .grid {
+  .panels > .grid {
     margin-top: 5px;
   }
   .viewer > nav h2 {
     flex-basis: 0;
     font-size: 15px;
+  }
+  .viewer:is([data-tv], :fullscreen) > nav h2 {
+    flex-basis: auto;
   }
   .actions:popover-open {
     position: fixed;
@@ -368,4 +371,35 @@ main:has(> .viewer[data-tv]) {
   position: sticky;
   top: 0;
   z-index: 1;
+}
+
+.viewer[data-tv] .panels {
+  container-type: inline-size;
+  --tv-height: max(260px, var(--screen-height, 100dvh) - 72px);
+}
+.viewer[data-tv] .grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  align-items: stretch;
+}
+.viewer[data-tv] [role='tabpanel'] {
+  --tv-height: max(260px, var(--screen-height, 100dvh) - 120px);
+}
+.viewer[data-tv] :is(.panels, [role='tabpanel']) > .grid:last-child {
+  min-height: var(--tv-height);
+}
+.viewer[data-tv] .panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  --plot-height: 240px;
+}
+.viewer[data-tv] .panel > [role='img'] {
+  flex: 1 0 var(--plot-height);
+}
+.viewer[data-tv] .panel .heading > span,
+.viewer[data-tv] time {
+  font-size: clamp(14px, 1.15cqi, 22px);
+}
+.viewer[data-tv] .panel h3 {
+  font-size: clamp(16px, 1.35cqi, 26px);
 }

@@ -9,7 +9,7 @@ import {
   panelActionKey,
 } from '../../../features/dashboard-filters';
 import { Menu, Tabs, VisuallyHidden } from '@mantine/core';
-import { useFullscreen, useHotkeys, useMediaQuery } from '@mantine/hooks';
+import { useFullscreen, useHotkeys, useMediaQuery, useViewportSize } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -155,10 +155,10 @@ type Selection = {
 
 const minutes = [1, 5, 15, 30, 60];
 
-function receivedTime(date: Date) {
+function receivedTime(date: Date, detailed: boolean) {
   return (
     <time dateTime={date.toISOString()} title={date.toLocaleString('ru-RU')}>
-      {date.toLocaleTimeString('ru-RU')}
+      {detailed ? 'Получено ' + date.toLocaleString('ru-RU') : date.toLocaleTimeString('ru-RU')}
     </time>
   );
 }
@@ -192,6 +192,9 @@ export function Board({
   const [saved] = useState(() => client.getQueryData<Selection>(entry));
   const form = useFilterDraft(id, result.version, filters, values, apply, restart, saved?.draft);
   const [tv, setTv] = useState(saved?.tv ?? false);
+  const presenting = tv || fullscreen;
+  const [preview, setPreview] = useState(0);
+  const viewport = useViewportSize();
   const [tab, setTab] = useState(() => {
     const selected = result.tabs.find((t) =>
       saved
@@ -276,7 +279,7 @@ export function Board({
     );
   }
   function controls() {
-    if (tv) return null;
+    if (presenting) return null;
     return (
       <div className={css.controls}>
         {!phone && autoRefresh()}
@@ -426,12 +429,27 @@ export function Board({
   const menuId = useId();
   const menuButton = useRef<HTMLButtonElement>(null);
   const tvButton = useRef<HTMLButtonElement>(null);
-  function exitTv() {
-    setTv(false);
-    requestAnimationFrame(() => (menuButton.current ?? tvButton.current)?.focus());
+  const fullButton = useRef<HTMLButtonElement>(null);
+  const exitButton = useRef<HTMLButtonElement>(null);
+  const previousMode = useRef<'full' | 'tv' | null>(null);
+  const returnY = useRef(0);
+  useLayoutEffect(() => {
+    if (presenting) exitButton.current?.focus();
+    else if (previousMode.current) {
+      const trigger = previousMode.current === 'tv' ? tvButton : fullButton;
+      window.scrollTo(0, returnY.current);
+      (menuButton.current ?? trigger.current)?.focus();
+    }
+    previousMode.current = tv ? 'tv' : fullscreen ? 'full' : null;
+  }, [presenting, fullscreen, tv]);
+  function exitPresentation() {
+    if (fullscreen) void toggle().catch(() => setUnavailable(true));
+    else {
+      setPreview(0);
+      setTv(false);
+    }
   }
-  useHotkeys(tv ? [['Escape', exitTv]] : []);
-  const FullscreenIcon = fullscreen ? Minimize : Maximize;
+  useHotkeys(presenting && !detail ? [['Escape', exitPresentation]] : [], ['INPUT', 'TEXTAREA']);
   function panel(key: string) {
     const current = panels.get(key);
     const content = current?.result;
@@ -439,8 +457,8 @@ export function Board({
     const panelId = instance?.id ?? key;
     const kind = content?.visualization?.kind;
     const slice =
-      (kind === 'table' || kind === 'conditional_table' || kind === 'pivot') &&
-      panelSummary(result, panelId, values, instance?.repeat);
+      (presenting || kind === 'table' || kind === 'conditional_table' || kind === 'pivot') &&
+      panelSummary(result, panelId, values, instance?.repeat, presenting);
     return (
       <article
         className={css.panel}
@@ -463,8 +481,8 @@ export function Board({
             </span>
           )}
           {current?.loading && current.result && <span role="status">Обновляем…</span>}
-          {!common && current?.received && receivedTime(current.received)}
-          {!tv && panelMenu(key)}
+          {!common && current?.received && receivedTime(current.received, presenting)}
+          {!presenting && panelMenu(key)}
         </div>
         {current?.error && <p role="alert">{current.error}</p>}
         {content?.warning && <p role="status">{content.warning}</p>}
@@ -487,7 +505,7 @@ export function Board({
   }
   const phone = useMediaQuery('(width < 768px)', undefined, { getInitialValueInEffect: false });
   const compact = useMediaQuery('(width < 1051px)', undefined, { getInitialValueInEffect: false });
-  const device: Device = phone ? 'phone' : compact ? 'tablet' : 'desktop';
+  const device: Device = preview ? 'desktop' : phone ? 'phone' : compact ? 'tablet' : 'desktop';
   function groupOpen(group: Group) {
     return groups.get(group.id) ?? (!group.collapsed || group.panels.includes(targetKey));
   }
@@ -534,48 +552,82 @@ export function Board({
         </dialog>
       )}
       <ActionBar>
-        {!tv && back}
+        {!presenting && back}
         <h2>{name}</h2>
-        {common && receivedTime(common)}
+        {common && receivedTime(common, presenting)}
         {(phone || !filters.length) && controls()}
-        {phone && !tv && (
-          <button ref={menuButton} aria-label="Меню дашборда" popoverTarget={menuId}>
-            <Ellipsis size={15} aria-hidden />
-          </button>
-        )}
-        <div id={menuId} className={css.actions} popover={phone && !tv ? 'auto' : undefined}>
-          {phone && !tv && <div className={css.controls}>{autoRefresh()}</div>}
-          {!tv && result.allow_export && (
-            <DownloadData
-              ref={downloadPanel}
-              restoreFocus={() => menuButton.current?.focus()}
-              rowCount={(key) => panels.get(key)?.result?.data?.rows.length}
-              id={id}
-              result={result}
-              values={values}
-              changes={form.changes}
-              items={items}
-              tabs={tabs}
-              device={device}
-              instances={instances}
-            />
-          )}
-          {!tv && (
+        {presenting ? (
+          <>
+            {tv && (
+              <label className={css.controls}>
+                Предпросмотр телевизора
+                <select
+                  value={preview}
+                  onChange={(event) => setPreview(Number(event.target.value))}
+                >
+                  <option value={0}>Текущее окно</option>
+                  <option value={1280}>1280 × 720</option>
+                  <option value={1920}>1920 × 1080</option>
+                </select>
+              </label>
+            )}
             <button
-              onClick={() => {
-                setUnavailable(!document.fullscreenEnabled);
-                void toggle().catch(() => setUnavailable(true));
-              }}
+              ref={exitButton}
+              aria-label={tv ? 'Выйти из режима телевизора' : 'Выйти из полноэкранного режима'}
+              onClick={exitPresentation}
             >
-              <FullscreenIcon size={15} aria-hidden />
-              {fullscreen ? 'Выйти из полноэкранного режима' : 'На весь экран'}
+              <Minimize size={15} aria-hidden />
+              Выйти
             </button>
-          )}
-          <button ref={tvButton} onClick={() => (tv ? exitTv() : setTv(true))}>
-            <Tv size={15} aria-hidden />
-            {tv ? 'Выйти из режима телевизора' : 'Режим телевизора'}
-          </button>
-        </div>
+          </>
+        ) : (
+          <>
+            {phone && (
+              <button ref={menuButton} aria-label="Меню дашборда" popoverTarget={menuId}>
+                <Ellipsis size={15} aria-hidden />
+              </button>
+            )}
+            <div id={menuId} className={css.actions} popover={phone ? 'auto' : undefined}>
+              {phone && <div className={css.controls}>{autoRefresh()}</div>}
+              {result.allow_export && (
+                <DownloadData
+                  ref={downloadPanel}
+                  restoreFocus={() => menuButton.current?.focus()}
+                  rowCount={(key) => panels.get(key)?.result?.data?.rows.length}
+                  id={id}
+                  result={result}
+                  values={values}
+                  changes={form.changes}
+                  items={items}
+                  tabs={tabs}
+                  device={device}
+                  instances={instances}
+                />
+              )}
+              <button
+                ref={fullButton}
+                onClick={() => {
+                  returnY.current = window.scrollY;
+                  setUnavailable(!document.fullscreenEnabled);
+                  void toggle().catch(() => setUnavailable(true));
+                }}
+              >
+                <Maximize size={15} aria-hidden />
+                На весь экран
+              </button>
+              <button
+                ref={tvButton}
+                onClick={() => {
+                  returnY.current = window.scrollY;
+                  setTv(true);
+                }}
+              >
+                <Tv size={15} aria-hidden />
+                Режим телевизора
+              </button>
+            </div>
+          </>
+        )}
       </ActionBar>
       {unavailable && !tv && <p role="alert">Полноэкранный режим недоступен в этом браузере.</p>}
       {!!filters.length && (
@@ -593,30 +645,50 @@ export function Board({
           {!phone && controls()}
         </div>
       )}
-      {[...(messages.get('') ?? []), ...(tab ? (messages.get(tab) ?? []) : [])].map(
-        (message, i) => (
-          <p role="status" key={i}>
-            {message}
-          </p>
-        ),
-      )}
-      {(!!items.length || (!tabs.length && !messages.has(''))) && <Grid items={items} {...grid} />}
-      {tabs[0] && (
-        <Tabs unstyled value={tab} onChange={setTab} keepMounted={false}>
-          <Tabs.List className={css.tabs} aria-label="Вкладки дашборда">
+      <div
+        className={css.panels}
+        style={
+          preview
+            ? ({
+                width: preview - 20,
+                marginInline: 'auto',
+                zoom: Math.min(
+                  1,
+                  (viewport.width - 20) / preview,
+                  (viewport.height - 20) / ((preview * 9) / 16),
+                ),
+                '--screen-height': (preview * 9) / 16 + 'px',
+              } as React.CSSProperties)
+            : undefined
+        }
+      >
+        {[...(messages.get('') ?? []), ...(tab ? (messages.get(tab) ?? []) : [])].map(
+          (message, i) => (
+            <p role="status" key={i}>
+              {message}
+            </p>
+          ),
+        )}
+        {(!!items.length || (!tabs.length && !messages.has(''))) && (
+          <Grid items={items} {...grid} />
+        )}
+        {tabs[0] && (
+          <Tabs unstyled value={tab} onChange={setTab} keepMounted={false}>
+            <Tabs.List className={css.tabs} aria-label="Вкладки дашборда">
+              {tabs.map((tab) => (
+                <Tabs.Tab key={tab.id} value={tab.id}>
+                  {tab.id}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
             {tabs.map((tab) => (
-              <Tabs.Tab key={tab.id} value={tab.id}>
-                {tab.id}
-              </Tabs.Tab>
+              <Tabs.Panel key={tab.id} value={tab.id}>
+                <Grid items={tab.items ?? []} {...grid} />
+              </Tabs.Panel>
             ))}
-          </Tabs.List>
-          {tabs.map((tab) => (
-            <Tabs.Panel key={tab.id} value={tab.id}>
-              <Grid items={tab.items ?? []} {...grid} />
-            </Tabs.Panel>
-          ))}
-        </Tabs>
-      )}
+          </Tabs>
+        )}
+      </div>
     </section>
   );
 }

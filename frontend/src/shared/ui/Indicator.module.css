@@ -16,6 +16,15 @@
   letter-spacing: -0.04em;
   line-height: 1.15;
 }
+:global([data-tv]) .indicator {
+  margin-block: auto;
+}
+:global([data-tv]) .indicator > strong {
+  font-size: max(20px, min(140cqi / var(--characters), var(--tv-height) * 0.4));
+}
+:global([data-tv]) .indicator > .label {
+  font-size: clamp(16px, 4cqi, 32px);
+}
 .label,
 .bounds,
 .limits {

@@ -14,6 +14,13 @@
   height: 100%;
   overflow: auto;
 }
+:global([data-tv]) .row {
+  min-height: var(--tv-height);
+  grid-auto-rows: minmax(66px, auto);
+}
+:global([data-tv]) .cell {
+  min-height: min-content;
+}
 .editor {
   display: grid;
   grid-template-columns: 144px minmax(0, 1fr) 320px;
