@@ -101,7 +101,9 @@ it('создаёт таблицу без настроенных графиков
 });
 
 it('не теряет группировку тепловой карты при повторяющихся координатах', () => {
-  const heatmap = { items: [{ kind: 'heatmap', names: ['city', 'area', 'paid'] }] };
+  const heatmap = {
+    items: [{ kind: 'heatmap', names: ['city', 'area', 'paid'], calculation: 'sum' }],
+  };
   const result = {
     ...data,
     columns: [...data.columns, { name: 'area', type: 'string' }],
@@ -111,4 +113,11 @@ it('не теряет группировку тепловой карты при 
     ],
   };
   expect(() => convertReport(requests, result, 'orders', heatmap)).toThrow('Сгруппируйте');
+});
+
+it('не переносит сумму как отдельные строки отчёта', () => {
+  const chart = { items: [{ ...bar, calculation: 'sum' }] };
+  const repeated = { ...data, rows: [...data.rows, ...data.rows] };
+  expect(() => convertReport(requests, repeated, 'sales', chart)).toThrow('Сгруппируйте');
+  expect(() => convertReport(requests, data, 'sales', chart)).not.toThrow();
 });

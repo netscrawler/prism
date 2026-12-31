@@ -1651,3 +1651,71 @@ test('@UX02.09 Секторы с одинаковым штрихом разли�
   await expect(labels.first()).toContainText('1. Город 1');
   await expect(labels.last()).toContainText('21. Город 21');
 });
+
+test('@UX05.09 Оба края столбца и клавиатура открывают одни составляющие', async ({ page }) => {
+  const points = [700, 650].map((y) => ({ x: 'Казань', position: 0, y }));
+  const orders = {
+    visualization: { kind: 'bar', series: [{ label: 'total', as: 'bar', points }] },
+    actions: [{ kind: 'details' }],
+  };
+  await page.route(api, (r) =>
+    r.fulfill({ json: { ...result, tabs: [], items: [{ panel: 'orders' }], panels: { orders } } }),
+  );
+  await page.goto(path);
+  const panel = page.locator('[data-panel="orders"]');
+  const mode = panel.getByLabel('Расчёт');
+  await panel.locator('summary').press('Enter');
+  await expect(panel.locator('tbody tr')).toHaveText(['Казань · 1700', 'Казань · 2650']);
+  for (const value of ['700', '650']) {
+    await panel.getByRole('button', { name: value, exact: true }).press('Enter');
+    await expect(page.getByRole('dialog').locator('dd')).toHaveText([
+      'total',
+      'Казань',
+      value,
+      'Казань · ' + (value === '700' ? 1 : 2),
+    ]);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog')).toHaveCount(0);
+  }
+  await mode.selectOption('sum');
+  const sum = panel.getByRole('button', { name: '1350' });
+  await expect(sum).toBeVisible();
+  const canvas = panel.locator('canvas');
+  const dialog = page.getByRole('dialog');
+  async function details() {
+    await expect(dialog).toContainText('Казань');
+    await expect(dialog).toContainText('1350');
+    await expect(dialog).toContainText('700');
+    await expect(dialog).toContainText('650');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog')).toHaveCount(0);
+  }
+  const { width, height } = (await canvas.boundingBox())!;
+  for (const y of [height * 0.16, height / 2]) {
+    const position = { x: width / 2, y };
+    await canvas.hover({ position });
+    await expect(panel.getByText('Казань · total · 1350', { exact: true })).toBeVisible();
+    await canvas.click({ position });
+    await details();
+  }
+  await sum.press('Enter');
+  await details();
+  await checkThemes(page, sum, 'ux509');
+  await page.route(api, (r) =>
+    r.fulfill({
+      json: {
+        ...result,
+        tabs: [],
+        items: [{ panel: 'orders' }],
+        panels: { orders: { visualization: orders.visualization } },
+      },
+    }),
+  );
+  await page.reload();
+  await mode.selectOption('sum');
+  await panel.locator('summary').press('Enter');
+  await expect(panel.locator('tbody')).toHaveText('Казань1350');
+  await expect(panel.locator('tbody button')).toHaveCount(0);
+  await canvas.click();
+  await expect(dialog).toHaveCount(0);
+});

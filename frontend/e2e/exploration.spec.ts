@@ -3722,9 +3722,9 @@ test('@UX05.08 D01 · все операции графика раскрываю�
   const values = page.locator('details').filter({ hasText: 'Значения графика' });
   await values.locator('summary').press('Enter');
   await expect(values.locator('tbody td')).toHaveText([
-    'Пропуск',
+    'Пропуск · 1',
     '100',
-    'Пропуск',
+    'Пропуск · 2',
     '300',
     'Пустая строка',
     '100',
@@ -3762,4 +3762,80 @@ test('@UX05.08 D01 · все операции графика раскрываю�
   await button('partner').press('Enter');
   const top = page.getByRole('region', { name: 'Статистика результата' });
   await expect(top.locator('dt')).toHaveText(['Пропуск', 'Пустая строка', 'Текст «NULL»', '"X"']);
+});
+
+test('@UX05.09 Расчёт 505 заказов сохраняется между столбцами, кругом и тепловой картой', async ({
+  page,
+}) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  const rows = [
+    ['А', 'Омск', 1, 63760.5],
+    ['Б', 'Омск', 2, 31752],
+    ['А', 'Москва', 3, 63504],
+    ['Б', 'Москва', 4, 32130],
+    ...Array.from({ length: 501 }, (_, i) => ['А', 'Омск', i + 5, 1]),
+  ];
+  await page.route(sessions + '/' + id + '/execute', (r) =>
+    r.fulfill({
+      json: {
+        name: 'orders',
+        columns: [
+          { name: 'shop', type: 'string' },
+          { name: 'city', type: 'string' },
+          { name: 'id', type: 'integer' },
+          { name: 'total', type: 'number' },
+        ],
+        rows,
+        completeness: 'truncated',
+        row_limit: 505,
+      },
+    }),
+  );
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('db');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  await page.getByRole('button', { name: 'Выполнить', exact: true }).click();
+  await page.getByRole('button', { name: 'График', exact: true }).press('Enter');
+  const kind = page.getByLabel('Вид графика');
+  const calculation = page.getByRole('combobox', { name: 'Расчёт', exact: true });
+  await kind.selectOption('bar');
+  await page.getByRole('combobox', { name: 'Ось X', exact: true }).selectOption('city');
+  await page.getByRole('combobox', { name: 'Показатель', exact: true }).selectOption('total');
+  await expect(calculation).toHaveValue('rows');
+  await calculation.selectOption('sum');
+  await kind.selectOption('pie');
+  await expect(calculation).toHaveValue('sum');
+  await expect(page.getByText('Результат усечён · Получено 505 · Лимит 505')).toBeVisible();
+  const values = page.locator('details').filter({ hasText: 'Значения графика' });
+  await values.locator('summary').press('Enter');
+  await expect(values.locator('tbody td')).toHaveText(['Омск', '96013.5', 'Москва', '95634']);
+  await expect(page.getByRole('list', { name: 'Серии графика' }).locator('li')).toHaveCount(2);
+  await calculation.focus();
+  await expect(calculation).toBeFocused();
+  await checkThemes(page, 'ux509');
+  await kind.selectOption('heatmap');
+  await values.locator('summary').press('Enter');
+  await expect(values.locator('tbody td')).toHaveText([
+    'Омск',
+    'А',
+    '64261.5',
+    'Омск',
+    'Б',
+    '31752',
+    'Москва',
+    'А',
+    '63504',
+    'Москва',
+    'Б',
+    '32130',
+  ]);
+  await kind.selectOption('pie');
+  await calculation.selectOption('rows');
+  await expect(page.getByText(/Много секторов \(505\)/)).toBeVisible();
+  await kind.selectOption('heatmap');
+  await expect(values).toHaveCount(0);
+  await page.getByRole('button', { name: 'Суммировать' }).press('Enter');
+  await expect(values).toBeVisible();
 });

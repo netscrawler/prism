@@ -1,11 +1,17 @@
 import { useMemo, useRef } from 'react';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import { Visualization } from '../../../shared/ui/Visualization';
-import { chartHint, charts } from '../model/charts';
+import {
+  chartHint,
+  charts,
+  changeChart,
+  needsSum,
+  repeatsCategory,
+  type ChartConfig as Config,
+} from '../model/charts';
 import { Export, type CheckExport } from './Export';
 import css from './Result.module.css';
 
-type Config = { kind: string; names: string[] };
 type Saved = { items: Config[]; active: number };
 
 export function read(value: unknown): Saved | undefined {
@@ -15,6 +21,9 @@ export function read(value: unknown): Saved | undefined {
     !value.items.every(
       (item) =>
         typeof item?.kind === 'string' &&
+        (item.calculation === undefined ||
+          item.calculation === 'sum' ||
+          item.calculation === 'rows') &&
         Array.isArray(item.names) &&
         item.names.every((name: unknown) => typeof name === 'string'),
     )
@@ -24,15 +33,9 @@ export function read(value: unknown): Saved | undefined {
     return { items: value.items, active: value.active };
 }
 
-type Choice = ReturnType<typeof charts>[number];
-
-function defaults(choice: Choice): Config {
-  return { kind: choice.kind, names: choice.fields.map((field) => field.options[0]!) };
-}
-
 export function defaultChart(data: Table) {
   const first = charts(data)[0];
-  return first && { items: [defaults(first)], active: 0 };
+  return first && { items: [changeChart(first)], active: 0 };
 }
 
 export type ChartSettings = {
@@ -52,10 +55,17 @@ export function Charts({
   if (!data.rows.length) return <p role="status">В таблице нет строк.</p>;
   const settings = read(saved);
   if (!first) return <p role="status">{chartHint(data, settings?.items[settings.active])}</p>;
-  const { items, active } = settings ?? { items: [defaults(first)], active: 0 };
+  const { items, active } = settings ?? { items: [changeChart(first)], active: 0 };
   const current = items[active]!;
   const choice = choices.find((item) => item.kind === current.kind);
   const view = choice?.render(current.names);
+  const calculation = current.calculation ?? 'rows';
+  const confirmSum = view && needsSum(data, view, calculation);
+  const showCalculation = view && repeatsCategory(view);
+  const sectors =
+    calculation === 'rows' && (view?.kind === 'pie' || view?.kind === 'doughnut')
+      ? view.points.filter((p) => p.y !== null && p.y > 0).length
+      : 0;
   function edit(config: Config) {
     save({ items: items.map((item, i) => (i === active ? config : item)), active });
   }
@@ -81,7 +91,14 @@ export function Charts({
           Вид графика
           <select
             value={choice?.kind ?? ''}
-            onChange={(e) => edit(defaults(choices.find((item) => item.kind === e.target.value)!))}
+            onChange={(e) =>
+              edit(
+                changeChart(
+                  choices.find((item) => item.kind === e.target.value)!,
+                  current,
+                ),
+              )
+            }
           >
             {!choice && (
               <option disabled value="">
@@ -105,7 +122,8 @@ export function Charts({
                 value={available ? name : ''}
                 onChange={(e) =>
                   edit({
-                    kind: choice.kind,
+                    ...current,
+                    ...(i === 0 && current.calculation === 'sum' && { calculation: 'rows' }),
                     names: choice.fields.map((_, j) =>
                       j === i ? e.target.value : (current.names[j] ?? ''),
                     ),
@@ -126,7 +144,23 @@ export function Charts({
             </label>
           );
         })}
-        <button onClick={() => save({ items: [...items, defaults(first)], active: items.length })}>
+        {showCalculation && (
+          <label>
+            Расчёт
+            <select
+              value={calculation}
+              onChange={(e) =>
+                edit({ ...current, calculation: e.target.value === 'sum' ? 'sum' : 'rows' })
+              }
+            >
+              <option value="rows">Отдельные строки</option>
+              <option value="sum">Сумма по {current.names[0]}</option>
+            </select>
+          </label>
+        )}
+        <button
+          onClick={() => save({ items: [...items, changeChart(first)], active: items.length })}
+        >
           Добавить график
         </button>
         {items.length > 1 && (
@@ -138,7 +172,7 @@ export function Charts({
             Удалить график
           </button>
         )}
-        {view && checkExport && (
+        {view && !confirmSum && checkExport && (
           <Export
             key={JSON.stringify([active, current])}
             data={data}
@@ -147,12 +181,26 @@ export function Charts({
           />
         )}
       </div>
-      {view ? (
+      {confirmSum ? (
+        <div className={css.tools}>
+          Для повторяющихся пар {current.names[0]} и {current.names[1]} нужна сумма{' '}
+          {current.names[2]}.
+          <button onClick={() => edit({ ...current, calculation: 'sum' })}>Суммировать</button>
+        </div>
+      ) : view ? (
         <div ref={chart}>
           <p>
-            {choice?.title} · {current.names.join(' · ')}
+            {choice?.title} ·{' '}
+            {view.kind === 'heatmap'
+              ? 'Сумма ' + current.names[2] + ' по ' + current.names[0] + ' и ' + current.names[1]
+              : current.names.join(' · ')}
+            {showCalculation &&
+              (calculation === 'sum' ? ' · Сумма по ' + current.names[0] : ' · Отдельные строки')}
           </p>
-          <Visualization view={view} />
+          {sectors > 20 && showCalculation && (
+            <p>Много секторов ({sectors}). Выберите сумму, чтобы сравнить категории.</p>
+          )}
+          <Visualization view={view} calculation={calculation} />
         </div>
       ) : (
         <p role="status">График недоступен. {chartHint(data, current)} </p>

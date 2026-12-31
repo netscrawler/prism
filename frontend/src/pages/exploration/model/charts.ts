@@ -13,6 +13,51 @@ type Chart = {
   render: (names: string[]) => DashboardVisualization | undefined;
 };
 
+export type ChartConfig = { kind: string; names: string[]; calculation?: 'rows' | 'sum' };
+
+const groupedKinds = ['bar', 'area', 'combo', 'line', 'pie', 'doughnut', 'heatmap'];
+
+export function changeChart(choice: Chart, current?: ChartConfig): ChartConfig {
+  const { kind, fields } = choice;
+  const names = fields.map((field) => field.options[0]!);
+  if (!current || !groupedKinds.includes(kind) || !groupedKinds.includes(current.kind))
+    return { kind, names };
+  const axis = current.names[0]!;
+  const metric = current.names[current.kind === 'heatmap' ? 2 : 1]!;
+  const target = kind === 'heatmap' ? 2 : 1;
+  if (!fields[0]!.options.includes(axis) || !fields[target]!.options.includes(metric))
+    return { kind, names };
+  names[0] = axis;
+  names[target] = metric;
+  if (kind === 'heatmap' || kind === 'combo') {
+    const extra = kind === 'heatmap' ? 1 : 2;
+    names[extra] = fields[extra]!.options.find((name) => name !== axis && name !== metric)!;
+  }
+  return { ...current, kind, names };
+}
+
+export function repeatsCategory(view: DashboardVisualization) {
+  if (!('points' in view || 'series' in view) || view.time_zone) return false;
+  const points = 'points' in view ? view.points : view.series[0]?.points;
+  return !!points && new Set(points.map((p) => p.x)).size < points.length;
+}
+
+export function needsSum(data: Table, view: DashboardVisualization, calculation: unknown) {
+  if (view.kind !== 'heatmap' || calculation === 'sum') return false;
+  const metric = data.columns.findIndex((c) => c.name === view.columns[2]);
+  return view.samples.length < data.rows.filter((row) => present(row[metric])).length;
+}
+
+export function checkChartTransfer(
+  data: Table,
+  view: DashboardVisualization,
+  calculation: unknown,
+) {
+  if (needsSum(data, view, calculation)) throw new Error('Подтвердите сумму на тепловой карте.');
+  if (calculation === 'sum' && repeatsCategory(view))
+    throw new Error('Сгруппируйте данные и вычислите сумму в запросе перед переносом графика.');
+}
+
 function present(
   value: Table['rows'][number][number] | undefined,
 ): value is string | number | boolean {

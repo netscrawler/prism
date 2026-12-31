@@ -349,3 +349,27 @@
     stroke: Canvas;
   }
 }
+.calculation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  color: var(--second);
+  font-size: 12px;
+}
+.calculation select {
+  max-width: 100%;
+  font: inherit;
+  min-height: 30px;
+  color: var(--fg);
+  background: var(--bg2);
+  border: 1px solid var(--field-edge);
+  border-radius: 6px;
+  padding-inline: 6px;
+}
+@media (pointer: coarse) {
+  .calculation select {
+    min-height: 44px;
+  }
+}

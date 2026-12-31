@@ -4,7 +4,7 @@ import type {
   ExecuteExplorationResponse as Table,
   LibraryPanelContent,
 } from '../../../shared/api';
-import { charts } from './charts';
+import { charts, checkChartTransfer } from './charts';
 import { transferGraph, type TransferRequest } from './transfer';
 
 type View = NonNullable<LibraryPanelContent['visualization']>;
@@ -77,6 +77,7 @@ function views(
       throw new Error('Проверьте поля и типы колонок графика.');
     const view = choice.render(names);
     if (!view) throw new Error('Проверьте поля и типы колонок графика.');
+    checkChartTransfer(data, view, item.calculation);
     if (!('value' in view) && data.rows.length * (view.kind === 'combo' ? 2 : 1) > 5000)
       throw new Error('Ограничьте выборку до 5000 точек.');
     return {

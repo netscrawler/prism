@@ -111,7 +111,7 @@ it('привязывает гистограмму с одним интервал
   const { definition } = convertBoard(steps, points, 'Сводка', {
     items: [
       { kind: 'histogram', names: ['amount'] },
-      { kind: 'heatmap', names: ['city', 'region', 'paid'] },
+      { kind: 'heatmap', names: ['city', 'region', 'paid'], calculation: 'sum' },
     ],
   });
   expect(definition.panels.map((p) => p.visualization)).toEqual([
@@ -132,4 +132,11 @@ it('не заменяет подпись карты одной из коорди
   expect(() =>
     convertPanel(steps, geo, 'Карта', { items: [{ kind: 'map', names: ['lon', 'lat'] }] }, 0),
   ).toThrow(/подписи/);
+});
+
+it('не переносит сумму как отдельные строки дашборда', () => {
+  const chart = { items: [{ ...saved.items[0], calculation: 'sum' }] };
+  const repeated = { ...data, rows: [...data.rows, ...data.rows] };
+  expect(() => convertBoard(steps, repeated, 'sales', chart)).toThrow('Сгруппируйте');
+  expect(() => convertBoard(steps, data, 'sales', chart)).not.toThrow();
 });

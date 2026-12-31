@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
-import { chartHint, charts } from './charts';
+import { changeChart, chartHint, charts } from './charts';
 import { transform } from './columns';
 
 function table(schema: Record<string, string>, rows: Table['rows']): Table {
@@ -215,4 +215,25 @@ it('не смешивает служебные подписи с именами,
       },
     ],
   });
+});
+
+it('переносит сумму и выбранные поля по роли между кругом и картой без дублирования оси', () => {
+  const options = charts(
+    table({ shop: 'string', city: 'string', id: 'integer', total: 'integer' }, [
+      ['A', 'Омск', 1, 12],
+      ['A', 'Омск', 2, 5],
+    ]),
+  );
+  const pie = { kind: 'pie', names: ['city', 'total'], calculation: 'sum' as const };
+  const heat = changeChart(
+    options.find((c) => c.kind === 'heatmap')!,
+    pie,
+  );
+  expect(heat).toEqual({ kind: 'heatmap', names: ['city', 'shop', 'total'], calculation: 'sum' });
+  expect(
+    changeChart(
+      options.find((c) => c.kind === 'pie')!,
+      heat,
+    ),
+  ).toEqual(pie);
 });

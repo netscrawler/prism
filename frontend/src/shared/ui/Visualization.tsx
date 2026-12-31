@@ -1,9 +1,10 @@
 import { useComputedColorScheme, VisuallyHidden } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Clock, Server } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import * as echarts from '../../../../assets/js/echarts.min.js';
 import type { DashboardAction, DashboardResult, DashboardVisualization } from '../api';
+import { chartCategories } from './chartCategories';
 import { hatch, marker } from './chartMarks';
 import { distribution, type DistributionView } from './distribution';
 import { GeoPanel, geoTitles } from './GeoPanel';
@@ -13,12 +14,13 @@ import styles from './Visualization.module.css';
 
 type Props = {
   view: DashboardVisualization;
+  calculation?: 'rows' | 'sum';
   data?: DashboardResult['panels'][string]['data'];
   actions?: DashboardAction[];
   onAction?: (action: DashboardAction, row: Record<string, string | number | null>) => void;
 };
 
-export function Visualization({ view, data, actions, onAction }: Props) {
+export function Visualization({ view, data, calculation, actions, onAction }: Props) {
   if ('intervals' in view)
     return view.intervals.length ? <TimePanel view={view} /> : <p role="status">Нет данных</p>;
   if ('samples' in view) {
@@ -41,7 +43,7 @@ export function Visualization({ view, data, actions, onAction }: Props) {
   if ('points' in view || 'series' in view) {
     const points = 'points' in view ? view.points : view.series[0]?.points;
     return points?.length ? (
-      <Chart view={view} actions={actions} onAction={onAction} />
+      <Chart view={view} calculation={calculation} actions={actions} onAction={onAction} />
     ) : (
       <p role="status">Нет данных</p>
     );
@@ -228,6 +230,7 @@ function usePlot(
   view: ChartView | DistributionView,
   options: (color: (name: string) => string) => object,
   select?: (series: number, index: number) => void,
+  calculation?: Props['calculation'],
 ) {
   const click = useEffectEvent(
     ({ seriesIndex, dataIndex }: { seriesIndex: number; dataIndex: number }) =>
@@ -264,7 +267,7 @@ function usePlot(
       observer.disconnect();
       chart.dispose();
     };
-  }, [view, colorScheme, forced, darkCanvas]);
+  }, [view, colorScheme, forced, darkCanvas, calculation]);
 
   return { ref, colorScheme, forced };
 }
@@ -337,9 +340,18 @@ function ContrastMark({ index, as }: { index: number; as: keyof typeof marks }) 
 function Chart({
   view,
   actions,
+  calculation,
   onAction,
-}: Pick<Props, 'actions' | 'onAction'> & { view: ChartView }) {
-  const series = 'series' in view ? view.series : [{ ...view, as: 'line' as const }];
+}: Pick<Props, 'actions' | 'onAction' | 'calculation'> & { view: ChartView }) {
+  const [local, setLocal] = useState<'rows' | 'sum'>('rows');
+  const mode = calculation ?? local;
+  const source = 'series' in view ? view.series : [{ ...view, as: 'line' as const }];
+  const byLabel = calculation !== undefined || view.kind === 'pie' || view.kind === 'doughnut';
+  const { series, repeated, overflow } = chartCategories(
+    source,
+    mode,
+    view.time_zone ? 'time' : byLabel ? 'x' : 'position',
+  );
   const points = series[0]!.points;
   const slices =
     view.kind === 'pie' || view.kind === 'doughnut'
@@ -352,16 +364,25 @@ function Chart({
   );
   function activate(i: number, point?: (typeof points)[number]) {
     const action = bindings[i];
-    if (!action || !onAction || !point) return;
+    if (!action || !onAction || !point || point.absent) return;
     return () => {
       let x = point.x;
       if (date_only) x = x.replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, '$3-$2-$1');
       else if (time_zone) x = new Date(point.position).toISOString();
-      onAction(action, { series: labels[i]!, x, y: point.y });
+      const fields: Record<string, string | number | null> = { series: labels[i]!, x, y: point.y };
+      if (action.kind === 'details') {
+        point.parts?.forEach((value, index) => {
+          fields['Строка ' + (index + 1)] = value;
+        });
+        if (point.caption && point.caption !== x) fields['Наблюдение'] = point.caption;
+      }
+      onAction(action, fields);
     };
   }
   const title = labels.join(', ');
-  const legend = slices ? slices.map(({ x }) => ({ label: x, as: 'pie' as const })) : series;
+  const legend = slices
+    ? slices.map(({ x, caption }) => ({ label: caption ?? x, as: 'pie' as const }))
+    : series;
   const { time_zone, time_offset_seconds, date_only } = view;
 
   function paint(index: number, resolve = (name: string) => `var(${name})`) {
@@ -389,8 +410,20 @@ function Chart({
       };
     }
 
+    const tooltip = {
+      confine: true,
+      formatter: ({ seriesIndex, dataIndex }: { seriesIndex: number; dataIndex: number }) => {
+        const point = (slices ?? series[seriesIndex]!.points)[dataIndex]!;
+        const text = document.createElement('span');
+        text.textContent = [point.caption ?? point.x, labels[seriesIndex], point.y ?? '—'].join(
+          ' · ',
+        );
+        return text;
+      },
+    };
     if (slices) {
       return {
+        tooltip,
         series: [
           {
             type: 'pie',
@@ -402,8 +435,8 @@ function Chart({
                 }
               : { show: false },
             labelLine: { lineStyle: { color: color('--fg') } },
-            data: slices.map(({ x, y }, i) => ({
-              name: x,
+            data: slices.map(({ x, y, caption }, i) => ({
+              name: caption ?? x,
               value: y,
               itemStyle: fill(i),
             })),
@@ -417,9 +450,11 @@ function Chart({
     const bars = series.some(({ as }) => as === 'bar');
     const inset = bars && !time_zone ? 12 : labelWidth / 2;
     const categories: string[] = [];
-    if (!time_zone) for (const point of points) categories[point.position] = point.x;
+    if (!time_zone)
+      for (const point of points) categories[point.position] = point.caption ?? point.x;
     const formatter = time_zone ? timeLabels(time_zone, time_offset_seconds, date_only) : undefined;
     return {
+      tooltip,
       useUTC: true,
       grid: {
         top: 16,
@@ -454,13 +489,35 @@ function Chart({
     };
   }
 
-  const { ref, colorScheme, forced } = usePlot(view, options, (i, index) => {
-    activate(i, (slices ?? series[i]?.points)?.[index])?.();
-  });
+  const { ref, colorScheme, forced } = usePlot(
+    view,
+    options,
+    (i, index) => {
+      activate(i, (slices ?? series[i]?.points)?.[index])?.();
+    },
+    mode,
+  );
   const numbered = forced && slices && slices.length > 20;
 
+  const controls = repeated && calculation === undefined && (
+    <label className={styles.calculation}>
+      Расчёт
+      <select value={mode} onChange={(e) => setLocal(e.target.value === 'sum' ? 'sum' : 'rows')}>
+        <option value="rows">Отдельные строки</option>
+        <option value="sum">Сумма по категории</option>
+      </select>
+    </label>
+  );
+  if (overflow)
+    return (
+      <>
+        {controls}
+        <p role="status">Сумма слишком велика. Выберите отдельные строки.</p>
+      </>
+    );
   return (
     <>
+      {controls}
       {slices?.length === 0 ? (
         <p role="status">Нет положительных значений</p>
       ) : (
@@ -496,8 +553,8 @@ function Chart({
         <Values
           columns={['Точка', ...labels]}
           activate={(i, j) => activate(j - 1, series[j - 1]?.points[i])}
-          rows={points.map(({ x }, i) => [
-            x,
+          rows={points.map(({ x, caption }, i) => [
+            caption ?? x,
             ...series.map((row) => String(row.points[i]?.y ?? '—')),
           ])}
           numeric={[false, ...labels.map(() => true)]}
