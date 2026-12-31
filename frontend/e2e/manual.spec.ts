@@ -244,7 +244,7 @@ test('@R04 @F29 архив и новый документ не допускаю�
 
 for (const mode of ['manual', 'test']) {
   test(
-    '@R04 @F29 потеря ответа, повтор с прежним ключом и точным числом · ' + mode,
+    '@UX19.01 @R04 @F29 потеря ответа, повтор с прежним ключом и точным числом · ' + mode,
     async ({ page }) => {
       const { report, requests, delivery } = await open(page, mode === 'manual');
       report.dsl.uses_period = true;
@@ -267,10 +267,10 @@ for (const mode of ['manual', 'test']) {
       await page.getByRole('dialog').getByLabel('Период').selectOption('yesterday');
       await page.getByRole('dialog').getByLabel('Количество').fill('9007199254740995');
       await button(page, mode === 'manual' ? confirm : 'Запустить тест').click();
-      await expect(button(page, 'Повторить исходный запрос')).toBeVisible();
+      await expect(button(page, 'Проверить исходный запрос')).toBeVisible();
       expect(requests).toHaveLength(1);
       delivery.delivery_version = 'v2';
-      await button(page, 'Повторить исходный запрос').click();
+      await button(page, 'Проверить исходный запрос').click();
       await expect(page).toHaveURL('/runs/' + runId);
       expect(requests).toHaveLength(2);
       const first = requests[0]!;
@@ -515,9 +515,9 @@ test('@R05 Параметры, подмножество выходов и точ
   await expect(dialog.getByLabel('south')).not.toBeChecked();
   expect(tests).toHaveLength(0);
   await button(page, 'Запустить тест').click();
-  await expect(button(page, 'Повторить исходный запрос')).toBeVisible();
+  await expect(button(page, 'Проверить исходный запрос')).toBeVisible();
   expect(tests).toHaveLength(1);
-  await button(page, 'Повторить исходный запрос').click();
+  await button(page, 'Проверить исходный запрос').click();
   await expect(dialog).toContainText('Объект недоступен.');
   expect(tests).toHaveLength(2);
   expect(tests[1]!.headers()['idempotency-key']).toBe(tests[0]!.headers()['idempotency-key']);
@@ -731,7 +731,9 @@ test('@C04 № 150 @R05 Выходы, скачивание, недоступны
   expect(requests).toHaveLength(0);
 });
 
-test('@R05 После потери ключа проверка журнала предшествует новому намерению', async ({ page }) => {
+test('@R05 @UX19.01 После потери ключа проверка журнала предшествует новому намерению', async ({
+  page,
+}) => {
   await page.clock.install();
   const { report } = await open(page, false);
   report.dsl.nodes.pop();
@@ -742,7 +744,12 @@ test('@R05 После потери ключа проверка журнала п
   });
   await page.goto(path + '/edit');
   await button(page, 'Тестовый запуск').click();
-  await expect(button(page, 'Повторить исходный запрос')).toBeVisible();
+  await expect(button(page, 'Проверить исходный запрос')).toBeVisible();
+  await page.clock.fastForward(86400000);
+  await expect(button(page, 'Проверить исходный запрос')).toBeHidden();
+  await expect(
+    page.getByRole('dialog').getByRole('link', { name: 'Открыть журнал' }),
+  ).toHaveAttribute('href', '/runs');
   await button(page, 'К редактору').click();
   await page.clock.fastForward(6 * 60 * 1000);
   await button(page, 'Тестовый запуск').click();

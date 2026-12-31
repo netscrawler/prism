@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router';
 import { useDraft, reportHeaders, type Draft } from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
-import { createSubmission } from '../../../features/submit-run';
+import { createSubmission, useRetryExpired } from '../../../features/submit-run';
 import type { readError } from '../../../shared/api';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import { RunIssues } from './RunIssues';
@@ -74,6 +74,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
   const [selected, select] = useState(restored?.selected ?? []);
   const [id, setId] = useState(restored?.id ?? '');
   const [error, setError] = useState<Failure>();
+  const expired = useRetryExpired(error);
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(() => !!client.getQueryData(receipt));
   const request = useRef<{
@@ -170,7 +171,7 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
   }
   const form = test?.form;
   const showForm = form && !id && (test.needsInput || unknown || test === restored?.test);
-  const configuring = showForm && !busy && !error?.canRetry;
+  const configuring = showForm && !busy && error?.canRetry === undefined;
   return (
     <>
       <button disabled={disabled} onClick={open}>
@@ -232,8 +233,14 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
             {busy && <p role="status">Отправляем черновик…</p>}
             {error && (
               <div role="alert">
-                <RunIssues form={form} text={test.text} error={error} />
-                {(error.canRetry || error.status === 409) && <Link to="/runs">Открыть журнал</Link>}
+                {expired ? (
+                  'Срок проверки истёк.'
+                ) : (
+                  <RunIssues form={form} text={test.text} error={error} />
+                )}{' '}
+                {(error.canRetry !== undefined || error.status === 409) && (
+                  <Link to="/runs">Открыть журнал</Link>
+                )}
               </div>
             )}
             {id && <TestResult id={id} reportId={test.base.id} />}
@@ -242,8 +249,10 @@ export function DraftTest({ draft, disabled }: { draft: Draft; disabled: boolean
             <button onClick={close}>К редактору</button>
             {busy ? (
               <button disabled>Отправляем…</button>
-            ) : error?.canRetry ? (
-              <button onClick={() => void send()}>Повторить исходный запрос</button>
+            ) : error?.canRetry && !expired ? (
+              <button className={dialogStyles.primary} onClick={() => void send()}>
+                Проверить исходный запрос
+              </button>
             ) : (
               configuring && (
                 <button

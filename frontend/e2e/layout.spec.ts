@@ -244,7 +244,7 @@ test('@R20 макет открывается без запроса к источ
   await expect(button(page, 'Получить выборку')).toBeVisible();
 });
 
-test('@R20 при потере ответа повтор выборки требует явной команды', async ({ page }) => {
+test('@R20 @UX19.01 при потере ответа повтор выборки требует явной команды', async ({ page }) => {
   const sent: { body: string | null; key: string | undefined }[] = [];
   await page.route('**/api/v1/runs/preview', async (route) => {
     const request = route.request();
@@ -255,7 +255,7 @@ test('@R20 при потере ответа повтор выборки треб
   await page.getByLabel('Выход отчёта').selectOption('second');
   const start = button(page, 'Получить выборку');
   await start.click();
-  const retry = button(page, 'Повторить отправку');
+  const retry = button(page, 'Проверить исходный запрос');
   await expect(retry).toBeVisible();
   await expect(start).toBeDisabled();
   expect(sent).toHaveLength(1);

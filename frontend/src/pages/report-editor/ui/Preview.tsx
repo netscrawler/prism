@@ -8,6 +8,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import dialogStyles from '../../../shared/ui/ReportReview.module.css';
 import { nodeOutcome } from '../../../entities/run';
 import { useSession } from '../../../entities/session';
@@ -245,16 +246,32 @@ export function PreviewParameters({ preview, hidden }: { preview: NodePreview; h
 export function PreviewError({ preview }: { preview: NodePreview }) {
   const { attempt, disabled, run } = preview;
   const error = attempt?.error;
+  const expired = preview.retryExpired;
   if (!error) return null;
   return (
     <div role="alert" className={styles.error}>
       <CircleAlert size={14} aria-hidden />{' '}
-      <RunIssues form={preview.form} text={attempt.text} error={error} />
-      {(error.canRetry ?? (attempt?.id && ![403, 404, 410].includes(error.status ?? 0))) && (
+      {expired ? (
+        'Срок проверки истёк.'
+      ) : (
+        <RunIssues form={preview.form} text={attempt.text} error={error} />
+      )}{' '}
+      {attempt.id && error.canRetry !== false && ![403, 404, 410].includes(error.status ?? 0) && (
         <button type="button" disabled={disabled} onClick={() => void run()}>
-          {attempt?.id ? 'Повторить чтение' : 'Повторить отправку'}
+          Повторить чтение
         </button>
       )}
+      {error.canRetry && !expired && (
+        <button
+          type="button"
+          className={dialogStyles.primary}
+          disabled={disabled}
+          onClick={() => void run()}
+        >
+          Проверить исходный запрос
+        </button>
+      )}{' '}
+      {!attempt.id && error.canRetry !== undefined && <Link to="/runs">Открыть журнал</Link>}
     </div>
   );
 }

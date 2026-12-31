@@ -3,8 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import { reportHeaders, type Base } from '../../../entities/report-draft';
 import type { ParameterDraft } from '../../../features/report-parameters';
-import { createSubmission } from '../../../features/submit-run';
-import type { readError } from '../../../shared/api';
+import { createSubmission, useRetryExpired } from '../../../features/submit-run';
+import { readError } from '../../../shared/api';
 import type { ReportValues } from './components';
 import { useGraphContracts } from './useGraphContracts';
 import { parameters } from './parameters';
@@ -158,11 +158,14 @@ export function usePreview(
       text: snapshot.text,
     };
     if (existing && !existing.id) {
-      set({
-        ...target,
-        status:
-          existing.failure ?? 'Результат отправки неизвестен. Проверьте журнал перед повтором.',
-      });
+      if (existing.failure) set({ ...target, status: existing.failure });
+      else {
+        const error = Object.assign(readError({ error: undefined }), {
+          message: 'Результат отправки неизвестен. Проверьте журнал перед повтором.',
+          canRetry: false,
+        });
+        set({ ...target, status: 'Ошибка', error });
+      }
       return;
     }
     let id = start ? existing?.id : attempt?.id;
@@ -211,9 +214,9 @@ export function usePreview(
       set({ ...target, id, status: 'Готово', result });
     } catch (error) {
       if (signal.aborted) return;
-      if (sourceKey && !id && error instanceof Error)
-        requested.current.set(node, { key: sourceKey, time, failure: error.message });
       const failure = error as Attempt['error'];
+      if (sourceKey && !id && failure?.canRetry === undefined && error instanceof Error)
+        requested.current.set(node, { key: sourceKey, time, failure: error.message });
       if (failure?.status === 401 || failure?.status === 403 || failure?.status === 404)
         schemas.current.clear();
       const source = failure?.unavailableSource;
@@ -285,6 +288,7 @@ export function useNodePreview(
   showLayout: boolean,
 ) {
   const attempt = preview?.attempt;
+  const retryExpired = useRetryExpired(attempt?.error);
   const { source, keys } = origins;
   const form = useMemo(() => {
     if (disabled) return;
@@ -314,7 +318,7 @@ export function useNodePreview(
     input &&
     !branch.hint &&
     !attempt?.pending &&
-    (stale || !attempt?.error?.canRetry)
+    (stale || retryExpired || !attempt?.error?.canRetry)
       ? (sample?: Sample, auto = false, existing?: SourceRequest) =>
           preview.run(
             {
@@ -363,6 +367,7 @@ export function useNodePreview(
     ...preview,
     columns: schemas.columns,
     attempt: visible,
+    retryExpired,
     node,
     disabled,
     form,

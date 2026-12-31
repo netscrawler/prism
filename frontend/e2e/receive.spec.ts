@@ -202,7 +202,7 @@ test('@F16 двойной клик, потеря ответа и повтор и
   await field.fill('9007199254740995');
   await page.getByRole('button', { name: 'Отправить себе' }).click();
   await page.getByRole('button', { name: 'В мой Telegram' }).dblclick();
-  const retry = page.getByRole('button', { name: /Повторить исходный запрос/ });
+  const retry = page.getByRole('button', { name: /Проверить исходный запрос/ });
   await expect(retry).toBeVisible();
   expect(requests).toHaveLength(0);
   const rechecked = page.waitForResponse('**/api/v1' + path);
@@ -408,7 +408,7 @@ test('@F16 повтор Telegram после отвязки доступен то
   await page.route(runs, (r) => r.abort(), { times: 1 });
   await page.getByRole('button', { name: 'Отправить себе' }).click();
   await page.getByRole('button', { name: 'В мой Telegram', exact: true }).click();
-  const retry = page.getByRole('button', { name: 'Повторить исходный запрос' });
+  const retry = page.getByRole('button', { name: 'Проверить исходный запрос' });
   await expect(retry).toBeEnabled();
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({ json: { ...me, telegram_linked: false } }),
@@ -418,7 +418,7 @@ test('@F16 повтор Telegram после отвязки доступен то
   await expect(retry).toBeEnabled();
   await page.getByRole('button', { name: 'Скачать', exact: true }).click();
   await expect(retry).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Новый запуск' })).toBeEnabled();
   expect(requests).toHaveLength(0);
 });
 
@@ -558,7 +558,7 @@ test('@C08 № 039 повтор после смены адреса сохран�
   );
   await page.getByRole('button', { name: 'Отправить себе' }).click();
   await page.getByRole('button', { name: 'На мою почту' }).click();
-  const retry = page.getByRole('button', { name: /Повторить исходный запрос · почта/ });
+  const retry = page.getByRole('button', { name: /Проверить исходный запрос · почта/ });
   await expect(retry).toBeVisible();
   await page.route('**/api/v1/auth/me', (r) =>
     r.fulfill({
@@ -1092,7 +1092,9 @@ test('@UX01.07 отказ Telegram сохраняется при возврат�
   expect(posts).toBe(1);
 });
 
-test('@UX03.04 повторный вход после отказа отправки не повторяет POST', async ({ page }) => {
+test('@UX19.01 @UX03.04 повторный вход после отказа отправки не повторяет POST', async ({
+  page,
+}) => {
   let active = true;
   let sends = 0;
   let verified = false;
@@ -1123,4 +1125,70 @@ test('@UX03.04 повторный вход после отказа отправ�
   await expect(page).toHaveURL(path);
   expect(verified).toBe(true);
   expect(sends).toBe(1);
+});
+
+for (const choice of ['проверка', 'новый запуск', 'истечение срока']) {
+  test('@UX19.01 потерян ответ после приёма файла · ' + choice, async ({ page }) => {
+    await page.clock.install();
+    const requests = await receive(page);
+    const jobs = new Set<string>();
+    await page.route(runs, (route) => {
+      const request = route.request();
+      requests.push(request);
+      jobs.add(request.headers()['idempotency-key']!);
+      if (requests.length === 1) return route.abort();
+      return route.fulfill({ status: 202, json: { run_id: runId, status_url: statusUrl } });
+    });
+    const start = page.getByRole('button', { name: 'Сформировать заново' });
+    await start.press('Enter');
+    const check = page.getByRole('button', { name: 'Проверить исходный запрос · файл' });
+    await expect(check).toBeFocused();
+    await expect(start).toBeHidden();
+    const journal = page.getByRole('link', { name: 'Открыть журнал отчёта' });
+    await expect(journal).toHaveAttribute('href', '/runs');
+    if (choice === 'истечение срока') {
+      await page.clock.fastForward(86400000);
+      await expect(check).toBeHidden();
+      await page.route('**/api/v1/runs?*', (route) =>
+        route.fulfill({ json: { items: [], total: 0 } }),
+      );
+      const list = page.waitForRequest(/\/api\/v1\/runs\?/);
+      await journal.press('Enter');
+      expect(new URL((await list).url()).searchParams.get('report_id')).toBe(report.id);
+      await expect(page).toHaveURL('/runs');
+      expect(requests).toHaveLength(1);
+      return;
+    }
+    await page.getByRole('checkbox', { name: /south/ }).check();
+    if (choice === 'новый запуск') {
+      await page.getByRole('button', { name: 'Новый запуск' }).click();
+      expect(requests).toHaveLength(1);
+      await start.click();
+    } else await check.press('Enter');
+    await expect(page).toHaveURL('/runs/' + runId);
+    expect(requests).toHaveLength(2);
+    expect(jobs.size).toBe(choice === 'проверка' ? 1 : 2);
+    expect(requests[1]!.postDataJSON().export_nodes).toEqual(
+      choice === 'проверка' ? ['north'] : ['north', 'south'],
+    );
+  });
+}
+
+test('@UX19.01 другой выход не скрывает неизвестный результат при возврате', async ({ page }) => {
+  const requests = await receive(page);
+  await openReceipt(page);
+  await page.getByRole('link', { name: /south/ }).click();
+  await openReceipt(page);
+  await page.route(runs, (route) => {
+    requests.push(route.request());
+    return route.abort();
+  });
+  await page.getByRole('button', { name: 'Сформировать заново' }).click();
+  await expect(page.getByRole('button', { name: /Проверить исходный/ })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Открыть журнал отчёта' })).toBeVisible();
+  await page.getByRole('checkbox', { name: /south/ }).check();
+  await expect(page.getByRole('button', { name: 'Новый запуск' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeHidden();
+  expect(requests).toHaveLength(1);
 });

@@ -112,8 +112,9 @@ it('через 24 часа от первого запроса и после по
   vi.stubGlobal('fetch', fetch);
   const form = submission();
   await expect(form.start({ id, json })).rejects.toMatchObject({ canRetry: true });
+  const retryUntil = Date.now() + 86400000;
   vi.advanceTimersByTime(86400000 - 1);
-  await expect(form.retry()).rejects.toMatchObject({ canRetry: true });
+  await expect(form.retry()).rejects.toMatchObject({ canRetry: true, retryUntil });
   vi.advanceTimersByTime(1);
   await expect(form.retry()).rejects.toThrow('журнал');
   await expect(submission().retry()).rejects.toThrow('журнал');

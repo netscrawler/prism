@@ -28,7 +28,9 @@ test('@F26 выборка, устаревание и срок', async ({ page })
   expect(requests).toEqual([expect.stringMatching(/runs\/preview$/)]);
 });
 
-test('@F26 ручной параметр, повтор исходного снимка и правка до ответа', async ({ page }) => {
+test('@F26 @UX19.01 ручной параметр, повтор исходного снимка и правка до ответа', async ({
+  page,
+}) => {
   const requests = await mock(page, { tables: [] });
   const sent: { body: string | null; key: string }[] = [];
   let release!: () => void;
@@ -60,7 +62,10 @@ test('@F26 ручной параметр, повтор исходного сни
   await page.getByLabel('Цена').fill('9007199254740993');
   await start.click();
   await expect(start).toBeDisabled();
-  await button(page, 'Повторить отправку').click();
+  await expect(
+    page.getByRole('alert').getByRole('link', { name: 'Открыть журнал' }),
+  ).toHaveAttribute('href', '/runs');
+  await button(page, 'Проверить исходный запрос').press('Enter');
   await expect(start).toBeDisabled();
   await button(page, 'Опустить узел').click();
   release();
@@ -711,7 +716,7 @@ test('@D07 смена выхода во время чтения отбрасыв
   expect(requests).toHaveLength(2);
 });
 
-test('@D07 проверка сеанса до 202 не дублирует отправку', async ({ page }) => {
+test('@D07 @UX19.01 проверка сеанса до 202 не дублирует отправку', async ({ page }) => {
   const requests = await mock(page, { tables: [] });
   let release!: () => void;
   const wait = new Promise<void>((resolve) => {
@@ -739,6 +744,10 @@ test('@D07 проверка сеанса до 202 не дублирует отп
   await session;
   release();
   await expect(page.getByText(/Результат отправки неизвестен/)).toBeVisible();
+  await expect(
+    page.getByRole('alert').getByRole('link', { name: 'Открыть журнал' }),
+  ).toHaveAttribute('href', '/runs');
+  await expect(button(page, 'Проверить исходный запрос')).toHaveCount(0);
   expect(requests).toHaveLength(1);
 });
 
@@ -1094,4 +1103,23 @@ test('@D10 № 114 поздняя проба не подтверждает сп�
   await button(page, 'Свойства').click();
   await expect(status).toBeVisible();
   expect(requests).toHaveLength(1);
+});
+
+test('@UX19.01 через сутки возможен новый предпросмотр без автоповтора', async ({ page }) => {
+  await page.clock.install();
+  await mock(page, { tables: [] });
+  const keys: string[] = [];
+  await page.route('**/api/v1/runs/preview', (route) => {
+    keys.push(route.request().headers()['idempotency-key']!);
+    return route.abort();
+  });
+  await open(page, { uses_period: false });
+  const start = button(page, 'Предпросмотр узла');
+  await start.click();
+  await expect(button(page, 'Проверить исходный запрос')).toBeVisible();
+  await page.clock.fastForward(86400000);
+  await expect(start).toBeEnabled();
+  expect(keys).toHaveLength(1);
+  await start.click();
+  await expect.poll(() => new Set(keys).size).toBe(2);
 });

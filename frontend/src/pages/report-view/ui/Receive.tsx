@@ -11,7 +11,8 @@ import {
   Parameters,
   type ParameterDraft,
 } from '../../../features/report-parameters';
-import { createSubmission } from '../../../features/submit-run';
+import { JournalLink } from '../../../entities/run';
+import { createSubmission, useRetryExpired } from '../../../features/submit-run';
 import { linkTo } from '../../../shared/routes';
 import { deliveryFormats, deliveryKey, type DeliveryReturn } from '../model/delivery';
 import { recalculate } from '../model/recalculate';
@@ -71,14 +72,18 @@ export function Receive({
   const { version, refreshProfile, telegramUnlinked } = useSessionState();
   const client = useQueryClient();
   const queryKey = ['report-parameters', version, form.reportId, key, revision, 'delivery'];
-  const [receipt, setReceipt] = useState<Receipt>(
-    () =>
-      client.getQueryData<Receipt>(queryKey) ?? {
-        nodes: returned?.nodes ?? [selected.node_id],
-        personal: false,
-      },
-  );
+  const unconfirmed = ['unconfirmed-run', version, form.reportId, 'delivery'];
+  const [receipt, setReceipt] = useState<Receipt>(() => {
+    const saved: Receipt = client.getQueryData<Receipt>(queryKey) ?? {
+      nodes: returned?.nodes ?? [selected.node_id],
+      personal: false,
+    };
+    const unknown = client.getQueryData<Failure>(unconfirmed);
+    return unknown && saved.error?.canRetry === undefined ? { ...saved, error: unknown } : saved;
+  });
   const { nodes, personal, error, sent, until } = receipt;
+  const expired = useRetryExpired(error);
+  const recovering = error?.canRetry !== undefined;
   const [open, setOpen] = useState(!!error);
   const [expanded, setExpanded] = useState(!!error);
   const [useDefaults, setUseDefaults] = useState(returned?.useDefaults ?? false);
@@ -103,6 +108,7 @@ export function Receive({
   function save(changes: Partial<Receipt>) {
     const next = client.setQueryData<Receipt>(queryKey, (prev) => ({
       ...(prev ?? receipt),
+      error: receipt.error,
       ...changes,
     }));
     if (next) setReceipt(next);
@@ -129,7 +135,16 @@ export function Receive({
   const needsLink = personal && !linked && telegram;
   const retryBlocked = receipt.retry && (receipt.retry.mode !== 'file') !== personal;
   function disabled(mode: Mode) {
-    if (blocked || pending || until || !draft || !formats.size || changed || viewBlocked)
+    if (
+      recovering ||
+      blocked ||
+      pending ||
+      until ||
+      !draft ||
+      !formats.size ||
+      changed ||
+      viewBlocked
+    )
       return true;
     if (mode === 'file') return false;
     if (!personal_delivery[mode]) return true;
@@ -165,11 +180,16 @@ export function Receive({
     const current = retry?.submission ?? createSubmission(controller.signal);
     active.current = controller;
     setPending('Отправляем…');
-    // Проверка сессии размонтирует форму. У прерванного запроса результат неизвестен.
+    // После размонтирования или перехода к другому выходу может остаться только предупреждение.
+    const interrupted = Object.assign(
+      new Error('Результат предыдущей отправки неизвестен. Сначала проверьте журнал.'),
+      { canRetry: false },
+    );
+    client.setQueryData(unconfirmed, interrupted);
     save({
       retry: undefined,
       sent: retry ? sent : (draft ?? undefined),
-      error: new Error('Отправка прервана. Проверьте журнал перед новой отправкой.'),
+      error: interrupted,
     });
     try {
       if (!/^[1-9]\d{0,18}$/.test(revision) || BigInt(revision) > 9223372036854775807n)
@@ -187,6 +207,7 @@ export function Receive({
             json: `${options.slice(0, -1)},"report_revision":${revision},${draft?.slice(1)}`,
           }));
       if (!controller.signal.aborted && onReport()) {
+        client.removeQueries({ queryKey: unconfirmed, exact: true });
         save({ error: undefined });
         void navigate(linkTo('/runs/:id', { id: result.run_id }));
       }
@@ -194,6 +215,8 @@ export function Receive({
       if (controller.signal.aborted || !onReport()) return;
       const failure: Failure =
         reason instanceof Error ? reason : new Error('Не удалось получить отчёт.');
+      if (failure.status && failure.status >= 400 && failure.status < 500)
+        client.removeQueries({ queryKey: unconfirmed, exact: true });
       if (failure.code === 'report_archived') failure.message = 'Отчёт в архиве.';
       if (failure.code === 'report_inactive') failure.message = 'Отчёт выключен.';
       if (
@@ -278,7 +301,7 @@ export function Receive({
           <AppliedConditions applied={applied} fields={form.fields} />
         </div>
       )}
-      {changed && (
+      {changed && !recovering && (
         <div className={styles.triggers}>
           <button
             type="button"
@@ -379,13 +402,14 @@ export function Receive({
           </div>
         </>
       ) : (
-        action('file', 'Сформировать заново')
+        !recovering && action('file', 'Сформировать заново')
       )}
       {pending && <p role="status">{pending}</p>}
       {open && failure && (
         <>
           <p role="alert">
-            <CircleAlert size={15} aria-hidden /> {failure.message}
+            <CircleAlert size={15} aria-hidden />{' '}
+            {expired ? 'Срок проверки истёк. Сначала проверьте журнал.' : failure.message}
           </p>
           {['recipient_changed', 'delivery_unavailable', 'email_unavailable'].includes(
             failure.code ?? '',
@@ -394,16 +418,34 @@ export function Receive({
               Обновить профиль
             </button>
           )}
-          {receipt.retry && (
+          {receipt.retry && !expired && (
             <button
               type="button"
+              autoFocus={!retryBlocked}
+              className={retryBlocked ? undefined : styles.primary}
               disabled={retryBlocked}
               onClick={(event) => {
                 if (event.detail < 2 && receipt.retry) void send(receipt.retry.mode, receipt.retry);
               }}
             >
-              Повторить исходный запрос · {retryLabels[receipt.retry.mode]}
+              Проверить исходный запрос · {retryLabels[receipt.retry.mode]}
             </button>
+          )}
+          {recovering && (
+            <>
+              <JournalLink reportId={form.reportId}>Открыть журнал отчёта</JournalLink>
+              <p>Возможен повтор расчёта или доставки.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  client.removeQueries({ queryKey: unconfirmed, exact: true });
+                  save({ error: undefined, retry: undefined });
+                  choices.current?.focus();
+                }}
+              >
+                Новый запуск
+              </button>
+            </>
           )}
         </>
       )}
@@ -445,7 +487,7 @@ export function Receive({
           keepMounted
           withinPortal={false}
           position="bottom-start"
-          middlewares={snapshot ? { size: { padding: 6 } } : undefined}
+          middlewares={snapshot || recovering ? { size: { padding: 6 } } : undefined}
           withRoles={false}
           closeOnEscape={false}
           width="min(420px, 100vw - 32px)"
@@ -562,7 +604,7 @@ export function Receive({
                   )}
                 </>
               ) : (
-                <p>Новое формирование по текущему описанию</p>
+                !recovering && <p>Новое формирование по текущему описанию</p>
               )}
               {!onApply && parameters}
               {controls}

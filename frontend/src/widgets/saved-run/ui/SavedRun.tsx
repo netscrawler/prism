@@ -5,7 +5,7 @@ import { deliveries, readReportResponse } from '../../../entities/report';
 import { dirty, readBase, useDraft, type Base } from '../../../entities/report-draft';
 import { useSession, useSessionState } from '../../../entities/session';
 import { Parameters, type ParameterDraft } from '../../../features/report-parameters';
-import { createSubmission } from '../../../features/submit-run';
+import { createSubmission, useRetryExpired } from '../../../features/submit-run';
 import { getReport, readError } from '../../../shared/api';
 import { linkTo } from '../../../shared/routes';
 import { JournalLink } from '../../../entities/run';
@@ -44,7 +44,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
   const { version } = useSessionState();
   const client = useQueryClient();
   const receipt = ['unconfirmed-run', version, id, mode];
-  const [unknown] = useState(() => client.getQueryData<boolean>(receipt));
+  const [unknown, setUnknown] = useState(() => client.getQueryData<boolean>(receipt));
   const { draft, reload } = useDraft();
   const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -54,6 +54,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
   const [parameters, setParameters] = useState<{ revision: string; input: ParameterDraft }>();
   const [input, setInput] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure>();
+  const expired = useRetryExpired(failure);
   const [paused, setPaused] = useState(false);
   useLayoutEffect(() => {
     const seconds = Number(failure?.retryAfter);
@@ -124,6 +125,9 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
   const noTarget = !html && recipients?.every((recipient) => recipient.delivery_issue);
   const disabled =
     busy ||
+    unknown ||
+    expired ||
+    failure?.canRetry === false ||
     paused ||
     noTarget ||
     !data ||
@@ -133,7 +137,7 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
     stale ||
     (!manual && invalidTest);
   async function send() {
-    if (busy || !data || (!retry && (disabled || !input))) return;
+    if (busy || expired || !data || (!retry && (disabled || !input))) return;
     const controller = retry ? active.current! : new AbortController();
     active.current = controller;
     const { signal } = controller;
@@ -220,8 +224,8 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
       <div className={dialogStyles.review}>
         {unknown && (
           <div role="alert">
-            Результат предыдущей отправки неизвестен. Перед новым запуском проверьте журнал.{' '}
-            <JournalLink reportId={id} />
+            Результат предыдущей отправки неизвестен. Сначала проверьте журнал. Новый запуск может
+            повторить расчёт или доставку. <JournalLink reportId={id} />
           </div>
         )}
         {isFetching && <p role="status">Загружаем настройки…</p>}
@@ -294,7 +298,8 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
         )}
         {failure && (
           <div role="alert">
-            {failure.message} {stale && <button onClick={refresh}>Обновить данные</button>}{' '}
+            {expired ? 'Срок проверки истёк. Сначала проверьте журнал.' : failure.message}{' '}
+            {stale && <button onClick={refresh}>Обновить данные</button>}{' '}
             {!unknown && <JournalLink reportId={id} />}
           </div>
         )}
@@ -303,21 +308,30 @@ export function SavedRun({ base, id, mode, onCancel }: Props) {
         <button ref={cancel} disabled={busy} onClick={() => onCancel()}>
           Отмена
         </button>
-        <button
-          className={manual && !withoutDelivery ? styles.danger : dialogStyles.primary}
-          disabled={retry ? busy || (telegram && !linked) : disabled}
-          onClick={() => void send()}
-        >
-          {busy
-            ? 'Отправляем…'
-            : retry
-              ? 'Повторить исходный запрос'
-              : !manual
-                ? 'Запустить тест'
-                : withoutDelivery
-                  ? 'Запустить без отправки'
-                  : 'Подтвердить рассылку'}
-        </button>
+        {unknown ? (
+          <button onClick={() => setUnknown(false)}>Новый запуск</button>
+        ) : (
+          !expired &&
+          failure?.canRetry !== false && (
+            <button
+              className={
+                !retry && manual && !withoutDelivery ? styles.danger : dialogStyles.primary
+              }
+              disabled={retry ? busy || (telegram && !linked) : disabled}
+              onClick={() => void send()}
+            >
+              {busy
+                ? 'Отправляем…'
+                : retry
+                  ? 'Проверить исходный запрос'
+                  : !manual
+                    ? 'Запустить тест'
+                    : withoutDelivery
+                      ? 'Запустить без отправки'
+                      : 'Подтвердить рассылку'}
+            </button>
+          )
+        )}
       </div>
     </dialog>
   );

@@ -2,7 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId } from 'react';
 import { Link } from 'react-router';
 
-export function JournalLink({ reportId }: { reportId: string }) {
+export function JournalLink({
+  reportId,
+  children = 'Запуски',
+}: {
+  reportId: string;
+  children?: string;
+}) {
   const queries = useQueryClient();
   const filterKey = useId();
   return (
@@ -13,7 +19,7 @@ export function JournalLink({ reportId }: { reportId: string }) {
         queries.setQueryData(['list-return', 'runs-filter', filterKey], reportId);
       }}
     >
-      Запуски
+      {children}
     </Link>
   );
 }

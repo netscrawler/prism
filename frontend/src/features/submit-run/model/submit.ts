@@ -102,7 +102,9 @@ export function createSubmission(signal: AbortSignal) {
     const request = input ? prepare(input, signal) : previous;
     if (input) expires = Date.now() + 24 * 60 * 60 * 1000;
     if (!request || Date.now() >= expires) {
-      throw new Error('Повтор недоступен. Проверьте журнал перед новой отправкой.');
+      throw Object.assign(new Error('Повтор недоступен. Проверьте журнал перед новой отправкой.'), {
+        canRetry: false,
+      });
     }
     const result = await request();
     signal.throwIfAborted();
@@ -114,8 +116,8 @@ export function createSubmission(signal: AbortSignal) {
     ) {
       snapshot = request;
       const error = failure(result);
-      error.message = 'Результат отправки неизвестен. Проверьте журнал перед повтором.';
-      throw Object.assign(error, { canRetry: true });
+      error.message = 'Результат отправки неизвестен. Если запрос не дошёл, проверка запустит его.';
+      throw Object.assign(error, { canRetry: true, retryUntil: expires });
     }
     if (!result.response.ok) throw failure(result);
     return acceptedRun(result.response.status === 202 ? result.data : undefined);
