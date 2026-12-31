@@ -171,6 +171,7 @@ for (const [role, permissions] of roles) {
       'Отчёты',
       'Дашборды',
       'Наборы данных',
+      'Исследование',
       'Запуски',
       ...(edit ? ['Подключения'] : []),
       ...(edit ? ['Получатели', 'Чаты', 'Расписания', 'Оповещения'] : []),
@@ -366,11 +367,19 @@ test('@F43 понижение роли и снятие группы в друг�
     ),
   );
   const dashboard = '/reports/' + id + '/dashboards/out';
-  const versions = '**/api/v1' + dashboard + '/versions';
-  await page.route(versions, (r) =>
-    r.fulfill({ json: [{ run_id: id, created_at: user.created_at, period: null, params: {} }] }),
+  const view = '/api/v1/reports/' + id + '/outputs/out/view';
+  await page.route('**' + view, (r) =>
+    r.fulfill({
+      json: {
+        status: 'ready',
+        revision: 1,
+        generated_at: user.created_at,
+        cached: false,
+        result_url: view + '/' + id,
+      },
+    }),
   );
-  await page.route(versions + '/' + id, (r) =>
+  await page.route('**' + view + '/' + id, (r) =>
     r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>Результат SLA</p>' }),
   );
   await page.goto(dashboard);
@@ -588,4 +597,71 @@ test('@G12 редактор выбирает доступный охват и н
   );
   await expect(page.getByText(/нужно назначить владельца/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Открыть получателя' })).toHaveCount(0);
+});
+
+for (const [role, path] of [
+  ['viewer', '/users'],
+  ['editor', '/groups'],
+] as const) {
+  test('@UX03.03 закрытый раздел ' + path, async ({ page }) => {
+    await session(page, role);
+    const requests: string[] = [];
+    await page.route('**/api/v1' + path + '**', (route) => {
+      requests.push(route.request().url());
+      return route.fulfill({ json: {} });
+    });
+    await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+    await page.goto(path);
+    await expect(page).toHaveURL('/reports');
+    await expect(page.getByText('Этот раздел недоступен в текущей учётной записи.')).toBeVisible();
+    await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+    expect(requests).toEqual([]);
+  });
+}
+
+test('@UX03.03 из редактора в разрешённый просмотр, затем закрытый отчёт и чужой запуск', async ({
+  page,
+}) => {
+  await session(page, 'viewer');
+  const path = '/reports/' + id;
+  const report = {
+    id,
+    revision: 1,
+    ...readerRights,
+    name: 'sla',
+    title: 'Контроль',
+    active: true,
+    uses_period: false,
+    outputs: [{ node_id: 'out', title: 'Итоги', formats: ['csv'] }],
+  };
+  const hidden = (r: Route) =>
+    r.fulfill({
+      status: 404,
+      json: { error: 'not_found', message: report.title, request_id: 'hidden-code' },
+    });
+  await page.route('**/api/v1' + path, (r) => r.fulfill({ json: report }));
+  await page.goto(path + '/edit');
+  await expect(page).toHaveURL(path);
+  const notice = page.getByText('Открыли в режиме просмотра. Редактирование недоступно.');
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole('heading', { name: report.title })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Редактировать' })).toHaveCount(0);
+  await session(page, 'editor');
+  await page.goto(path + '/edit');
+  await expect(page).toHaveURL(path);
+  await expect(notice).toBeVisible();
+  await page.route('**/api/v1' + path, hidden);
+  await page.reload();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'К каталогу' })).toHaveAttribute('href', '/reports');
+  await expect(page.getByRole('button', { name: /Повторить|Обновить отчёт/ })).toHaveCount(0);
+  await page.route('**/api/v1/runs/' + id, hidden);
+  await page.goto('/runs/' + id);
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'К журналу' })).toHaveAttribute('href', '/runs');
+  await expect(page.getByRole('button', { name: /Повторить/ })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/Контроль|hidden-code/);
 });

@@ -80,17 +80,21 @@ export function Run({ id }: { id: string }) {
         )}
       </ActionBar>
       {denied && failure ? (
-        <button type="button" onClick={() => clearFailure(failure)}>
-          Повторить
-        </button>
+        state.failure?.code === 'csrf_failed' && (
+          <button type="button" onClick={() => clearFailure(failure)}>
+            Повторить
+          </button>
+        )
       ) : error ? (
         <>
           <p role="alert">
             <CircleAlert aria-hidden size={15} /> {error.message}
           </p>
-          <button type="button" onClick={refresh}>
-            Повторить
-          </button>
+          {!data?.unavailable && (
+            <button type="button" onClick={refresh}>
+              Повторить
+            </button>
+          )}
         </>
       ) : !run || !isFetchedAfterMount ? (
         <p role="status">

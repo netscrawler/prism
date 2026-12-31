@@ -8,7 +8,7 @@ import {
   useListReturn,
   useSessionState,
 } from '../../../entities/session';
-import { pageParams } from '../../../shared/api';
+import { isTemporaryReadError, pageParams } from '../../../shared/api';
 import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { datasetDraftId, linkTo, usePageError } from '../../../shared/routes';
 import { Dependencies } from './Dependencies';
@@ -64,7 +64,9 @@ export function Datasets({ id, trail, Workspace }: Props) {
         </div>
       )}
       {denied ? (
-        <button onClick={() => clearFailure(path)}>Повторить загрузку</button>
+        state.failure?.code === 'csrf_failed' && (
+          <button onClick={() => clearFailure(path)}>Повторить загрузку</button>
+        )
       ) : id ? (
         <Card
           key={draft ? 'draft' : pathname}
@@ -93,7 +95,7 @@ function Loading({
   return error ? (
     <div role="alert">
       <CircleAlert size={15} aria-hidden /> {error.message}{' '}
-      <button onClick={() => refetch()}>Повторить загрузку</button>
+      {isTemporaryReadError(error) && <button onClick={() => refetch()}>Повторить загрузку</button>}
     </div>
   ) : (
     <p role="status">
@@ -198,7 +200,13 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
   const canEdit = author && (item.level === 'edit' || item.level === 'manage');
   const access = pathname === linkTo('/datasets/:id/access', { id });
   if ((!canView && !data && pathname !== overview) || (access && !author))
-    return <Navigate to={overview} replace state={state} />;
+    return (
+      <Navigate
+        to={overview}
+        replace
+        state={{ ...state, restrictedTab: access ? 'access' : 'details' }}
+      />
+    );
   return (
     <>
       {trail &&
@@ -223,6 +231,15 @@ function Card({ id, trail, Workspace, author }: Required<Props> & { author: bool
           <Actions />
           <h2>{item.name}</h2>
           <Tabs id={id} canView={canView} author={author} />
+          {pathname === overview && state?.restrictedTab === 'access' && (!author || !canView) && (
+            <p role="status">Открыли обзор. У вас нет права менять доступ к набору.</p>
+          )}
+          {pathname === overview && state?.restrictedTab === 'details' && !canView && (
+            <p role="status">Открыли обзор. Этот раздел набора недоступен.</p>
+          )}
+          {pathname === editor && !canEdit && (
+            <p role="status">Открыли в режиме просмотра. Редактирование недоступно.</p>
+          )}
           {data &&
             (item.published ? <Data id={id} /> : <p role="status">Набор ещё не опубликован.</p>)}
           {pathname === linkTo('/datasets/:id/dependencies', { id }) && <Dependencies id={id} />}

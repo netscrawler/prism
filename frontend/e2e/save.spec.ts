@@ -3815,3 +3815,101 @@ for (const manual of [false, true]) {
     },
   );
 }
+
+for (const stage of ['validate', 'denied', 'pending', 'saved'] as const) {
+  test('@UX03.03 отзыв редактирования · ' + stage, async ({ page }) => {
+    let viewer = false;
+    let writes = 0;
+    let reads = 0;
+    let pending: Route | undefined;
+    const deny = (r: Route) => {
+      viewer = true;
+      return r.fulfill({ status: 403, json: { error: 'permission_denied' } });
+    };
+    await page.route('**/api/v1/auth/me', (r) =>
+      r.fulfill({ json: viewer ? { ...me, role: 'viewer' } : me }),
+    );
+    await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+    if (stage === 'validate') await page.route(path + '/validate', deny);
+    await page.route(path, (r) => {
+      if (r.request().method() === 'GET') {
+        reads++;
+        return respond(r, report);
+      }
+      writes++;
+      if (stage === 'denied') return deny(r);
+      if (stage === 'saved') return respond(r, r.request().postDataJSON().dsl, 2);
+      pending = r;
+    });
+    await page.goto('/reports/42/edit');
+    const title = field(page, 'Заголовок');
+    await title.fill('Закрытая правка');
+    await save(page);
+    if (stage === 'pending' || stage === 'saved') {
+      await expect.poll(() => writes).toBe(1);
+      if (stage === 'saved') await expect(page.getByText('Без изменений')).toBeVisible();
+      viewer = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    }
+    await expect(page).toHaveURL('/reports');
+    if (pending) await respond(pending, report, 2);
+    await expect(title).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/Продажи|Закрытая правка/);
+    const outcome =
+      stage === 'pending'
+        ? 'Неизвестно, сохранились ли изменения'
+        : stage === 'saved'
+          ? 'Сервер подтвердил сохранение'
+          : 'Изменения не сохранены';
+    await expect(page.getByText(outcome, { exact: false })).toBeVisible();
+    expect(writes).toBe(stage === 'validate' ? 0 : 1);
+    expect(reads).toBe(1);
+  });
+}
+
+test('@UX03.03 отказ записи закрывает объект до нового перехода с проверкой прав', async ({
+  page,
+}) => {
+  let reads = 0;
+  let writes = 0;
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route(path, (r) => {
+    if (r.request().method() === 'GET') {
+      reads++;
+      return respond(r, report);
+    }
+    writes++;
+    return r.fulfill({ status: 403, json: { error: 'permission_denied' } });
+  });
+  await page.goto('/reports/42/edit');
+  const title = field(page, 'Заголовок');
+  await title.fill('Закрытая правка');
+  await save(page);
+  await expect(page.getByText(/Объект недоступен.*Изменения не сохранены/)).toBeVisible();
+  await expect(title).toHaveCount(0);
+  expect(reads).toBe(1);
+  await page.getByText('К каталогу', { exact: true }).click();
+  await expect(page).toHaveURL('/reports');
+  await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+  expect(reads).toBe(1);
+  await page.goBack();
+  await expect(title).toHaveValue(report.title);
+  expect(reads).toBe(2);
+  expect(writes).toBe(1);
+});
+
+test('@UX03.03 отказ создания не блокирует чтение каталога', async ({ page }) => {
+  await page.route('**/api/v1/reports/validate', (r) => r.fulfill({ json: { valid: true } }));
+  await page.route('**/api/v1/reports', (r) =>
+    r.fulfill({ status: 403, json: { error: 'permission_denied' } }),
+  );
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/reports/new');
+  await button(page, 'JSON').click();
+  await field(page, 'JSON отчёта').fill(JSON.stringify(report));
+  await button(page, 'Применить').click();
+  await save(page);
+  await expect(page.getByText(/Изменения не сохранены/)).toBeVisible();
+  await page.getByText('К каталогу', { exact: true }).click();
+  await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
+});

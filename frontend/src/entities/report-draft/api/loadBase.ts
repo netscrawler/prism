@@ -22,7 +22,14 @@ export async function readBase(response: Response, id?: string): Promise<Base> {
   const node = findNodeAtLocation(root, ['actions']);
   const actions: ObjectActions = node && getNodeValue(node);
   if (!validActions(actions) || !actions.edit)
-    throw Object.assign(new Error('Объект недоступен.'), { status: 404 });
+    throw Object.assign(new Error('Объект недоступен.'), {
+      status: 404,
+      viewOnly:
+        validActions(actions) &&
+        actions.view &&
+        typeof reportId === 'string' &&
+        reportId.toLowerCase() === id?.toLowerCase(),
+    });
   const dsl = findNodeAtLocation(root, ['dsl']);
   const version = fragment('version');
   const revision = fragment('revision');

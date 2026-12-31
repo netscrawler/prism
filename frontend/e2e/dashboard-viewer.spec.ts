@@ -104,7 +104,8 @@ test('Оповещение открывает панель на другой в�
   await expect(action).toHaveCount(0);
   await page.route(api, (r) => r.fulfill({ status: 403, json: {} }));
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+  await expect(page.getByText('Недостаточно прав для этого действия.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'trend' })).toHaveCount(0);
 });
 
@@ -161,7 +162,8 @@ test('Просмотр без вкладок и отказ после перез
   await expect(page.getByRole('tablist')).toHaveCount(0);
   await page.route(api, (r) => r.fulfill({ status: 403, json: {} }));
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+  await expect(page.getByText('Недостаточно прав для этого действия.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toHaveCount(0);
   await expect(page.getByText(result.name, { exact: true })).toHaveCount(0);
   await expect(page.getByText('Поставка деталей')).toHaveCount(0);
 });
@@ -289,11 +291,12 @@ test('@UX01.01 Ошибка сохраняет время и данные до �
   await expect(data).toHaveCount(0);
   await page.route(api, (r) => r.fulfill({ status: 403, json: {} }));
   await refresh.click();
-  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toBeVisible();
+  await expect(page.getByText('Недостаточно прав для этого действия.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Повторить загрузку' })).toHaveCount(0);
   await expect(page.getByRole('article')).toHaveCount(0);
 });
 
-test('@UX01.01 После отзыва прав запоздалый результат не возвращается при повторе', async ({
+test('@UX01.01 @UX03.03 После отзыва прав запоздалый результат не возвращается при новом открытии', async ({
   page,
 }) => {
   await page.goto(path);
@@ -302,13 +305,13 @@ test('@UX01.01 После отзыва прав запоздалый резул�
   const finish = await delayOrders(page);
   await page.route(api, (r) => r.fulfill({ status: 403, json: {} }), { times: 1 });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  const retry = page.getByRole('button', { name: 'Повторить загрузку' });
-  await expect(retry).toBeVisible();
+  await expect(page.getByText('Недостаточно прав для этого действия.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'К дашбордам' })).toBeVisible();
   await finish();
   await page.route(api, (r) =>
     r.fulfill({ json: { ...result, panels: { orders: result.panels.pending, summary: {} } } }),
   );
-  await retry.click();
+  await page.reload();
   const orders = page.getByRole('article').filter({ hasText: 'orders' });
   await expect(orders.getByRole('alert')).toBeVisible();
   await expect(old).toHaveCount(0);

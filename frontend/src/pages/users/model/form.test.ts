@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { User } from '../../../shared/api';
-import { changes, issuesFor, losesPublication, mergeChanges, values, update } from './form';
+import { changes, issuesFor, accessWarning, mergeChanges, values, update } from './form';
 
 const user: User = {
   id: '1',
@@ -28,10 +28,6 @@ it('отправляет только изменяемые поля, сохра�
     groups: ['2'],
     disabled: true,
   });
-  expect(losesPublication(user, { ...input, role: 'editor' })).toBe(true);
-  expect(
-    losesPublication(user, { ...input, role: 'editor', permissions: ['publish_reports'] }),
-  ).toBe(false);
   expect(
     update({ ...input, role: 'viewer', permissions: ['publish_reports'] }, user).permissions,
   ).toEqual([]);
@@ -52,4 +48,21 @@ it('проверяет обязательные поля создания и д�
   expect(issuesFor(values(), 0).map((i) => i.key)).toEqual(['login', 'display_name', 'password']);
   expect(issuesFor(values(user), 12)).toEqual([]);
   expect(issuesFor(values(user), 11)[0]?.key).toBe('password');
+});
+
+it('сравнивает действующие права роли и флаги до записи', () => {
+  const editor = { ...values(user), role: 'editor' as const };
+  expect(accessWarning(user, editor)).toMatch(/управлять кабинетом.*управлять доставкой.*ссылки/);
+  const permissions = user.permissions;
+  expect(accessWarning(user, { ...editor, permissions })).not.toMatch(/доставкой|ссылки/);
+  const author = { ...user, role: 'editor' as const };
+  expect(accessWarning(author, { ...editor, permissions: ['publish_reports'] })).toContain(
+    'управлять доставкой',
+  );
+  expect(accessWarning(author, { ...editor, permissions: ['manage_delivery'] })).toContain(
+    'ссылки',
+  );
+  expect(accessWarning(author, values(author))).toBe('');
+  expect(accessWarning(author, values(user))).toBe('');
+  expect(accessWarning(undefined, editor)).toBe('');
 });

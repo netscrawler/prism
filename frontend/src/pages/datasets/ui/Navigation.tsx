@@ -26,7 +26,8 @@ export function Tabs({
   canView?: boolean;
   author?: boolean;
 }) {
-  const { state } = useLocation();
+  const { state: location } = useLocation();
+  const state = { datasetListKey: location?.datasetListKey };
   return (
     <nav className={css.tabs} aria-label="Разделы набора данных">
       <NavLink end to={linkTo('/datasets/:id', { id })} state={state}>

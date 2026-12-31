@@ -8,7 +8,7 @@ import { SecretField } from '../../../shared/ui/SecretField';
 import {
   changes,
   issuesFor,
-  losesPublication,
+  accessWarning,
   values,
   type Failure,
   type Values,
@@ -79,6 +79,7 @@ export function UserFields({
   const [passwordLength, setPasswordLength] = useState(0);
   const issues = validate ? issuesFor(input, user ? undefined : passwordLength, failure) : [];
   const current = values(user);
+  const warning = accessWarning(user, input);
   const options = groups.data ?? [];
   const names = new Map(options.map((group) => [group.id, group.name]));
   const missing = input.groups.filter((id) => !names.has(id));
@@ -247,7 +248,7 @@ export function UserFields({
           <label>
             Роль *
             <select
-              {...field('role', 'role-help')}
+              {...field('role', warning ? 'role-help role-warning' : 'role-help')}
               required
               disabled={self}
               value={input.role}
@@ -267,6 +268,11 @@ export function UserFields({
             {input.role === 'editor' &&
               ' Возможен доступ к файлам сервера. Выдавайте роль только доверенным пользователям.'}
           </p>
+          {warning && (
+            <p id="role-warning" role="status" className={styles.warning}>
+              {warning}
+            </p>
+          )}
           {input.role === 'editor' && (
             <>
               <h3>Дополнительные полномочия</h3>
@@ -294,11 +300,6 @@ export function UserFields({
             </>
           )}
           {message('permissions')}
-          {losesPublication(user, input) && (
-            <p role="status" className={styles.warning}>
-              При потере права публикации все публичные ссылки пользователя будут отозваны.
-            </p>
-          )}
           <h3>Группы доступа</h3>
           {groups.isFetching && <p role="status">Загружаем группы…</p>}
           {denied ? (

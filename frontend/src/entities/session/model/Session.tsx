@@ -11,13 +11,7 @@ import { requestLogout } from '../api/endSession';
 import { readSession, SessionReadError } from '../api/readSession';
 
 type ActiveSession = { status: 'restricted' | 'authenticated'; me: Me };
-type SessionFailure = {
-  code?: string;
-  path: string;
-  message: string;
-  requestId?: string;
-  localVersion?: number;
-};
+type SessionFailure = Omit<AccessFailure, 'handledLocally'> & { localVersion?: number };
 export type SessionState = (
   | { status: 'checking' | 'unavailable'; preservePassword?: 'mandatory' | 'local' }
   | { status: 'guest' }
@@ -251,6 +245,7 @@ export function createSession(
     if (status === 403)
       failure = {
         path: detail.path,
+        method: detail.method,
         code: detail.code,
         message: detail.message,
         requestId: detail.requestId,

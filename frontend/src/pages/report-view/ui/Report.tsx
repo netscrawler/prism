@@ -55,14 +55,14 @@ export function Report({
     failure?.startsWith(path + '/outputs/');
   const queries = useQueryClient();
   const failureKey = ['report-unavailable', version, id, key];
-  type Unavailable = Error & { requestId?: string };
+  type Unavailable = { error: Error; closed: boolean };
   const { data: unavailable } = useQuery<Unavailable | null>({
     queryKey: failureKey,
     queryFn: skipToken,
     initialData: null,
   });
-  function setUnavailable(error?: Unavailable) {
-    queries.setQueryData(failureKey, error ?? null);
+  function setUnavailable(error?: Error, closed = false) {
+    queries.setQueryData(failureKey, error ? { error, closed } : null);
   }
   const { data, error, refetch, isFetchedAfterMount } = useQuery({
     queryKey: ['report', version, id, key],
@@ -71,13 +71,13 @@ export function Report({
     enabled: !denied && !unavailable,
     gcTime: 0,
   });
-  usePageError(unavailable ?? error, denied);
+  usePageError(unavailable?.error ?? error, denied);
   const contextKey = location?.contextKey ?? key;
   const entry = ['report-parameters', version, id, contextKey, data?.revision];
   const { data: remembered } = useQuery<Applied>({ queryKey: entry, queryFn: skipToken });
   useLayoutEffect(() => {
     if (error && 'status' in error && (error.status === 404 || error.status === 403))
-      setUnavailable(error);
+      setUnavailable(error, true);
   }, [error]);
   useLayoutEffect(() => {
     if (!unavailable && !denied) return;
@@ -204,7 +204,7 @@ export function Report({
         (reason.status === 403 || reason.status === 404)
       ) {
         setCheck(undefined);
-        setUnavailable(reason);
+        setUnavailable(reason, true);
       } else setCheck('failed');
     }
   }
@@ -238,7 +238,7 @@ export function Report({
         archived={data?.archived}
         manage={data?.actions.manage}
         details={
-          data &&
+          opened &&
           'updatedAt' in data && (
             <>
               <p>
@@ -264,15 +264,19 @@ export function Report({
       />
       {unavailable ? (
         <>
-          <p role="alert">{unavailable.message}</p>
-          <button type="button" onClick={() => setUnavailable(undefined)}>
-            Обновить отчёт
-          </button>
+          <p role="alert">{unavailable.error.message}</p>
+          {!unavailable.closed && (
+            <button type="button" onClick={() => setUnavailable(undefined)}>
+              Обновить отчёт
+            </button>
+          )}
         </>
       ) : denied ? (
-        <button type="button" onClick={() => clearFailure(failure ?? path)}>
-          Повторить
-        </button>
+        state.failure?.code === 'csrf_failed' && (
+          <button type="button" onClick={() => clearFailure(failure ?? path)}>
+            Повторить
+          </button>
+        )
       ) : error ? (
         <>
           <p role="alert">
@@ -298,6 +302,9 @@ export function Report({
               </>,
               trail,
             )}
+          {location?.viewOnly && !data.actions.edit && (
+            <p role="status">Открыли в режиме просмотра. Редактирование недоступно.</p>
+          )}
           <header>
             <h2>{data.title}</h2>
             {history && <small>Текущие названия отчёта и выходов</small>}

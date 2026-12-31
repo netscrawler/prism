@@ -1,4 +1,11 @@
-export { DraftContext, useDraft, type LayoutSelection, type EditorView } from './model/Context';
+export {
+  DraftContext,
+  saveMessage,
+  type SaveOutcome,
+  useDraft,
+  type LayoutSelection,
+  type EditorView,
+} from './model/Context';
 export {
   reportHeaders,
   applyEdit,

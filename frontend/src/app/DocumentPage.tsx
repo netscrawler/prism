@@ -1,6 +1,7 @@
+import { Navigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Transfer } from './Transfer';
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { loadBase, newBase, useDraft, dirty } from '../entities/report-draft';
 import { useSessionState, useSession } from '../entities/session';
 import { ReportActions } from '../entities/report';
@@ -8,12 +9,15 @@ import { usePageError } from '../shared/routes';
 import { Editor } from './Router';
 
 export function DocumentPage({ id }: { id?: string }) {
-  const { draft, dispatch } = useDraft();
-  const { state, clearFailure, version } = useSessionState();
+  const { draft, dispatch, saveMessage } = useDraft();
+  const [closed, setClosed] = useState<string>();
+  const { state, version } = useSessionState();
   const owner = useSession().id;
 
   const path = id ? '/api/v1/reports/' + id : '/api/v1/reports';
-  const denied = state.failure?.path === path && state.failure.code !== 'csrf_failed';
+  const denied =
+    state.failure?.code !== 'csrf_failed' &&
+    (state.failure?.path === path || state.failure?.path === path + '/validate');
   const { data, error, refetch, isFetching, isFetchedAfterMount } = useQuery({
     queryKey: ['draft-base', version, id],
     queryFn: ({ signal }) => (id ? loadBase(id, signal) : newBase()),
@@ -35,17 +39,19 @@ export function DocumentPage({ id }: { id?: string }) {
       draft.base.archived !== base.archived);
   const replace = !same || (changed && !dirty(draft) && !draft.past.length && !draft.future.length);
   useLayoutEffect(() => {
-    if (lost) dispatch({ type: 'clear' });
-    else if (base && replace) dispatch({ type: 'open', base, owner });
-  }, [lost, base, replace, dispatch, owner]);
+    if (lost && same) {
+      setClosed(saveMessage);
+      dispatch({ type: 'clear' });
+    } else if (!lost && base && replace) dispatch({ type: 'open', base, owner });
+  }, [lost, same, saveMessage, base, replace, dispatch, owner]);
+  if (id && !same && !closed && error && 'viewOnly' in error && error.viewOnly)
+    return <Navigate to={'/reports/' + id} replace state={{ viewOnly: true }} />;
   if (denied || error || !base || replace)
     return (
       <>
         <ReportActions />
-        {denied ? (
-          <button type="button" onClick={() => clearFailure(path)}>
-            Повторить
-          </button>
+        {lost ? (
+          <p role="alert">Объект недоступен. {closed}</p>
         ) : error ? (
           <>
             <p role="alert">{error.message}</p>

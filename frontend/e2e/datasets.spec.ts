@@ -111,3 +111,26 @@ test('Наборы данных — черновик без результато
   await page.getByRole('link', { name: 'Параметры' }).press('Enter');
   await expect(page.getByText('Параметры не заданы.')).toBeVisible();
 });
+
+test('@UX03.03 ссылка на права набора открывает доступный обзор', async ({ page }) => {
+  await session(page, 'viewer');
+  let grants = 0;
+  await page.route(api + '/' + id, (r) => r.fulfill({ json: detail }));
+  await page.route(api + '/' + id + '/access', (r) => {
+    grants++;
+    return r.fulfill({ json: {} });
+  });
+  await page.goto(path + '/access');
+  await expect(page).toHaveURL(path);
+  await expect(page.getByText(item.description)).toBeVisible();
+  await expect(
+    page.getByText('Открыли обзор. У вас нет права менять доступ к набору.'),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Доступ', exact: true })).toHaveCount(0);
+  expect(grants).toBe(0);
+  await page.route(api + '/' + id, (r) => r.fulfill({ status: 404, json: {} }));
+  await page.reload();
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Повторить/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'К наборам данных' })).toBeVisible();
+});

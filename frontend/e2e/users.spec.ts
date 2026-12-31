@@ -355,3 +355,22 @@ test('@A01 № 165 выбор редактора сохраняется до з�
   await role.selectOption('editor');
   await expect(delivery).not.toBeChecked();
 });
+
+test('@UX03.03 до записи роли видны последствия для открытых форм', async ({ page }) => {
+  let writes = 0;
+  await page.route(api, (r) => {
+    if (r.request().method() === 'PUT') writes++;
+    return r.fulfill({ headers, json: { ...admin, role: 'editor', permissions: [] } });
+  });
+  await page.goto('/users/' + admin.id);
+  const role = page.getByLabel(/^Роль/);
+  const warning = page.getByText(/несохранённые правки/i);
+  await role.selectOption('viewer');
+  await expect(role).toHaveAccessibleDescription(/редактировать отчёты.*несохранённые правки/i);
+  await expect(warning).toBeVisible();
+  await role.selectOption('editor');
+  await expect(warning).toHaveCount(0);
+  await role.selectOption('admin');
+  await expect(warning).toHaveCount(0);
+  expect(writes).toBe(0);
+});

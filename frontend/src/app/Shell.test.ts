@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { saveMessage } from '../entities/report-draft';
 import type { Me } from '../shared/api';
 import { paths, linkTo, reportReturnPath, routePattern } from '../shared/routes';
 import { permittedPage } from './Router';
@@ -261,4 +262,12 @@ it('при повторе меняет адрес модуля и его зав�
     const url = new URL(retryURL('/assets/home-abc.js', n), location.href);
     expect(new URL('./dep-abc.js', url).pathname).toBe('/assets/retry-' + n + '/dep-abc.js');
   }
+});
+
+it('при отзыве права различает отправленную версию и последующий ввод', () => {
+  expect(saveMessage('saved', true)).toContain('Последующие изменения не сохранены');
+  expect(saveMessage('saved', false)).not.toContain('Последующие');
+  expect(saveMessage('unknown', true)).toContain('Неизвестно');
+  expect(saveMessage('rejected', true)).toBe('Изменения не сохранены.');
+  expect(saveMessage(undefined, false)).toBe('');
 });

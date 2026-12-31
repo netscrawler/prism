@@ -192,7 +192,8 @@ test('@F09 после утраты доступа скрывает карточ�
   expect((await denied).status()).toBe(404);
   await expect(page.getByText('Объект недоступен.')).toBeVisible();
   await expect(page.getByText('Продажи', { exact: true })).toHaveCount(0);
+  await expect(refresh).toHaveCount(0);
   allowed = true;
-  await refresh.click();
+  await page.reload();
   await expect(city).toHaveValue('');
 });

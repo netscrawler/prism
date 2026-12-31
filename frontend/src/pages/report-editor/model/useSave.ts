@@ -29,7 +29,7 @@ function remainingErrors(result: CheckResult, draft: Draft) {
 
 export function useSave(draft: Draft | null, version: number) {
   const { clearFailure } = useSessionState();
-  const { saved, reload, comment, setComment } = useDraft();
+  const { saved, recordWrite, reload, comment, setComment } = useDraft();
   const latest = useRef(draft);
   useLayoutEffect(() => {
     latest.current = draft;
@@ -84,8 +84,10 @@ export function useSave(draft: Draft | null, version: number) {
         setResult({ snapshot, late: true, failure: null });
         return;
       }
+      recordWrite('unknown');
       const accepted = await write(snapshot, comment, controller.signal);
       if (controller.signal.aborted) return;
+      recordWrite('saved');
       setComment('');
       saved(snapshot, accepted);
     } catch (e) {
@@ -94,6 +96,8 @@ export function useSave(draft: Draft | null, version: number) {
         e && typeof e === 'object' && 'fields' in e
           ? (e as ReturnType<typeof apiError>)
           : apiError({ error: e });
+      if (save && failure.status && failure.status >= 400 && failure.status < 500)
+        recordWrite('rejected');
       let message = failure.message;
       if (failure.status === 429 && Number(failure.retryAfter) > 0)
         message = 'Слишком много запросов. Повторите через ' + failure.retryAfter + ' с.';

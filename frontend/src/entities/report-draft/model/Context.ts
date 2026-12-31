@@ -9,6 +9,19 @@ export type LayoutSelection = {
 };
 export type EditorView = 'properties' | 'graph' | 'layout' | 'json';
 
+export type SaveOutcome = 'unknown' | 'rejected' | 'saved';
+
+export function saveMessage(outcome: SaveOutcome | undefined, changed: boolean) {
+  if (outcome === 'unknown')
+    return 'Неизвестно, сохранились ли изменения. Когда доступ вернётся, проверьте последнюю версию отчёта перед новой записью.';
+  if (outcome === 'saved')
+    return (
+      'Сервер подтвердил сохранение отправленной версии.' +
+      (changed ? ' Последующие изменения не сохранены.' : '')
+    );
+  return changed || outcome === 'rejected' ? 'Изменения не сохранены.' : '';
+}
+
 export const DraftContext = createContext<{
   draft: Draft | null;
   view: EditorView;
@@ -20,6 +33,9 @@ export const DraftContext = createContext<{
   comment: string;
   setComment: (value: string) => void;
   saveRequest: number;
+  recordWrite: (result: SaveOutcome) => void;
+  saveMessage: string;
+  lostAccess: boolean;
   handledSaveRequest: () => void;
   saved: (snapshot: Draft, base: Base) => void;
   reload: () => void;

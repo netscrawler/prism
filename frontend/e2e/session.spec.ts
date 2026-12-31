@@ -666,3 +666,23 @@ test('@UX03.02 задержка регистрации правок не раз�
   await expect(page.getByRole('button', { name: 'Остаться' })).toBeFocused();
   expect(session.logouts).toBe(0);
 });
+
+test('@UX03.03 сообщение об отзыве не переходит к другой учётной записи', async ({ page }) => {
+  let current = firstAccount;
+  await contracts(page);
+  await page.route(mePath, (r) => r.fulfill({ json: current }));
+  await page.route(reportsPath, (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/reports/new');
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Чужая правка');
+  current = { ...firstAccount, role: 'viewer', permissions: [] };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page).toHaveURL('/reports');
+  const notice = page.getByText(/Изменения не сохранены/);
+  await expect(notice).toBeVisible();
+  current = { ...firstAccount, id: 'other', display_name: 'Другой автор' };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByText('Создать отчёт').click();
+  await expect(title).toHaveValue('');
+  await expect(notice).toHaveCount(0);
+});

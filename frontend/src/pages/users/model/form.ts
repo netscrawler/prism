@@ -24,11 +24,26 @@ export function update(
     disabled: user.disabled,
   };
 }
-export function losesPublication(user: User | undefined, input: Values) {
+export function accessWarning(user: User | undefined, input: Values) {
+  if (!user || input.role === 'admin') return '';
+  const admin = user.role === 'admin';
+  const lost = [];
+  if (admin) lost.push('управлять кабинетом');
+  if (input.role === 'viewer' && (admin || user.role === 'editor'))
+    lost.push('редактировать отчёты');
+  const next = input.role === 'editor' ? input.permissions : [];
+  if ((admin || user.permissions.includes('manage_delivery')) && !next.includes('manage_delivery'))
+    lost.push('управлять доставкой');
+  const publication =
+    (admin || user.permissions.includes('publish_reports')) && !next.includes('publish_reports');
+  if (publication) lost.push('публиковать отчёты');
+  if (!lost.length) return '';
   return (
-    (user?.role === 'admin' || user?.permissions.includes('publish_reports')) &&
-    input.role !== 'admin' &&
-    !input.permissions.includes('publish_reports')
+    'После сохранения пользователь не сможет ' +
+    lost.join(', ') +
+    '. ' +
+    (publication ? 'Все публичные ссылки пользователя будут отозваны. ' : '') +
+    'Предупредите пользователя, что несохранённые правки в открытых формах могут пропасть.'
   );
 }
 export function changes(a: Values, b: Values) {

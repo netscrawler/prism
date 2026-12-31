@@ -2,6 +2,7 @@ import { discardConnectionDraft } from '../../shared/api';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useState,
+  useCallback,
   useRef,
   useEffect,
   useLayoutEffect,
@@ -11,6 +12,9 @@ import {
 import { useBlocker, useNavigate, useLocation } from 'react-router';
 import {
   dirty,
+  saveMessage,
+  type SaveOutcome,
+  type Action,
   DraftContext,
   reducer,
   type EditorView,
@@ -38,7 +42,12 @@ export function DraftProvider({ children }: PropsWithChildren) {
   const navigate = useNavigate();
   const { pathname, search, key, state: location } = useLocation();
   const [saveRequest, requestSave] = useState(0);
-  const [stored, dispatch] = useReducer(reducer, null);
+  const [outcome, recordWrite] = useState<SaveOutcome>();
+  const [stored, update] = useReducer(reducer, null);
+  const dispatch = useCallback((action: Action) => {
+    if (action.type === 'open' || action.type === 'clear') recordWrite(undefined);
+    update(action);
+  }, []);
   useLayoutEffect(() => {
     if (!stored?.base) client.removeQueries({ queryKey: ['draft-test'] });
   }, [client, stored?.base]);
@@ -102,6 +111,11 @@ export function DraftProvider({ children }: PropsWithChildren) {
     ? linkTo('/reports/:id/edit', { id: draft.base.id })
     : '/reports/new';
   const revoked = 'me' in state && !allowed;
+  const sameOwner = state.status === 'authenticated' && stored?.owner === state.me.id;
+  // При 403 перепроверка сессии может размонтировать редактор раньше обработчика записи.
+  const refused =
+    state.failure?.method === (stored?.base.id ? 'PUT' : 'POST') &&
+    state.failure.path === '/api/v1/reports' + (stored?.base.id ? '/' + stored.base.id : '');
   useLayoutEffect(() => {
     if (stored && revoked) dispatch({ type: 'clear' });
   }, [revoked, stored]);
@@ -211,6 +225,9 @@ export function DraftProvider({ children }: PropsWithChildren) {
         comment,
         setComment,
         saveRequest,
+        recordWrite,
+        lostAccess: sameOwner && revoked,
+        saveMessage: sameOwner ? saveMessage(refused ? 'rejected' : outcome, !!reportDirty) : '',
         handledSaveRequest: () => requestSave(0),
         reload: () =>
           void client.refetchQueries({ queryKey: ['draft-base', version, draft?.base.id] }),

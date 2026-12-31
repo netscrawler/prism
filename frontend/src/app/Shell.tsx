@@ -25,7 +25,7 @@ import { useDraft, dirty } from '../entities/report-draft';
 import { LeaveConfirm } from '../shared/ui/Confirm';
 import { checkTabs, type TabStatus } from './unsavedTabs';
 import { DocumentPage } from './DocumentPage';
-import { PageErrorContext, UnsavedResourceContext } from '../shared/routes';
+import { PageErrorContext, routePattern, UnsavedResourceContext } from '../shared/routes';
 import type { Me } from '../shared/api';
 import { AccountMenu, type ThemeMode } from './AccountMenu';
 import {
@@ -106,9 +106,9 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
     pathname === '/reports' && new URLSearchParams(search).get('archived') === 'true'
       ? '/reports?archived=true'
       : pathname;
-  const { state, version, check, logout, replace } = useSessionState();
+  const { state, version, check, logout, replace, clearFailure } = useSessionState();
   const navigate = useNavigate();
-  const { draft, dispatch, discardConnections } = useDraft();
+  const { draft, dispatch, discardConnections, lostAccess, saveMessage } = useDraft();
   const [resourceDirty] = useContext(UnsavedResourceContext);
   const reportDirty = draft && dirty(draft);
   const unsaved = !!(reportDirty || resourceDirty);
@@ -208,12 +208,46 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   }
 
   const page = leaving === version ? 'leaving' : sessionPage(path, state);
+  // Снимаем отказ после ухода со страницы, когда прежнее чтение уже отключено.
+  const previousPath = useRef(pathname);
+  useLayoutEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    const { failure } = state;
+    if (
+      failure &&
+      !failure.code &&
+      /^\/api\/v1\/(reports|runs|datasets|dashboards)(?:\/|$)/.test(failure.path)
+    )
+      clearFailure(failure.path);
+  }, [pathname, state, clearFailure]);
+  const [closed, setClosed] = useState<{ version: number; message: string; path: string }>();
+  const closedEditor = closed?.version === version;
+  useLayoutEffect(() => {
+    if (lostAccess && state.status === 'authenticated') {
+      setClosed({
+        version,
+        message: saveMessage,
+        path: page === 'redirect' ? '/reports' : pathname,
+      });
+      if (state.failure?.path.startsWith('/api/v1/reports')) clearFailure(state.failure.path);
+    } else if (page !== 'redirect' && closed?.path !== pathname) {
+      setClosed(undefined);
+    }
+  }, [lostAccess, page, version, saveMessage, state, clearFailure, pathname, closed?.path]);
+  const viewOnly = !lostAccess && !closedEditor && routePattern(pathname) === '/reports/:id/edit';
   const [loginEntry, setLoginEntry] = useState<string>();
   useLayoutEffect(() => {
     if (page === 'login') setLoginEntry(key);
     else if (page !== 'redirect') setLoginEntry(undefined);
   }, [page, key]);
   const afterLogin = path === '/login' || loginEntry === key || location?.returnTo !== undefined;
+  let redirectState;
+  if (viewOnly) redirectState = { viewOnly: true };
+  else if (pathname.startsWith('/connections') || pathname.startsWith('/secrets'))
+    redirectState = { connectionsDenied: true };
+  else if (path !== '/login' && !lostAccess && !closedEditor)
+    redirectState = { sectionDenied: true };
   // Перепроверка сессии при фокусе размонтирует просмотр, но не открывает его заново.
   const visited = useRef(false);
   useLayoutEffect(() => {
@@ -432,7 +466,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
               </p>
             </>
           )}
-          {page === 'catalog' &&
+          {(page === 'catalog' || page === 'home') &&
             me &&
             !can(me, 'read_resources') &&
             location?.connectionsDenied && (
@@ -441,6 +475,15 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
                 Подключения доступны редакторам и администраторам.
               </p>
             )}
+          {((closedEditor && closed.path === pathname && me) ||
+            ((page === 'catalog' || page === 'home') && location?.sectionDenied)) && (
+            <p className={styles.alert} role="alert">
+              <CircleAlert aria-hidden size={15} />
+              {closedEditor
+                ? 'Редактирование отчёта недоступно. ' + closed.message
+                : 'Этот раздел недоступен в текущей учётной записи.'}
+            </p>
+          )}
           {title && failure && (
             <>
               <p className={styles.alert} role="alert">
@@ -583,13 +626,12 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           {page === 'redirect' && !resourceDirty && state.status === 'authenticated' && (
             <Navigate
               to={
-                sessionReturnPath(location?.returnTo, state.me) ?? (afterLogin ? '/' : '/reports')
+                viewOnly
+                  ? '/reports/' + objectId
+                  : (sessionReturnPath(location?.returnTo, state.me) ??
+                    (afterLogin ? '/' : '/reports'))
               }
-              state={
-                pathname.startsWith('/connections') || pathname.startsWith('/secrets')
-                  ? { connectionsDenied: true }
-                  : undefined
-              }
+              state={redirectState}
               replace
             />
           )}

@@ -26,6 +26,7 @@ import { createPortal } from 'react-dom';
 import { Link, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router';
 import { can, useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import {
+  isTemporaryReadError,
   readError,
   viewDashboard,
   type DashboardItems,
@@ -92,9 +93,14 @@ export function Viewer({ id, trail }: { id: string; trail: HTMLSpanElement | nul
       <>
         <ActionBar>{back}</ActionBar>
         {denied ? (
-          <button onClick={() => clearFailure(path)}>Повторить загрузку</button>
+          session.failure?.code === 'csrf_failed' && (
+            <button onClick={() => clearFailure(path)}>Повторить загрузку</button>
+          )
         ) : error ? (
-          <Failure error={error} retry={() => refetch()} />
+          <Failure
+            error={error}
+            retry={isTemporaryReadError(error) ? () => refetch() : undefined}
+          />
         ) : (
           <p role="status">Загружаем дашборд…</p>
         )}
