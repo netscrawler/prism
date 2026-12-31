@@ -2388,18 +2388,22 @@ test('Экспорт выборки и графика проверяет дос�
   expect(checks).toBe(7);
   await page.keyboard.press('Escape');
   await checkThemes(page, 'export26');
-  for (status of [404, 500]) {
-    await button('Скачать').click();
-    await expect(page.getByText(/Не удалось подтвердить доступ/)).toBeVisible();
-  }
+  status = 500;
+  await button('Скачать').click();
+  await expect(page.getByText(/Не удалось подтвердить доступ/)).toBeVisible();
+  await expect(button('Скачать')).toBeEnabled();
   status = 200;
   hold = true;
   await button('Скачать').click();
-  await expect.poll(() => checks).toBe(10);
+  await expect.poll(() => checks).toBe(9);
   await expect(button('Готовим файл…')).toBeDisabled();
   await button('Таблица').click();
   release();
   await expect(button('Скачать')).toBeEnabled();
+  status = 404;
+  await button('Скачать').click();
+  await expect(page.getByText(/Не удалось подтвердить доступ/)).toBeVisible();
+  await expect(button('Скачать')).toHaveCount(0);
   expect(count).toBe(7);
 });
 
@@ -2727,4 +2731,162 @@ test.describe('Детализация на телефоне', () => {
       expect(focused!.x).toBeGreaterThanOrEqual(key!.x + key!.width - 1);
     }
   });
+});
+
+test('@UX03.06 Повтор проверки набора и отзыв доступа при выгрузке в двух вкладках', async ({
+  page,
+  context,
+}) => {
+  const other = '00000000-0000-4000-8000-000000000003';
+  const catalog = '**/api/v1/datasets?*';
+  const source = '**/api/v1/datasets/' + id + '/source*';
+  const settings = { dataset_id: id, version: 3, table: 'details' };
+  const document = {
+    schema_version: 2,
+    name: 'Заказы',
+    tabs: [
+      {
+        id: 'tab1',
+        state: { source: 'dataset' },
+        sources: [{ id: 'sales', kind: 'dataset', settings }],
+      },
+    ],
+  };
+  let allowed = false;
+  const denied = { status: 404, json: { error: 'not_found' } };
+  await session(page, 'viewer');
+  await context.route('**/api/v1/explorations/' + other, (r) =>
+    r.fulfill({
+      headers: { ETag: '"2"' },
+      json: { id: other, owner_id: other, version: 2, level: 'execute', document },
+    }),
+  );
+  await context.route(catalog, (r) => {
+    const items = allowed ? [{ id, name: 'Продажи', published: true, level: 'use' }] : [];
+    return r.fulfill({ json: { items, total: items.length } });
+  });
+  await context.route(source, (r) =>
+    r.fulfill(allowed ? { json: { version: 3, tables: ['details'], parameters: [] } } : denied),
+  );
+  let reads = 0;
+  let checks = 0;
+  let downloads = 0;
+  await context.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await context.route(sessions + '/' + id + '/resume', (r) => r.fulfill({ json: { id } }));
+  await context.route(sessions + '/' + id + '/execute', (r) => {
+    reads++;
+    expect(r.request().postDataJSON()).toMatchObject({
+      kind: 'dataset',
+      ...settings,
+      exploration_id: other,
+    });
+    return r.fulfill(allowed ? { body: raw, contentType: 'application/json' } : denied);
+  });
+  await context.route(sessions + '/' + id + '/resume?*', (r) => {
+    checks++;
+    expect(r.request().method()).toBe('POST');
+    expect(Object.fromEntries(new URL(r.request().url()).searchParams)).toEqual({
+      export: 'true',
+      exploration_id: other,
+    });
+    return r.fulfill(allowed ? { json: { id } } : denied);
+  });
+
+  const url = '/exploration?id=' + other;
+  const button = (tab: Page, name: string) => tab.getByRole('button', { name, exact: true });
+  const row = (tab: Page) => tab.getByRole('cell', { name: '9007199254740993' });
+  async function closed(tab: Page) {
+    await expect(tab.getByRole('main')).not.toContainText(/Продажи|details|9007199254740993/);
+    await expect(button(tab, 'Выполнить')).toHaveCount(0);
+    await expect(button(tab, 'Скачать')).toHaveCount(0);
+  }
+  async function read(tab: Page) {
+    await expect(
+      tab.getByRole('combobox', { name: 'Набор данных' }).locator('option:checked'),
+    ).toHaveText('Продажи');
+    await expect(tab.getByRole('combobox', { name: 'Таблица · версия 3' })).toHaveValue('details');
+    await expect(row(tab)).toHaveCount(0);
+    await button(tab, 'Выполнить').press('Enter');
+    await expect(row(tab)).toBeVisible();
+  }
+  await page.goto(url);
+  const retry = button(page, 'Повторить');
+  await expect(retry).toBeVisible();
+  await closed(page);
+  allowed = true;
+  const pending = holdRequest(page, catalog);
+  const described = page.waitForResponse(source);
+  await retry.press('Enter');
+  await described;
+  await expect(page.getByText(/Проверяем доступ к набору/)).toBeVisible();
+  await closed(page);
+  await (await pending).fulfill({ json: { items: [], total: 0 } });
+  await expect(retry).toBeVisible();
+  await closed(page);
+  const details = holdRequest(page, source);
+  const listed = page.waitForResponse(catalog);
+  await retry.press('Enter');
+  await listed;
+  await closed(page);
+  await (await details).fallback();
+  await read(page);
+  const second = await context.newPage();
+  await session(second, 'viewer');
+  await second.goto(url);
+  await read(second);
+  await expect(row(page)).toBeVisible();
+  second.on('download', () => downloads++);
+  allowed = false;
+  await button(second, 'Скачать').click();
+  await expect(second.getByText(/Не удалось подтвердить доступ/)).toBeVisible();
+  for (const tab of [second, page]) {
+    await expect(button(tab, 'Повторить')).toBeVisible();
+    await closed(tab);
+  }
+  expect(checks).toBe(1);
+  expect(downloads).toBe(0);
+  allowed = true;
+  await button(second, 'Повторить').press('Enter');
+  await read(second);
+  const download = second.waitForEvent('download');
+  await button(second, 'Скачать').click();
+  const csv = await readFile(await (await download).path(), 'utf8');
+  expect(csv.trim()).toBe('Заказ;Дата\r\n9007199254740993;');
+  expect(reads).toBe(3);
+  expect(checks).toBe(2);
+  expect(downloads).toBe(1);
+
+  const history = '**/api/v1/exploration-history';
+  await second.route(history, (r) =>
+    r.fulfill({
+      json: allowed
+        ? [id, other].map((execution) => ({
+            id: execution,
+            kind: 'dataset',
+            dataset_id: id,
+            table: 'details',
+            status: 'success',
+            started_at: '2026-03-01T10:00:00Z',
+            available: true,
+          }))
+        : [],
+    }),
+  );
+  await second.route(history + '/*/result', (r) =>
+    r.fulfill(allowed ? { body: raw, contentType: 'application/json' } : denied),
+  );
+  await button(second, 'История').click();
+  await button(second, 'Выбрать базой').first().click();
+  await button(second, 'Сравнить').click();
+  const comparison = button(second, 'Скачать различия JSON');
+  await expect(comparison).toBeVisible();
+
+  // Вкладка без собственных результатов тоже должна сообщить об отзыве.
+  allowed = false;
+  await retry.press('Enter');
+  await expect(retry).toBeVisible();
+  await expect(comparison).toHaveCount(0);
+  await button(second, 'История').click();
+  await expect(button(second, 'Повторить')).toBeVisible();
+  await closed(second);
 });

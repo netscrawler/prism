@@ -73,7 +73,7 @@ const expired = 'Сессия истекла. Запустите чтение е
 export function createExecution(
   account: string,
   notify: () => void,
-  reset?: (scope: 'catalog' | 'history') => void,
+  reset?: (scope: 'catalog' | 'history' | 'datasets') => void,
   exploration?: string,
 ) {
   const key = 'prism.exploration.' + account;
@@ -109,17 +109,32 @@ export function createExecution(
     }
   }
 
-  function unavailable(kind: 'dataset' | 'run' | 'dashboard', id: string) {
-    revoke(new Set([kind + ':' + id.toLowerCase()]));
-  }
+  let channel: BroadcastChannel | undefined;
 
-  function forget(reason: string) {
+  function clearResults() {
     for (const request of requests.values()) request.abort();
     requests.clear();
-    loaded.clear();
     dependencies.clear();
     results = new Map();
     tables = [];
+  }
+
+  function exportDenied() {
+    clearResults();
+    message = 'Не удалось подтвердить доступ при последней попытке выгрузки.';
+    notify();
+  }
+
+  function unavailable(kind: 'dataset' | 'run' | 'dashboard', id: string) {
+    const source = kind + ':' + id.toLowerCase();
+    revoke(new Set([source]));
+    reset?.('history');
+    if (kind === 'dataset') channel?.postMessage(source);
+  }
+
+  function forget(reason: string) {
+    clearResults();
+    loaded.clear();
     message = reason;
     try {
       if (localStorage.getItem(key) === id) localStorage.removeItem(key);
@@ -176,6 +191,16 @@ export function createExecution(
   }
 
   function start() {
+    if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel('prism.exploration.access.' + account);
+      channel.onmessage = ({ data }) => {
+        if (typeof data !== 'string') return;
+        if (data.startsWith('dataset:')) revoke(new Set([data]));
+        else if (data === id) exportDenied();
+        reset?.('history');
+        reset?.('datasets');
+      };
+    }
     try {
       const saved = localStorage.getItem(key);
       if (saved && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(saved)) {
@@ -188,6 +213,8 @@ export function createExecution(
       notify();
     }
     return () => {
+      channel?.close();
+      channel = undefined;
       operation?.abort();
       operation = undefined;
       for (const request of requests.values()) request.abort();
@@ -245,7 +272,14 @@ export function createExecution(
           if (signal.aborted || !status || ![403, 404, 410].includes(status)) return;
           reset?.('catalog');
           done.length = 0;
-          revoke(dependencies.get(tab) ?? new Set(), tab);
+          const sources = dependencies.get(tab) ?? new Set<string>();
+          revoke(sources, tab);
+          for (const source of sources) {
+            if (source.startsWith('dataset:')) {
+              reset?.('datasets');
+              channel?.postMessage(source);
+            }
+          }
           dependencies.delete(tab);
         }
 
@@ -351,7 +385,15 @@ export function createExecution(
       query: { export: true, exploration_id: exploration },
       signal,
     });
-    return result.data?.id === id && !operation;
+    if (signal.aborted || operation) return false;
+    if ([403, 404, 410].includes(result.response?.status ?? 0)) {
+      exportDenied();
+      reset?.('history');
+      reset?.('datasets');
+      channel?.postMessage(id);
+      return false;
+    }
+    return result.data?.id === id;
   }
 
   function end() {
@@ -379,7 +421,10 @@ export function useExecution(account: string, exploration?: string) {
         account,
         notify,
         (scope) => {
-          void client.resetQueries({ queryKey: ['exploration', account, scope] });
+          if (scope === 'datasets') {
+            void client.resetQueries({ queryKey: ['published-datasets'] });
+            void client.resetQueries({ queryKey: ['dataset-source'] });
+          } else void client.resetQueries({ queryKey: ['exploration', account, scope] });
         },
         exploration,
       ),

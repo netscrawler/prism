@@ -119,6 +119,7 @@ func TestPostgresExplorationDataset(t *testing.T) {
 	bound := strings.Replace(input, "{", `{"dataset_params":{"amount":7},`, 1)
 	rec := execute(bound, 200)
 	require.Contains(t, rec, `"rows":[[7]]`)
+	call(user, http.MethodPost, session+"/resume?export=true", "", 200)
 
 	var result exploration.Result
 
@@ -201,6 +202,7 @@ func TestPostgresExplorationDataset(t *testing.T) {
 	_, err = f.pool.Exec(t.Context(), "delete from dataset_grants")
 	require.NoError(t, err)
 	execute(bound, 404)
+	call(user, http.MethodPost, session+"/resume?export=true", "", 404)
 	call(user, http.MethodPost, session+"/sql", sql, 404)
 
 	for _, entry := range entries {

@@ -34,7 +34,7 @@ import { Navigator } from './Navigator';
 import { Sql } from './Sql';
 import { Application } from './Application';
 import { Dashboard } from './Dashboard';
-import { Dataset, Run, type Props as TableProps } from './PrismTable';
+import { Dataset, Run, useDatasetChoice, type Props as TableProps } from './PrismTable';
 import { Result } from './Result';
 import css from './Exploration.module.css';
 
@@ -127,6 +127,12 @@ function Workspace({
       ? 'postgres'
       : (sources.find(([value]) => value === selected?.state?.source)?.[0] ?? 'postgres');
   const TableForm = kind === 'dashboard' ? Dashboard : kind === 'dataset' ? Dataset : Run;
+  const settings = selected?.sources?.find((s) => s.kind === kind)?.settings;
+  const dataset = kind === 'dataset' && !selected?.state?.builder && !selected?.state?.pipeline;
+  const choice = useDatasetChoice(
+    dataset && me ? (settings ?? {}) : undefined,
+    session.unavailable,
+  );
   const connectionSource = kind === 'postgres' || isApplication(kind);
   const canBrowse = !!me && can(me, 'read_resources');
   const catalog = useSourceQuery(
@@ -149,7 +155,6 @@ function Workspace({
   const { tabs, display } = doc;
   const tab = selected;
   const input = selection(tab);
-  const settings = tab.sources?.find((s) => s.kind === kind)?.settings;
   const results = session.results.get(tab.id);
   const resultView = tab.state?.resultView ?? (tab.state?.json === true ? 'json' : 'table');
   const pipeline = tab.state?.pipeline === true;
@@ -420,6 +425,7 @@ function Workspace({
             <Application key={JSON.stringify([me.id, tab.id, kind])} kind={kind} {...form} />
           ) : kind !== 'postgres' ? (
             <TableForm
+              choice={choice}
               {...form}
               key={JSON.stringify([me.id, tab.id, kind])}
               initial={opening && opening.settings === settings ? opening.source : undefined}
@@ -456,25 +462,27 @@ function Workspace({
               </button>
             </form>
           )}
-          <Result
-            key={`result:${tab.id}`}
-            results={results}
-            canCreate={can(me, 'edit_reports') && !session.busy}
-            checkExport={execution.checkExport}
-            sql={sql || builder || pipeline}
-            view={
-              resultView === 'drilldown' ||
-              resultView === 'chart' ||
-              resultView === 'json' ||
-              resultView === 'statistics'
-                ? resultView
-                : 'table'
-            }
-            state={tab.state}
-            change={(patch) => replace({ ...tab, state: { ...tab.state, ...patch } })}
-            height={size(display?.height, 420, 200, 1200)}
-            onHeight={(height) => layout({ height })}
-          />
+          {(!dataset || choice.data) && (
+            <Result
+              key={`result:${tab.id}`}
+              results={results}
+              canCreate={can(me, 'edit_reports') && !session.busy}
+              checkExport={execution.checkExport}
+              sql={sql || builder || pipeline}
+              view={
+                resultView === 'drilldown' ||
+                resultView === 'chart' ||
+                resultView === 'json' ||
+                resultView === 'statistics'
+                  ? resultView
+                  : 'table'
+              }
+              state={tab.state}
+              change={(patch) => replace({ ...tab, state: { ...tab.state, ...patch } })}
+              height={size(display?.height, 420, 200, 1200)}
+              onHeight={(height) => layout({ height })}
+            />
+          )}
         </div>
       </div>
       {confirm && (

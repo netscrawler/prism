@@ -416,3 +416,29 @@ it('передаёт имена полей каждого шага при дуб
     { aliases: ['$region'] },
   ]);
 });
+
+it('отказ экспорта закрывает сессию для просмотра и отменяет запоздалое чтение', async () => {
+  const request = { kind: 'dataset' as const, dataset_id: id, version: 3, table: 't' };
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockReturnValueOnce(late)
+    .mockResolvedValueOnce(missing());
+  const model = createExecution('a', vi.fn(), undefined, id);
+  await model.run('first', request);
+  await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
+  const pending = model.run('late', request);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
+  expect(await model.checkExport(new AbortController().signal)).toBe(false);
+  finish(new Response(raw));
+  await pending;
+  expect(model.getState().results.size).toBe(0);
+  expect(model.getState().tables).toEqual([]);
+  expect(model.getState().message).toContain('Не удалось подтвердить доступ');
+});

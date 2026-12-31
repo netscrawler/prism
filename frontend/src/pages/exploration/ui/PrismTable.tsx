@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { readRuns, runContext, useRun } from '../../../entities/run';
 import { can, useSession, useSessionState } from '../../../entities/session';
@@ -35,16 +35,59 @@ export function execute(disabled: boolean) {
   );
 }
 
-export function Dataset({ settings, change, busy, submit, unavailable }: Props) {
-  const datasets = usePublishedDatasets();
-  const id = typeof settings.dataset_id === 'string' ? settings.dataset_id : '';
-  const version = typeof settings.version === 'number' ? settings.version : undefined;
+export function useDatasetChoice(
+  settings: Props['settings'] | undefined,
+  unavailable: Props['unavailable'],
+) {
+  const datasets = usePublishedDatasets(!!settings);
+  const id = typeof settings?.dataset_id === 'string' ? settings.dataset_id : '';
+  const version = typeof settings?.version === 'number' ? settings.version : undefined;
   const source = useDatasetSource(id, version);
-  const inaccessible = denied(source.error) || denied(datasets.error);
+  const { refetch: refreshList } = datasets;
+  const { refetch: refreshSource } = source;
+  // Перепроверка по сигналу соседней вкладки не должна зациклить рассылку отказов.
+  const reported = useRef('');
+  const retry = useCallback(() => {
+    reported.current = '';
+    void refreshList();
+    if (id) void refreshSource();
+  }, [id, refreshList, refreshSource]);
+  useEffect(() => {
+    if (!id) return;
+    window.addEventListener('focus', retry);
+    return () => window.removeEventListener('focus', retry);
+  }, [id, retry]);
+
+  const checking = datasets.isFetching || source.isFetching;
+  const missing =
+    !!id &&
+    !checking &&
+    !datasets.error &&
+    !!datasets.data &&
+    !datasets.data.some((d) => d.id === id);
+  const inaccessible =
+    (!source.isFetching && denied(source.error)) ||
+    (!datasets.isFetching && denied(datasets.error)) ||
+    missing;
+  const data = checking || missing || datasets.error || source.error ? undefined : source.data;
   useLayoutEffect(() => {
-    if (id && inaccessible) unavailable('dataset', id);
-  }, [id, inaccessible, unavailable]);
-  const data = source.error || source.isFetching ? undefined : source.data;
+    if (data || reported.current !== id) reported.current = '';
+    if (id && inaccessible && reported.current !== id) {
+      reported.current = id;
+      unavailable('dataset', id);
+    }
+  }, [id, inaccessible, unavailable, data, source.error, datasets.error, datasets.dataUpdatedAt]);
+  return { datasets, id, data, checking, error: source.error, retry };
+}
+
+export function Dataset({
+  settings,
+  change,
+  busy,
+  submit,
+  choice,
+}: Props & { choice: ReturnType<typeof useDatasetChoice> }) {
+  const { datasets, id, data, checking, error, retry } = choice;
   const table =
     typeof settings.table === 'string' && data?.tables.includes(settings.table)
       ? settings.table
@@ -59,9 +102,11 @@ export function Dataset({ settings, change, busy, submit, unavailable }: Props) 
     }),
   );
   const { params, errors } = resolveValues(fields, values);
-  if (datasets.error) return <Failure error={datasets.error} retry={() => datasets.refetch()} />;
+  if (checking)
+    return <p role="status">{id ? 'Проверяем доступ к набору…' : 'Загружаем наборы…'}</p>;
+  if (datasets.error) return <Failure error={datasets.error} retry={retry} />;
   if (!datasets.data) return <p role="status">Загружаем наборы…</p>;
-  if (!datasets.data.length) return <p role="status">Нет опубликованных наборов.</p>;
+  if (!id && !datasets.data.length) return <p role="status">Нет опубликованных наборов.</p>;
   return (
     <>
       <form
@@ -88,14 +133,14 @@ export function Dataset({ settings, change, busy, submit, unavailable }: Props) 
             }}
           >
             <option value="">Выберите набор</option>
-            {id && !datasets.data.some((d) => d.id === id) && (
-              <option value={id}>Недоступный набор</option>
-            )}
-            {datasets.data.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
+            {id && !data && <option value={id}>Недоступный набор</option>}
+            {datasets.data
+              .filter((d) => d.id !== id || data)
+              .map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
           </select>
         </label>
         {data && (
@@ -130,8 +175,16 @@ export function Dataset({ settings, change, busy, submit, unavailable }: Props) 
           </>
         )}
       </form>
-      {source.isFetching && <p role="status">Загружаем таблицы…</p>}
-      {source.error && <Failure error={source.error} retry={() => source.refetch()} />}
+      {error ? (
+        <Failure error={error} retry={retry} />
+      ) : (
+        id &&
+        !data && (
+          <div role="alert">
+            Набор недоступен. <button onClick={retry}>Повторить</button>
+          </div>
+        )
+      )}
       {data && !data.tables.length && <p role="status">Нет опубликованных таблиц.</p>}
     </>
   );
