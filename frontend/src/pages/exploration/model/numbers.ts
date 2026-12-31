@@ -8,13 +8,18 @@ export function preserveNumber(_key: string, value: unknown, context?: { source?
   throw new Error('Для точного чтения чисел обновите браузер.');
 }
 
-// При выделении нескольких колонок рядом с DECIMAL может оказаться DOUBLE.
-export function decimalSeries(values: unknown[]) {
-  if (!values.some((v) => typeof v === 'string' && !/[eE]/.test(v))) return;
+export function formatDecimal(raw: string) {
+  const [whole, fraction] = raw.split('.');
+  const integer = whole === '-0' ? '-0' : BigInt(whole!).toLocaleString('ru');
+  return fraction ? integer + ',' + fraction : integer;
+}
+
+export function decimalUnits(values: unknown[]) {
   let scale = 0;
   const parts = [];
   for (const value of values) {
-    const match = /^([+-]?\d{1,38})(?:\.(\d{1,38}))?(?:[eE]([+-]?\d{1,3}))?$/.exec(String(value));
+    // До 309 цифр целой части и до 324 знаков после точки в записи конечного DOUBLE.
+    const match = /^([+-]?\d{1,309})(?:\.(\d{0,324}))?(?:[eE]([+-]?\d{1,3}))?$/.exec(String(value));
     if (!match) return;
     const [, whole, fraction = '', exponent = '0'] = match;
     const places = fraction.length - Number(exponent);
@@ -38,6 +43,15 @@ export function decimalSeries(values: unknown[]) {
     return (value < 0n ? '-' : '') + digits.slice(0, -places) + '.' + digits.slice(-places);
   }
 
+  return { units, format, scale };
+}
+
+// При выделении нескольких колонок рядом с DECIMAL может оказаться DOUBLE.
+export function decimalSeries(values: unknown[]) {
+  if (!values.some((v) => typeof v === 'string' && !/[eE]/.test(v))) return;
+  const exact = decimalUnits(values);
+  if (!exact) return;
+  const { units, format, scale } = exact;
   const sum = units.reduce((a, b) => a + b);
   function original(value: bigint) {
     const raw = String(values[units.indexOf(value)]);

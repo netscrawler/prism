@@ -8,8 +8,8 @@ import { useSourceQuery } from '../../../shared/api/useSourceQuery';
 import { download } from '../../../shared/download';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { exportSuffix, resultSummary } from '../model/completeness';
-import { comparison } from '../model/comparison';
-import { preserveNumber } from '../model/numbers';
+import { comparison, type Difference as MetricDifference } from '../model/comparison';
+import { preserveNumber, formatDecimal } from '../model/numbers';
 import css from './Result.module.css';
 
 async function snapshot(id: string, signal: AbortSignal) {
@@ -49,22 +49,35 @@ export function Comparison({
 
 const changes = { added: 'Добавлена', removed: 'Удалена', changed: 'Изменена' };
 const number = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 16 });
-function difference({ delta, percent }: { delta: number | string | null; percent: number | null }) {
+const rounded = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 6 });
+
+function amount(value: number | string | null) {
+  if (value === null) return '—';
+  const raw = String(value);
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(raw)) return raw;
+  return formatDecimal(raw);
+}
+
+function difference({ delta, percent, approximate }: MetricDifference) {
+  let change = '—';
+  if (percent !== null)
+    change = (approximate ? '≈ ' + rounded.format(percent) : number.format(percent)) + ' %';
   return (
     <>
-      <td className={css.number}>
-        {delta === null ? '—' : typeof delta === 'string' ? delta : number.format(delta)}
-      </td>
-      <td className={css.number}>{percent === null ? '—' : number.format(percent) + ' %'}</td>
+      <td className={css.number}>{amount(delta)}</td>
+      <td className={css.number}>{change}</td>
     </>
   );
 }
 
-function values(record?: Record<string, unknown>) {
+function values(metric: string, record?: Record<string, unknown>) {
   if (!record) return '—';
   return Object.entries(record).map(([name, value]) => (
     <div key={name}>
-      {name} = {JSON.stringify(value)}
+      {name} ={' '}
+      {name === metric && value != null
+        ? amount(typeof value === 'string' ? value : JSON.stringify(value))
+        : JSON.stringify(value)}
     </div>
   ));
 }
@@ -142,13 +155,32 @@ function Difference({
   const [metric, setMetric] = useState(model.metrics[0] ?? '');
   const [date, setDate] = useState('');
   const { schema, common, metrics, dates } = model;
-  const { error, rows } = useMemo(() => model.compare(keys, metric), [model, keys, metric]);
+  const [sum, setSum] = useState(false);
+  const { error, rows, conflicts } = useMemo(
+    () => model.compare(keys, metric, sum),
+    [model, keys, metric, sum],
+  );
+  function changeKeys(next: string[]) {
+    setSum(false);
+    setKeys(next);
+  }
   const periods = useMemo(
     () => (date && metric ? model.periods(date, metric) : []),
     [model, date, metric],
   );
   function save() {
-    const json = JSON.stringify({ base, target, keys, metric, date, schema, rows, error, periods });
+    const json = JSON.stringify({
+      base,
+      target,
+      keys,
+      metric,
+      date,
+      schema,
+      rows,
+      error,
+      periods,
+      aggregation: sum ? 'sum' : undefined,
+    });
     download(
       new Blob([json], { type: 'application/json' }),
       'comparison' + exportSuffix(...data) + '.json',
@@ -182,7 +214,7 @@ function Difference({
           {common.length > 0 && (
             <label>
               Добавить в ключ
-              <select value="" onChange={(e) => setKeys([...keys, e.target.value])}>
+              <select value="" onChange={(e) => changeKeys([...keys, e.target.value])}>
                 <option value="" disabled>
                   Выберите колонку
                 </option>
@@ -197,7 +229,13 @@ function Difference({
           {metrics.length > 0 && (
             <label>
               Показатель
-              <select value={metric} onChange={(e) => setMetric(e.target.value)}>
+              <select
+                value={metric}
+                onChange={(e) => {
+                  setSum(false);
+                  setMetric(e.target.value);
+                }}
+              >
                 {metrics.map((name) => (
                   <option value={name} key={name}>
                     {name}
@@ -221,6 +259,14 @@ function Difference({
           )}
           <button onClick={save}>Скачать различия JSON</button>
         </div>
+        {metric && (
+          <p>
+            {keys.includes(metric)
+              ? '«' + metric + '» входит в ключ. Изменение'
+              : 'Если добавить «' + metric + '» в ключ, изменение'}{' '}
+            показателя выглядит как удаление и добавление строки.
+          </p>
+        )}
         {keys.length > 0 && (
           <div className={css.tools}>
             Ключ{' '}
@@ -228,15 +274,44 @@ function Difference({
               <button
                 key={name}
                 aria-label={'Убрать из ключа ' + name}
-                onClick={() => setKeys(keys.filter((k) => k !== name))}
+                onClick={() => changeKeys(keys.filter((k) => k !== name))}
               >
                 {name} ×
               </button>
             ))}
           </div>
         )}
+        {sum && (
+          <div className={css.tools}>
+            Сумма «{metric}» по ключу
+            <button onClick={() => setSum(false)}>Сравнить отдельные строки</button>
+          </div>
+        )}
         {error ? (
-          <p role="status">{error}</p>
+          <>
+            <p role="status">{error}</p>
+            {conflicts && (
+              <>
+                {metric && !keys.includes(metric) && (
+                  <div className={css.tools}>
+                    <button onClick={() => setSum(true)}>Сравнить суммы по ключу</button>
+                  </div>
+                )}
+                <Grid
+                  key={JSON.stringify(keys)}
+                  title="Повторяющиеся строки"
+                  columns={['Снимок', 'Строка']}
+                  items={conflicts}
+                  row={({ side, record }) => (
+                    <>
+                      <td>{side === 'before' ? 'База' : 'Сравнение'}</td>
+                      <td>{values(metric, record)}</td>
+                    </>
+                  )}
+                />
+              </>
+            )}
+          </>
         ) : !rows.length ? (
           <p>Различий в строках нет.</p>
         ) : (
@@ -250,8 +325,8 @@ function Difference({
                 <td>{changes[r.kind]}</td>
                 <td>{JSON.stringify(r.key)}</td>
                 {difference(r)}
-                <td>{values(r.before)}</td>
-                <td>{values(r.after)}</td>
+                <td>{values(metric, r.before)}</td>
+                <td>{values(metric, r.after)}</td>
               </>
             )}
           />
@@ -275,11 +350,14 @@ function Difference({
                       series: (['before', 'after'] as const).map((side) => ({
                         label: side === 'before' ? 'База' : 'Сравнение',
                         as: 'line',
-                        points: page.map((p, position) => ({
-                          position,
-                          x: '+' + number.format(p.offset / 3600000) + ' ч',
-                          y: p[side] === null ? null : Number(p[side]),
-                        })),
+                        points: page.map((p, position) => {
+                          const value = Number(p[side]);
+                          return {
+                            position,
+                            x: '+' + number.format(p.offset / 3600000) + ' ч',
+                            y: p[side] !== null && Number.isFinite(value) ? value : null,
+                          };
+                        }),
                       })),
                     }}
                   />
@@ -287,9 +365,9 @@ function Difference({
                 row={(p) => (
                   <>
                     <td>{p.beforeDate ?? '—'}</td>
-                    <td className={css.number}>{p.before ?? '—'}</td>
+                    <td className={css.number}>{amount(p.before)}</td>
                     <td>{p.afterDate ?? '—'}</td>
-                    <td className={css.number}>{p.after ?? '—'}</td>
+                    <td className={css.number}>{amount(p.after)}</td>
                     {difference(p)}
                   </>
                 )}

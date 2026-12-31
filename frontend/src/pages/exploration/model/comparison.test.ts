@@ -189,3 +189,128 @@ it('не объединяет разные моменты внутри одно�
     { offset: 0.001, before: 2, after: 5 },
   ]);
 });
+
+it('вычитает десятичные значения и суммы по периодам до округления', () => {
+  const schema = { city: 'string', day: 'date', n: 'number' };
+  const model = comparison(
+    table(schema, [
+      ['Москва', '2026-03-01', '100000000.01'],
+      ['Омск', '2026-03-01', '123456789012345.68'],
+    ]),
+    table(schema, [
+      ['Омск', '2026-04-01', '123456789012345.69'],
+      ['Москва', '2026-04-01', '100000000.99'],
+    ]),
+  );
+  expect(model.compare(['city'], 'n').rows).toMatchObject([
+    { delta: '0.98', before: { n: '100000000.01' }, after: { n: '100000000.99' } },
+    { delta: '0.01' },
+  ]);
+  expect(model.periods('day', 'n')).toMatchObject([
+    { before: '123456889012345.69', after: '123456889012346.68', delta: '0.99' },
+  ]);
+});
+
+it('показывает дубли обоих снимков и только по выбору сравнивает суммы по ключу', () => {
+  const schema = { city: 'string', id: 'integer', n: 'number' };
+  const a = table(schema, [
+    ['Казань', 1, '0.00'],
+    ['Москва', 2, 100],
+    ['Казань', 3, null],
+    ['Пермь', 4, null],
+  ]);
+  const b = table(schema, [
+    ['Казань', 3, '1.23'],
+    ['Казань', 1, '2.10'],
+    ['Москва', 2, 125],
+    ['Пермь', 4, 0],
+  ]);
+  const model = comparison(a, b);
+  expect(model.compare(['city'], 'n')).toMatchObject({
+    rows: [],
+    error: expect.any(String),
+    conflicts: [
+      { side: 'before', record: { id: 1 } },
+      { side: 'before', record: { id: 3 } },
+      { side: 'after', record: { id: 3 } },
+      { side: 'after', record: { id: 1 } },
+    ],
+  });
+  const result = model.compare(['city'], 'n', true);
+  expect(result.rows).toMatchObject([
+    {
+      before: { city: 'Казань', n: '0.00' },
+      after: { city: 'Казань', n: '3.33' },
+      delta: '3.33',
+      percent: null,
+    },
+    { delta: 25, percent: 25 },
+    { before: { n: null }, after: { n: 0 }, delta: null, percent: null },
+  ]);
+  expect(result.rows[0]!.before).not.toHaveProperty('id');
+  expect(comparison(a, table(schema, [...b.rows].reverse())).compare(['city'], 'n', true)).toEqual(
+    result,
+  );
+  expect(model.compare(['city', 'id'], 'n').rows).toHaveLength(4);
+});
+
+it('отмечает округление процента, даже если результат выглядит как целое', () => {
+  const schema = { day: 'date', n: 'number' };
+  const a = table(schema, [
+    ['2026-03-01', '100000000000000000.00'],
+    ['2026-03-02', '0.07'],
+  ]);
+  const b = table(schema, [
+    ['2026-03-01', '200000000000000000.01'],
+    ['2026-03-02', '0.35'],
+  ]);
+  const model = comparison(a, b);
+  for (const changes of [model.compare(['day'], 'n').rows, model.periods('day', 'n')]) {
+    expect(changes[0]).toMatchObject({ percent: 100, approximate: true });
+    expect(changes[1]).toMatchObject({ percent: 400 });
+    expect(changes[1]).not.toHaveProperty('approximate');
+  }
+});
+
+it('сохраняет старшие разряды HUGEINT и дроби без ведущего нуля', () => {
+  const schema = { id: 'integer', n: 'number' };
+  const a = table(schema, [
+    [1, '170141183460469231731687303715884105726'],
+    [2, '-.1'],
+  ]);
+  const b = table(schema, [
+    [1, '170141183460469231731687303715884105727'],
+    [2, '1.'],
+  ]);
+  expect(comparison(a, b).compare(['id'], 'n').rows).toMatchObject([
+    { delta: 1 },
+    { delta: '1.1' },
+  ]);
+});
+
+it('сопоставляет DECIMAL с другим масштабом и числом без ложных изменений', () => {
+  const schema = { city: 'string', n: 'number' };
+  const base = table(schema, [['Казань', '100.00']]);
+  for (const value of ['100.0', 100]) {
+    const model = comparison(base, table(schema, [['Казань', value]]));
+    expect(model.compare(['city'], 'n')).toEqual({ rows: [] });
+    expect(model.compare(['n'], 'n')).toEqual({ rows: [] });
+  }
+});
+
+it('считает процент до перевода суммы или разницы за пределами DOUBLE в Number', () => {
+  const schema = { day: 'date', n: 'number' };
+  const model = comparison(
+    table(schema, [
+      ['2026-03-01', 1e308],
+      ['2026-03-01', 1e308],
+      ['2026-03-02', 1.25e308],
+    ]),
+    table(schema, [
+      ['2026-03-01', 1.01e308],
+      ['2026-03-02', -1.28e308],
+    ]),
+  );
+  for (const changes of [model.compare(['day'], 'n', true).rows, model.periods('day', 'n')])
+    expect(changes).toMatchObject([{ percent: -49.5 }, { percent: -202.4 }]);
+});

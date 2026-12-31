@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatDecimal } from '../model/numbers';
 import { profile } from '../model/profile';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import css from './Statistics.module.css';
@@ -61,9 +62,7 @@ export function Statistics({
   }
   function boundary(value: number | string) {
     if (typeof value === 'number') return numberFormat(value);
-    const [whole, fraction] = value.split('.');
-    const integer = whole === '-0' ? '-0' : BigInt(whole!).toLocaleString('ru');
-    return fraction ? integer + ',' + fraction : integer;
+    return formatDecimal(value);
   }
   function analyze(index: number, all: boolean) {
     const next = { selected: index, result: profile(data, all, index) };

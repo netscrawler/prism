@@ -1878,7 +1878,7 @@ test('@UX02.09 Графики одного результата сохраняю
   expect(reads).toBe(3);
 });
 
-test('@UX05.01 Сравнение снимков истории, периодов и экспорт различий', async ({ page }) => {
+async function comparisonHistory(page: Page, rows = 2) {
   await session(page, 'viewer');
   await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
   let runs = 0;
@@ -1894,7 +1894,7 @@ test('@UX05.01 Сравнение снимков истории, периодо�
     sql: 'select private_column',
     started_at: '2026-03-0' + (i + 1) + 'T10:00:00Z',
     status: 'success',
-    rows: 2,
+    rows,
     bytes: 88,
     duration_ms: 2,
     available: i !== 3,
@@ -1904,6 +1904,86 @@ test('@UX05.01 Сравнение снимков истории, периодо�
     const q = new URL(r.request().url()).searchParams.get('q') ?? '';
     return r.fulfill({ json: entries.filter((e) => e.connection.includes(q)) });
   });
+  return { history, entries, runs: () => runs };
+}
+
+test('@UX05.03 Точные суммы и повтор города в ключе', async ({ page }) => {
+  const { history, entries } = await comparisonHistory(page, 4);
+  const columns = [
+    { name: 'Город', type: 'string' },
+    { name: 'Отдел', type: 'string' },
+    { name: 'Сумма', type: 'number' },
+  ];
+  const base = [
+    ['Казань', 'А', '100000000.01'],
+    ['Казань', 'Б', '0.00'],
+    ['Москва', 'А', 100],
+    ['Омск', 'А', '123456789012345.68'],
+  ];
+  const target = [
+    ['Омск', 'А', '123456789012345.69'],
+    ['Москва', 'А', 125],
+    ['Казань', 'Б', '1.00'],
+    ['Казань', 'А', '100000000.99'],
+  ];
+  await page.route(history + '/*/result', (r) =>
+    r.fulfill({
+      json: { columns, rows: r.request().url().includes(entries[0]!.id) ? base : target },
+    }),
+  );
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('История').click();
+  await button('Выбрать базой').first().click();
+  await page.getByLabel('Поиск в истории').fill('Итог');
+  await button('Сравнить').click();
+  const key = page.getByLabel('Добавить в ключ');
+  await key.selectOption('Город');
+  const conflicts = page.getByRole('table', { name: 'Повторяющиеся строки' });
+  await expect(conflicts.getByRole('row')).toHaveCount(5);
+  await expect(conflicts).not.toContainText('Москва');
+  await expect(conflicts).toContainText('Казань');
+  await expect(page.getByText(/удаление и добавление/)).toBeVisible();
+  const rows = page.getByRole('table', { name: 'Различия строк' });
+  await expect(rows).toHaveCount(0);
+  await checkThemes(page, 'ux503conflict');
+  await button('Сравнить суммы по ключу').press('Enter');
+  await expect(rows.getByRole('row').filter({ hasText: 'Москва' })).toContainText('25 %');
+  await expect(rows).toContainText('1,98');
+  const pending = page.waitForEvent('download');
+  await button('Скачать различия JSON').click();
+  const file = JSON.parse(await readFile(await (await pending).path(), 'utf8'));
+  expect(file.aggregation).toBe('sum');
+  expect(file.rows).toContainEqual(expect.objectContaining({ key: ['Казань'], delta: '1.98' }));
+  expect(file.rows).toContainEqual(
+    expect.objectContaining({
+      key: ['Омск'],
+      before: { Город: 'Омск', Сумма: '123456789012345.68' },
+      after: { Город: 'Омск', Сумма: '123456789012345.69' },
+      delta: '0.01',
+    }),
+  );
+  await button('Сравнить отдельные строки').click();
+  await expect(conflicts).toBeVisible();
+  await button('Сравнить суммы по ключу').click();
+  await key.selectOption('Отдел');
+  await expect(button('Сравнить отдельные строки')).toHaveCount(0);
+  const changed = rows.getByRole('row').filter({ hasText: '100 000 000,01' });
+  await expect(changed).toContainText('100 000 000,99');
+  await expect(changed).toContainText('0,98');
+  await expect(changed).toContainText('≈');
+  await expect(
+    rows.getByRole('row').filter({ hasText: 'Сумма = 0,00' }).getByRole('cell').nth(3),
+  ).toHaveText('—');
+  await changed.scrollIntoViewIfNeeded();
+  await checkThemes(page, 'ux503');
+  await key.selectOption('Сумма');
+  await expect(page.getByText(/Сумма.*входит в ключ/)).toBeVisible();
+  await expect(rows).not.toContainText('Изменена');
+});
+
+test('@UX05.01 Сравнение снимков истории, периодов и экспорт различий', async ({ page }) => {
+  const { history, entries, runs } = await comparisonHistory(page);
   const columns = [
     { name: 'Город', type: 'string' },
     { name: 'Дата', type: 'string' },
@@ -1988,7 +2068,7 @@ test('@UX05.01 Сравнение снимков истории, периодо�
   await button('Сбросить выбор').click();
   await search.fill('Другой');
   await expect(page.getByText('Нет выполнений.')).toBeVisible();
-  expect(runs).toBe(0);
+  expect(runs()).toBe(0);
 });
 
 test('Детализация обращений без SQL до записи и смена направления', async ({ page }) => {
