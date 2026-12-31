@@ -170,6 +170,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
       state.status === 'restricted'
         ? sessionReturnPath(location?.returnTo ?? bookmark, me)
         : undefined;
+    if (target === path) return;
     void navigate(target ?? (state.status === 'restricted' ? '/' : '/profile'), {
       replace: true,
     });
@@ -239,7 +240,8 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   const [loginEntry, setLoginEntry] = useState<string>();
   useLayoutEffect(() => {
     if (page === 'login') setLoginEntry(key);
-    else if (page !== 'redirect') setLoginEntry(undefined);
+    else if (page !== 'redirect' && page !== 'checking' && page !== 'unavailable')
+      setLoginEntry(undefined);
   }, [page, key]);
   const afterLogin = path === '/login' || loginEntry === key || location?.returnTo !== undefined;
   let redirectState;

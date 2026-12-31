@@ -45,7 +45,7 @@ test.beforeEach(async ({ context }) => {
   );
 });
 
-test('@F04 профиль и завершение обоих собственных сеансов', async ({
+test('@UX03.04 @F04 профиль и завершение обоих собственных сеансов', async ({
   browser,
   context,
   page,
@@ -131,8 +131,19 @@ test('@F04 профиль и завершение обоих собственн�
     await expect(otherButton).toHaveCount(0);
     await expect(page.getByText('Текущий сеанс', { exact: true })).toBeVisible();
     await other.reload();
+    await expect(other.getByText(/Сеанс завершён.*Войдите снова/)).toBeVisible();
     await expect(other.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
     await expect(other.getByText(me.email, { exact: true })).toHaveCount(0);
+
+    await other.route('**/api/v1/auth/login', (route) => {
+      active.add(second.id);
+      return route.fulfill({ json: me });
+    });
+    await other.getByLabel('Логин', { exact: true }).fill(me.login);
+    await other.getByLabel('Пароль', { exact: true }).fill('test');
+    await other.getByRole('button', { name: 'Войти' }).click();
+    await expect(other.getByText(me.email, { exact: true })).toBeVisible();
+    await expect(other).toHaveURL('/profile');
 
     await page.locator('main dialog').evaluate((dialog) => {
       dialog.addEventListener(
@@ -148,6 +159,7 @@ test('@F04 профиль и завершение обоих собственн�
     await confirmation.getByRole('button', { name: revoke, exact: true }).click();
     await expect(page.getByRole('button', { name: 'Войти', exact: true })).toBeVisible();
     await expect(page.getByText(me.email, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/Сеанс завершён/)).toHaveCount(0);
   } finally {
     await own.close();
   }

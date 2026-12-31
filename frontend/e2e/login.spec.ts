@@ -339,3 +339,68 @@ test('@G04 168 сохранённый системный режим сразу �
   await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'dark');
   await expect(page.locator('html')).not.toHaveAttribute('data-was-light', 'true');
 });
+
+test('@UX03.04 после повторного входа права определяет свежий профиль', async ({ page }) => {
+  const editor = { ...local, role: 'editor' };
+  let current: typeof editor | null = editor;
+  await page.route('**/api/v1/auth/me', (route) =>
+    current ? route.fulfill({ json: current }) : route.fulfill({ status: 401 }),
+  );
+  await page.route(loginPath, (route) => {
+    current = { ...local, id: '00000000-0000-0000-0000-000000000002' };
+    return route.fulfill({ json: editor });
+  });
+  await page.goto('/reports/new');
+  const title = page.getByLabel('Заголовок', { exact: true });
+  await title.fill('Личный черновик');
+  current = null;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByLabel('Логин', { exact: true }).fill(local.login);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(title).toHaveCount(0);
+  await expect(page.locator('input[value="Личный черновик"]')).toHaveCount(0);
+});
+
+test('@UX03.04 смена пароля сохраняет адрес панели и заново проверяет доступ', async ({ page }) => {
+  const path = '/dashboards/' + local.id + '?panel=orders';
+  let current: Me | null = local;
+  let reads = 0;
+  await page.route('**/api/v1/auth/me', (route) =>
+    current ? route.fulfill({ json: current }) : route.fulfill({ status: 401 }),
+  );
+  await page.route('**/api/v1/dashboards/*/view', (route) => {
+    reads++;
+    if (reads > 1) return route.fulfill({ status: 404, json: { error: 'not_found' } });
+    return route.fulfill({
+      json: { name: 'Остатки', version: 1, items: [], tabs: [], filters: [], panels: {} },
+    });
+  });
+  await page.route(loginPath, (route) => {
+    current = { ...local, must_change_password: true };
+    return route.fulfill({ json: current });
+  });
+  await page.route('**/api/v1/auth/password', (route) => {
+    current = local;
+    return route.fulfill({ json: current });
+  });
+  await page.goto(path);
+  const name = page.getByText('Остатки', { exact: true }).first();
+  await expect(name).toBeVisible();
+  current = null;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByLabel('Логин', { exact: true }).fill(local.login);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await page.getByLabel('Текущий пароль', { exact: true }).fill(password);
+  await page.getByLabel('Новый пароль', { exact: true }).fill('новый пароль 123');
+  await page.getByLabel('Подтверждение пароля', { exact: true }).fill('новый пароль 123');
+  expect(reads).toBe(1);
+  await page.getByRole('button', { name: 'Сменить пароль', exact: true }).click();
+  await expect(page).toHaveTitle(/Объект недоступен/);
+  await expect(page).toHaveURL(path);
+  await expect(name).toHaveCount(0);
+  await page.getByRole('link', { name: 'Prism' }).click();
+  await expect(page).toHaveURL('/');
+});

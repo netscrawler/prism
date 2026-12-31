@@ -210,3 +210,48 @@ it('отказ Telegram снимает привязку до новой пров
   await session.refreshProfile();
   expect(session.getState()).toEqual({ status: 'authenticated', me: linked });
 });
+
+it('отличает подтверждённую потерю сеанса от сбоя, первого визита и выхода', async () => {
+  const session = createSession(new QueryClient());
+  session.replace(editor);
+  network.mockRejectedValueOnce(new Error('offline'));
+  await session.check();
+  expect(session.getState().status).toBe('unavailable');
+  for (const preserveGuest of [false, true]) {
+    network.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await session.check({ preserveGuest });
+    expect(session.getState()).toEqual({ status: 'guest', ended: true });
+  }
+  session.replace(editor);
+  session.replace(null);
+  expect(session.getState()).toEqual({ status: 'guest' });
+});
+
+it('сразу сообщает соседним вкладкам о повторном входе даже при сбое проверки', async () => {
+  const notify = vi.fn();
+  const session = createSession(new QueryClient(), notify);
+  network.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const pending = session.recheckAfterLogin();
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(await pending).toBe('unavailable');
+  expect(session.readCsrf()).toBeNull();
+});
+
+it('отличает потерю сеанса в соседней вкладке от явного выхода', async () => {
+  const notify = vi.fn();
+  const session = createSession(new QueryClient(), notify);
+  session.replace(editor);
+  notify.mockClear();
+  network.mockResolvedValueOnce(new Response(null, { status: 401 }));
+  await session.refreshProfile();
+  expect(notify).toHaveBeenLastCalledWith(undefined);
+  expect(session.getState()).toEqual({ status: 'guest', ended: true });
+  for (const event of ['changed', 'ended'] as const) {
+    session.replace(editor);
+    network.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await session.foreignChange(event);
+    expect(session.getState()).toEqual(
+      event === 'changed' ? { status: 'guest', ended: true } : { status: 'guest' },
+    );
+  }
+});

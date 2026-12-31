@@ -14,7 +14,7 @@ type ActiveSession = { status: 'restricted' | 'authenticated'; me: Me };
 type SessionFailure = Omit<AccessFailure, 'handledLocally'> & { localVersion?: number };
 export type SessionState = (
   | { status: 'checking' | 'unavailable'; preservePassword?: 'mandatory' | 'local' }
-  | { status: 'guest' }
+  | { status: 'guest'; ended?: true }
   | ActiveSession
 ) & { failure?: SessionFailure };
 
@@ -65,6 +65,12 @@ export function createSession(
   let pending:
     { request: AbortController; result: Promise<SessionState['status'] | undefined> } | undefined;
   let previous: ActiveSession | undefined;
+  let hadSession = false;
+  try {
+    hadSession = sessionStorage.getItem('prism.hadSession') === '1';
+  } catch {
+    // Без хранилища вкладки отличаем завершение только до перезагрузки.
+  }
   let version = 0;
   let failure: SessionFailure | undefined;
 
@@ -85,11 +91,25 @@ export function createSession(
     pending = undefined;
   }
 
+  function rememberSession(active: boolean) {
+    if (active === hadSession) return;
+    hadSession = active;
+    try {
+      if (active) sessionStorage.setItem('prism.hadSession', '1');
+      else sessionStorage.removeItem('prism.hadSession');
+    } catch {
+      // Проверка доступа не зависит от доступности хранилища.
+    }
+  }
+
+  function guest(): SessionState {
+    return hadSession ? { status: 'guest', ended: true } : { status: 'guest' };
+  }
+
   function apply(me: Me | null) {
+    if (me) rememberSession(true);
     setState(
-      me
-        ? { status: me.must_change_password ? 'restricted' : 'authenticated', me }
-        : { status: 'guest' },
+      me ? { status: me.must_change_password ? 'restricted' : 'authenticated', me } : guest(),
     );
   }
 
@@ -130,31 +150,26 @@ export function createSession(
     } catch {
       if (pending?.request !== request) return;
       queries.clear();
-      setState(keepGuest ? { status: 'guest' } : concealed('unavailable'));
+      setState(keepGuest ? guest() : concealed('unavailable'));
       return 'unavailable';
     } finally {
       if (pending?.request === request) pending = undefined;
     }
   }
 
-  async function check({
-    preserveGuest = false,
-    foreign = false,
-    notifyIfChanged = false,
-    restart = false,
-  } = {}) {
+  async function check({ preserveGuest = false, notifyIfChanged = false, restart = false } = {}) {
     const checkedVersion = version;
-    const result =
-      pending && !foreign && !restart ? pending.result : startCheck(preserveGuest, foreign);
+    const result = pending && !restart ? pending.result : startCheck(preserveGuest);
     const status = await result;
     if (notifyIfChanged && status && status !== 'unavailable' && version !== checkedVersion)
       notifyChange();
     return status;
   }
 
-  function startCheck(preserveGuest: boolean, foreign: boolean) {
+  function startCheck(preserveGuest: boolean, foreign?: 'changed' | 'ended') {
     const keepGuest = preserveGuest && getState().status === 'guest';
     if (foreign) {
+      if (foreign === 'ended') rememberSession(false);
       stop();
       version += 1;
       previous = undefined;
@@ -171,10 +186,10 @@ export function createSession(
     return result;
   }
 
-  function replace(me: Me | null, expected = version) {
+  function replace(me: Me | null, expected = version, expired = false) {
     if (expected !== version) {
       notifyChange();
-      void check({ foreign: true });
+      void startCheck(false, 'changed');
       return false;
     }
     stop();
@@ -182,8 +197,9 @@ export function createSession(
     previous = undefined;
     failure = undefined;
     queries.clear();
+    if (!me && !expired) rememberSession(false);
     apply(me);
-    notifyChange(me ? undefined : 'ended');
+    notifyChange(me || expired ? undefined : 'ended');
     return true;
   }
 
@@ -213,7 +229,7 @@ export function createSession(
           current.role !== 'admin' ||
           !sameAccess(withoutGroup(current), withoutGroup(next))
         ) {
-          replace(next);
+          replace(next, version, !next);
           return { ok: false };
         }
       }
@@ -273,6 +289,14 @@ export function createSession(
         });
     },
     beforeCheck,
+    foreignChange(event: 'changed' | 'ended') {
+      return startCheck(false, event);
+    },
+    recheckAfterLogin() {
+      // Cookie уже изменилась во всех вкладках, даже если проверка профиля не ответит.
+      notifyChange();
+      return check({ restart: true });
+    },
     check,
     clearFailure,
     getState,
@@ -300,6 +324,7 @@ export function useSessionState() {
     version: session.getVersion(),
     getVersion: session.getVersion,
     check: session.check,
+    recheckAfterLogin: session.recheckAfterLogin,
     clearFailure: session.clearFailure,
     refreshProfile: session.refreshProfile,
     telegramUnlinked: session.telegramUnlinked,

@@ -1091,3 +1091,36 @@ test('@UX01.07 отказ Telegram сохраняется при возврат�
   await expect(telegram).toBeDisabled();
   expect(posts).toBe(1);
 });
+
+test('@UX03.04 повторный вход после отказа отправки не повторяет POST', async ({ page }) => {
+  let active = true;
+  let sends = 0;
+  let verified = false;
+  await page.route('**/api/v1/auth/me', (route) => {
+    if (!active) return route.fulfill({ status: 401 });
+    if (sends) verified = true;
+    return route.fulfill({ json: me });
+  });
+  await page.route(runs, (route) => {
+    sends++;
+    active = false;
+    return route.fulfill({ status: 401, json: { error: 'unauthorized' } });
+  });
+  await page.route('**/api/v1/auth/login', (route) => {
+    active = true;
+    return route.fulfill({ json: me });
+  });
+  await page.goto(path);
+  const send = page.getByRole('button', { name: 'Отправить себе' });
+  await send.click();
+  await page.getByRole('button', { name: 'В мой Telegram', exact: true }).click();
+  await expect(page.getByText(/Сеанс завершён.*Войдите снова/)).toBeVisible();
+  await expect(page.getByText(report.title)).toHaveCount(0);
+  await page.getByLabel('Логин', { exact: true }).fill(me.login);
+  await page.getByLabel('Пароль', { exact: true }).fill('test');
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await expect(send).toBeVisible();
+  await expect(page).toHaveURL(path);
+  expect(verified).toBe(true);
+  expect(sends).toBe(1);
+});

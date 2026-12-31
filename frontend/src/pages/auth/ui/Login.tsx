@@ -10,7 +10,8 @@ import styles from '../../../shared/ui/AuthForm.module.css';
 const labels = { login: 'Логин', password: 'Пароль' } as const;
 
 export function Login({ brand }: { brand: ReactNode }) {
-  const { check, replace, version } = useSessionState();
+  const { state, check, recheckAfterLogin, replace, version } = useSessionState();
+  const ended = state.status === 'guest' && state.ended;
   const [error, setError] = useState<Awaited<ReturnType<typeof signIn>>['error']>();
   const [checking, setChecking] = useState(false);
   const [retryUntil, setRetryUntil] = useState(0);
@@ -59,7 +60,8 @@ export function Login({ brand }: { brand: ReactNode }) {
     form.setSubmitting(false);
 
     if (result.me) {
-      replace(result.me, version);
+      if (ended) await recheckAfterLogin();
+      else replace(result.me, version);
       return;
     }
     const failure = result.error;
@@ -103,6 +105,12 @@ export function Login({ brand }: { brand: ReactNode }) {
       <h2 id="login-title" aria-label="Вход в Prism">
         {brand}
       </h2>
+      {ended && (
+        <div className={styles.summary} role="status">
+          <CircleAlert size={15} aria-hidden="true" />
+          <p>Сеанс завершён. Войдите снова, чтобы вернуться.</p>
+        </div>
+      )}
       <AuthInput
         label={labels.login}
         name="login"

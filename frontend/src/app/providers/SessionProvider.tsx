@@ -42,7 +42,7 @@ export function SessionProvider({
     if (broadcast)
       broadcast.onmessage = ({ data }) => {
         if (data === 'ended') setLogoutEpoch((n) => n + 1);
-        if (data === 'changed' || data === 'ended') void session.check({ foreign: true });
+        if (data === 'changed' || data === 'ended') void session.foreignChange(data);
       };
 
     function verify() {
