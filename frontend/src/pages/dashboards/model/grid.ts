@@ -144,3 +144,17 @@ export function allowsPlacement(
 export function keysOf(items: DashboardItems = []) {
   return items.flatMap(({ panel, group }) => (panel ? [panel] : (group?.panels ?? [])));
 }
+
+export function commonReceived(
+  keys: string[],
+  panels: ReadonlyMap<string, { received?: Date; error?: string }>,
+) {
+  const first = panels.get(keys[0] ?? '')?.received;
+  if (!first || keys.length < 2) return;
+  return keys.every((key) => {
+    const panel = panels.get(key);
+    return !panel?.error && panel?.received?.getTime() === first.getTime();
+  })
+    ? first
+    : undefined;
+}

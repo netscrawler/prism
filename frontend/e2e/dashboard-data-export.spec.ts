@@ -154,7 +154,13 @@ test('CSV по ссылке передаёт пароль в теле, запр�
   await expect(page.getByText('Описание')).toBeVisible();
   await dashboardMenu(page).click();
   await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Меню панели/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page
+    .getByRole('button', { name: /Меню панели/ })
+    .first()
+    .click();
+  await expect(page.getByRole('menuitem', { name: 'Обновить' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Скачать данные' })).toHaveCount(0);
 });
 
 test('Снимок учитывает устройство, тему, повторы и выбор вкладок', async ({ page }) => {

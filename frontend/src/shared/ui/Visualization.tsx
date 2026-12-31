@@ -140,7 +140,7 @@ function Values({
 }) {
   const pivot = table?.kind === 'pivot';
   return (
-    <div className={styles.scroll} tabIndex={0}>
+    <div className={styles.scroll} tabIndex={0} data-table={table ? true : undefined}>
       <table className={pivot ? styles.pivot : undefined}>
         <thead>
           <tr>

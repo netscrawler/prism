@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { compactSummary, panelNames, excludedFilters, filterSummary, sameFilters } from './filters';
+import type { DashboardResult } from '../../../shared/api';
+import {
+  panelSummary,
+  compactSummary,
+  panelNames,
+  excludedFilters,
+  filterSummary,
+  sameFilters,
+} from './filters';
 
 it('возврат значений снимает правки независимо от порядка полей', () => {
   const values = { city: ['Рязань'], cost: 0, paid: false };
@@ -44,4 +52,28 @@ it('в сводке считает остальные условия отдел�
 
 it('длинное значение не вытесняет число остальных условий', () => {
   expect(compactSummary({ city: 'Р'.repeat(2400), sum: 0 })).toMatch(/^city — Р{56}… · \+1$/);
+});
+
+it('срез таблицы ограничен областью фильтров и конкретным повтором', () => {
+  const board: DashboardResult = {
+    name: 'Заказы',
+    items: [{ panel: 'total' }],
+    tabs: [{ id: 'today', items: [{ group: { id: 'g', panels: ['orders', 'sales'] } }] }],
+    filters: [
+      { id: 'city', type: 'multi', scope: 'dashboard', exclude: ['total'] },
+      { id: 'paid', type: 'toggle', scope: 'tab', target: 'today' },
+      { id: 'min', type: 'number', scope: 'group', target: 'g' },
+      { id: 'status', type: 'text', scope: 'panel', target: 'orders' },
+    ],
+    panels: {},
+    options: {},
+    option_warnings: {},
+  };
+  const values = { city: ['Москва', 'Рязань'], paid: false, min: 0, status: 'Новые' };
+  expect(panelSummary(board, 'orders', values, { id: 'city', value: 'Рязань' })).toBe(
+    'city — Рязань · +3',
+  );
+  expect(panelSummary(board, 'sales', values)).toBe('city — Москва, Рязань · +2');
+  expect(panelSummary(board, 'total', values)).toBe('');
+  expect(panelSummary(board, 'orders', {})).toBe('');
 });

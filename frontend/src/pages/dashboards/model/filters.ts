@@ -1,5 +1,5 @@
-import type { DashboardFilterField } from '../../../shared/api';
-import type { Values } from '../../../features/dashboard-filters';
+import type { DashboardFilterField, DashboardResult } from '../../../shared/api';
+import type { Instance, Values } from '../../../features/dashboard-filters';
 
 export function sameFilters(draft: Values, applied: Values) {
   return (
@@ -65,4 +65,26 @@ export function compactSummary(values: Values) {
   const brief = Array.from(summary);
   const text = brief.length > 64 ? brief.slice(0, 63).join('') + '…' : summary;
   return entries.length > 1 ? text + ' · +' + (entries.length - 1) : text;
+}
+
+export function panelSummary(
+  board: DashboardResult,
+  id: string,
+  values: Values,
+  repeat?: Instance['repeat'],
+) {
+  if (!repeat && !Object.keys(values).length) return '';
+  const tab = board.tabs.find((t) =>
+    t.items?.some((item) => item.panel === id || item.group?.panels.includes(id)),
+  );
+  const group = (tab?.items ?? board.items).find((item) => item.group?.panels.includes(id))?.group;
+  const targets = { tab: tab?.id, group: group?.id, panel: id };
+  const applied: Values = Object.create(null);
+  for (const field of board.filters ?? []) {
+    if (field.exclude?.includes(id)) continue;
+    if (field.scope !== 'dashboard' && field.target !== targets[field.scope]) continue;
+    if (field.id === repeat?.id) applied[field.id] = repeat.value;
+    else if (Object.hasOwn(values, field.id)) applied[field.id] = values[field.id];
+  }
+  return Object.keys(applied).length ? compactSummary(applied) : '';
 }

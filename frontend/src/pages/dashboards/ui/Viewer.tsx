@@ -8,12 +8,12 @@ import {
   type Values,
   panelActionKey,
 } from '../../../features/dashboard-filters';
-import { Menu, Tabs } from '@mantine/core';
+import { Menu, Tabs, VisuallyHidden } from '@mantine/core';
 import { useFullscreen, useHotkeys, useMediaQuery } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  Bell,
+  Check,
   ChevronRight,
   Ellipsis,
   Maximize,
@@ -41,8 +41,8 @@ import { Failure } from '../../../shared/ui/Failure';
 import { StaticPanel } from '../../../shared/ui/StaticPanel';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { usePanels } from '../api/usePanels';
-import { keysOf, gridRows, type Device } from '../model/grid';
-import { excludedFilters, panelNames } from '../model/filters';
+import { commonReceived, keysOf, gridRows, type Device, type Group } from '../model/grid';
+import { excludedFilters, panelNames, panelSummary } from '../model/filters';
 import { GridRows } from './GridRows';
 import { DownloadData } from './DownloadData';
 import { Filters, useFilterDraft } from './Filters';
@@ -153,6 +153,16 @@ type Selection = {
   panels: ReturnType<typeof usePanels>['panels'];
 };
 
+const minutes = [1, 5, 15, 30, 60];
+
+function receivedTime(date: Date) {
+  return (
+    <time dateTime={date.toISOString()} title={date.toLocaleString('ru-RU')}>
+      {date.toLocaleTimeString('ru-RU')}
+    </time>
+  );
+}
+
 export function Board({
   id,
   target = '',
@@ -240,89 +250,105 @@ export function Board({
   function heading(key: string) {
     return instances.get(key)?.label ?? panelName(key);
   }
-  function autoRefresh(key = '') {
+  function setIntervalFor(key: string, value: number) {
+    const next = new Map(intervals);
+    if (value === -1) next.delete(key);
+    else next.set(key, value);
+    setIntervals(next);
+  }
+  function autoRefresh() {
     return (
       <label>
-        {!key && 'Автообновление '}
+        Автообновление{' '}
         <select
-          aria-label={'Автообновление' + (key ? ' ' + heading(key) : '')}
-          value={intervals.get(key) ?? (key ? -1 : 0)}
-          onChange={(event) => {
-            const next = new Map(intervals);
-            const minutes = Number(event.target.value);
-            if (minutes === -1) next.delete(key);
-            else next.set(key, minutes);
-            setIntervals(next);
-          }}
+          aria-label="Автообновление"
+          value={intervals.get('') ?? 0}
+          onChange={(event) => setIntervalFor('', Number(event.target.value))}
         >
-          {key && <option value="-1">Общий</option>}
           <option value="0">Выкл.</option>
-          {[1, 5, 15, 30, 60].map((minutes) => (
-            <option key={minutes} value={minutes}>
-              {minutes} мин
+          {minutes.map((n) => (
+            <option key={n} value={n}>
+              {n} мин
             </option>
           ))}
         </select>
       </label>
     );
   }
-  function controls(key = '') {
+  function controls() {
     if (tv) return null;
-    const suffix = key ? ' ' + heading(key) : '';
-    const refreshLabel = key ? 'Обновить' + suffix : 'Обновить текущие данные';
     return (
       <div className={css.controls}>
-        {canCreateAlert && panels.get(key)?.result?.data && (
-          <button
-            aria-label={'Создать оповещение для панели' + suffix}
-            title="Создать оповещение"
-            onClick={() => {
-              const params = new URLSearchParams({
-                dashboard: id,
-                panel: instances.get(key)?.id ?? key,
-              });
-              void navigate(linkTo('/alert-rules/new') + '?' + params);
-            }}
-          >
-            <Bell size={15} aria-hidden />
-          </button>
-        )}
-        {(key || !phone) && autoRefresh(key)}
+        {!phone && autoRefresh()}
         <button
-          className={!key && !form.dirty ? css.save : undefined}
-          aria-label={refreshLabel}
-          title={refreshLabel}
-          disabled={!!panels.get(key)?.loading}
+          className={!form.dirty ? css.save : undefined}
+          aria-label="Обновить текущие данные"
+          title="Обновить текущие данные"
           onClick={() => {
-            if (!key && repeated) void options.refetch();
-            refresh(key);
+            if (repeated) void options.refetch();
+            refresh();
           }}
         >
           <RefreshCw size={15} aria-hidden />
-          {!key && !phone && refreshLabel}
+          {!phone && 'Обновить текущие данные'}
         </button>
-        {key &&
-          result.allow_export &&
-          result.export_panels?.includes(instances.get(key)?.id ?? key) && (
-            <Menu {...reportMenu} withinPortal={!fullscreen}>
-              <Menu.Target>
-                <button aria-label={'Меню панели' + suffix} title="Меню панели">
-                  <Ellipsis size={15} aria-hidden />
-                </button>
-              </Menu.Target>
-              <Menu.Dropdown
-                onClick={({ currentTarget }) => {
-                  const trigger = currentTarget.getAttribute('aria-labelledby');
-                  if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
-                }}
-              >
-                <Menu.Item aria-haspopup="dialog" onClick={() => downloadPanel.current?.(key)}>
-                  Скачать данные
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
-          )}
       </div>
+    );
+  }
+  function panelMenu(key: string) {
+    const panelId = instances.get(key)?.id ?? key;
+    const current = panels.get(key);
+    return (
+      <Menu {...reportMenu} withinPortal={!fullscreen}>
+        <Menu.Target>
+          <button
+            className={css.panelMenu}
+            aria-label={'Меню панели ' + heading(key)}
+            title="Меню панели"
+          >
+            <Ellipsis size={15} aria-hidden />
+          </button>
+        </Menu.Target>
+        <Menu.Dropdown
+          onClick={({ currentTarget }) => {
+            const trigger = currentTarget.getAttribute('aria-labelledby');
+            if (trigger) document.getElementById(trigger)?.focus({ preventScroll: true });
+          }}
+        >
+          <Menu.Item disabled={!!current?.loading} onClick={() => refresh(key)}>
+            Обновить
+          </Menu.Item>
+          {result.allow_export && result.export_panels?.includes(panelId) && (
+            <Menu.Item aria-haspopup="dialog" onClick={() => downloadPanel.current?.(key)}>
+              Скачать данные
+            </Menu.Item>
+          )}
+          {canCreateAlert && current?.result?.data && (
+            <Menu.Item
+              onClick={() => {
+                const params = new URLSearchParams({ dashboard: id, panel: panelId });
+                void navigate(linkTo('/alert-rules/new') + '?' + params);
+              }}
+            >
+              Создать оповещение
+            </Menu.Item>
+          )}
+          <Menu.Label>Автообновление</Menu.Label>
+          {[-1, 0, ...minutes].map((n) => {
+            const selected = (intervals.get(key) ?? -1) === n;
+            return (
+              <Menu.Item
+                key={n}
+                rightSection={selected && <Check size={15} aria-hidden />}
+                onClick={() => setIntervalFor(key, n)}
+              >
+                {n === -1 ? 'Общий' : n === 0 ? 'Выкл.' : n + ' мин'}
+                {selected && <VisuallyHidden> выбрано</VisuallyHidden>}
+              </Menu.Item>
+            );
+          })}
+        </Menu.Dropdown>
+      </Menu>
     );
   }
   function toggleGroup(id: string, open: boolean) {
@@ -408,7 +434,13 @@ export function Board({
   const FullscreenIcon = fullscreen ? Minimize : Maximize;
   function panel(key: string) {
     const current = panels.get(key);
-    const result = current?.result;
+    const content = current?.result;
+    const instance = instances.get(key);
+    const panelId = instance?.id ?? key;
+    const kind = content?.visualization?.kind;
+    const slice =
+      (kind === 'table' || kind === 'conditional_table' || kind === 'pivot') &&
+      panelSummary(result, panelId, values, instance?.repeat);
     return (
       <article
         className={css.panel}
@@ -421,31 +453,31 @@ export function Board({
           <h3 tabIndex={-1} ref={key === targetKey ? focusTarget : undefined}>
             {heading(key)}
           </h3>
-          {excludedFilters(filters, values, instances.get(key)?.id ?? key).map((id) => (
+          {slice && <span>{slice}</span>}
+          {excludedFilters(filters, values, panelId).map((id) => (
             <span key={id}>Без фильтра «{id}»</span>
           ))}
-          {current?.received && (
-            <time
-              dateTime={current.received.toISOString()}
-              title={current.received.toLocaleString('ru-RU')}
-            >
-              {current.received.toLocaleTimeString('ru-RU')}
-            </time>
+          {intervals.has(key) && (
+            <span>
+              Автообновление: {intervals.get(key) ? intervals.get(key) + ' мин' : 'Выкл.'}
+            </span>
           )}
-          {controls(key)}
+          {current?.loading && current.result && <span role="status">Обновляем…</span>}
+          {!common && current?.received && receivedTime(current.received)}
+          {!tv && panelMenu(key)}
         </div>
         {current?.error && <p role="alert">{current.error}</p>}
-        {result?.warning && <p role="status">{result.warning}</p>}
-        {result?.static ? (
-          <StaticPanel view={result.static} />
-        ) : result?.visualization ? (
+        {content?.warning && <p role="status">{content.warning}</p>}
+        {content?.static ? (
+          <StaticPanel view={content.static} />
+        ) : content?.visualization ? (
           <Visualization
-            view={result.visualization}
-            data={result.data}
-            actions={result.actions}
+            view={content.visualization}
+            data={content.data}
+            actions={content.actions}
             onAction={(action, row) => activate(key, action, row)}
           />
-        ) : result ? (
+        ) : content ? (
           <p role="status">Нет данных</p>
         ) : (
           !current?.error && <p role="status">Загружаем панель…</p>
@@ -456,10 +488,17 @@ export function Board({
   const phone = useMediaQuery('(width < 768px)', undefined, { getInitialValueInEffect: false });
   const compact = useMediaQuery('(width < 1051px)', undefined, { getInitialValueInEffect: false });
   const device: Device = phone ? 'phone' : compact ? 'tablet' : 'desktop';
+  function groupOpen(group: Group) {
+    return groups.get(group.id) ?? (!group.collapsed || group.panels.includes(targetKey));
+  }
+  const activeItems = [...items, ...(tabs.find((t) => t.id === tab)?.items ?? [])];
+  const activeKeys = keysOf(activeItems.filter(({ group }) => !group || groupOpen(group))).filter(
+    (id) => !responsive?.[id]?.[device]?.hidden,
+  );
+  const common = commonReceived(activeKeys, panels);
   const grid = {
     panel,
-    targetKey,
-    groups,
+    groupOpen,
     toggleGroup,
     layout,
     responsive,
@@ -497,6 +536,7 @@ export function Board({
       <ActionBar>
         {!tv && back}
         <h2>{name}</h2>
+        {common && receivedTime(common)}
         {(phone || !filters.length) && controls()}
         {phone && !tv && (
           <button ref={menuButton} aria-label="Меню дашборда" popoverTarget={menuId}>
@@ -583,23 +623,21 @@ export function Board({
 
 function Grid({
   items,
-  targetKey,
+  groupOpen,
   layout,
   device,
   responsive,
   panel,
-  groups,
   toggleGroup,
   labels,
 }: {
   labels: Map<string, string>;
   items: DashboardItems;
-  targetKey: string;
+  groupOpen: (group: Group) => boolean;
   layout: ViewDashboardResponse['layout'];
   device: Device;
   responsive: ViewDashboardResponse['responsive'];
   panel: (key: string) => React.ReactNode;
-  groups: Selection['groups'];
   toggleGroup: (id: string, open: boolean) => void;
 }) {
   function groupBlock(
@@ -610,7 +648,7 @@ function Grid({
       <details
         className={css.group}
         key={'group:' + group.id}
-        open={groups.get(group.id) ?? (!group.collapsed || group.panels.includes(targetKey))}
+        open={groupOpen(group)}
         onToggle={(event) => toggleGroup(group.id, event.currentTarget.open)}
       >
         <summary>{labels.get(group.id) ?? group.id}</summary>

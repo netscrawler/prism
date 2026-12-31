@@ -78,14 +78,15 @@ test('Оповещение открывает панель на другой в�
     },
   };
   await page.route(api, (r) => r.fulfill({ json: layout }));
-  const action = page.getByRole('button', { name: /Создать оповещение/ });
+  const menu = page.getByRole('button', { name: 'Меню панели trend' });
+  const action = page.getByRole('menuitem', { name: 'Создать оповещение' });
   await page.goto(path + '?panel=trend');
   await expect(page.getByRole('tab', { name: 'month', selected: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'trend' })).toBeFocused();
-  await expect(action).toHaveAccessibleName('Создать оповещение для панели trend');
   await page.keyboard.press('Tab');
-  await expect(action).toBeFocused();
-  await checkThemes(page, action, '04031');
+  await expect(menu).toBeFocused();
+  await checkThemes(page, menu, '04031');
+  await menu.press('Enter');
   await action.press('Enter');
   await expect(page).toHaveURL('/alert-rules/new?dashboard=' + id + '&panel=trend');
   const token = 'x'.repeat(43);
@@ -94,10 +95,12 @@ test('Оповещение открывает панель на другой в�
   );
   await page.goto('/shared/dashboards/' + token);
   await expect(page.getByRole('img', { name: /Линейный график/ })).toBeVisible();
+  await menu.click();
   await expect(action).toHaveCount(0);
   await session(page, 'viewer');
   await page.goto(path + '?panel=trend');
   await expect(page.getByRole('img', { name: /Линейный график/ })).toBeVisible();
+  await menu.click();
   await expect(action).toHaveCount(0);
   await page.route(api, (r) => r.fulfill({ status: 403, json: {} }));
   await page.reload();
@@ -174,16 +177,15 @@ test('Видимые панели обновляются вместе, отде�
   await expect(orders).toBeVisible();
   expect(calls).toEqual([[], ['orders', 'summary']]);
   const global = page.getByLabel('Автообновление', { exact: true });
-  const local = page.getByLabel('Автообновление orders', { exact: true });
   await global.selectOption('5');
-  await local.selectOption('1');
+  await panelCommand(page, 'orders', '1 мин');
   await page.clock.fastForward(61000);
   await expect.poll(() => calls.at(-1)).toEqual(['orders']);
-  await local.selectOption('0');
+  await panelCommand(page, 'orders', 'Выкл.');
   await page.clock.fastForward(300000);
   await expect.poll(() => calls.slice(2)).toEqual([['orders'], ['summary']]);
   await global.selectOption('0');
-  await page.getByRole('button', { name: 'Обновить orders', exact: true }).press('Enter');
+  await panelCommand(page, 'orders', 'Обновить');
   await expect.poll(() => calls.length).toBe(5);
   await page.getByRole('button', { name: 'Обновить текущие данные', exact: true }).click();
   await expect.poll(() => calls.slice(4)).toEqual([['orders'], ['orders', 'summary']]);
@@ -193,7 +195,7 @@ test('Видимые панели обновляются вместе, отде�
   await expect(
     page.getByRole('article').filter({ hasText: 'pending' }).locator('time'),
   ).toHaveCount(0);
-  await local.selectOption('-1');
+  await panelCommand(page, 'orders', 'Общий');
   await global.selectOption('1');
   await visibility(page, true);
   await page.clock.fastForward(600000);
@@ -235,7 +237,7 @@ async function delayOrders(page: Page) {
     { times: 1 },
   );
   const started = page.waitForRequest(api);
-  await page.getByRole('button', { name: 'Обновить orders', exact: true }).click();
+  await panelCommand(page, 'orders', 'Обновить');
   const request = await started;
   return async () => {
     release();
@@ -252,7 +254,7 @@ test('@UX01.01 Ошибка сохраняет время и данные до �
   const data = orders.getByText('Поставка деталей');
   await expect(data).toBeVisible();
   const time = orders.locator('time');
-  const first = await time.getAttribute('datetime');
+  const first = await page.locator('time').getAttribute('datetime');
   expect(first).toBeTruthy();
   await page.getByLabel('Автообновление', { exact: true }).selectOption('1');
   await visibility(page, true);
@@ -274,7 +276,7 @@ test('@UX01.01 Ошибка сохраняет время и данные до �
   await expect(page.getByRole('img', { name: /Линейный график/ })).toBeVisible();
   await refresh.click();
   await expect(orders.getByRole('alert')).toHaveCount(0);
-  await expect(time).not.toHaveAttribute('datetime', first!);
+  await expect(page.locator('time')).not.toHaveAttribute('datetime', first!);
   const finish = await delayOrders(page);
   await page.route(api, (r) =>
     r.fulfill({ json: { ...failure, version: 2, name: 'Новая публикация' } }),
@@ -453,12 +455,12 @@ test('Автообновление заново загружает вернув�
   });
   await page.goto(path);
   await expect(page.getByText('Омск 1')).toBeVisible();
-  await page.getByLabel('Автообновление orders · Омск').selectOption('0');
+  await panelCommand(page, 'orders · Омск', 'Выкл.');
   await page.getByLabel('Автообновление', { exact: true }).selectOption('1');
   city = 'Пермь';
   await page.clock.fastForward(61000);
   await expect(page.getByText('Пермь 2')).toBeVisible();
-  await page.getByLabel('Автообновление orders · Пермь').selectOption('0');
+  await panelCommand(page, 'orders · Пермь', 'Выкл.');
   city = 'Омск';
   await page.clock.fastForward(61000);
   await expect(page.getByText('Омск 3')).toBeVisible();
@@ -1136,4 +1138,72 @@ test('@UX02.02 На телефоне дополнительные команды
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
   await expect(tv).toBeHidden();
+});
+
+async function panelCommand(page: Page, panel: string, name: string) {
+  await page.getByRole('button', { name: 'Меню панели ' + panel, exact: true }).press('Enter');
+  await page.getByRole('menuitem', { name, exact: true }).press('Enter');
+}
+
+test('@UX02.03 Общее время и индивидуальные состояния шести панелей', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.clock.install();
+  const names = [
+    'Заказы',
+    'Динамика оплаченных заказов после отмен и возвратов в этом месяце',
+    'Продажи',
+    'Остатки',
+    'Спрос',
+    'План',
+  ];
+  await showViews(
+    page,
+    Object.fromEntries(names.map((name) => [name, result.panels.trend.visualization])),
+  );
+  const charts = page.getByRole('img', { name: /Линейный график/ });
+  await expect(charts).toHaveCount(6);
+  await page.evaluate(() => document.fonts.ready);
+  const tops = await charts.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().top));
+  expect(tops.slice(0, 3)).toEqual(Array(3).fill(tops[0]));
+  expect(tops.slice(3)).toEqual(Array(3).fill(tops[3]));
+  await expect(page.locator('time')).toHaveCount(1);
+  await expect(page.locator('article select, article time')).toHaveCount(0);
+  await page.getByLabel('Автообновление', { exact: true }).selectOption('1');
+  const menu = page.getByRole('button', { name: 'Меню панели Заказы' });
+  await menu.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Скачать данные' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Общий выбрано' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await panelCommand(page, 'Заказы', '5 мин');
+  const panels = page.getByRole('article');
+  await expect(panels.first()).toContainText('5 мин');
+  await panelCommand(page, 'Заказы', 'Выкл.');
+  await expect(panels.first()).toContainText('Выкл.');
+  await panelCommand(page, 'Заказы', 'Общий');
+  await expect(panels.first()).not.toContainText('Выкл.');
+  await page.clock.fastForward(2000);
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(api, async (r) => {
+    const [key] = r.request().postDataJSON().panels;
+    if (key === names[1]) await wait;
+    return r.fulfill({
+      json: {
+        ...result,
+        panels: { [key]: key === names[2] ? result.panels.pending : result.panels.trend },
+      },
+    });
+  });
+  await panelCommand(page, names[1]!, 'Обновить');
+  await expect(panels.nth(1)).toContainText('Обновляем');
+  await panelCommand(page, 'Продажи', 'Обновить');
+  await expect(panels.nth(2).getByRole('alert')).toBeVisible();
+  const old = await panels.nth(2).locator('time').getAttribute('datetime');
+  release();
+  await expect(panels.nth(1)).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('article time')).toHaveCount(6);
+  await expect(panels.nth(1).locator('time')).not.toHaveAttribute('datetime', old!);
 });

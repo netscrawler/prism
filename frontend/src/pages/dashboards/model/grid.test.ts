@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { allowsPlacement, arrange, placePanel, position, gridRows, type Definition } from './grid';
+import {
+  commonReceived,
+  allowsPlacement,
+  arrange,
+  placePanel,
+  position,
+  gridRows,
+  type Definition,
+} from './grid';
 
 it('сохраняет графы и единственную ссылку при переносе между корнем, группой и вкладкой', () => {
   const definition: Definition = {
@@ -79,4 +87,17 @@ it('применяет порядок внутри групп, исключае�
   expect(tablet.ids).toEqual(['c', 'd', 'e']);
   expect(tablet.cells.get('c')).toEqual(cell);
   expect(tablet.cells.get('d')).toEqual({ ...cell, y: 2 });
+});
+
+it('общее время относится только к показанным панелям с одинаковым успехом', () => {
+  const received = new Date(1000);
+  const panels = new Map([
+    ['a', { received }],
+    ['b', { received: new Date(1000) }],
+    ['old', { received: new Date(999) }],
+    ['failed', { error: 'сбой', received }],
+  ]);
+  expect(commonReceived(['a', 'b'], panels)).toBe(received);
+  for (const key of ['old', 'failed', 'empty'])
+    expect(commonReceived(['a', key], panels)).toBeUndefined();
 });

@@ -92,7 +92,9 @@ test('Отбор, обновление, ссылка и личные набор�
     (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
   );
   await expect(received).not.toHaveAttribute('datetime', previous!);
-  await expect(page.getByRole('button', { name: 'Обновить orders' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Меню панели orders' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Обновить' })).toBeEnabled();
+  await page.keyboard.press('Escape');
   await page.clock.fastForward(301000);
   expect((await automatic).postDataJSON().values).toEqual(values);
   const url = new URL(page.url());
@@ -354,7 +356,8 @@ test('@UX01.01 Поздний ответ прежнего среза не воз
   const started = page.waitForRequest(
     (r) => r.url().endsWith(path + '/view') && r.postDataJSON().panels.length > 0,
   );
-  await page.getByRole('button', { name: 'Обновить orders' }).click();
+  await page.getByRole('button', { name: 'Меню панели orders' }).click();
+  await page.getByRole('menuitem', { name: 'Обновить' }).click();
   const old = await started;
   await page.getByLabel('text', { exact: true }).fill('Москва');
   await page.getByRole('button', { name: 'Применить изменения' }).click();
@@ -496,3 +499,52 @@ test('@UX02.02 Город виден после восстановления и 
     }
   }
 });
+
+for (const [width, height, count] of [
+  [1280, 720, 200],
+  [360, 800, 20],
+] as const) {
+  test('@UX02.03 Срез и столбец у последнего заказа при ширине ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.route(api, (r) =>
+      r.fulfill({
+        json: {
+          ...layout,
+          filters: [{ id: 'city', type: 'text', scope: 'dashboard' }],
+          titles: { orders: 'Заказы' },
+          panels: {
+            orders: {
+              visualization: {
+                kind: 'table',
+                columns: ['Номер', 'Сумма'],
+                rows: Array.from({ length: count }, (_, i) => [String(i + 1), '780']),
+              },
+            },
+          },
+        },
+      }),
+    );
+    await page.goto(
+      path + '?' + new URLSearchParams({ filters: JSON.stringify({ city: 'Рязань' }) }),
+    );
+    if (width === 1280) await page.getByLabel('city', { exact: true }).fill('Москва');
+    const panel = page.getByRole('article');
+    const table = panel.getByRole('table');
+    const scroll = table.locator('..');
+    await scroll.press('End');
+    await expect
+      .poll(() => scroll.evaluate((el) => el.scrollTop), { timeout: 3000 })
+      .toBeGreaterThan(0);
+    const header = table.getByRole('columnheader', { name: 'Номер' });
+    const last = table.getByRole('cell', { name: String(count), exact: true });
+    const slice = panel.getByText('city — Рязань', { exact: true });
+    for (const element of [panel.getByRole('heading', { name: 'Заказы' }), slice, header, last])
+      await expect(element).toBeInViewport({ ratio: 1 });
+    const column = (await header.boundingBox())!;
+    const bottom = (await last.boundingBox())!;
+    expect(column.x).toBeCloseTo(bottom.x);
+    expect(column.y + column.height).toBeLessThanOrEqual(bottom.y);
+    expect((await slice.boundingBox())!.y).toBeLessThan(column.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}

@@ -110,7 +110,7 @@ main:has(> .viewer[data-tv]) {
 }
 .controls,
 .panel .heading > span,
-.heading time {
+.viewer time {
   color: var(--second);
   font-size: 12px;
 }
@@ -131,14 +131,14 @@ main:has(> .viewer[data-tv]) {
 .panel .heading {
   padding: 6px 12px;
 }
-.panel .controls button {
+.panel .panelMenu {
   min-width: 30px;
   padding: 0;
 }
 @media (max-width: 767px) {
   .controls input,
   .controls select,
-  .panel .controls button {
+  .panel .panelMenu {
     min-height: 44px;
     min-width: 44px;
   }
@@ -340,4 +340,32 @@ main:has(> .viewer[data-tv]) {
   .actions[popover]:not(:popover-open) > :is(button, .controls) {
     display: none;
   }
+}
+
+.panel .heading h3 {
+  flex: 1 1 0;
+  min-width: min(80px, 60%);
+}
+.panel:has(> [data-table]) {
+  display: flex;
+  flex-direction: column;
+}
+.panel:has(> [data-table]) > :not([data-table]) {
+  flex-shrink: 0;
+}
+
+.panel:has(> [role='img']) h3 {
+  display: flex;
+  align-items: center;
+  min-height: 2lh;
+}
+.panel > [data-table] {
+  max-height: max(45dvh, 100dvh - 300px);
+  min-height: 72px;
+  scroll-padding-top: 36px;
+}
+.panel > [data-table] thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
