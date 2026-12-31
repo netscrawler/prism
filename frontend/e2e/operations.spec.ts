@@ -937,3 +937,81 @@ test('@UX01.03 время и фокус в длинном аудите', async (
   await expect(period).toBeFocused();
   expect(await page.evaluate(() => scrollY)).toBe(y);
 });
+
+test('@UX19.04 вход около полуночи совпадает в профиле, карточке и аудите', async ({ page }) => {
+  await session(page, 'admin');
+  const at = '2026-01-02T21:04:05Z';
+  await page.route('**/api/v1/auth/tokens', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/auth/sessions', (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            id,
+            created_at: at,
+            last_request_at: '2026-01-02T21:05:00Z',
+            current: true,
+            user_agent: 'Firefox/147.0',
+            ip: '192.0.2.1',
+          },
+        ],
+        total: 1,
+      },
+    }),
+  );
+  await page.route('**/api/v1/users/' + id, (r) =>
+    r.fulfill({
+      headers: { ETag: '"v1"' },
+      json: {
+        id,
+        login: 'anna',
+        display_name: 'Анна',
+        source: 'local',
+        role: 'admin',
+        permissions: [],
+        groups: [],
+        disabled: false,
+        locked: false,
+        telegram_linked: false,
+        last_login_at: at,
+        created_at: time,
+        revision: 1,
+      },
+    }),
+  );
+  await page.route('**/api/v1/groups', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/users/*/tokens', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.route('**/api/v1/audit/filter-options', (r) => r.fulfill({ json: options }));
+  await page.route('**/api/v1/audit?*', (r) =>
+    r.fulfill({
+      json: {
+        items: [
+          {
+            ...event,
+            created_at: at,
+            action: 'auth.login',
+            object_type: 'account',
+            object_key: 'anna',
+            details: {},
+            actor_id: id,
+            actor_login: 'anna',
+            method: 'session',
+          },
+        ],
+        total: 1,
+      },
+    }),
+  );
+
+  for (const url of ['/audit', '/profile', '/users/' + id]) {
+    await page.goto(url);
+    if (url === '/profile') await page.getByRole('button', { name: 'Firefox' }).press('Enter');
+    await expect(page.locator('time[datetime="' + at + '"]:visible')).toHaveText(
+      /03\.01\.2026.*00:04:05 GMT\+3/,
+    );
+    if (url === '/audit') {
+      await page.getByRole('button', { name: /Подробности события/ }).press('Enter');
+      await expect(page.locator('main')).toContainText(/02\.01\.2026.*21:04:05 UTC/);
+    }
+  }
+});

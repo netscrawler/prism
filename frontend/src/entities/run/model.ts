@@ -65,7 +65,20 @@ const precise = new Intl.DateTimeFormat('ru-RU', {
   fractionalSecondDigits: 3,
 });
 export function runInstant(value: string) {
-  return precise.format(new Date(value));
+  const instant = Date.parse(value);
+  return Number.isFinite(instant) ? precise.format(instant) : '—';
+}
+
+// Date.parse отбрасывает доли миллисекунды, которые ещё могут изменить порядок отметок.
+function fractionalSecond(value: string) {
+  return Number(value.match(/\.\d+/)?.[0] ?? 0);
+}
+
+export function runDuration(from: string | null, to: string | null) {
+  if (!from || !to) return null;
+  const ms = Date.parse(to) - Date.parse(from);
+  if (ms === 0 && fractionalSecond(from) > fractionalSecond(to)) return null;
+  return ms >= 0 ? ms.toLocaleString('ru-RU') + ' мс' : null;
 }
 
 export function runDate(value: string, timeZone?: string) {

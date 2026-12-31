@@ -25,9 +25,9 @@ import {
   revokeToken,
   type ApiToken,
 } from '../../../shared/api';
+import { EventTime } from '../../../shared/ui/EventTime';
 import { Confirm } from '../../../shared/ui/Confirm';
 import { ProfileDetails } from './ProfileDetails';
-import { ProfileTime } from './ProfileTime';
 import { SecretCopy } from './SecretCopy';
 import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
@@ -66,7 +66,7 @@ function TokenRow({
   disabled: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const used = token.last_used_at ? <ProfileTime value={token.last_used_at} /> : 'Не использовался';
+  const used = token.last_used_at ? <EventTime value={token.last_used_at} /> : 'Не использовался';
   return (
     <tbody>
       <tr>
@@ -85,10 +85,10 @@ function TokenRow({
           {check && <span className={styles.current}>{check}</span>}
         </td>
         <td className={styles.desktop}>
-          <ProfileTime value={token.created_at} />
+          <EventTime value={token.created_at} />
         </td>
         <td>
-          <ProfileTime value={token.expires_at} />
+          <EventTime value={token.expires_at} />
         </td>
         <td className={styles.desktop}>{used}</td>
         <td>
@@ -110,7 +110,7 @@ function TokenRow({
           <dd>{token.name}</dd>
           <dt className={styles.mobile}>Создан</dt>
           <dd className={styles.mobile}>
-            <ProfileTime value={token.created_at} />
+            <EventTime value={token.created_at} />
           </dd>
           <dt className={styles.mobile}>Использование</dt>
           <dd className={styles.mobile}>{used}</dd>

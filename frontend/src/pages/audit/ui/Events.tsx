@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useRef } from 'react';
 import type { AuditEvent } from '../../../shared/api';
+import { EventTime } from '../../../shared/ui/EventTime';
 import styles from '../../../shared/ui/Resource.module.css';
 import { actionName, objectLabel } from '../model/options';
 import css from './Audit.module.css';
@@ -33,7 +34,7 @@ export function Events({
     <table className={styles.list + ' ' + css.events}>
       <thead>
         <tr>
-          <th>Время, UTC</th>
+          <th>Время</th>
           <th>Исполнитель</th>
           <th>Действие</th>
           <th>Объект</th>
@@ -87,9 +88,7 @@ function EventRow({
     >
       <tr>
         <td>
-          <time dateTime={event.created_at}>
-            {new Date(event.created_at).toLocaleString('ru-RU', { timeZone: 'UTC' })}
-          </time>
+          <EventTime value={event.created_at} />
         </td>
         <td>{event.actor_login || (system ? 'Система' : 'Логин не указан')}</td>
         <td>{actionName(event.action)}</td>
@@ -115,6 +114,12 @@ function EventRow({
         <tr id={detailsId}>
           <td colSpan={6} className={css.details}>
             <dl className={styles.values}>
+              <dt>Время по UTC</dt>
+              <dd>
+                <time dateTime={event.created_at}>
+                  {new Date(event.created_at).toLocaleString('ru-RU', { timeZone: 'UTC' })} UTC
+                </time>
+              </dd>
               <dt>ID исполнителя</dt>
               <dd>{event.actor_id ?? 'Нет данных'}</dd>
               {event.actor_ip && (

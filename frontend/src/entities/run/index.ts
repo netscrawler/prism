@@ -7,6 +7,7 @@ export {
   modes,
   kinds,
   runDate,
+  runDuration,
   runInstant,
 } from './model';
 export { RunStatus } from './ui/RunStatus';

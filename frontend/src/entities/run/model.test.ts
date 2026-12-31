@@ -1,5 +1,20 @@
 import { expect, test } from 'vitest';
-import { nodeOutcome } from './model';
+import { nodeOutcome, runDuration, runInstant } from './model';
+
+test('Длительность запуска отличает ноль от отсутствующих и неверных границ', () => {
+  const start = '2026-12-31T21:05:51.150Z';
+  const end = '2027-01-01T00:05:51.425+03:00';
+  expect(runDuration(start, end)).toBe('275 мс');
+  const later = '2026-12-31T21:05:51.150999Z';
+  expect(runDuration(later, start)).toBeNull();
+  expect(runDuration(start, later)).toBe('0 мс');
+  expect(runDuration(start, start)).toBe('0 мс');
+  expect(runDuration(null, end)).toBeNull();
+  expect(runDuration(start, null)).toBeNull();
+  expect(runDuration(end, start)).toBeNull();
+  expect(runDuration(start, 'invalid')).toBeNull();
+  expect(runInstant('invalid')).toBe('—');
+});
 
 test('Причина отказа и действие не зависят от сырого сообщения', () => {
   const failed = {

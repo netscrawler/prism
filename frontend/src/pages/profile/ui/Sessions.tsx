@@ -3,8 +3,8 @@ import { ChevronDown, CircleAlert, CircleCheck, LoaderCircle, Monitor, Power } f
 import { useEffect, useRef, useState } from 'react';
 import { useSessionState } from '../../../entities/session';
 import { apiError, listSessions, revokeSession, type SessionInfo } from '../../../shared/api';
+import { EventTime } from '../../../shared/ui/EventTime';
 import { ProfileDetails } from './ProfileDetails';
-import { ProfileTime } from './ProfileTime';
 import dialogStyles from '../../../shared/ui/Confirm.module.css';
 import styles from './Profile.module.css';
 
@@ -76,10 +76,10 @@ function SessionRow({
           <code>{session.ip || '—'}</code>
         </td>
         <td className={styles.desktop}>
-          <ProfileTime value={session.created_at} />
+          <EventTime value={session.created_at} />
         </td>
         <td>
-          <ProfileTime value={session.last_request_at} />
+          <EventTime value={session.last_request_at} />
         </td>
         <td>
           <button
@@ -106,7 +106,7 @@ function SessionRow({
           )}
           <dt className={styles.mobile}>Вход</dt>
           <dd className={styles.mobile}>
-            <ProfileTime value={session.created_at} />
+            <EventTime value={session.created_at} />
           </dd>
         </ProfileDetails>
       )}
@@ -319,7 +319,7 @@ export function Sessions({
           <dl className={styles.facts}>
             <dt>Вход</dt>
             <dd>
-              <ProfileTime value={target.created_at} />
+              <EventTime value={target.created_at} />
             </dd>
             <dt>Клиент</dt>
             <dd>{deviceName(target.user_agent)}</dd>

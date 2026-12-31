@@ -3,6 +3,7 @@ import { ArrowLeft, CircleAlert, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
+  runDuration,
   runInstant,
   runReason,
   runContext,
@@ -172,10 +173,12 @@ export function Run({ id }: { id: string }) {
                 </>
               ),
             )}
-            {field('Создан', context?.created)}
+            {field('Создан', runInstant(run.created_at))}
             {field('По расписанию', details?.scheduled_at && runDate(details.scheduled_at))}
-            {field('Начат', run.started_at && runDate(run.started_at))}
-            {field('Завершён', run.finished_at && runDate(run.finished_at))}
+            {field('Начат', run.started_at && runInstant(run.started_at))}
+            {field('Завершён', run.finished_at && runInstant(run.finished_at))}
+            {field('Ожидание в очереди', runDuration(run.created_at, run.started_at))}
+            {field('Выполнение', runDuration(run.started_at, run.finished_at))}
             {field('Крайний срок', details?.deadline_at && runDate(details.deadline_at))}
           </dl>
           {run.skip_reason && <p>Причина пропуска — {runReason(run.skip_reason)}</p>}

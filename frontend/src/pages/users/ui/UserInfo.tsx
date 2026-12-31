@@ -1,5 +1,6 @@
 import { CircleCheck, CircleMinus, LockKeyhole } from 'lucide-react';
 import type { User } from '../../../shared/api';
+import { EventTime } from '../../../shared/ui/EventTime';
 import styles from '../../../shared/ui/Resource.module.css';
 
 export const roles = {
@@ -56,16 +57,7 @@ export function Status({ user }: { user: User }) {
 }
 
 export function LastLogin({ user }: { user: User }) {
-  return user.last_login_at ? (
-    <time dateTime={user.last_login_at}>
-      {new Date(user.last_login_at).toLocaleString('ru-RU', {
-        dateStyle: 'short',
-        timeStyle: 'long',
-      })}
-    </time>
-  ) : (
-    'Не входил'
-  );
+  return user.last_login_at ? <EventTime value={user.last_login_at} /> : 'Не входил';
 }
 
 export function UserInfo({ user }: { user: User }) {

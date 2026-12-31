@@ -4,9 +4,10 @@ const dateFormat = new Intl.DateTimeFormat('ru-RU', {
   year: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
+  second: '2-digit',
   timeZoneName: 'shortOffset',
 });
 
-export function ProfileTime({ value }: { value: string }) {
+export function EventTime({ value }: { value: string }) {
   return <time dateTime={value}>{dateFormat.format(new Date(value))}</time>;
 }

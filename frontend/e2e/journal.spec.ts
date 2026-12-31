@@ -463,14 +463,21 @@ test('@UX19.02 ручная проверка после 503 закрывает �
   let reads = 0;
   await page.route(detail, (r) => {
     reads++;
-    if (reads === 1) return r.fulfill({ json: { ...run, state: 'queued', error: null } });
+    if (reads === 1) {
+      return r.fulfill({
+        json: { ...run, state: 'queued', started_at: null, finished_at: null, error: null },
+      });
+    }
     return r.fulfill({
       status: reads === 2 ? 503 : 404,
       json: { error: reads === 2 ? 'unavailable' : 'not_found' },
     });
   });
   await page.goto(path);
-  await expect(page.getByText('В очереди')).toBeVisible();
+  await expect(page.getByText('В очереди', { exact: true })).toBeVisible();
+  await expect(page.locator('dt').filter({ hasText: /Ожидание в очереди|Выполнение/ })).toHaveCount(
+    0,
+  );
   await page.getByRole('button', { name: 'Обновить', exact: true }).click();
   await expect(page.getByText(run.id)).toBeVisible();
   await page.getByRole('button', { name: 'Проверить статус' }).click();
@@ -951,4 +958,27 @@ test('@C02 № 074 доступ к файлам и срок хранения', a
     await expect(page.locator('main')).toContainText(message);
     await expect(page.getByRole('button', { name: /Скачать/ })).toHaveCount(0);
   }
+});
+
+test.describe('Хронология', () => {
+  test.use({ timezoneId: 'Europe/Moscow' });
+  test('@UX19.04 короткий запуск разделяет ожидание и выполнение', async ({ page }) => {
+    await page.route(detail, (r) =>
+      r.fulfill({
+        json: {
+          ...run,
+          created_at: '2026-12-01T21:00:51.100Z',
+          started_at: '2026-12-01T21:00:51.125Z',
+          finished_at: '2026-12-01T21:00:51.172Z',
+        },
+      }),
+    );
+    await page.goto(path);
+    const fields = page.locator('main dl').first();
+    await expect(fields).toContainText(
+      /Создан.*02\.12\.2026, 00:00:51,100 GMT\+3.*Начат.*02\.12\.2026, 00:00:51,125 GMT.*Завершён.*02\.12\.2026, 00:00:51,172 GMT/,
+    );
+    await expect(fields).toContainText('Ожидание в очереди25 мс');
+    await expect(fields).toContainText('Выполнение47 мс');
+  });
 });
