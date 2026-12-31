@@ -28,6 +28,10 @@ const (
 type Column struct {
 	Name string `json:"name"`
 	Type Type   `json:"type"`
+
+	// При повторной регистрации DECIMAL в DuckDB сохраняем исходный тип даже для NULL.
+	DecimalWidth uint8 `json:"-"`
+	DecimalScale uint8 `json:"-"`
 }
 
 // Table содержит колонки и строки со значениями в порядке колонок.

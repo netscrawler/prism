@@ -1,3 +1,4 @@
+import { decimalSeries } from './numbers';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import { applyFilters, type Filter, type Row } from './cells';
 
@@ -104,6 +105,8 @@ function summarize(columns: Table['columns'], rows: Row[], step: ColumnStep) {
         compare(a, b, field!.type) * (fn === 'min' ? 1 : -1) <= 0 ? a : b,
       );
     if (!values.every(numeric)) throw new Error('Для суммы и среднего выберите числовые значения.');
+    const stats = decimalSeries(values)?.stats;
+    if (stats) return fn === 'avg' ? stats.average : stats.sum;
     const sum = values.reduce<number>((total, x) => total + Number(x), 0);
     return finite(fn === 'avg' ? sum / values.length : sum);
   }

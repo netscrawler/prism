@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -200,6 +201,14 @@ func (s *Session) register(
 			)
 		}
 
+		if col.DecimalWidth != 0 {
+			sqlType = fmt.Sprintf(
+				"DECIMAL(%d,%d)",
+				col.DecimalWidth,
+				col.DecimalScale,
+			)
+		}
+
 		definitions[i] = quoteIdentifier(col.Name) + " " + sqlType
 	}
 
@@ -272,6 +281,22 @@ func appendRows(
 
 		for j, value := range row {
 			switch v := value.(type) {
+			case string:
+				if col := data.Columns[j]; col.DecimalWidth != 0 {
+					unscaled := strings.Replace(v, ".", "", 1)
+					digits, ok := new(big.Int).SetString(unscaled, 10)
+
+					if !ok {
+						return errors.New("duckdb: invalid decimal")
+					}
+
+					value = duckdb.Decimal{
+						Width: col.DecimalWidth,
+						Scale: col.DecimalScale,
+						Value: digits,
+					}
+				}
+
 			case time.Duration:
 				if types[table.Duration] == typeBigInt {
 					value = int64(v)
@@ -385,7 +410,12 @@ func (s *Session) materialize(
 		return nil, err
 	}
 
-	result, err := readTable(ctx, tx, quoted, decimalText)
+	mode := decimalDouble
+	if decimalText {
+		mode = decimalString
+	}
+
+	result, err := readTable(ctx, tx, quoted, mode)
 	if err != nil {
 		return nil, err
 	}

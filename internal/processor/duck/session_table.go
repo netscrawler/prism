@@ -56,7 +56,7 @@ func (s *Session) DistinctOptions(
 
 	relation := quoteIdentifier(name)
 
-	columns, selections, err := describe(ctx, tx, relation, false)
+	columns, selections, err := describe(ctx, tx, relation, decimalDouble)
 	if err != nil {
 		return nil, err
 	}
@@ -79,13 +79,21 @@ func (s *Session) DistinctOptions(
 	return s.Materialize(ctx, "__report_parameter_options", query)
 }
 
+type decimalMode int
+
+const (
+	decimalDouble decimalMode = iota
+	decimalString
+	decimalExact
+)
+
 func readTable(
 	ctx context.Context,
 	tx *sql.Tx,
 	quotedName string,
-	decimalText bool,
+	mode decimalMode,
 ) (*table.Table, error) {
-	columns, selections, err := describe(ctx, tx, quotedName, decimalText)
+	columns, selections, err := describe(ctx, tx, quotedName, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +146,7 @@ func describe(
 	ctx context.Context,
 	tx *sql.Tx,
 	quotedName string,
-	decimalText bool,
+	mode decimalMode,
 ) ([]table.Column, []string, error) {
 	rows, err := tx.QueryContext(ctx, "DESCRIBE "+quotedName)
 	if err != nil {
@@ -173,11 +181,18 @@ func describe(
 			return nil, nil, fmt.Errorf("duckdb: column %q: %w", name, err)
 		}
 
-		if decimalText && strings.HasPrefix(sqlType, "DECIMAL(") {
-			kind, projection = table.String, quoteIdentifier(name)+"::VARCHAR"
+		column := table.Column{Name: name, Type: kind}
+		if mode != decimalDouble && strings.HasPrefix(sqlType, "DECIMAL(") {
+			projection = quoteIdentifier(name) + "::VARCHAR"
+
+			if mode == decimalString {
+				column.Type = table.String
+			} else if _, err := fmt.Sscanf(sqlType, "DECIMAL(%d,%d)", &column.DecimalWidth, &column.DecimalScale); err != nil {
+				return nil, nil, err
+			}
 		}
 
-		columns = append(columns, table.Column{Name: name, Type: kind})
+		columns = append(columns, column)
 		selections = append(selections, projection)
 	}
 

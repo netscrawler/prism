@@ -157,9 +157,9 @@
 | `POST /editor/lua` | Р+ | Схема и библиотека · Проверить, дополнить и отформатировать Lua | UI-19, UI-31 | U19, U31 |
 | `POST /editor/lua/trial` | Р+ | Схема и библиотека · Выполнить текущий код Lua на примере | UI-19, UI-31 | U19, U31 |
 | `POST /exploration-sessions/{session_id}/execute` | Все | Исследование · Прочитать источник с признаком полноты | UI-48 | UX05.01 |
-| `POST /exploration-sessions/{session_id}/sql` | Все | Исследование · Проверить границу ответа SQL | UI-48 | UX05.01 |
+| `POST /exploration-sessions/{session_id}/sql` | Все | Исследование · Проверить полноту ответа SQL и точность DECIMAL | UI-48 | UX05.01, UX05.02 |
 | `POST /exploration-sessions/{session_id}/files` | Все | Исследование · Загрузить файл в пределах лимитов | UI-48 | UX05.01 |
 | `GET /exploration-history` | Все | История · Сверить полученный объём и лимит | UI-48 | UX05.01 |
-| `GET /exploration-history/{execution_id}/result` | Все | История · Сравнить полноту двух своих снимков | UI-48 | UX05.01 |
+| `GET /exploration-history/{execution_id}/result` | Все | История · Проверить полноту снимков и точность DECIMAL | UI-48 | UX05.01, UX05.02 |
 | `GET /dictionaries` | Р+ | Схема · Получить справочники редактора | UI-19, UI-42 | U19, U42 |
 | `GET /components` | Р+ | Схема · Получить каталог компонентов | UI-19, UI-42 | U19, U42 |

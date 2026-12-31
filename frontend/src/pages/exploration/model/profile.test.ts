@@ -157,7 +157,7 @@ it('считает корреляцию при очень больших и ма
   };
   const result = profile(data);
   expect(result.correlations[0]?.r).toBeCloseTo(-1);
-  expect(result.numeric!.mean / 1e200).toBeCloseTo(2);
+  expect(Number(result.numeric!.mean) / 1e200).toBeCloseTo(2);
   expect(result.numeric!.deviation / 1e200).toBeCloseTo(Math.sqrt(2 / 3));
 });
 
@@ -169,4 +169,39 @@ it('относит значения на внутренней границе к 
     rows: [[27], [28], [28], [29], [30]],
   });
   expect(result.numeric?.bins.map((bin) => bin.count)).toEqual([1, 2, 2]);
+});
+
+it('сохраняет сотые DECIMAL в границах и различает ноль и пропуски', () => {
+  const data = {
+    ...complete,
+    name: 'Суммы',
+    columns: [{ name: 'Сумма', type: 'number' }],
+    rows: [['123456789012345.69'], ['123456789012345.67'], ['123456789012345.68']],
+  };
+  expect(profile(data)).toMatchObject({
+    distinct: 3,
+    duplicates: 0,
+    numeric: {
+      min: '123456789012345.67',
+      max: '123456789012345.69',
+      mean: '123456789012345.68',
+      median: '123456789012345.68',
+      p25: '123456789012345.675',
+      p75: '123456789012345.685',
+      outliers: [],
+      deviation: expect.closeTo(Math.sqrt(2 / 3) / 100, 12),
+      bins: [
+        { from: '123456789012345.67', to: '123456789012345.68', count: 1 },
+        { from: '123456789012345.68', to: '123456789012345.69', count: 2 },
+      ],
+    },
+  });
+  expect(profile({ ...data, rows: [['0.00'], ['2e200']] }).numeric!.deviation / 1e200).toBeCloseTo(
+    1,
+  );
+  expect(profile({ ...data, rows: [['123456789012345']] }).numeric?.min).toBe('123456789012345');
+  expect(profile({ ...data, rows: [[null], ['0.00']] })).toMatchObject({
+    columns: [{ nulls: 1 }],
+    numeric: { min: '0.00', max: '0.00' },
+  });
 });

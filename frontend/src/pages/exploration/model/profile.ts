@@ -1,3 +1,4 @@
+import { decimalSeries } from './numbers';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
 import type { Row } from './cells';
 import { groupKey, numeric } from './columns';
@@ -79,7 +80,11 @@ export function histogram(values: number[]) {
   return bins;
 }
 
-function describe(numbers: number[], scale: number) {
+function describe(numbers: number[], scale: number, rows: Row[], selected: number) {
+  const exact = decimalSeries(
+    rows.map((row) => row[selected]).filter((value) => value != null && value !== ''),
+  );
+  if (exact) return exact.describe();
   const values = numbers.filter(Number.isFinite).sort((a, b) => a - b);
   const min = values[0]!,
     max = values.at(-1)!;
@@ -179,7 +184,7 @@ export function profile(data: Table, full = false, selected = 0) {
     duplicates: count - distinct,
     columns,
     frequencies,
-    numeric: current?.numbers && describe(current.numbers, current.scale),
+    numeric: current?.numbers && describe(current.numbers, current.scale, rows, selected),
     correlations,
     links,
   };

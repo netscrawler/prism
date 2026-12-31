@@ -1756,6 +1756,7 @@ paths:
                         name: {type: string}
                         type: {type: string}
                   rows: &explorationRows
+                    description: В локальном SQL DuckDB значения DECIMAL передаются строками с исходным масштабом в колонке number. NULL остаётся null. Та же запись используется в снимке.
                     type: array
                     items:
                       type: array

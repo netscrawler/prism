@@ -531,7 +531,7 @@ func TestPostgresExplorationSQLLibrary(t *testing.T) {
 	require.JSONEq(t, "[]", foreign.Body.String())
 }
 
-func TestPostgresExplorationCompleteness(t *testing.T) {
+func TestPostgresExplorationSQLResult(t *testing.T) {
 	t.Parallel()
 
 	const sessions = "/api/v1/exploration-sessions"
@@ -567,6 +567,53 @@ func TestPostgresExplorationCompleteness(t *testing.T) {
 
 		return result
 	}
+
+	const history = "/api/v1/exploration-history"
+
+	result := query(
+		"select amount, amount::varchar as original, typeof(amount) as dtype " +
+			"from (values (123456789012345.67),(123456789012345.68),(123456789012345.69),(0.00),(null)) t(amount) " +
+			"order by amount nulls last",
+	)
+	require.Equal(t, "number", string(result.Columns[0].Type))
+
+	const dtype = "DECIMAL(17,2)"
+
+	require.Equal(t, [][]any{
+		{"0.00", "0.00", dtype},
+		{"123456789012345.67", "123456789012345.67", dtype},
+		{"123456789012345.68", "123456789012345.68", dtype},
+		{"123456789012345.69", "123456789012345.69", dtype},
+		{nil, nil, dtype},
+	}, result.Rows)
+
+	var entries []exploration.Execution
+
+	list := call(user, http.MethodGet, history, "", http.StatusOK)
+	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &entries))
+	require.Len(t, entries, 1)
+
+	item := history + "/" + entries[0].ID.String() + "/result"
+	_, other := fixture.account(t, auth.RoleAdmin)
+	call(
+		authClient{bearer: other},
+		http.MethodGet,
+		item,
+		"",
+		http.StatusNotFound,
+	)
+
+	snapshot := call(user, http.MethodGet, item, "", http.StatusOK)
+
+	var saved exploration.Snapshot
+
+	require.NoError(t, json.Unmarshal(snapshot.Body.Bytes(), &saved))
+	require.Equal(t, result.Snapshot, saved)
+
+	again := query(
+		"select amount, original, typeof(amount) as dtype from " + result.Name + " order by amount nulls last",
+	)
+	require.Equal(t, result.Rows, again.Rows)
 
 	const sql = "select case when i=100001 then 900001 else 1 end as amount " +
 		"from range(1,100002) as src(i) order by i"

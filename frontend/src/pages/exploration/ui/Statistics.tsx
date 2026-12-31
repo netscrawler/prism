@@ -48,9 +48,23 @@ export function Statistics({
   );
   const { count, total, columns, numeric, correlations, links, frequencies } = result;
   const full = count === total;
-  const format = numeric?.bins.some(({ from, to }) => from !== to && compact(from) === compact(to))
+  const numberFormat = numeric?.bins.some(
+    ({ from, to }) =>
+      typeof from === 'string' ||
+      typeof to === 'string' ||
+      (from !== to && compact(from) === compact(to)),
+  )
     ? precise
     : compact;
+  function format(value: number | string) {
+    return typeof value === 'string' ? value : numberFormat(value);
+  }
+  function boundary(value: number | string) {
+    if (typeof value === 'number') return numberFormat(value);
+    const [whole, fraction] = value.split('.');
+    const integer = whole === '-0' ? '-0' : BigInt(whole!).toLocaleString('ru');
+    return fraction ? integer + ',' + fraction : integer;
+  }
   function analyze(index: number, all: boolean) {
     const next = { selected: index, result: profile(data, all, index) };
     remember(next);
@@ -144,9 +158,9 @@ export function Statistics({
               rows={numeric.bins.map(({ from, to, count }, i) => ({
                 label:
                   '[' +
-                  format(from) +
+                  boundary(from) +
                   '; ' +
-                  format(to) +
+                  boundary(to) +
                   (i === numeric.bins.length - 1 ? ']' : ')'),
                 count,
               }))}

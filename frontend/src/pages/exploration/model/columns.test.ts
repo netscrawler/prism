@@ -208,3 +208,19 @@ it('объединяет равные числа при сохранении и�
     ['-0'],
   ]);
 });
+
+it('сортирует DECIMAL и считает сводку без округления до соседней сотой', () => {
+  const values = ['123456789012345.69', '-123456789012345.68', '123456789012345.68', null, '0.00'];
+  const data = { ...orders, columns: [orders.columns[2]!], rows: values.map((value) => [value]) };
+  const sorted = transform(data, [{ op: 'asc', column: 0 }]).table.rows;
+  expect(sorted).toEqual([[values[1]], ['0.00'], [values[2]], [values[0]], [null]]);
+  expect(selection(sorted, data.columns, [2, 0], [4, 0]).stats).toMatchObject({
+    min: values[2],
+    max: values[0],
+    sum: '246913578024691.37',
+    average: '123456789012345.685',
+  });
+  expect(transform(data, [{ op: 'aggregate', column: 0, fn: 'sum' }]).table.rows).toEqual([
+    [values[0]],
+  ]);
+});

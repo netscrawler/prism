@@ -2958,3 +2958,66 @@ test('@UX05.01 полнота ответа, анализ доступных ст
   await expect(page.getByText('Результат усечён')).toBeVisible();
   await checkThemes(page, 'ux501');
 });
+
+test('@UX05.02 соседние сотые DuckDB в копии, файлах и статистике', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.context().grantPermissions(['clipboard-write', 'clipboard-read']);
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume?export=true', (r) => r.fulfill({ json: { id } }));
+  const amounts = ['123456789012345.67', '123456789012345.68', '123456789012345.69'] as const;
+  const [low, middle, high] = amounts;
+  await page.route(sessions + '/' + id + '/sql', (r) =>
+    r.fulfill({
+      json: {
+        name: 'orders',
+        duration_ms: 1,
+        row_limit: 100000,
+        completeness: 'complete',
+        columns: [{ name: 'amount', type: 'number' }],
+        rows: [[high], [low], [middle], ['0.00'], [null]],
+      },
+    }),
+  );
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await button('SQL').click();
+  await page.getByLabel('Место выполнения').selectOption('duckdb');
+  await page
+    .getByRole('textbox', { name: 'SQL-запрос', exact: true })
+    .fill(
+      'select * from (values (123456789012345.69),(123456789012345.67),(123456789012345.68),(0.00),(null)) t(amount)',
+    );
+  await button('Выполнить').click();
+  await button('Колонка amount').click();
+  await page.getByRole('combobox', { name: 'Действие', exact: true }).selectOption('asc');
+  await button('Применить').click();
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await button(middle).press('Enter');
+  await button('Копировать').click();
+  await expect.poll(clipboard).toBe(middle);
+  await button(middle).press('Shift+ArrowUp');
+  await expect(page.getByText('Минимум ' + low + ' · Максимум ' + middle)).toBeVisible();
+  await button(low).click();
+  await button('Диапазон').click();
+  await button(high).click();
+  await button('Копировать').click();
+  await expect.poll(clipboard).toBe(amounts.join('\n'));
+  await expect(page.getByText('Минимум ' + low + ' · Максимум ' + high)).toBeVisible();
+  for (const format of ['CSV', 'JSON']) {
+    await page.getByLabel('Формат файла').selectOption({ label: format });
+    const pending = page.waitForEvent('download');
+    await button('Скачать').press('Enter');
+    const contents = await readFile(await (await pending).path(), 'utf8');
+    if (format === 'CSV')
+      expect(contents.trim()).toBe(['amount', '0.00', ...amounts, '""'].join('\r\n'));
+    else
+      expect(JSON.parse(contents).rows).toEqual(['0.00', ...amounts, null].map((value) => [value]));
+  }
+  await button('Статистика').click();
+  const region = page.getByRole('region', { name: 'Статистика результата' });
+  await expect(region.getByText('Минимум').locator('+ dd')).toHaveText('0.00');
+  await expect(region.getByText('Максимум').locator('+ dd')).toHaveText(high);
+  await region.getByText('Максимум').scrollIntoViewIfNeeded();
+  await checkThemes(page, 'ux502');
+});

@@ -45,7 +45,7 @@ func (s *Session) ReadSQL(
 	}
 
 	relation := fmt.Sprintf("(SELECT * FROM %s LIMIT %d)", target, limit)
-	data, err := readTable(ctx, tx, relation, false)
+	data, err := readTable(ctx, tx, relation, decimalExact)
 
 	return data, n > limit, err
 }

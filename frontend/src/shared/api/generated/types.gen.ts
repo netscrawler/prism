@@ -5253,6 +5253,9 @@ export type ExecuteExplorationResponses = {
             name: string;
             type: string;
         }>;
+        /**
+         * В локальном SQL DuckDB значения DECIMAL передаются строками с исходным масштабом в колонке number. NULL остаётся null. Та же запись используется в снимке.
+         */
         rows: Array<Array<string | number | boolean | null>>;
     };
 };
@@ -5345,6 +5348,9 @@ export type ExecuteExplorationSqlResponses = {
             name: string;
             type: string;
         }>;
+        /**
+         * В локальном SQL DuckDB значения DECIMAL передаются строками с исходным масштабом в колонке number. NULL остаётся null. Та же запись используется в снимке.
+         */
         rows: Array<Array<string | number | boolean | null>>;
     };
 };
@@ -5425,6 +5431,9 @@ export type ImportExplorationFileResponses = {
             name: string;
             type: string;
         }>;
+        /**
+         * В локальном SQL DuckDB значения DECIMAL передаются строками с исходным масштабом в колонке number. NULL остаётся null. Та же запись используется в снимке.
+         */
         rows: Array<Array<string | number | boolean | null>>;
     };
 };
@@ -5669,6 +5678,9 @@ export type GetExplorationResultResponses = {
             name: string;
             type: string;
         }>;
+        /**
+         * В локальном SQL DuckDB значения DECIMAL передаются строками с исходным масштабом в колонке number. NULL остаётся null. Та же запись используется в снимке.
+         */
         rows: Array<Array<string | number | boolean | null>>;
     };
 };

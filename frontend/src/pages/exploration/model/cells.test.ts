@@ -70,3 +70,12 @@ it('экранирует разделители в диапазоне, но ос
   expect(selection(data, columns, [0, 1], [0, 1]).text).toBe(text);
   expect(selection(data, columns, [0, 0], [0, 1]).text).toBe('0\t"a\t""b""\nc"');
 });
+
+it('сохраняет сотые рядом с числом в экспоненциальной записи', () => {
+  const values = [['123456789012345.68', '1e-8']];
+  const range = selection(values, [columns[0]!, columns[0]!], [0, 0], [0, 1]);
+  expect(range.stats).toMatchObject({
+    max: '123456789012345.68',
+    sum: '123456789012345.68000001',
+  });
+});

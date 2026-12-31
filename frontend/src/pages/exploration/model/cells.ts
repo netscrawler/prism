@@ -1,3 +1,4 @@
+import { decimalSeries } from './numbers';
 import type { Step } from './columns';
 import type { ExecuteExplorationResponse } from '../../../shared/api';
 
@@ -56,22 +57,14 @@ export function selection(
   const left = Math.min(start[1], end[1]);
   const right = Math.max(start[1], end[1]);
   const single = top === bottom && left === right;
-  let count = 0,
-    sum = 0,
-    min = Infinity,
-    max = -Infinity;
+  const values: string[] = [];
   const numeric = columns
     .slice(left, right + 1)
     .map(({ type }) => ['integer', 'number', 'duration'].includes(type));
   function field(cell: Row[number], index: number) {
     const value = cell === null ? 'NULL' : String(cell);
     const number = numeric[index] && value.trim() ? Number(value) : NaN;
-    if (Number.isFinite(number)) {
-      count++;
-      sum += number;
-      min = Math.min(min, number);
-      max = Math.max(max, number);
-    }
+    if (Number.isFinite(number)) values.push(value);
     return !single && /[\t\r\n"]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
   }
   const text = rows
@@ -83,6 +76,16 @@ export function selection(
         .join('\t'),
     )
     .join('\n');
-  const stats = count ? { sum, average: sum / count, min, max } : undefined;
+  let stats = decimalSeries(values)?.stats;
+  if (!stats && values.length) {
+    const numbers = values.map(Number);
+    const sum = numbers.reduce((a, b) => a + b, 0);
+    stats = {
+      sum,
+      average: sum / numbers.length,
+      min: numbers.reduce((a, b) => Math.min(a, b)),
+      max: numbers.reduce((a, b) => Math.max(a, b)),
+    };
+  }
   return { top, bottom, left, right, text, stats };
 }

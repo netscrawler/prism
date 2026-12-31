@@ -161,3 +161,31 @@ func TestSessionAppliesSettings(t *testing.T) {
 	_, err = duck.NewSession(ctx, workdir, duck.Config{MemoryLimit: "1 wrong"})
 	require.ErrorContains(t, err, "duckdb.memory_limit")
 }
+
+func TestReadSQLDecimalTypes(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s, err := duck.NewSession(ctx, t.TempDir(), duck.Config{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+
+	const query = `SELECT -0.010::DECIMAL(4,3) AS small_amount,
+		99999999999999999999999999999999999999::DECIMAL(38,0) AS large_amount,
+		NULL::DECIMAL(9,4) AS missing, 1.25::DOUBLE AS approximate`
+
+	data, _, err := s.ReadSQL(ctx, query, nil, 1)
+	require.NoError(t, err)
+	require.Equal(
+		t,
+		[][]any{
+			{"-0.010", "99999999999999999999999999999999999999", nil, 1.25},
+		},
+		data.Rows,
+	)
+	require.NoError(t, s.Register(ctx, "amounts", data))
+
+	again, _, err := s.ReadSQL(ctx, "SELECT * FROM amounts", nil, 1)
+	require.NoError(t, err)
+	require.Equal(t, data, again)
+}
