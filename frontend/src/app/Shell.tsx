@@ -22,6 +22,7 @@ import {
 import { Link, Navigate, NavLink, useLocation, useNavigate } from 'react-router';
 import { can, useSessionState } from '../entities/session';
 import { useDraft, dirty } from '../entities/report-draft';
+import auth from '../shared/ui/AuthForm.module.css';
 import { LeaveConfirm } from '../shared/ui/Confirm';
 import { checkTabs, type TabStatus } from './unsavedTabs';
 import { DocumentPage } from './DocumentPage';
@@ -255,6 +256,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
   useLayoutEffect(() => {
     visited.current = false;
   }, [key]);
+  const entry = page === 'login' || (page === 'checking' && version === 0);
   const preserveForm = (page === 'checking' || page === 'unavailable') && version > 0;
   const [, , objectId, , outputId, , runId] = pathname.split('/');
   const reportPage =
@@ -370,7 +372,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           К содержимому
         </a>
       )}
-      <header className={page === 'login' ? styles.entryHeader : styles.header}>
+      <header className={entry ? styles.entryHeader : styles.header}>
         {title &&
           me &&
           (compact ? (
@@ -403,7 +405,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
             {brand}
           </Link>
         ) : (
-          page !== 'login' && brand
+          !entry && brand
         )}
         {title && (
           <span className={styles.trail} data-library={page === 'scripts' || undefined}>
@@ -448,7 +450,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
           (datasetCard && (objectId === 'new' || pathname.endsWith('/edit'))) ||
           undefined
         }
-        className={page === 'login' ? styles.entry : styles.main}
+        className={entry ? styles.entry : styles.main}
       >
         <Suspense key={version} fallback={<p role="status">Загружаем страницу…</p>}>
           {page === 'not-found' && <NotFound />}
@@ -494,7 +496,7 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
               </p>
             </>
           )}
-          {page === 'checking' && (
+          {page === 'checking' && !entry && (
             <p role="status">
               <LoaderCircle aria-hidden size={15} /> Проверяем сессию…
             </p>
@@ -585,7 +587,22 @@ function SessionPage({ mode, setMode }: { mode: ThemeMode; setMode: (mode: Theme
               trail={trail}
             />
           )}
-          {page === 'login' && <Login brand={brand} />}
+          {entry && (
+            <div className={`${auth.form} ${auth.login}`}>
+              <h2 id="login-title" aria-label="Вход в Prism">
+                {brand}
+              </h2>
+              {page === 'checking' ? (
+                <p role="status">
+                  <LoaderCircle aria-hidden size={15} /> Проверяем сессию…
+                </p>
+              ) : (
+                <Suspense fallback={<p role="status">Загружаем форму…</p>}>
+                  <Login />
+                </Suspense>
+              )}
+            </div>
+          )}
           {(page === 'password' || preservedPassword) && (
             <div hidden={page !== 'password'}>
               {account?.source === 'ldap' ? (

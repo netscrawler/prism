@@ -8,7 +8,7 @@ test.beforeEach(async ({ context }) => {
   );
 });
 
-test('@F04 @R02 начальный администратор исправляет текущий пароль и получает новую сессию', async ({
+test('@UX09.01 @F04 @R02 начальный администратор исправляет текущий пароль и получает новую сессию', async ({
   page,
 }) => {
   const admin: Me = {
@@ -84,6 +84,17 @@ test('@F04 @R02 начальный администратор исправляе
   const next = page.getByLabel('Новый пароль', { exact: true });
   const confirmation = page.getByLabel('Подтверждение пароля', { exact: true });
   const submit = page.getByRole('button', { name: 'Сменить пароль', exact: true });
+  await next.fill('abc');
+  await confirmation.fill('xyz');
+  await submit.click();
+  await expect(current).toBeFocused();
+  await page.getByRole('link', { name: 'Новый пароль', exact: true }).click();
+  await expect(next).toBeFocused();
+  await expect(page.getByText(/512 байт/)).toHaveCount(1);
+  await expect(next).toHaveAccessibleDescription(/12.*128.*512/);
+  await expect(confirmation).toHaveAccessibleDescription(/Пароли не совпадают/);
+  await expect(page.getByText(/Пароли не совпадают/)).toHaveCount(1);
+  expect(changes).toBe(0);
   await current.fill('incorrect-password');
   await next.fill(newPassword);
   await confirmation.fill(newPassword.trim());

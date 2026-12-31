@@ -19,6 +19,11 @@ describe('новый локальный пароль', () => {
     expect(validateNewPassword(password) === null).toBe(valid);
   });
 
+  it('различает ошибку длины и несовпадение подтверждения', () => {
+    expect(validateNewPassword('abc')).toBe('Проверьте длину пароля.');
+    expect(validateConfirmation('xyz', 'abc')).toBe('Пароли не совпадают.');
+  });
+
   it('проверяет верхнюю границу UTF-8 на символах по четыре байта', () => {
     const password = '𐐷'.repeat(128);
     expect(new TextEncoder().encode(password)).toHaveLength(512);

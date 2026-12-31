@@ -155,7 +155,7 @@ test('@G01 № 002 вход скрывает код запроса во всех
   }
 });
 
-test('@F04 вход поясняет отсутствие роли, недоступность AD и паузу Retry-After', async ({
+test('@UX09.01 @F04 вход поясняет отсутствие роли, недоступность AD и паузу Retry-After', async ({
   page,
 }) => {
   await page.clock.install();
@@ -181,17 +181,33 @@ test('@F04 вход поясняет отсутствие роли, недост
   await submit.click();
   await expect(error).toContainText('Служба AD недоступна.');
   await submit.click();
-  await expect(error).toContainText('Повторите через 8 с.');
+  await expect(page.getByText('Повторите через 8 с.')).toBeVisible();
+  const announcements = await page.getByRole('status').evaluateHandle((node) => {
+    const messages: string[] = [];
+    new MutationObserver(() => {
+      if (node.textContent) messages.push(node.textContent);
+    }).observe(node, { childList: true, subtree: true, characterData: true });
+    return messages;
+  });
+  await page.clock.fastForward(1100);
+  await expect(page.getByText('Повторите через 7 с.')).toBeVisible();
+  await page.clock.setSystemTime(new Date((await page.evaluate(() => Date.now())) + 2000));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Повторите через 5 с.')).toBeVisible();
   await expect(submit).toBeDisabled();
   await secret.press('Enter');
   expect(attempts).toBe(3);
-  await page.clock.fastForward(8_100);
+  await page.clock.setSystemTime(new Date((await page.evaluate(() => Date.now())) + 6000));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('status')).toHaveText('Можно повторить вход.');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  expect(await announcements.jsonValue()).toEqual(['Можно повторить вход.']);
   await expect(submit).toBeEnabled();
   await expect(secret).toHaveValue(password);
   expect(attempts).toBe(3);
 });
 
-test('@F04 вход отправляет один запрос при повторе Enter и сохраняет ввод после обрыва', async ({
+test('@UX09.01 @F04 вход отправляет один запрос при повторе Enter и сохраняет ввод после обрыва', async ({
   page,
 }) => {
   let attempts = 0;
@@ -209,9 +225,12 @@ test('@F04 вход отправляет один запрос при повто
   const secret = page.getByLabel('Пароль', { exact: true });
   const submit = page.getByRole('button', { name: 'Войти', exact: true });
 
+  await page.setViewportSize({ width: 320, height: 480 });
   await submit.click();
   await expect(page.getByRole('alert')).toContainText('Заполните обязательные поля.');
-  await page.getByRole('button', { name: 'К полю «Логин»' }).click();
+  await expect(submit).toBeInViewport({ ratio: 1 });
+  await expect(login).toBeFocused();
+  await page.getByRole('button', { name: 'Заполните обязательные поля.' }).press('Enter');
   await expect(login).toBeFocused();
   expect(attempts).toBe(0);
 
@@ -302,7 +321,9 @@ test('@G04 168 неизвестный режим и отказ записи не
   await expect(page.locator('html')).toHaveAttribute('data-mantine-color-scheme', 'light');
 });
 
-test('@G04 003 ответ проверки сессии сохраняет открытый список до входа', async ({ page }) => {
+test('@UX09.01 @G04 003 ответ проверки сессии сохраняет открытый список до входа', async ({
+  page,
+}) => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
     release = resolve;
@@ -315,9 +336,16 @@ test('@G04 003 ответ проверки сессии сохраняет от�
   await page.getByRole('button', { name: 'Тема Тёмная' }).press('Enter');
   const light = page.getByRole('button', { name: 'Светлая', exact: true });
   await expect(light).toBeFocused();
+  await expect(page.getByRole('status')).toHaveText('Проверяем сессию…');
+  await expect(page.locator('input')).toHaveCount(0);
+  const mark = page.locator('main img');
+  await expect(mark).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const position = await mark.boundingBox();
   release();
   await expect(page.getByLabel('Логин', { exact: true })).toBeVisible();
   await expect(light).toBeFocused();
+  expect(await mark.boundingBox()).toEqual(position);
 });
 
 test('@G04 168 сохранённый системный режим сразу применяет тёмную палитру ОС', async ({ page }) => {
@@ -403,4 +431,30 @@ test('@UX03.04 смена пароля сохраняет адрес панел�
   await expect(name).toHaveCount(0);
   await page.getByRole('link', { name: 'Prism' }).click();
   await expect(page).toHaveURL('/');
+});
+
+test('@UX09.01 помощь сохраняет ввод и цель входа', async ({ page }) => {
+  let attempts = 0;
+  await page.route(loginPath, (r) => {
+    attempts++;
+    return r.fulfill({ json: local });
+  });
+  await page.route('**/api/v1/reports/42', (r) =>
+    r.fulfill({ status: 404, json: { error: 'not_found' } }),
+  );
+  await page.goto('/reports/42');
+  const login = page.getByLabel('Логин', { exact: true });
+  await login.fill(local.login);
+  await page.getByText('Не получается войти?').press('Enter');
+  await expect(page.getByText(/локальн.*администратор/i)).toBeVisible();
+  await expect(page.getByText(/корпоративн/i)).toBeVisible();
+  await page.getByText('Вернуться ко входу').press('Enter');
+  await expect(login).toBeFocused();
+  await expect(login).toHaveValue(local.login);
+  expect(attempts).toBe(0);
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await login.press('Enter');
+  await expect(page.getByText('Объект недоступен.')).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\/42$/);
+  expect(attempts).toBe(1);
 });

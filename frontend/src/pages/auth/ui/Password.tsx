@@ -130,7 +130,7 @@ export function Password({ mustChange, onChanged, onUncertain }: Props) {
                       form.getInputNode(name)?.focus();
                     }}
                   >
-                    {label}. {form.errors[name]}
+                    {label}
                   </a>
                 </li>
               ))}

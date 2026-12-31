@@ -1,6 +1,6 @@
 import { CircleAlert, LoaderCircle } from 'lucide-react';
 import { useForm } from '@mantine/form';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSessionState } from '../../../entities/session';
 import type { LoginRequest } from '../../../shared/api';
 import { signIn } from '../api/signIn';
@@ -9,12 +9,14 @@ import styles from '../../../shared/ui/AuthForm.module.css';
 
 const labels = { login: 'Логин', password: 'Пароль' } as const;
 
-export function Login({ brand }: { brand: ReactNode }) {
+export function Login() {
   const { state, check, recheckAfterLogin, replace, version } = useSessionState();
   const ended = state.status === 'guest' && state.ended;
   const [error, setError] = useState<Awaited<ReturnType<typeof signIn>>['error']>();
   const [checking, setChecking] = useState(false);
-  const [retryUntil, setRetryUntil] = useState(0);
+  const [now, setNow] = useState(0);
+  const retryUntil = error?.retryUntil ?? 0;
+  const remaining = Math.max(0, Math.ceil((retryUntil - now) / 1000));
   const request = useRef<AbortController | null>(null);
   const form = useForm<LoginRequest>({
     mode: 'uncontrolled',
@@ -28,8 +30,22 @@ export function Login({ brand }: { brand: ReactNode }) {
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (retryUntil === 0) return;
-    const timeout = window.setTimeout(() => setRetryUntil(0), Math.max(0, retryUntil - Date.now()));
-    return () => window.clearTimeout(timeout);
+    let timeout: number;
+    function refresh() {
+      window.clearTimeout(timeout);
+      const current = Date.now();
+      setNow(current);
+      const ms = retryUntil - current;
+      if (ms > 0) timeout = window.setTimeout(refresh, ms % 1000 || 1000);
+    }
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [retryUntil]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -66,7 +82,7 @@ export function Login({ brand }: { brand: ReactNode }) {
     }
     const failure = result.error;
     setError(failure);
-    if (failure.retrySeconds) setRetryUntil(Date.now() + failure.retrySeconds * 1_000);
+    setNow(Date.now());
     for (const field of failure.fields) {
       if (field.field === 'login') form.setFieldError('login', 'Проверьте логин.');
       if (field.field === 'password') form.setFieldError('password', 'Проверьте пароль.');
@@ -95,16 +111,13 @@ export function Login({ brand }: { brand: ReactNode }) {
 
   return (
     <form
-      className={`${styles.form} ${styles.login}`}
+      className={styles.form}
       aria-labelledby="login-title"
       aria-busy={form.submitting}
       method="post"
       noValidate
       onSubmit={submit}
     >
-      <h2 id="login-title" aria-label="Вход в Prism">
-        {brand}
-      </h2>
       {ended && (
         <div className={styles.summary} role="status">
           <CircleAlert size={15} aria-hidden="true" />
@@ -130,12 +143,7 @@ export function Login({ brand }: { brand: ReactNode }) {
       {(firstError || error) && (
         <div className={styles.summary} role="alert">
           <CircleAlert size={15} aria-hidden="true" />
-          <p>{error?.message ?? 'Заполните обязательные поля.'}</p>
-          {error?.retrySeconds ? (
-            <p>
-              {retryUntil ? `Повторите через ${error.retrySeconds} с.` : 'Можно повторить вход.'}
-            </p>
-          ) : null}
+          {error && <p>{error.message}</p>}
           {error?.verifySession && (
             <button type="button" disabled={checking} onClick={() => void verifySession()}>
               Проверить сессию
@@ -143,18 +151,44 @@ export function Login({ brand }: { brand: ReactNode }) {
           )}
           {firstError && (
             <button type="button" onClick={() => form.getInputNode(firstError)?.focus()}>
-              К полю «{labels[firstError]}»
+              {error ? `К полю «${labels[firstError]}»` : 'Заполните обязательные поля.'}
             </button>
           )}
         </div>
       )}
+      {retryUntil > 0 && (
+        <>
+          {remaining > 0 && <p>Повторите через {remaining} с.</p>}
+          <p role="status">{remaining === 0 && 'Можно повторить вход.'}</p>
+        </>
+      )}
       <button
         className={styles.submit}
         type="submit"
-        disabled={form.submitting || retryUntil !== 0 || error?.verifySession}
+        disabled={form.submitting || remaining > 0 || error?.verifySession}
       >
         Войти
       </button>
+      <details>
+        <summary>Не получается войти?</summary>
+        <p>
+          Для локальной записи напишите администратору Prism: «Не могу войти в Prism. Помогите
+          уточнить логин или сбросить пароль».
+        </p>
+        <p>
+          Корпоративный пароль меняется в каталоге организации. За помощью обратитесь в её службу
+          поддержки.
+        </p>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.currentTarget.closest('details')!.open = false;
+            form.getInputNode('login')?.focus();
+          }}
+        >
+          Вернуться ко входу
+        </button>
+      </details>
       {form.submitting && (
         <p role="status">
           <LoaderCircle size={15} aria-hidden /> Выполняем вход…
