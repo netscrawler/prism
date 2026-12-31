@@ -1,4 +1,5 @@
 import { Popover } from '@mantine/core';
+import { useFocusTrap } from '@mantine/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import { CircleAlert, FileDown, Send } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
@@ -12,7 +13,7 @@ import {
 } from '../../../features/report-parameters';
 import { createSubmission } from '../../../features/submit-run';
 import { linkTo } from '../../../shared/routes';
-import { deliveryFormats, type DeliveryReturn } from '../model/delivery';
+import { deliveryFormats, deliveryKey, type DeliveryReturn } from '../model/delivery';
 import { recalculate } from '../model/recalculate';
 import { Caption } from './Caption';
 import type { DashboardVersionMetadata, readError, ReportOutputViewer } from '../../../shared/api';
@@ -87,7 +88,15 @@ export function Receive({
   const blocked = fromSnapshot && saved.removed.length > 0;
   const panel = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const downloading = open && !!snapshot && !personal;
+  const versionAction = useRef<HTMLDivElement>(null);
+  const recalculateButton = useRef<HTMLButtonElement>(null);
+  const trap = useFocusTrap(downloading && expanded);
+  useLayoutEffect(() => {
+    if (downloading) versionAction.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, [downloading]);
   function toggle(sendToSelf: boolean) {
+    if (snapshot) setExpanded(false);
     setOpen(!open || personal !== sendToSelf);
     save({ personal: sendToSelf });
   }
@@ -151,6 +160,7 @@ export function Receive({
 
   async function send(mode: Mode, retry?: Receipt['retry']) {
     if (active.current || !onReport() || (retry ? retryBlocked : disabled(mode))) return;
+    if (downloading) choices.current?.focus();
     const controller = retry?.controller ?? new AbortController();
     const current = retry?.submission ?? createSubmission(controller.signal);
     active.current = controller;
@@ -404,9 +414,28 @@ export function Receive({
       <div
         className={styles.receipt}
         onKeyDown={(event) => {
-          if (open && event.key === 'Escape' && !event.defaultPrevented) {
+          if (!open || event.defaultPrevented) return;
+          if (event.altKey || event.metaKey || event.ctrlKey) return;
+          if (
+            downloading &&
+            expanded &&
+            event.key.startsWith('Arrow') &&
+            event.target instanceof HTMLButtonElement
+          ) {
+            event.preventDefault();
+            return;
+          }
+          const action = deliveryKey(event.key, downloading, expanded);
+          if (action === 'switch') {
+            event.preventDefault();
+            const file = versionAction.current?.querySelector('button');
+            (event.target === file ? recalculateButton.current : file)?.focus();
+          } else if (action === 'collapse') {
+            setExpanded(false);
+            recalculateButton.current?.focus({ preventScroll: true });
+          } else if (action === 'close') {
             setOpen(false);
-            trigger.current?.focus();
+            trigger.current?.focus({ preventScroll: true });
           }
         }}
       >
@@ -416,6 +445,7 @@ export function Receive({
           keepMounted
           withinPortal={false}
           position="bottom-start"
+          middlewares={snapshot ? { size: { padding: 6 } } : undefined}
           withRoles={false}
           closeOnEscape={false}
           width="min(420px, 100vw - 32px)"
@@ -447,19 +477,46 @@ export function Receive({
               </button>
             </div>
           </Popover.Target>
-          <Popover.Dropdown className={styles.panel} id={panel}>
+          <Popover.Dropdown
+            className={styles.panel}
+            id={panel}
+            tabIndex={downloading ? -1 : undefined}
+            onFocus={({ target, currentTarget, relatedTarget }) => {
+              if (!downloading) return;
+              if (expanded && target !== currentTarget) target.scrollIntoView({ block: 'nearest' });
+              // Щелчок по тексту панели не должен отдавать клавиатуру странице.
+              if (
+                target === currentTarget &&
+                relatedTarget instanceof HTMLElement &&
+                currentTarget.contains(relatedTarget)
+              )
+                relatedTarget.focus({ preventScroll: true });
+            }}
+          >
             {readyFile && open && !personal && (
-              <div className={styles.version}>
+              <div
+                ref={versionAction}
+                className={styles.version}
+                onClickCapture={({ target }) => {
+                  if (target instanceof Element && target.closest('button')) setExpanded(false);
+                }}
+              >
                 {readyFile.button}
                 {readyFile.error}
               </div>
             )}
             {snapshot && !personal && (
-              <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              <button
+                ref={recalculateButton}
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
                 Пересчитать по текущему описанию
               </button>
             )}
             <div
+              ref={trap}
               className={snapshot ? styles.recalculate : undefined}
               hidden={!!snapshot && !personal && !expanded}
             >

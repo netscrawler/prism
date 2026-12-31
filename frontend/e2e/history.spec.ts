@@ -318,6 +318,66 @@ test('@C06 №151 пустая история объясняет источни�
   await expect(hint).toContainText(/Личное получение, тест, просмотр и проба не добавляют версий/);
 });
 
+for (const [width, height, scroll] of [
+  [360, 800, 0],
+  [360, 800, 90],
+  [768, 1024, 90],
+] as const) {
+  test(`@UX02.05 фокус остаётся в активном уровне скачивания · ${width} · прокрутка ${scroll}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.route('**/api/v1/reports/1', (r) =>
+      r.fulfill({ json: { ...report, uses_period: true } }),
+    );
+    if (scroll === 0) {
+      await page.route(versions, (r) =>
+        r.fulfill({ json: [manual, { ...cron, params: { city: 'Казань '.repeat(130) } }] }),
+      );
+    }
+    await page.goto(old);
+    await expect(page.frameLocator('iframe').locator('body')).toHaveText('Старый макет');
+    const requests: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes('/api/')) requests.push(r.url());
+    });
+    const trigger = page.getByRole('button', { name: 'Скачать', exact: true });
+    const download = page.getByRole('button', { name: 'Скачать эту версию' });
+    const recalculate = page.getByRole('button', { name: /^Пересчитать по текущему/ });
+    const conditions = page.getByRole('button', { name: 'Условия снимка' });
+    async function move(key: string, target: typeof trigger) {
+      await page.keyboard.press(key);
+      await expect(target).toBeFocused();
+      await expect(target).toBeInViewport({ ratio: 1 });
+    }
+
+    await trigger.focus();
+    await page.evaluate((y) => window.scrollTo(0, y), scroll);
+    await move('Enter', download);
+    await move('Shift+Tab', recalculate);
+    await move('Tab', download);
+    await move('ArrowDown', recalculate);
+    await move('ArrowUp', download);
+    await move('Tab', recalculate);
+    await move('Enter', conditions);
+    for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowDown');
+    await expect(conditions).toBeInViewport({ ratio: 1 });
+    if (scroll) await page.getByText('Снимок', { exact: true }).click();
+    await move('Shift+Tab', page.getByRole('button', { name: 'Сформировать заново' }));
+    await move('Tab', conditions);
+    await move('Escape', recalculate);
+    await expect(conditions).toBeHidden();
+    await move('Escape', trigger);
+    await expect(download).toBeHidden();
+    await expect(page.locator('details[open] > summary', { hasText: 'Выбрать дату' })).toHaveCount(
+      0,
+    );
+    await expect(page).toHaveURL(old);
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+    expect(requests).toEqual([]);
+  });
+}
+
 for (const [url, run, body] of [
   [old, cron.run_id, '<p>Самара</p>'],
   [dashboard, manual.run_id, '<p>Новый макет</p>'],
@@ -349,7 +409,11 @@ for (const [url, run, body] of [
       const save = page.getByRole('button', { name: 'Скачать эту версию' });
       if (url === old) {
         await expect(page.getByRole('button', { name: 'Сформировать заново' })).toBeHidden();
+        const recalculate = page.getByRole('button', { name: /^Пересчитать по текущему/ });
+        await recalculate.click();
         await save.click();
+        await page.keyboard.press('Shift+Tab');
+        await expect(recalculate).toBeFocused();
       } else await page.getByRole('button', { name: 'HTML выбранной версии' }).click();
       const request = await delayed();
       const trigger = page.getByRole('button', { name: 'Скачать', exact: true });

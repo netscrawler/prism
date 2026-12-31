@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { deliveryFormats } from './delivery';
+import { deliveryFormats, deliveryKey } from './delivery';
 
 test('пригодность Telegram определяется только выбранными выходами', () => {
   const outputs = [
@@ -13,4 +13,19 @@ test('пригодность Telegram определяется только вы
     formats: new Set(['html', 'pdf']),
     telegram: true,
   });
+});
+
+test('в пересчёте поля управляют стрелками, Escape закрывает один уровень', () => {
+  expect(deliveryKey('Escape', true, true)).toBe('collapse');
+  expect(deliveryKey('Escape', true, false)).toBe('close');
+  for (const key of ['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    expect(deliveryKey(key, true, true)).toBeUndefined();
+    expect(deliveryKey(key, true, false)).toBe('switch');
+  }
+  expect(deliveryKey('Enter', true, false)).toBeUndefined();
+});
+
+test('в личной отправке Escape сразу закрывает панель', () => {
+  expect(deliveryKey('Escape', false, true)).toBe('close');
+  expect(deliveryKey('Tab', false, false)).toBeUndefined();
 });

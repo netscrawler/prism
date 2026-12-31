@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { ownerRights, readerRights } from './report-rights';
-import { expect, test, type Page, type Request } from '@playwright/test';
+import { expect, test, type Page, type Request, type Route } from '@playwright/test';
 
 const me = {
   id: '00000000-0000-4000-8000-000000000010',
@@ -876,6 +876,25 @@ for (const preset of ['today', 'yesterday']) {
     await checkFiles(page, requests, 'Самара', period);
   });
 }
+
+test('@UX02.05 Escape работает во время пересчёта и после поздней ошибки', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await openSaved(page);
+  await openRecalculation(page);
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>((resolve) => {
+    hold = resolve;
+  });
+  await page.route(runs, hold);
+  await page.getByRole('button', { name: 'Сформировать заново' }).press('Enter');
+  const route = await pending;
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Пересчитать по текущему/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await route.fulfill({ status: 500, json: { error: 'internal_error' } });
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toBeFocused();
+});
 
 test('@UX01.06 отправка себе по условиям снимка', async ({ page }) => {
   const { requests, period } = await openSaved(page, 'yesterday');

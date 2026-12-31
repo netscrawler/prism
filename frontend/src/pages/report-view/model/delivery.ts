@@ -14,3 +14,9 @@ export type DeliveryReturn = {
   input?: Partial<ParameterDraft>;
   useDefaults: boolean;
 };
+
+export function deliveryKey(key: string, historyDownload: boolean, expanded: boolean) {
+  if (key === 'Escape') return historyDownload && expanded ? 'collapse' : 'close';
+  if (!historyDownload || expanded) return;
+  if (key === 'Tab' || key.startsWith('Arrow')) return 'switch';
+}
