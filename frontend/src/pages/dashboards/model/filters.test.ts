@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { panelNames, excludedFilters, filterSummary, sameFilters } from './filters';
+import { compactSummary, panelNames, excludedFilters, filterSummary, sameFilters } from './filters';
 
 it('возврат значений снимает правки независимо от порядка полей', () => {
   const values = { city: ['Рязань'], cost: 0, paid: false };
@@ -30,4 +30,18 @@ it('различает совпадающие заголовки, в том чи
     ['c', 'Продажи'],
   ]);
   expect([name('a'), name('b'), name('c')]).toEqual(['b · a', 'b', 'Продажи']);
+});
+
+it('в сводке считает остальные условия отдельно от выбранных городов', () => {
+  expect(compactSummary({})).toBe('Без фильтров');
+  expect(compactSummary({ city: ['Москва', 'Самара'], sum: 0, paid: false })).toBe(
+    'city — Москва, Самара · +2',
+  );
+  expect(compactSummary({ city: ['Москва', 'Рязань', 'Самара'] })).toBe(
+    'city — Москва, Рязань и ещё 1',
+  );
+});
+
+it('длинное значение не вытесняет число остальных условий', () => {
+  expect(compactSummary({ city: 'Р'.repeat(2400), sum: 0 })).toMatch(/^city — Р{56}… · \+1$/);
 });

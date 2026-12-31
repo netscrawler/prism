@@ -14,6 +14,19 @@ type Props = {
 
 const scopes = { dashboard: 'Дашборд', tab: 'Вкладка', group: 'Группа', panel: 'Панель' };
 
+function revealSelection(list: HTMLSelectElement | null) {
+  if (!list) return;
+  const observer = new ResizeObserver(() => {
+    const active = list.selectedOptions[list.selectedOptions.length - 1];
+    if (!active || !list.clientHeight) return;
+    // scrollIntoView сдвинул бы и страницу при восстановлении фильтров.
+    list.scrollTop +=
+      active.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientTop;
+  });
+  observer.observe(list);
+  return () => observer.disconnect();
+}
+
 export function FilterFields({
   panelName = (id) => id,
   fields,
@@ -23,7 +36,7 @@ export function FilterFields({
   loading,
   onChange,
 }: Props) {
-  function control({ id, type }: DashboardFilterField) {
+  function control({ id, type }: DashboardFilterField, description?: string) {
     const value = Object.hasOwn(values, id) ? values[id] : undefined;
     if (type === 'toggle') {
       return (
@@ -46,7 +59,7 @@ export function FilterFields({
       const placeholder = loading ? 'Загрузка…' : !list ? 'Список недоступен' : 'Нет вариантов';
       if (!list?.length)
         return (
-          <select aria-label={id} disabled>
+          <select aria-label={id} aria-description={description} disabled>
             <option>{placeholder}</option>
           </select>
         );
@@ -55,7 +68,9 @@ export function FilterFields({
       const selected = Array.isArray(value) ? value.map((item) => prefix + item) : [];
       return (
         <select
+          ref={multi ? revealSelection : undefined}
           aria-label={id}
+          aria-description={description}
           multiple={multi}
           size={multi ? 2 : undefined}
           value={multi ? selected : value === undefined ? '' : prefix + String(value)}
@@ -107,6 +122,12 @@ export function FilterFields({
     <div className={css.fields}>
       {fields.map((field) => {
         const { id, scope, target, exclude } = field;
+        const value = values[id];
+        const selection =
+          field.type === 'multi' && Array.isArray(value)
+            ? value.map((item) => item || '(пусто)')
+            : [];
+        const description = selection.length ? selection.join(', ') : undefined;
         return (
           <div
             key={id}
@@ -116,14 +137,18 @@ export function FilterFields({
             aria-label={'Фильтр ' + id}
           >
             <div>
-              {id}{' '}
+              {id}
+              {description &&
+                (selection.length > 2
+                  ? ' · Выбрано ' + selection.length
+                  : ' — ' + description)}{' '}
               <span>
                 · {scopes[scope]}
                 {target && ' ' + target}
                 {exclude?.length ? ', кроме ' + exclude.map(panelName).join(', ') : ''}
               </span>
             </div>
-            <div className={css.controls}>{control(field)}</div>
+            <div className={css.controls}>{control(field, description)}</div>
             {(field.type === 'range' || field.type === 'number') &&
               [values[id]].flat().some((part) => typeof part === 'string') && (
                 <span role="alert">Число слишком велико для точного ввода.</span>

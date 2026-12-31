@@ -413,6 +413,7 @@ test('Повтор панели и группы учитывает выбор, �
   await expect(page.getByText('orders / Север / чай')).toBeVisible();
   await expect(page.getByText('orders / Восток / чай')).toHaveCount(0);
   await expect(page.getByText('a / Запад / чай')).toBeVisible();
+  await page.getByRole('button', { name: /^Фильтры/ }).click();
   await page.getByLabel('region', { exact: true }).selectOption(['Север']);
   await page.getByRole('button', { name: 'Применить' }).click();
   await expect(page.getByRole('heading', { level: 3 })).toHaveText(['orders · Север']);
@@ -1066,6 +1067,7 @@ test('Отсутствующий вариант не меняет фильтры
     }),
   );
   await page.goto(path);
+  await page.getByRole('button', { name: /^Фильтры/ }).click();
   await expect(page.getByRole('option', { name: 'Север' })).toBeAttached();
   await page.getByRole('button', { name: 'Юг' }).click();
   await expect(page.getByRole('dialog')).toContainText('Действие недоступно');
@@ -1105,4 +1107,33 @@ test('Календарная точка передаёт день в часов�
   await expect
     .poll(() => new URL(page.url()).searchParams.get('filters'))
     .toBe('{"day":["2026-01-02","2026-01-02"]}');
+});
+
+test('@UX02.02 На телефоне дополнительные команды открываются одним меню', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 320 });
+  await page.route(api, (r) =>
+    r.fulfill({
+      json: {
+        ...result,
+        name: 'Выручка за квартал '.repeat(8),
+        allow_export: true,
+        export_panels: ['orders'],
+      },
+    }),
+  );
+  await page.goto(path);
+  await expect(page.getByRole('link', { name: 'К дашбордам' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Обновить текущие данные' })).toBeVisible();
+  const menu = page.getByRole('button', { name: 'Меню дашборда' });
+  const tv = page.getByRole('button', { name: 'Режим телевизора' });
+  await expect(tv).toBeHidden();
+  await menu.press('Enter');
+  await expect(tv).toBeVisible();
+  await tv.focus();
+  await expect(tv).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toBeVisible();
+  await page.getByLabel('Автообновление', { exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(tv).toBeHidden();
 });

@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useBeforeSessionCheck, useSessionState } from '../../../entities/session';
 import type { DashboardFilterField } from '../../../shared/api';
 import { Failure } from '../../../shared/ui/Failure';
-import { filterSummary, sameFilters } from '../model/filters';
+import { compactSummary, filterSummary, sameFilters } from '../model/filters';
 import css from './Viewer.module.css';
 
 function readSets(key: string) {
@@ -79,6 +79,7 @@ export function useFilterDraft(
 }
 
 export function Filters({
+  phone,
   id,
   form,
   panelName,
@@ -86,6 +87,7 @@ export function Filters({
   entry,
   apply,
 }: {
+  phone: boolean;
   id: string;
   panelName: (id: string) => string;
   form: ReturnType<typeof useFilterDraft>;
@@ -98,10 +100,13 @@ export function Filters({
     state.status === 'authenticated' && id ? 'dashboard-filters:' + state.me.id + ':' + id : '';
   const client = useQueryClient();
   const snapshot = [...entry, 'filters'];
-  const [saved] = useState(() => client.getQueryData<{ name: string; open: boolean }>(snapshot));
+  const [saved] = useState(() =>
+    client.getQueryData<{ name: string; open: boolean; expanded: boolean }>(snapshot),
+  );
   const [name, setName] = useState(saved?.name ?? '');
   const [open, setOpen] = useState(saved?.open ?? false);
-  useBeforeSessionCheck(() => client.setQueryData(snapshot, { name, open }));
+  const [expanded, setExpanded] = useState(saved?.expanded ?? false);
+  useBeforeSessionCheck(() => client.setQueryData(snapshot, { name, open, expanded }));
   const [sets, setSets] = useState(() => {
     try {
       return key ? readSets(key) : null;
@@ -112,6 +117,11 @@ export function Filters({
   const [message, setMessage] = useState('');
   const { dirty, change, blocked } = form;
   const { fields } = form.input;
+  const inline =
+    !phone &&
+    (fields.length === 1 ||
+      (fields.length === 2 && fields.some((field) => field.type === 'period')));
+  const collapsed = !inline && !expanded;
   function save() {
     try {
       const current = readSets(key);
@@ -129,8 +139,19 @@ export function Filters({
     }
   }
   return (
-    <div className={css.filters}>
+    <div className={css.filters} data-inline={inline || undefined}>
+      {!inline && (
+        <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          Фильтры · {compactSummary(applied)}
+        </button>
+      )}
+      {collapsed && dirty && <span role="status">Изменения не применены</span>}
+      {collapsed &&
+        (form.unavailable || form.invalid || Object.keys(form.input.warnings).length > 0) && (
+          <span role="alert">Проверьте фильтры</span>
+        )}
       <form
+        hidden={collapsed}
         onSubmit={(event) => {
           event.preventDefault();
           form.submit();
@@ -147,9 +168,11 @@ export function Filters({
           <p role="alert">Вариант больше недоступен. Измените выбор или сбросьте фильтры.</p>
         )}
         <div className={css.controls}>
-          <button className={dirty ? css.save : undefined} disabled={!dirty || blocked}>
-            Применить изменения
-          </button>
+          {dirty && (
+            <button className={css.save} disabled={blocked}>
+              Применить изменения
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -159,15 +182,20 @@ export function Filters({
           >
             Сбросить фильтры
           </button>
-          {dirty && (
+          {dirty && !collapsed && (
             <span role="status">Изменения не применены. На панелях · {filterSummary(applied)}</span>
           )}
         </div>
       </form>
       {form.error && <Failure error={form.error} retry={() => form.refetch()} />}
       {key && (
-        <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-          <summary>Личные наборы в этом браузере</summary>
+        <details
+          hidden={collapsed}
+          open={open}
+          onToggle={(event) => setOpen(event.currentTarget.open)}
+        >
+          <summary title="Личные наборы в этом браузере">Личные наборы</summary>
+          <span>Хранятся только в этом браузере.</span>
           {sets ? (
             <div className={css.controls}>
               {sets.size > 0 && (

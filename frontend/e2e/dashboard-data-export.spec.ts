@@ -26,6 +26,18 @@ const layout = {
   option_warnings: {},
 };
 
+function dashboardMenu(page: Page) {
+  return page.getByRole('button', { name: 'Меню дашборда' });
+}
+
+async function openAction(page: Page, name = 'Скачать') {
+  const action = page.getByRole('button', { name, exact: true });
+  if (await dashboardMenu(page).isVisible()) {
+    if (!(await action.isVisible())) await dashboardMenu(page).press('Enter');
+    await action.click();
+  } else await action.press('Enter');
+}
+
 async function compare(page: Page, screen: string) {
   const dialog = page.getByRole('dialog', { name: 'Скачать данные' });
   for (const [width, height] of [
@@ -65,13 +77,12 @@ test('XLSX учитывает фильтры, порядок выбора и п�
     });
   });
   await page.goto(path + '?' + new URLSearchParams({ filters: JSON.stringify(values) }));
-  const open = page.getByRole('button', { name: 'Скачать', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Скачать данные' });
   await expect(page.getByText('cities · Самара')).toBeVisible();
   await expect(page.getByRole('button', { name: 'По расписанию' })).toHaveCount(0);
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await accountAction(page, theme);
-    await open.press('Enter');
+    await openAction(page);
     await expect(dialog.getByRole('checkbox')).toHaveCount(3);
     await expect(dialog.getByLabel('Что скачать')).toBeFocused();
     await page.keyboard.press('Tab');
@@ -80,9 +91,9 @@ test('XLSX учитывает фильтры, порядок выбора и п�
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('checkbox').nth(1)).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(open).toBeFocused();
+    await expect(dashboardMenu(page)).toBeFocused();
   }
-  await open.click();
+  await openAction(page);
   const csv = dialog.getByText('Скачать CSV');
   await dialog.getByLabel(/Казань/).press('Space');
   await expect(csv).toBeEnabled();
@@ -122,11 +133,10 @@ test('CSV по ссылке передаёт пароль в теле, запр�
   const field = page.getByLabel('Пароль ссылки', { exact: true });
   await field.fill(password);
   await field.press('Enter');
-  const open = page.getByRole('button', { name: 'Скачать', exact: true });
   for (const theme of ['Тёмная', 'Светлая']) {
     await page.getByRole('button', { name: /^Тема / }).click();
     await page.getByRole('button', { name: theme, exact: true }).click();
-    await open.press('Enter');
+    await openAction(page);
     await expect(page.getByRole('checkbox')).toBeChecked();
     await expect(page.getByRole('dialog')).toContainText('Действуют условия ссылки');
     await expect(page.getByRole('dialog')).toContainText('Строк в просмотре: неизвестно');
@@ -142,7 +152,8 @@ test('CSV по ссылке передаёт пароль в теле, запр�
   allow = false;
   await page.reload();
   await expect(page.getByText('Описание')).toBeVisible();
-  await expect(open).toHaveCount(0);
+  await dashboardMenu(page).click();
+  await expect(page.getByRole('button', { name: 'Скачать', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Меню панели/ })).toHaveCount(0);
 });
 
@@ -176,12 +187,11 @@ test('Снимок учитывает устройство, тему, повто
   const values = { city: ['Самара', 'Казань'] };
   await page.goto(path + '?' + new URLSearchParams({ filters: JSON.stringify(values) }));
   await expect(page.getByText('cities · Самара')).toBeVisible();
-  const open = page.getByRole('button', { name: 'Скачать', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Скачать данные' });
   const scope = dialog.getByLabel('Что скачать');
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await accountAction(page, theme);
-    await open.press('Enter');
+    await openAction(page);
     await scope.selectOption('panel');
     await expect(dialog.getByRole('radio', { name: 'note' })).toBeVisible();
     await dialog.getByLabel(/Самара/).press('Space');
@@ -205,13 +215,13 @@ test('Снимок учитывает устройство, тему, повто
     format: 'png',
     panels: [{ id: 'region', repeat: { id: 'city', value: 'Самара' } }],
   };
-  await open.click();
+  await openAction(page);
   await scope.selectOption('tabs');
   await expect(dialog.getByText('Скачать PDF')).toBeDisabled();
   await dialog.getByLabel('week').check();
   await save('PDF');
   for (const format of ['PNG', 'PDF', 'HTML']) {
-    await open.click();
+    await openAction(page);
     await scope.selectOption('all');
     await save(format);
   }
@@ -312,8 +322,7 @@ test('Доставка сохраняет период и фильтры, пок
     return r.fulfill({ status: 204 });
   });
   await page.goto(path + '?' + new URLSearchParams({ filters: JSON.stringify(values) }));
-  const open = page.getByRole('button', { name: 'По расписанию', exact: true });
-  await open.press('Enter');
+  await openAction(page, 'По расписанию');
   await expect(dialog.getByLabel('Что отправлять')).toBeFocused();
   await expect(dialog.getByText('Доставка не настроена.')).toBeVisible();
   const submit = dialog.getByText('Сохранить доставку');
@@ -333,7 +342,7 @@ test('Доставка сохраняет период и фильтры, пок
   await page.goto(path);
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await accountAction(page, theme);
-    await open.press('Enter');
+    await openAction(page, 'По расписанию');
     await expect(dialog.getByText(/Сохранено · HTML/)).toContainText(
       'Самара · period — 2026-12-01, 2026-12-28',
     );
@@ -352,7 +361,7 @@ test('Доставка сохраняет период и фильтры, пок
     }
     if (theme === 'Тёмная') {
       await page.keyboard.press('Escape');
-      await expect(open).toBeFocused();
+      await expect(dashboardMenu(page)).toBeFocused();
     }
   }
   await dialog.getByLabel('Что отправлять').selectOption('panel');
@@ -362,7 +371,7 @@ test('Доставка сохраняет период и фильтры, пок
   expect(saved).toMatchObject({
     snapshot: { format: 'png', panels: [{ id: 'orders' }], values: {} },
   });
-  await open.press('Enter');
+  await openAction(page, 'По расписанию');
   await expect(dialog.getByText(/Сохранено · PNG · orders/)).toBeVisible();
   await dialog.getByText('Остановить').click();
   const confirm = page.getByRole('dialog', { name: 'Остановить доставку?' });
@@ -423,12 +432,14 @@ for (const guest of [false, true]) {
         ['Применить изменения', 'Москва'],
       ] as const) {
         if (!guest) await accountAction(page, action === 'Вернуть' ? 'Тёмная' : 'Светлая');
+        if (page.viewportSize()?.width === 360)
+          await page.getByRole('button', { name: /^Фильтры/ }).click();
         await city.fill('Москва');
         if (process.env.PRISM_SCREENSHOTS && !guest) {
           await page.getByText('Применить изменения').focus();
           await page.screenshot({ path: '/tmp/ux-filter-' + action + '.png' });
         }
-        await page.getByText('Скачать', { exact: true }).click();
+        await openAction(page);
         await expect(dialog).toContainText('Рязань');
         await expect(dialog).toContainText('Москва');
         const csv = dialog.getByText('Скачать CSV');

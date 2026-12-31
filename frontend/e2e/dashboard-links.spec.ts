@@ -142,7 +142,7 @@ test('Пароль без сессии, обновление и недоступ
   await field.fill(password);
   await field.press('Enter');
   await expect(page.getByText('Поставка деталей')).toBeVisible();
-  await expect(page.getByText('Личные наборы в этом браузере')).toHaveCount(0);
+  await expect(page.getByText('Личные наборы')).toHaveCount(0);
   await themes(page, 'guest');
   expect(page.url()).not.toContain(password);
   revoked = true;

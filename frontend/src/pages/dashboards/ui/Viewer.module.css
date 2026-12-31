@@ -147,11 +147,33 @@ main:has(> .viewer[data-tv]) {
 .viewer[data-tv] .filters {
   display: none;
 }
-.filters {
-  margin-block: 10px;
+.filters,
+.filters form:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
-.filters .controls {
-  margin-top: 6px;
+.filters form > div:first-child {
+  width: fit-content;
+  max-width: 100%;
+}
+@media (width >= 1051px) {
+  .filters[data-inline] form > div:first-child {
+    flex-wrap: nowrap;
+  }
+}
+.filters > button {
+  white-space: normal;
+  height: auto;
+}
+.filters details[open] {
+  flex-basis: 100%;
+}
+.filters details {
+  min-width: 0;
 }
 .filters summary {
   cursor: pointer;
@@ -255,4 +277,67 @@ main:has(> .viewer[data-tv]) {
 }
 .filters [role='status'] {
   overflow-wrap: anywhere;
+}
+
+.viewer > nav {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border: none;
+}
+.viewer > nav > a {
+  margin-right: 0;
+  flex-shrink: 0;
+}
+.viewer > nav h2 {
+  flex: 1 1 140px;
+  overflow-wrap: anywhere;
+}
+.viewer > .heading > .controls {
+  margin-left: auto;
+}
+.actions:not([popover]) {
+  display: contents;
+}
+
+@media (width < 768px) {
+  main:has(> .viewer:not([data-tv])) {
+    padding-top: 6px;
+  }
+  .viewer > .grid {
+    margin-top: 5px;
+  }
+  .viewer > nav h2 {
+    flex-basis: 0;
+    font-size: 15px;
+  }
+  .actions:popover-open {
+    position: fixed;
+    inset: 110px 12px auto auto;
+    top: min(110px, anchor(bottom) + 4px);
+    margin: 0;
+    display: grid;
+    gap: 6px;
+    width: min(230px, 100vw - 24px);
+    max-height: calc(100dvh - 112px);
+    overflow: auto;
+    padding: 6px;
+    color: var(--fg);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    box-shadow: var(--shadow);
+  }
+  .actions > .controls > label {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  /* Диалог скачивания также открывается прямо из меню панели. */
+  .actions[popover]:not(:popover-open):has(dialog[open]) {
+    display: contents;
+  }
+  .actions[popover]:not(:popover-open) > :is(button, .controls) {
+    display: none;
+  }
 }

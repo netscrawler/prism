@@ -52,3 +52,17 @@ export function panelNames(entries: [string, string | undefined][]) {
     return name !== id && duplicates.has(name) ? name + ' · ' + id : name;
   };
 }
+
+export function compactSummary(values: Values) {
+  const entries = Object.entries(values);
+  const first = entries[0];
+  if (!first) return 'Без фильтров';
+  const [id, value] = first;
+  const summary =
+    Array.isArray(value) && value.length > 2
+      ? filterSummary({ [id]: value.slice(0, 2) }) + ' и ещё ' + (value.length - 2)
+      : filterSummary({ [id]: value });
+  const brief = Array.from(summary);
+  const text = brief.length > 64 ? brief.slice(0, 63).join('') + '…' : summary;
+  return entries.length > 1 ? text + ' · +' + (entries.length - 1) : text;
+}

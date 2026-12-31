@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { accountAction } from './account-menu';
 import { id, session } from './lua-fixture';
 
@@ -34,6 +34,10 @@ const values = {
   toggle: false,
 };
 
+async function openFilters(page: Page) {
+  await page.getByRole('button', { name: /^Фильтры/, expanded: false }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await session(page, 'viewer');
   await page.route(api, (route) => {
@@ -60,6 +64,7 @@ test.beforeEach(async ({ page }) => {
 test('Отбор, обновление, ссылка и личные наборы', async ({ page }) => {
   await page.clock.install();
   await page.goto(path + '?keep=1');
+  await openFilters(page);
   const field = (name: string) => page.getByLabel(name, { exact: true });
   await field('region').selectOption('Запад');
   await field('city').selectOption(['А', 'Б']);
@@ -94,10 +99,11 @@ test('Отбор, обновление, ссылка и личные набор�
   expect(url.searchParams.get('keep')).toBe('1');
   expect(JSON.parse(url.searchParams.get('filters')!)).toEqual(values);
   await page.reload();
+  await openFilters(page);
   await expect(result).toBeVisible();
   await expect(field('city')).toHaveValues(['А', 'Б']);
   await expect(field('toggle')).toHaveValue('false');
-  const sets = page.getByText('Личные наборы в этом браузере');
+  const sets = page.getByText('Личные наборы');
   await sets.click();
   await field('Название').fill('За  неделю');
   await page.getByText('Сохранить применённые фильтры').click();
@@ -106,10 +112,12 @@ test('Отбор, обновление, ссылка и личные набор�
   await expect(page.getByText('{}', { exact: true })).toBeVisible();
   await expect(result).toHaveCount(0);
   await page.reload();
+  await openFilters(page);
   await sets.click();
   await field('Набор').selectOption({ value: 'За  неделю' });
   await expect(result).toBeVisible();
   await page.goto(path.replace(/2$/, '3'));
+  await openFilters(page);
   await sets.click();
   await expect(field('Набор')).toHaveCount(0);
   await page.route('**/api/v1/auth/me', async (route) => {
@@ -132,6 +140,7 @@ test('Отбор, обновление, ссылка и личные набор�
     });
   });
   await page.goto(path);
+  await openFilters(page);
   await sets.click();
   await expect(field('Набор')).toHaveCount(0);
 });
@@ -153,6 +162,7 @@ test('Поздние варианты при свёрнутых панелях �
     });
   });
   await page.goto(path);
+  await openFilters(page);
   const region = page.getByLabel('region', { exact: true });
   const city = page.getByLabel('city', { exact: true });
   await city.selectOption(['А']);
@@ -182,7 +192,8 @@ test('Ошибки ссылки, недоступного хранилища и 
   const reset = page.getByText('Сбросить фильтры');
   await expect(page.getByRole('alert')).toContainText('Фильтры');
   await reset.click();
-  await page.getByText('Личные наборы в этом браузере').click();
+  await openFilters(page);
+  await page.getByText('Личные наборы').click();
   await expect(page.getByText('Хранилище наборов недоступно.')).toBeVisible();
   await page.route(api, (route) =>
     route.request().postDataJSON().values?.city
@@ -197,6 +208,7 @@ test('Ошибки ссылки, недоступного хранилища и 
 
 test('Поля с клавиатуры в обеих темах на широком экране и телефоне', async ({ page }) => {
   await page.goto(path);
+  await openFilters(page);
   for (const theme of ['Тёмная', 'Светлая'] as const) {
     await accountAction(page, theme);
     for (const [width, height] of [
@@ -233,6 +245,7 @@ test('Пустой список, предупреждение и смена пу
     });
   });
   await page.goto(path + '?filters=' + encodeURIComponent(JSON.stringify({ text: 'отбор' })));
+  await openFilters(page);
   await expect(page.getByText('Данные устарели')).toBeVisible();
   await expect(page.getByLabel('city', { exact: true })).toHaveText('Нет вариантов');
   changed = true;
@@ -266,6 +279,7 @@ test('Замена панели в публикации сохраняет ко�
     });
   });
   await page.goto(path + '?filters=' + encodeURIComponent(JSON.stringify({ text: 'Заказ' })));
+  await openFilters(page);
   await expect(page.getByRole('heading', { name: 'new' })).toBeVisible();
   await expect(page.getByLabel('text', { exact: true })).toHaveValue('Заказ');
 });
@@ -274,9 +288,10 @@ test('Проверка сессии восстанавливает незаве�
   page,
 }) => {
   await page.goto(path);
+  await openFilters(page);
   const from = page.getByLabel('range от', { exact: true });
   await from.fill('23');
-  await page.getByText('Личные наборы в этом браузере').click();
+  await page.getByText('Личные наборы').click();
   const name = page.getByLabel('Название', { exact: true });
   await name.fill('Мой набор');
   const response = page.waitForResponse(api);
@@ -292,6 +307,7 @@ test('@UX01.01 Правки не меняют условия обновлени�
   await page.goto(
     path + '?' + new URLSearchParams({ filters: JSON.stringify({ text: 'Рязань' }) }),
   );
+  await openFilters(page);
   const field = page.getByLabel('text', { exact: true });
   const refresh = page.getByRole('button', { name: 'Обновить текущие данные' });
   const apply = page.getByRole('button', { name: 'Применить изменения' });
@@ -319,6 +335,7 @@ test('@UX01.01 Поздний ответ прежнего среза не воз
   await page.goto(
     path + '?' + new URLSearchParams({ filters: JSON.stringify({ text: 'Рязань' }) }),
   );
+  await openFilters(page);
   const panel = page.locator('article');
   await expect(panel).toContainText('Рязань');
   await expect(panel.locator('time')).toBeVisible();
@@ -388,4 +405,94 @@ test('@UX01.08 исключение подписано у итога всей с
   await page.getByText('Сбросить фильтры').click();
   await expect(sales).toContainText('4680');
   await expect(note).toHaveCount(0);
+});
+
+test('@UX02.02 Короткий отбор рядом с периодом и обновлением', async ({ page }) => {
+  await page.route(api, (r) =>
+    r.fulfill({
+      json: { ...layout, filters: fields.filter((f) => ['period', 'text'].includes(f.id)) },
+    }),
+  );
+  await page.goto(path);
+  const city = page.getByLabel('text', { exact: true });
+  await expect(city).toBeVisible();
+  for (const field of [
+    page.getByLabel('period от'),
+    page.getByRole('button', { name: 'Сбросить фильтры' }),
+    page.getByRole('button', { name: 'Обновить текущие данные' }),
+  ]) {
+    const { y, height } = (await field.boundingBox())!;
+    const box = (await city.boundingBox())!;
+    expect(Math.abs(y + height / 2 - box.y - box.height / 2)).toBeLessThan(20);
+  }
+});
+
+test('@UX02.02 Свёрнутые условия и черновик разделены', async ({ page }) => {
+  await page.goto(
+    path +
+      '?' +
+      new URLSearchParams({
+        filters: JSON.stringify({ text: 'Рязань', number: 0, toggle: false }),
+      }),
+  );
+  const toggle = page.getByRole('button', { name: /^Фильтры/ });
+  await expect(toggle).toContainText('Рязань');
+  await expect(toggle).toContainText('+2');
+  await toggle.click();
+  const field = page.getByLabel('text', { exact: true });
+  await field.fill('Москва');
+  await toggle.click();
+  await expect(field).toBeHidden();
+  await expect(toggle).toContainText('Рязань');
+  await expect(page.getByText(/Изменения не применены/)).toBeVisible();
+  await page.getByRole('button', { name: 'Обновить текущие данные' }).click();
+  await expect(page.locator('article')).toContainText('Рязань');
+  await toggle.click();
+  await expect(field).toHaveValue('Москва');
+});
+
+test('@UX02.02 Город виден после восстановления и поворота', async ({ page }) => {
+  await page.route(api, (r) =>
+    r.request().postDataJSON().options_only
+      ? r.fulfill({
+          json: {
+            ...layout,
+            options: { region: ['Запад'], city: ['Москва', 'Рязань', 'Казань', 'Самара'] },
+          },
+        })
+      : r.fallback(),
+  );
+  const toggle = page.getByRole('button', { name: /^Фильтры/ });
+  const list = page.getByLabel('city', { exact: true });
+  for (const city of [['Москва'], ['Самара'], ['Москва', 'Самара']]) {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(path);
+    await toggle.click();
+    await list.selectOption(city);
+    await page.getByRole('button', { name: 'Применить изменения' }).click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toContainText(city.join(', '));
+    await page.reload();
+    await expect(page.locator('article')).toContainText(JSON.stringify(city));
+    await expect(toggle).toContainText(city.join(', '));
+    await toggle.click();
+    for (const width of [360, 800]) {
+      await page.setViewportSize({ width, height: width === 360 ? 800 : 360 });
+      await expect(list).toHaveValues(city);
+      await expect(list).toHaveAccessibleDescription(new RegExp(city.join('.*')));
+      await expect
+        .poll(() =>
+          list.evaluate((el: HTMLSelectElement) => {
+            const option =
+              el.selectedOptions[el.selectedOptions.length - 1]!.getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            return option.top >= box.top && option.bottom <= box.bottom;
+          }),
+        )
+        .toBe(true);
+      await toggle.click();
+      await expect(list).toBeHidden();
+      await toggle.click();
+    }
+  }
 });

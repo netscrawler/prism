@@ -41,6 +41,7 @@ type Scope = keyof typeof formats;
 export function DownloadData({
   ref,
   rowCount,
+  restoreFocus,
   id,
   result,
   values,
@@ -51,6 +52,7 @@ export function DownloadData({
   instances,
 }: {
   ref: Ref<(key: string) => void>;
+  restoreFocus: () => void;
   rowCount: (key: string) => number | undefined;
   id: string;
   result: ViewDashboardResponse;
@@ -192,7 +194,12 @@ export function DownloadData({
           ref={dialog}
           className={css.detail}
           aria-label={scheduled ? 'Доставка по расписанию' : 'Скачать данные и снимок'}
-          onClose={() => {
+          onClose={({ currentTarget }) => {
+            if (
+              document.activeElement === document.body ||
+              currentTarget.contains(document.activeElement)
+            )
+              restoreFocus();
             setSelected(undefined);
             pending?.abort();
             setPending(undefined);

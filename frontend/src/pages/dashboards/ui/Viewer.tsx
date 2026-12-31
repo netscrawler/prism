@@ -21,7 +21,7 @@ import {
   RefreshCw,
   Tv,
 } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router';
 import { can, useBeforeSessionCheck, useSessionState } from '../../../entities/session';
@@ -240,6 +240,32 @@ export function Board({
   function heading(key: string) {
     return instances.get(key)?.label ?? panelName(key);
   }
+  function autoRefresh(key = '') {
+    return (
+      <label>
+        {!key && 'Автообновление '}
+        <select
+          aria-label={'Автообновление' + (key ? ' ' + heading(key) : '')}
+          value={intervals.get(key) ?? (key ? -1 : 0)}
+          onChange={(event) => {
+            const next = new Map(intervals);
+            const minutes = Number(event.target.value);
+            if (minutes === -1) next.delete(key);
+            else next.set(key, minutes);
+            setIntervals(next);
+          }}
+        >
+          {key && <option value="-1">Общий</option>}
+          <option value="0">Выкл.</option>
+          {[1, 5, 15, 30, 60].map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {minutes} мин
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   function controls(key = '') {
     if (tv) return null;
     const suffix = key ? ' ' + heading(key) : '';
@@ -261,28 +287,7 @@ export function Board({
             <Bell size={15} aria-hidden />
           </button>
         )}
-        <label>
-          {!key && 'Автообновление '}
-          <select
-            aria-label={'Автообновление' + suffix}
-            value={intervals.get(key) ?? (key ? -1 : 0)}
-            onChange={(event) => {
-              const next = new Map(intervals);
-              const minutes = Number(event.target.value);
-              if (minutes === -1) next.delete(key);
-              else next.set(key, minutes);
-              setIntervals(next);
-            }}
-          >
-            {key && <option value="-1">Общий</option>}
-            <option value="0">Выкл.</option>
-            {[1, 5, 15, 30, 60].map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {minutes} мин
-              </option>
-            ))}
-          </select>
-        </label>
+        {(key || !phone) && autoRefresh(key)}
         <button
           className={!key && !form.dirty ? css.save : undefined}
           aria-label={refreshLabel}
@@ -294,7 +299,7 @@ export function Board({
           }}
         >
           <RefreshCw size={15} aria-hidden />
-          {!key && refreshLabel}
+          {!key && !phone && refreshLabel}
         </button>
         {key &&
           result.allow_export &&
@@ -392,10 +397,12 @@ export function Board({
       void navigate(linkTo('/reports/:id', { id: target }), { state: { actionKey } });
     }
   }
+  const menuId = useId();
+  const menuButton = useRef<HTMLButtonElement>(null);
   const tvButton = useRef<HTMLButtonElement>(null);
   function exitTv() {
     setTv(false);
-    tvButton.current?.focus();
+    requestAnimationFrame(() => (menuButton.current ?? tvButton.current)?.focus());
   }
   useHotkeys(tv ? [['Escape', exitTv]] : []);
   const FullscreenIcon = fullscreen ? Minimize : Maximize;
@@ -489,51 +496,62 @@ export function Board({
       )}
       <ActionBar>
         {!tv && back}
-        {!tv && result.allow_export && (
-          <DownloadData
-            ref={downloadPanel}
-            rowCount={(key) => panels.get(key)?.result?.data?.rows.length}
-            id={id}
-            result={result}
-            values={values}
-            changes={form.changes}
-            items={items}
-            tabs={tabs}
-            device={device}
-            instances={instances}
-          />
-        )}
-        {!tv && (
-          <button
-            onClick={() => {
-              setUnavailable(!document.fullscreenEnabled);
-              void toggle().catch(() => setUnavailable(true));
-            }}
-          >
-            <FullscreenIcon size={15} aria-hidden />
-            {fullscreen ? 'Выйти из полноэкранного режима' : 'На весь экран'}
+        <h2>{name}</h2>
+        {(phone || !filters.length) && controls()}
+        {phone && !tv && (
+          <button ref={menuButton} aria-label="Меню дашборда" popoverTarget={menuId}>
+            <Ellipsis size={15} aria-hidden />
           </button>
         )}
-        <button ref={tvButton} onClick={() => setTv(!tv)}>
-          <Tv size={15} aria-hidden />
-          {tv ? 'Выйти из режима телевизора' : 'Режим телевизора'}
-        </button>
+        <div id={menuId} className={css.actions} popover={phone && !tv ? 'auto' : undefined}>
+          {phone && !tv && <div className={css.controls}>{autoRefresh()}</div>}
+          {!tv && result.allow_export && (
+            <DownloadData
+              ref={downloadPanel}
+              restoreFocus={() => menuButton.current?.focus()}
+              rowCount={(key) => panels.get(key)?.result?.data?.rows.length}
+              id={id}
+              result={result}
+              values={values}
+              changes={form.changes}
+              items={items}
+              tabs={tabs}
+              device={device}
+              instances={instances}
+            />
+          )}
+          {!tv && (
+            <button
+              onClick={() => {
+                setUnavailable(!document.fullscreenEnabled);
+                void toggle().catch(() => setUnavailable(true));
+              }}
+            >
+              <FullscreenIcon size={15} aria-hidden />
+              {fullscreen ? 'Выйти из полноэкранного режима' : 'На весь экран'}
+            </button>
+          )}
+          <button ref={tvButton} onClick={() => (tv ? exitTv() : setTv(true))}>
+            <Tv size={15} aria-hidden />
+            {tv ? 'Выйти из режима телевизора' : 'Режим телевизора'}
+          </button>
+        </div>
       </ActionBar>
       {unavailable && !tv && <p role="alert">Полноэкранный режим недоступен в этом браузере.</p>}
-      <div className={css.heading}>
-        <h2>{name}</h2>
-        {controls()}
-      </div>
       {!!filters.length && (
-        <Filters
-          key={id ? search : JSON.stringify(values)}
-          id={id}
-          form={form}
-          panelName={(id) => '«' + heading(id) + '»'}
-          entry={entry}
-          applied={values}
-          apply={apply}
-        />
+        <div className={css.heading}>
+          <Filters
+            phone={!!phone}
+            key={id ? search : JSON.stringify(values)}
+            id={id}
+            form={form}
+            panelName={(id) => '«' + heading(id) + '»'}
+            entry={entry}
+            applied={values}
+            apply={apply}
+          />
+          {!phone && controls()}
+        </div>
       )}
       {[...(messages.get('') ?? []), ...(tab ? (messages.get(tab) ?? []) : [])].map(
         (message, i) => (
