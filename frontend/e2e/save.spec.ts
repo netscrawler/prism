@@ -3913,3 +3913,33 @@ test('@UX03.03 отказ создания не блокирует чтение 
   await page.getByText('К каталогу', { exact: true }).click();
   await expect(page.getByText('Нет доступных отчётов.')).toBeVisible();
 });
+
+for (const changed of [true, false]) {
+  test(
+    '@UX07.01 сброс JSON после отката ' +
+      (changed ? 'с изменением документа' : 'без изменения документа'),
+    async ({ page }) => {
+      await page.route(path, (r) => respond(r, report, 7));
+      await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+      await page.goto('/reports/42/edit');
+      if (changed) await field(page, 'Заголовок').fill('Локальный');
+      await button(page, 'JSON').click();
+      await field(page, 'JSON отчёта').fill('{');
+      await page.getByRole('link', { name: 'К каталогу' }).click();
+      await expect(page).toHaveURL(/\/reports(\?|$)/);
+      await page.route(path, (r) => respond(r, { ...report, title: 'После отката' }, 8));
+      await page.goBack();
+      await button(page, 'Сбросить изменения JSON').click();
+      await button(page, 'Сбросить изменения').click();
+      if (changed) {
+        await expect(button(page, 'Перенести правки')).toBeVisible();
+        await expect(field(page, 'JSON отчёта')).toHaveValue(/Локальный/);
+        await button(page, 'Отменить').click();
+        await button(page, 'Открыть текущую версию').click();
+      }
+      await expect(field(page, 'JSON отчёта')).toHaveValue(/После отката/);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByText(/Отчёт на сервере изменился/)).toHaveCount(0);
+    },
+  );
+}

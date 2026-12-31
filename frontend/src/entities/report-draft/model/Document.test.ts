@@ -209,3 +209,23 @@ it('@D05 № 132 передаёт позицию синтаксической о
     expect.objectContaining({ line: 2, column: 7 }),
   );
 });
+
+it('история буфера живёт до применения, сброса или замены черновика', () => {
+  const base = newBase();
+  const draft = reducer(null, { type: 'open', base, owner: 'one' })!;
+  const snapshot = { value: '{', start: 1, end: 1, direction: 'none' } as const;
+  const history = { past: [snapshot], future: [] };
+  const pending = reducer(draft, { type: 'buffer', text: '', history })!;
+  expect(pending.bufferHistory).toEqual(history);
+  const undone = reducer(pending, {
+    type: 'buffer',
+    text: base.text,
+    history: { past: [], future: [snapshot] },
+  })!;
+  expect(dirty(undone)).toBe(false);
+  expect(undone.bufferHistory?.future).toEqual([snapshot]);
+  expect(reducer(pending, { type: 'buffer', text: base.text })?.bufferHistory).toBeUndefined();
+  expect(reducer(pending, { type: 'commit', text: '{}' })?.bufferHistory).toBeUndefined();
+  expect(reducer(pending, { type: 'reset' })?.bufferHistory).toBeUndefined();
+  expect(reducer(pending, { type: 'open', base, owner: 'two' })?.bufferHistory).toBeUndefined();
+});

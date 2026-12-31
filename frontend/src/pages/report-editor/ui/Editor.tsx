@@ -410,9 +410,6 @@ export function Editor({
                 <RotateCcw size={14} aria-hidden />
                 Сбросить изменения отчёта
               </button>
-              {pending && json && (
-                <button onClick={() => setConfirm('buffer')}>Сбросить изменения JSON</button>
-              )}
             </div>
           )}
         </div>
@@ -492,12 +489,18 @@ export function Editor({
             applied={text}
             readOnly={!!archived}
             selection={focus && 'offset' in focus ? focus : undefined}
-            onChange={(value: string) => {
+            history={draft.bufferHistory}
+            onChange={(value, history) => {
               setProblem(undefined);
               setFocus(undefined);
-              dispatch({ type: 'buffer', text: value });
+              dispatch({ type: 'buffer', text: value, history });
             }}
           />
+          {pending && json && !archived && (
+            <div className={dialogStyles.actions}>
+              <button onClick={() => setConfirm('buffer')}>Сбросить изменения JSON</button>
+            </div>
+          )}
         </Suspense>
       )}
       {(view === 'graph' || view === 'layout') && (

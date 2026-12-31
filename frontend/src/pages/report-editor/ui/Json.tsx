@@ -1,8 +1,11 @@
 import { CircleAlert } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { formatJson } from '../../../entities/report-draft';
+import { formatJson, type Draft } from '../../../entities/report-draft';
 import { positionCursor } from '../../../shared/ui/code-editor/positionCursor';
 import styles from './Editor.module.css';
+
+type History = NonNullable<Draft['bufferHistory']>;
+type Snapshot = History['past'][number];
 
 type Props = {
   value: string;
@@ -11,27 +14,20 @@ type Props = {
   hidden: boolean;
   problem?: { message: string; line?: number; column?: number };
   selection?: { offset: number; length: number };
-  onChange: (value: string) => void;
-};
-
-type Snapshot = {
-  value: string;
-  start: number;
-  end: number;
-  direction: HTMLTextAreaElement['selectionDirection'];
+  history?: History;
+  onChange: (value: string, history: History) => void;
 };
 
 // Ограничиваем только локальную историю ввода. Последнюю правку можно отменить всегда.
 function remember(history: Snapshot[], snapshot: Snapshot) {
-  history.push(snapshot);
   let remaining = 16 * 1024 * 1024 - snapshot.value.length;
-  for (let i = history.length - 2; i >= 0; i--) {
+  for (let i = history.length - 1; i >= 0; i--) {
     remaining -= history[i]!.value.length;
     if (remaining < 0) {
-      history.splice(0, i + 1);
-      break;
+      return [...history.slice(i + 1), snapshot];
     }
   }
+  return [...history, snapshot];
 }
 
 export default function Json({
@@ -41,6 +37,7 @@ export default function Json({
   hidden,
   problem,
   selection,
+  history,
   onChange,
 }: Props) {
   const input = useRef<HTMLTextAreaElement>(null);
@@ -54,15 +51,10 @@ export default function Json({
   const numbers = useMemo(() => text.split('\n').map((_, i) => i + 1), [text]);
   const { line, column } = problem ?? {};
   // Программная замена текста при форматировании стирает историю textarea.
-  const past = useRef<Snapshot[]>([]);
-  const future = useRef<Snapshot[]>([]);
+  const { past = [], future = [] } = history ?? {};
   const cursor = useRef<Omit<Snapshot, 'value'>>({ start: 0, end: 0, direction: 'none' });
   const restore = useRef<Snapshot>(null);
   useLayoutEffect(() => {
-    if (value === applied && !restore.current) {
-      past.current = [];
-      future.current = [];
-    }
     const field = input.current!;
     if (selection) {
       const { offset, length } = selection;
@@ -76,21 +68,22 @@ export default function Json({
     restore.current = null;
   }, [selection, value, applied, base]);
 
+  function focusProblem() {
+    if (!line || !column) return;
+    const field = input.current!;
+    positionCursor(field, { line, column });
+    field.focus();
+    field.scrollIntoView({ block: 'nearest' });
+  }
+  useLayoutEffect(focusProblem, [problem]);
+
   return (
     <div hidden={hidden}>
       {problem && (
         <p className={styles.error} role="alert">
           <CircleAlert size={15} aria-hidden /> <span id="json-error">{problem.message}</span>{' '}
           {line && column && (
-            <button
-              type="button"
-              onClick={() => {
-                const field = input.current!;
-                field.focus();
-                positionCursor(field, { line, column });
-                field.scrollIntoView({ block: 'center' });
-              }}
-            >
+            <button type="button" onClick={focusProblem}>
               Перейти к ошибке
             </button>
           )}
@@ -138,13 +131,18 @@ export default function Json({
             if (readOnly || event.altKey || !(event.ctrlKey || event.metaKey)) return;
             const redo = event.code === 'KeyY' || (event.code === 'KeyZ' && event.shiftKey);
             if (!redo && event.code !== 'KeyZ') return;
-            const next = (redo ? future : past).current.pop();
+            const next = (redo ? future : past).at(-1);
             if (!next && value === applied) return;
             event.preventDefault();
             if (!next) return;
-            remember((redo ? past : future).current, { value, ...cursor.current });
+            const current = { value, ...cursor.current };
             restore.current = next;
-            onChange(next.value);
+            onChange(
+              next.value,
+              redo
+                ? { past: remember(past, current), future: future.slice(0, -1) }
+                : { past: past.slice(0, -1), future: remember(future, current) },
+            );
           }}
           onChange={({ currentTarget: field }) => {
             const raw = field.value;
@@ -158,12 +156,10 @@ export default function Json({
               field.setSelectionRange(start, end, direction);
               return;
             }
-            remember(past.current, { value, ...cursor.current });
-            future.current = [];
             const buffer = next.text === base.text ? applied : raw;
             restore.current = { value: buffer, start, end, direction };
             setLocal({ raw, text: next.text });
-            onChange(buffer);
+            onChange(buffer, { past: remember(past, { value, ...cursor.current }), future: [] });
           }}
         />
       </div>

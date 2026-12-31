@@ -37,7 +37,13 @@ export function DocumentPage({ id }: { id?: string }) {
       draft.base.etag !== base.etag ||
       draft.base.version !== base.version ||
       draft.base.archived !== base.archived);
-  const replace = !same || (changed && !dirty(draft) && !draft.past.length && !draft.future.length);
+  const replace =
+    !same ||
+    (changed &&
+      !dirty(draft) &&
+      !draft.past.length &&
+      !draft.future.length &&
+      !draft.bufferHistory);
   useLayoutEffect(() => {
     if (lost && same) {
       setClosed(saveMessage);
@@ -72,6 +78,10 @@ export function DocumentPage({ id }: { id?: string }) {
           {base.revision}.{' '}
           {base.archived ? (
             'Отчёт в архиве.'
+          ) : !dirty(draft) ? (
+            <button disabled={isFetching} onClick={() => dispatch({ type: 'open', base, owner })}>
+              Открыть текущую версию
+            </button>
           ) : (
             <button
               onClick={() =>

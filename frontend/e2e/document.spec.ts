@@ -765,3 +765,70 @@ test('@D04 № 145 русское название остаётся в заго�
   await expect(page.getByText(/без рассылки/i)).toBeVisible();
   await expect(page.getByLabel('Активен', { exact: true })).not.toBeChecked();
 });
+
+test('@UX07.01 отмена и повтор пустого буфера через каталог, смена владельца', async ({ page }) => {
+  let current = me;
+  await page.route('**/api/v1/auth/me', (r) => r.fulfill({ json: current }));
+  await page.route('**/api/v1/reports?*', (r) => r.fulfill({ json: { items: [], total: 0 } }));
+  await page.goto('/reports/new');
+  const json = page.getByRole('button', { name: 'JSON', exact: true });
+  await json.click();
+  const field = page.getByLabel('JSON отчёта');
+  const first = (await field.inputValue()).replace('"name": ""', '"name": "Sales"');
+  const second = first.replace('"title": ""', '"title": "Секрет"');
+  await field.fill(first);
+  await field.fill(second);
+  await field.press('Control+a');
+  await field.press('Backspace');
+  await page.getByRole('link', { name: 'К каталогу' }).click();
+  await expect(page).toHaveURL(/\/reports(\?|$)/);
+  await page.goBack();
+  await expect(field).toHaveValue('');
+  await field.press('Control+z');
+  await expect(field).toHaveValue(second);
+  await expect(field).toHaveJSProperty('selectionStart', 0);
+  await expect(field).toHaveJSProperty('selectionEnd', second.length);
+  await field.press('Control+z');
+  await expect(field).toHaveValue(first);
+  await field.press('Control+y');
+  await expect(field).toHaveValue(second);
+  current = { ...me, id: 'other' };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByLabel('Заголовок', { exact: true })).toHaveValue('');
+  await json.click();
+  await field.press('Control+z');
+  await field.press('Control+y');
+  await expect(field).not.toHaveValue(/Секрет|Sales/);
+});
+
+test('@UX07.01 первое применение по кнопке, Enter и после Tab', async ({ page }) => {
+  await page.goto('/reports/new');
+  await page.getByRole('button', { name: 'JSON', exact: true }).click();
+  const field = page.getByLabel('JSON отчёта');
+  const apply = page.getByRole('button', { name: 'Применить', exact: true });
+  for (const action of ['click', 'Enter', 'Tab']) {
+    const broken = '{"title":"' + action + '"' + '\n'.repeat(80);
+    await field.fill(broken);
+    if (action === 'Tab') {
+      await field.press('Tab');
+      await expect(page.getByRole('button', { name: 'Сбросить изменения JSON' })).toBeFocused();
+    }
+    if (action === 'Enter') await apply.press('Enter');
+    else await apply.click();
+    await expect(page.getByRole('alert')).toContainText('Строка 81, столбец 1');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(broken);
+    await expect(field).toHaveJSProperty('selectionStart', broken.length);
+    await expect(page.locator('pre mark')).toBeInViewport();
+  }
+  await field.fill('{' + '\n'.repeat(50) + '*' + '\n'.repeat(49) + '}');
+  await field.evaluate((input) => (input.scrollTop = 950));
+  await apply.click();
+  await expect(page.locator('pre mark')).toHaveText('51');
+  await expect(field).toHaveJSProperty('scrollTop', 950);
+  await field.fill('{' + ' '.repeat(400) + '*' + ' '.repeat(300) + '}');
+  await field.press('Control+Home');
+  await apply.click();
+  await expect(field).toHaveJSProperty('selectionStart', 401);
+  await expect.poll(() => field.evaluate((input) => input.scrollLeft)).toBeGreaterThan(0);
+});

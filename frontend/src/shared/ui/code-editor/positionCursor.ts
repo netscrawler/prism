@@ -8,5 +8,9 @@ export function positionCursor(
     rows.slice(0, line).reduce((sum, row) => sum + row.length + 1, 0) +
     Math.max(0, Math.min(error.column - 1, rows[line]!.length));
   field.setSelectionRange(offset, offset);
-  field.scrollTop = line * parseFloat(getComputedStyle(field).lineHeight) - field.clientHeight / 2;
+  const style = getComputedStyle(field);
+  const height = parseFloat(style.lineHeight);
+  const top = parseFloat(style.paddingTop) + line * height;
+  if (top < field.scrollTop || top + height > field.scrollTop + field.clientHeight)
+    field.scrollTop = top - field.clientHeight / 2;
 }

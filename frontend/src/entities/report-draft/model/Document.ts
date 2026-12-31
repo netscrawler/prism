@@ -57,11 +57,19 @@ export function reportHeaders(id?: string, draft?: string): Record<string, strin
   return headers;
 }
 
+type BufferSnapshot = {
+  value: string;
+  start: number;
+  end: number;
+  direction: HTMLTextAreaElement['selectionDirection'];
+};
+
 export type Draft = {
   connectionDraft?: string;
   base: Base;
   text: string;
   buffer: string;
+  bufferHistory?: { past: BufferSnapshot[]; future: BufferSnapshot[] };
   edit: number;
   past: string[];
   future: string[];
@@ -76,7 +84,7 @@ export type Action =
   | { type: 'saved'; snapshot: Draft; base: Base }
   | { type: 'open'; base: Base; owner: string }
   | { type: 'clear' | 'undo' | 'redo' | 'reset' }
-  | { type: 'buffer'; text: string }
+  | { type: 'buffer'; text: string; history?: Draft['bufferHistory'] }
   | { type: 'commit'; text: string; group?: string };
 
 export function newBase(): Base {
@@ -137,6 +145,7 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
         future: base.id ? future : [],
         text: accepted,
         buffer: buffer === text ? accepted : buffer,
+        bufferHistory: buffer === text && accepted !== text ? undefined : state.bufferHistory,
         edit,
         group: undefined,
       };
@@ -144,16 +153,18 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
     case 'buffer':
       return buffer === action.text
         ? state
-        : { ...state, buffer: action.text, group: undefined, edit };
+        : { ...state, buffer: action.text, bufferHistory: action.history, group: undefined, edit };
     case 'commit': {
       const next = action.text;
-      if (text === next) return buffer === next ? state : { ...state, buffer: next, edit };
+      if (text === next)
+        return buffer === next ? state : { ...state, buffer: next, bufferHistory: undefined, edit };
       const grouped = action.group !== undefined && state.group === action.group;
       const restored = grouped && past.at(-1) === next;
       return {
         ...state,
         text: next,
         buffer: next,
+        bufferHistory: undefined,
         edit,
         past: restored ? past.slice(0, -1) : grouped ? past : [...past, text],
         future: [],
@@ -169,6 +180,7 @@ export function reducer(state: Draft | null, action: Action): Draft | null {
         ...state,
         text: next,
         buffer: next,
+        bufferHistory: undefined,
         edit,
         group: undefined,
         past: undo ? past.slice(0, -1) : [...past, text],
