@@ -195,7 +195,11 @@ it('не запускает набор с чувствительным пара�
     }),
   );
   const model = createExecution('a', vi.fn());
-  await model.run('t1', { kind: 'dataset', dataset_id: id, version: 2, table: 't' }, true);
+  await model.run(
+    't1',
+    { kind: 'dataset', dataset_id: id, version: 2, table: 't' },
+    { repeat: true },
+  );
   expect(model.getState().results.get('t1')?.[0]?.error).toContain('повторно');
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -238,7 +242,7 @@ it.each([403, 404, 410])(
     await model.run('independent', [{ kind: 'duckdb', sql: 'select 1' }]);
     await model.run('first', request);
     await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
-    await model.run('repeat', request, true);
+    await model.run('repeat', request, { repeat: true });
     const { results } = model.getState();
     expect(results.has('first')).toBe(false);
     expect(results.has('derived')).toBe(false);
@@ -267,7 +271,7 @@ it('отказ при загрузке параметров повтора уб�
   await model.run('other', { ...request, dataset_id: 'other' });
   const pending = model.run('late', request);
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
-  await model.run('repeat', request, true);
+  await model.run('repeat', request, { repeat: true });
   finish(new Response(raw));
   await pending;
   expect(reset).toHaveBeenCalledWith('catalog');
@@ -311,7 +315,7 @@ it('после отзыва просмотра панели убирает её 
   const model = createExecution('a', vi.fn());
   await model.run('first', input);
   await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
-  await model.run('repeat', input, true);
+  await model.run('repeat', input, { repeat: true });
   const { results } = model.getState();
   expect([...results.keys()]).toEqual(['repeat']);
   expect(results.get('repeat')?.[0]?.error).toContain('недоступен');
@@ -325,7 +329,7 @@ it('не повторяет панель без повторного ввода 
   await model.run(
     'repeat',
     { kind: 'dashboard', dashboard_id: id, version: 1, panel_id: 'sales', filters: {} },
-    true,
+    { repeat: true },
   );
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(model.getState().results.get('repeat')?.[0]?.error).toContain('фильтры');
@@ -356,7 +360,7 @@ it('при отказе в повторе Jira убирает исходную �
   const model = createExecution('a', vi.fn());
   await model.run('first', input);
   await model.run('derived', [{ kind: 'duckdb', sql: 'select * from result' }]);
-  await model.run('repeat', input, true);
+  await model.run('repeat', input, { repeat: true });
   expect([...model.getState().results.keys()]).toEqual(['repeat']);
   expect(model.getState().results.get('repeat')?.[0]?.error).toContain('недоступен');
 });
@@ -367,7 +371,7 @@ it('для повторов и всей цепочки SQL использует 
     .mockResolvedValueOnce(Response.json({ id }, { status: 201 }))
     .mockImplementation(async () => new Response(raw));
   const session = createExecution('a', vi.fn(), undefined, id);
-  await session.run('tab1', { ...source, exploration_id: 'old' }, true);
+  await session.run('tab1', { ...source, exploration_id: 'old' }, { repeat: true });
   await session.run('tab1', [
     { kind: 'duckdb', sql: 'select 1' },
     { kind: 'duckdb', sql: 'select 2' },
@@ -441,4 +445,18 @@ it('отказ экспорта закрывает сессию для прос�
   expect(model.getState().results.size).toBe(0);
   expect(model.getState().tables).toEqual([]);
   expect(model.getState().message).toContain('Не удалось подтвердить доступ');
+});
+
+it('при отказе PostgreSQL убирает SQL и зависимый результат даже в другой вкладке', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ id }))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(new Response(raw))
+    .mockResolvedValueOnce(missing())
+    .mockResolvedValueOnce(Response.json({ id }));
+  const model = createExecution('a', vi.fn());
+  await model.run('source', [first]);
+  await model.run('derived', [{ ...next, previous: false }]);
+  await model.run('other', [first]);
+  expect([...model.getState().results.keys()]).toEqual(['other']);
 });

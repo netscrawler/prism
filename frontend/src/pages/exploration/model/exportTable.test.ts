@@ -33,8 +33,24 @@ it('выгружает все строки CSV с защитой текста и
 });
 
 it('сохраняет в JSON только столбцы и строки без потери точности', async () => {
-  const json = await (await exportTable(table, 'json')).text();
-  expect(JSON.parse(json)).toEqual({ columns: table.columns, rows: table.rows });
+  const rows = [
+    ['9007199254740993', null, '001'],
+    ['-1', '12000', '12000'],
+    ['0', '0.00', ''],
+    ['1', '123456789012345.67', ''],
+    ['2', '1.5', '1.5'],
+  ];
+  const json = await (await exportTable({ ...table, rows }, 'json')).text();
+  expect(JSON.parse(json)).toEqual({
+    columns: table.columns,
+    rows: [
+      ['9007199254740993', null, '001'],
+      [-1, 12000, '12000'],
+      [0, '0.00', ''],
+      [1, '123456789012345.67', ''],
+      [2, 1.5, '1.5'],
+    ],
+  });
 });
 
 it('записывает в XLSX длинные целые и формулы как текст, ноль как число, NULL как пропуск', async () => {

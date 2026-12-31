@@ -3,6 +3,7 @@ import { pageParams, type ExecuteExplorationResponse as Table } from '../../../s
 import { Paging } from '../../../shared/ui/Paging';
 import { historyReducer, initialHistory, related, selection, type Row } from '../model/cells';
 import { removeStep, transform, type Step } from '../model/columns';
+import { tableJson } from '../model/exportTable';
 import { ColumnAction, labels } from './ColumnAction';
 import { ChevronDown, Pin } from 'lucide-react';
 import { Drilldown, type DrillState } from './Drilldown';
@@ -200,13 +201,15 @@ export function hasLocalSteps(data: Table) {
 export function Rows({
   data: source,
   checkExport,
+  currentJson,
   drill,
   statistics,
   chart,
   page,
   setPage,
 }: Pick<GridProps, 'data' | 'page' | 'setPage'> & {
-  checkExport: CheckExport;
+  checkExport: CheckExport | undefined;
+  currentJson: boolean;
   drill: boolean;
   statistics: boolean;
   chart?: ChartSettings;
@@ -233,6 +236,27 @@ export function Rows({
   const column = range?.left ?? 0;
   const value = row?.[column] ?? null;
 
+  if (currentJson)
+    return (
+      <>
+        <div className={css.tools}>
+          {steps.map((step, index) => (
+            <span key={index}>
+              {names[index]} {step.op === 'cast' ? '→ ' + step.arg : labels[step.op]}{' '}
+              {'value' in step && display(step.value)} ·
+            </span>
+          ))}
+          {checkExport ? (
+            <Export data={data} checkExport={checkExport} jsonOnly />
+          ) : (
+            <span>Строк в результате · {rows.length}</span>
+          )}
+        </div>
+        <pre className={css.scroll} tabIndex={0}>
+          {tableJson(data)}
+        </pre>
+      </>
+    );
   if (drill)
     return (
       <Drilldown
@@ -305,9 +329,11 @@ export function Rows({
           </button>
         </div>
       )}
-      <div className={css.tools}>
-        <Export data={data} checkExport={checkExport} />
-      </div>
+      {checkExport && (
+        <div className={css.tools}>
+          <Export data={data} checkExport={checkExport} />
+        </div>
+      )}
       {!rows.length && (
         <p role="status">{steps.length ? 'Нет подходящих строк.' : 'В таблице нет строк.'}</p>
       )}

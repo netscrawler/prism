@@ -32,6 +32,47 @@ async function checkThemes(page: Page, prefix: string, dialog?: () => Promise<vo
   }
 }
 
+test('@UX05.04 X04 · исходный JSON и текущие строки после преобразований', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume?export=true', (r) => r.fulfill({ json: { id } }));
+  const source = {
+    name: 'sales',
+    columns: [{ name: 'Продажи', type: 'string' }],
+    rows: [['12000'], ['9300'], ['8400'], ['6700']],
+    row_limit: 100000,
+    completeness: 'complete',
+  };
+  await page.route(sessions + '/' + id + '/execute', (r) => r.fulfill({ json: source }));
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  await button('Выполнить').click();
+  await button('6700').click();
+  await button('Исключить').click();
+  await button('Колонка Продажи').click();
+  await page.getByRole('combobox', { name: 'Действие', exact: true }).selectOption('cast');
+  await page.getByLabel('Тип данных').selectOption('number');
+  await button('Применить').click();
+  await button('Исходный JSON').click();
+  await expect(page.getByText(/Получено 4/)).toBeVisible();
+  expect(JSON.parse(await page.locator('pre').innerText())).toEqual(source);
+  await button('Текущий результат').click();
+  await expect(page.getByText('Продажи не равно 6700')).toBeVisible();
+  await expect(page.getByText('Строк в файле · 3')).toBeVisible();
+  const current = await page.locator('pre').innerText();
+  expect(JSON.parse(current)).toEqual({
+    columns: [{ name: 'Продажи', type: 'number' }],
+    rows: [[12000], [9300], [8400]],
+  });
+  const pending = page.waitForEvent('download');
+  await button('Скачать JSON').click();
+  expect(await readFile(await (await pending).path(), 'utf8')).toBe(current);
+  await checkThemes(page, 'ux504x');
+});
+
 test('Вкладки исследования, возобновление и очистка', async ({ page }) => {
   await session(page, 'viewer');
   let saved = 'null',
@@ -87,7 +128,10 @@ test('Вкладки исследования, возобновление и о�
   await checkThemes(page, '667');
   await page.setViewportSize({ width: 1280, height: 800 });
   await button('На весь экран').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'JSON', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Исходный JSON', exact: true })
+    .click();
   await expect(page.locator('pre')).toHaveText(raw);
   await page.keyboard.press('Escape');
   await expect(button('На весь экран')).toBeFocused();
@@ -105,7 +149,7 @@ test('Вкладки исследования, возобновление и о�
   expect(saved).not.toContain(id);
   await page.reload();
   await expect(table).toHaveValue('orders');
-  await expect(button('JSON')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Исходный JSON')).toHaveAttribute('aria-pressed', 'true');
   await expect(button('Источники')).toHaveAttribute('aria-expanded', 'false');
   await button('Источники').click();
   await expect(page.getByLabel('Ширина каталога')).toHaveValue('250');
@@ -429,7 +473,7 @@ test('@UX05.01 Статистика по выборке и по всем пол�
   await button('На весь экран').click();
   await expect(dialog.getByText('2 из 2')).toBeVisible();
   await expect(dialog.getByText('Полнота неизвестна · Получено 501 · Лимит 501')).toBeVisible();
-  await dialog.getByText('JSON', { exact: true }).click();
+  await dialog.getByText('Исходный JSON', { exact: true }).click();
   await expect(dialog.locator('pre')).toContainText('Тула');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
@@ -685,6 +729,12 @@ test('SQL, выделение, параметры и серия запросов
   expect(saved).not.toContain('private-test-value');
   await button('Выполнить').click();
   await expect.poll(() => sent.at(-1)?.params.api_key).toBe('private-test-value');
+  await expect(button('Скачать')).toBeVisible();
+  await button('Новая вкладка').click();
+  await button('Вкладка 1').click();
+  await expect(secret).toHaveValue('');
+  await expect(page.getByText(/Ответ устарел/)).toBeVisible();
+  await expect(button('Скачать')).toHaveCount(0);
   await field.fill('select fail');
   await button('Выполнить').click();
   await expect(page.getByRole('region', { name: 'Результат' }).getByRole('alert')).toBeVisible();
@@ -1762,7 +1812,7 @@ test('Конструктор соединяет задачи Jira и справ�
   await expect(button('Применить шаг')).toBeDisabled();
 });
 
-test('Пайплайн передаёт результат PostgreSQL в DuckDB', async ({ page }) => {
+test('@UX05.04 Пайплайн передаёт результат PostgreSQL в DuckDB', async ({ page }) => {
   await session(page, 'viewer');
   await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
   await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
@@ -1773,7 +1823,7 @@ test('Пайплайн передаёт результат PostgreSQL в DuckDB'
       json: {
         name: 'stage_' + sent.length,
         columns: [{ name: 'n', type: 'integer' }],
-        rows: [[sent.length]],
+        rows: sent.length === 1 ? Array.from({ length: 55 }, () => [1]) : [[2]],
       },
     });
   });
@@ -1790,6 +1840,13 @@ test('Пайплайн передаёт результат PostgreSQL в DuckDB'
   await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
   expect(sent[0]).toMatchObject({ kind: 'postgres', connection: 'sales', sql: 'select 1 as n' });
   expect(sent[1]).toMatchObject({ kind: 'duckdb', sql: expect.stringContaining('FROM "stage_1"') });
+  await button('Шаг 1 · PostgreSQL').click();
+  await button('Далее').click();
+  await button('Исходный JSON').click();
+  await button('Таблица').click();
+  await expect(button('Назад')).toBeEnabled();
+  await button('Шаг 2 · DuckDB').click();
+  await expect(page.getByRole('cell', { name: '2' })).toBeVisible();
   await button('Шаг 1 · PostgreSQL').click();
   await button('Удалить шаг').click();
   await button('Выполнить пайплайн').click();
@@ -2461,7 +2518,7 @@ test('Экспорт выборки и графика проверяет дос�
     return readFile(await item.path());
   }
   const json = JSON.parse((await file('JSON')).toString());
-  expect(json.rows).toEqual(rows.map(([, i]) => ['Омск', String(i), String(i)]).reverse());
+  expect(json.rows).toEqual(rows.map(([, i]) => ['Омск', i, i]).reverse());
   expect(json.columns.map((c: { name: string }) => c.name)).toEqual(['Город', 'Цена', 'Тариф']);
   expect((await file('CSV')).toString()).toContain('Город;Цена;Тариф\r\nОмск;54;54');
   expect((await file('XLSX')).toString('ascii', 0, 2)).toBe('PK');
@@ -3100,4 +3157,152 @@ test('@UX05.02 соседние сотые DuckDB в копии, файлах и
   await expect(region.getByText('Максимум').locator('+ dd')).toHaveText(high);
   await region.getByText('Максимум').scrollIntoViewIfNeeded();
   await checkThemes(page, 'ux502');
+});
+
+test('@UX05.04 Шаг и CSV после возврата на вкладку', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) =>
+    r.fulfill({ body: r.request().postData() ?? 'null', headers: { ETag: '"1"' } }),
+  );
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/resume?export=true', (r) => r.fulfill({ json: { id } }));
+  const sent: string[] = [];
+  await page.route(sessions + '/' + id + '/sql', (r) => {
+    sent.push(r.request().postDataJSON().sql);
+    return r.fulfill({
+      json: {
+        name: 'stage_' + sent.length,
+        columns: [{ name: 'sum', type: 'integer' }],
+        rows: sent.length === 1 ? [[125], [203]] : [[328]],
+      },
+    });
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  async function csv() {
+    const file = page.waitForEvent('download');
+    await button('Скачать').click();
+    return (await readFile(await (await file).path(), 'utf8')).trim().split(/\r?\n/);
+  }
+  await page.goto('/exploration');
+  await button('Пайплайн').press('Enter');
+  await button('Добавить шаг').click();
+  await page.getByLabel('Подключение', { exact: true }).fill('sales');
+  const sql = page.getByRole('textbox', { name: 'SQL шага' });
+  await sql.fill('select amount as sum from sales where id > 90');
+  await button('Добавить шаг').click();
+  await sql.fill('select sum(sum) as sum from input');
+  await button('Выполнить пайплайн').click();
+  await expect(page.getByRole('cell', { name: '328' })).toBeVisible();
+  await button('Запрос 1').click();
+  await button('Новая вкладка').click();
+  await button('Вкладка 1').click();
+  expect(await csv()).toEqual(['sum', '125', '203']);
+  await expect(sql).toHaveValue(/id > 90/);
+  await button('Шаг 2 · DuckDB').click();
+  expect(await csv()).toEqual(['sum', '328']);
+  await button('Шаг 1 · PostgreSQL').click();
+  await expect(button('Запрос 1')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Подключение', { exact: true }).fill('other');
+  await button('Шаг 2 · DuckDB').click();
+  await expect(page.getByText(/Ответ устарел/)).toBeVisible();
+  await expect(button('Скачать')).toHaveCount(0);
+  expect(sent).toHaveLength(2);
+  await checkThemes(page, 'ux504');
+});
+
+test('@UX05.04 Поздний ответ и отмена правки SQL', async ({ page }) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) =>
+    r.fulfill({ body: r.request().postData() ?? 'null', headers: { ETag: '"1"' } }),
+  );
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  let reads = 0;
+  const pending = new Promise<Route>((resolve) =>
+    page.route(sessions + '/' + id + '/sql', (r) => {
+      reads++;
+      resolve(r);
+    }),
+  );
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('SQL').click();
+  const db = page.getByLabel('Подключение', { exact: true });
+  await db.fill('sales');
+  const sql = page.getByRole('textbox', { name: 'SQL-запрос', exact: true });
+  await sql.fill('select city from cities where id > @id');
+  const param = page.getByLabel('@id', { exact: true });
+  await param.fill('90');
+  await button('Выполнить').click();
+  const route = await pending;
+  await sql.press('End');
+  await sql.press('Space');
+  await route.fulfill({
+    json: {
+      name: 'cities',
+      columns: [{ name: 'city', type: 'string' }],
+      rows: [['Казань'], ['Москва'], ['Рязань']],
+    },
+  });
+  const stale = page.getByText(/Ответ устарел/);
+  await expect(stale).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Казань' })).toBeVisible();
+  const time = page.locator('section[aria-label="Результат"] time');
+  const stamp = await time.innerText();
+  await sql.press('Control+z');
+  await expect(stale).toHaveCount(0);
+  await expect(button('Скачать')).toBeVisible();
+  await param.fill('91');
+  await expect(stale).toBeVisible();
+  await db.fill('other');
+  await param.fill('90');
+  await expect(stale).toBeVisible();
+  await db.fill('sales');
+  await expect(stale).toHaveCount(0);
+  await expect(time).toHaveText(stamp);
+  await page.getByLabel('Место выполнения').selectOption('duckdb');
+  await expect(stale).toBeVisible();
+  await page.getByLabel('Место выполнения').selectOption('postgres');
+  await expect(stale).toHaveCount(0);
+  expect(reads).toBe(1);
+});
+
+test('@UX05.04 Предпросмотр id > 90 до итога конструктора', async ({ page }) => {
+  await session(page, 'viewer');
+  const query = {
+    source: { kind: 'postgres', connection: 'sales', schema: 'public', table: 'orders' },
+    steps: [
+      {
+        kind: 'filter',
+        condition: { logic: 'AND', conditions: [{ column: 'id', op: '>', value: '90' }] },
+      },
+      { kind: 'group', columns: [], aggregates: [{ fn: 'COUNT', column: '', alias: 'total' }] },
+    ],
+  };
+  const tab = {
+    id: 'tab1',
+    state: { builder: true, builderStep: 'b' },
+    steps: [{ id: 'b', mode: 'builder', execution: 'source', query }],
+  };
+  await page.route(draft, (r) =>
+    r.fulfill({ json: { schema_version: 2, tabs: [tab] }, headers: { ETag: '"1"' } }),
+  );
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.goto('/exploration');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const request = holdRequest(page, sessions + '/' + id + '/sql');
+  await button('Предпросмотр шага 1 · Фильтр').click();
+  const route = await request;
+  const body = route.request().postDataJSON();
+  expect(body.params).toEqual({ p1: '90' });
+  expect(body.sql).toContain('"id" > @p1');
+  expect(body.sql).not.toContain('COUNT');
+  await route.fulfill({
+    json: { name: 'filtered', columns: [{ name: 'id', type: 'integer' }], rows: [[91], [92]] },
+  });
+  await expect(page.getByRole('cell', { name: '91' })).toBeVisible();
+  await button('Удалить шаг 2').click();
+  await button('Отменить').click();
+  await expect(page.getByText(/Шаг 1 · Ответ/)).toBeVisible();
+  await expect(page.getByText(/Ответ устарел/)).toBeVisible();
+  await expect(button('Скачать')).toHaveCount(0);
 });

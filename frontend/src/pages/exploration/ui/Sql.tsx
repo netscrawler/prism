@@ -58,7 +58,7 @@ export function Sql({
     return typeof val === 'string' ? val : '';
   }
   function change(query: string, execution: Dialect) {
-    session.clear(tab.id);
+    if (execution !== dialect) session.forgetInputs(tab.id);
     const source = tab.sources?.find((item) => item.kind === 'postgres');
     const step: (typeof steps)[number] = {
       id: current?.id ?? nextId(steps, 'sql'),
@@ -86,7 +86,7 @@ export function Sql({
       return;
     }
     void session.run(
-      tab.id,
+      tab,
       batch.map(({ sql, names }) => ({
         exploration_id: explorationId(tab),
         kind: dialect,
@@ -94,6 +94,7 @@ export function Sql({
         sql,
         params: Object.fromEntries(names.map((name) => [name, value(name)])),
       })),
+      { selection: query !== text },
     );
   }
   return (
@@ -175,13 +176,13 @@ export function Sql({
                 autoComplete={sensitive.test(name) ? 'new-password' : 'off'}
                 value={value(name)}
                 onChange={(e) => {
-                  session.clear(tab.id);
-                  if (sensitive.test(name))
+                  if (sensitive.test(name)) {
+                    session.forgetInputs(tab.id);
                     setPrivateFields({
                       target,
                       values: { ...privateFields.values, [name]: e.target.value },
                     });
-                  else
+                  } else
                     replace({
                       ...tab,
                       state: { ...tab.state, sqlParams: { ...values, [name]: e.target.value } },

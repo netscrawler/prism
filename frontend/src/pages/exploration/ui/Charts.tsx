@@ -45,7 +45,7 @@ export function Charts({
   saved,
   save,
   checkExport,
-}: ChartSettings & { data: Table; checkExport: CheckExport }) {
+}: ChartSettings & { data: Table; checkExport: CheckExport | undefined }) {
   const chart = useRef<HTMLDivElement>(null);
   const choices = useMemo(() => charts(data), [data]);
   const first = choices[0];
@@ -140,7 +140,7 @@ export function Charts({
             Удалить график
           </button>
         )}
-        {view && (
+        {view && checkExport && (
           <Export
             key={JSON.stringify([active, current])}
             data={data}

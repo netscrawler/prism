@@ -15,6 +15,7 @@ import {
   panelSettings,
   type PanelRequest,
 } from '../model/library';
+import { isBuilderQuery } from '../model/builder';
 import { Builder, type BuilderHistory } from './Builder';
 import { Pipeline, type PipelineHistory } from './Pipeline';
 import { History } from './History';
@@ -122,6 +123,13 @@ function Workspace({
   }, [id, doc, me, version, session.busy, session.run, panelKey, client, update]);
   const collapsed = doc?.display?.collapsed === true;
   const selected = doc?.tabs.find((item) => item.id === doc.active_tab) ?? doc?.tabs[0];
+  const activeTab = selected?.id;
+  useEffect(
+    () => () => {
+      if (activeTab) execution.forgetInputs(activeTab);
+    },
+    [activeTab, execution.forgetInputs],
+  );
   const kind =
     selected?.state?.sql === true
       ? 'postgres'
@@ -177,6 +185,14 @@ function Workspace({
       },
     });
   }
+  const builderQuery =
+    builder && tab.steps?.find((step) => step.id === tab.state?.builderStep)?.query;
+  const preview = isBuilderQuery(builderQuery)
+    ? (builders.get(tab.id)?.preview ?? builderQuery.steps.length)
+    : undefined;
+  const pipelineHistory = pipelines.get(tab.id) ?? { past: [], future: [], index: 0 };
+  const rememberPipeline = (entry: PipelineHistory) =>
+    setPipelines(new Map(pipelines).set(tab.id, entry));
   const loading = results?.at(-1)?.loading;
   const names = new Set([
     ...(kind === 'postgres' ? tabs.map((t) => selection(t).connection).filter(Boolean) : []),
@@ -196,10 +212,11 @@ function Workspace({
     const { tab: next, run } = restore(nextId(tabs, 'tab'), entry);
     update({ ...doc, active_tab: next.id, tabs: [...tabs, next] });
     setHistory(false);
-    if (run) void session.run(next.id, run, true);
+    if (run) void session.run(next, run, { repeat: true });
   };
   function edit(fields: Partial<typeof input>) {
-    session.clear(tab.id);
+    if (!sql) session.clear(tab.id);
+    else if (fields.connection !== undefined) session.forgetInputs(tab.id);
     replace(changeSource(tab, fields));
   }
 
@@ -383,8 +400,8 @@ function Workspace({
               tab={tab}
               session={session}
               replace={replace}
-              history={pipelines.get(tab.id)}
-              remember={(entry) => setPipelines(new Map(pipelines).set(tab.id, entry))}
+              history={pipelineHistory}
+              remember={rememberPipeline}
             />
           ) : builder ? (
             <Builder
@@ -466,6 +483,15 @@ function Workspace({
             <Result
               key={`result:${tab.id}`}
               results={results}
+              privateInputs={session.privateInputs.has(tab.id)}
+              tab={tab}
+              selected={pipeline ? pipelineHistory.index : session.selected.get(tab.id)}
+              select={(index) =>
+                pipeline
+                  ? rememberPipeline({ ...pipelineHistory, index })
+                  : session.select(tab.id, index)
+              }
+              preview={preview}
               canCreate={can(me, 'edit_reports') && !session.busy}
               checkExport={execution.checkExport}
               sql={sql || builder || pipeline}
@@ -473,11 +499,11 @@ function Workspace({
                 resultView === 'drilldown' ||
                 resultView === 'chart' ||
                 resultView === 'json' ||
+                resultView === 'currentJson' ||
                 resultView === 'statistics'
                   ? resultView
                   : 'table'
               }
-              state={tab.state}
               change={(patch) => replace({ ...tab, state: { ...tab.state, ...patch } })}
               height={size(display?.height, 420, 200, 1200)}
               onHeight={(height) => layout({ height })}

@@ -70,3 +70,25 @@ export function changeTable(
       : [...sources, { id: nextId(sources, kind), kind, settings }],
   };
 }
+
+// Вид результата, размеры и оформление не влияют на выполненный запрос.
+export function executionKey(tab: Tab, index: number) {
+  const { state, steps } = tab;
+  const scope = [tab.id, state?.explorationId];
+  if (state?.pipeline)
+    return JSON.stringify([
+      ...scope,
+      steps?.filter((step) => step.mode === 'pipeline').slice(0, index + 1),
+    ]);
+  if (state?.builder)
+    return JSON.stringify([...scope, steps?.find((step) => step.id === state.builderStep)]);
+  const sql = steps?.find((step) => step.id === state?.sqlStep);
+  return JSON.stringify([
+    ...scope,
+    sql?.id,
+    sql?.execution,
+    sql?.query,
+    selection(tab).connection,
+    state?.sqlParams,
+  ]);
+}

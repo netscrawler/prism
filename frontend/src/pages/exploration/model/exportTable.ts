@@ -33,13 +33,31 @@ function parquetColumn({ columns, rows }: Table, index: number): ColumnSource {
   return { name, type: 'STRING', data: values.map((v) => (v === null ? null : String(v))) };
 }
 
+function numericColumns(columns: Table['columns']) {
+  return columns.map(({ type }) => ['integer', 'number', 'duration'].includes(type));
+}
+
+export function tableJson({ columns, rows }: Table) {
+  const numbers = numericColumns(columns);
+  const values = rows.map((row) =>
+    row.map((value, i) => {
+      if (!numbers[i] || typeof value !== 'string') return value;
+      const n = Number(value);
+      // Длинные целые и DECIMAL с потерей цифр или масштаба остаются текстом.
+      return String(n) === value && Number.isSafeInteger(Number(value.replace('.', '')))
+        ? n
+        : value;
+    }),
+  );
+  return JSON.stringify({ columns, rows: values });
+}
+
 export async function exportTable(
   data: Table,
   format: 'csv' | 'json' | 'xlsx' | 'parquet',
 ): Promise<Blob> {
   const { columns, rows } = data;
-  if (format === 'json')
-    return new Blob([JSON.stringify({ columns, rows })], { type: 'application/json' });
+  if (format === 'json') return new Blob([tableJson(data)], { type: 'application/json' });
   const names = columns.map(({ name }) => name);
   if (format === 'parquet') {
     if (new Set(names).size !== names.length)
@@ -51,7 +69,7 @@ export async function exportTable(
     });
   }
 
-  const numbers = columns.map(({ type }) => ['integer', 'number', 'duration'].includes(type));
+  const numbers = numericColumns(columns);
   if (format === 'xlsx') {
     const { default: write } = await import('write-excel-file/universal-single-thread');
     const sheet = rows.map((row) =>

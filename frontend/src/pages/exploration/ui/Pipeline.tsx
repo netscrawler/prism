@@ -52,8 +52,12 @@ export function Pipeline({
     tab.views?.some((v) => v.step === step?.id) ||
     tab.steps?.some((s) => s.mode !== 'pipeline' && step && s.inputs?.includes(step.id));
 
+  function resetSecrets() {
+    session.forgetInputs(tab.id);
+    setSecrets({});
+  }
   function save(next: Snapshot, undo = [...past, snapshot], redo: Snapshot[] = []) {
-    session.clear(tab.id);
+    if (steps.length !== next.steps.length) session.clear(tab.id);
     setError('');
     replace(replacePipeline(tab, next.steps));
     remember({ past: undo, future: redo, index: next.index });
@@ -92,14 +96,15 @@ export function Pipeline({
       remaining[index] = index
         ? { ...next, inputs: [remaining[index - 1]!.id] }
         : { ...next, inputs: undefined, query: { ...next.query, needsSource: true } };
-    setSecrets({});
+    resetSecrets();
     save({ steps: remaining, index: Math.max(0, Math.min(index, remaining.length - 1)) });
   }
   function run(count: number) {
     try {
       const batch = pipelineBatch(tab, steps.slice(0, count), secrets);
       setError('');
-      void session.run(tab.id, batch);
+      remember({ ...history, index: count - 1 });
+      void session.run(tab, batch);
     } catch (e) {
       session.clear(tab.id);
       setError(e instanceof Error ? e.message : 'Проверьте шаги пайплайна.');
@@ -124,7 +129,7 @@ export function Pipeline({
         <button
           disabled={busy || !past.length}
           onClick={() => {
-            setSecrets({});
+            resetSecrets();
             save(past.at(-1)!, past.slice(0, -1), [snapshot, ...future]);
           }}
         >
@@ -133,7 +138,7 @@ export function Pipeline({
         <button
           disabled={busy || !future.length}
           onClick={() => {
-            setSecrets({});
+            resetSecrets();
             save(future[0]!, [...past, snapshot], future.slice(1));
           }}
         >
@@ -160,7 +165,7 @@ export function Pipeline({
                   disabled={busy}
                   value={postgres ? 'postgres' : 'duckdb'}
                   onChange={(e) => {
-                    setSecrets({});
+                    resetSecrets();
                     const source = e.target.value === 'postgres';
                     change({
                       ...step,
@@ -183,7 +188,7 @@ export function Pipeline({
                     disabled={busy}
                     value={query.connection ?? ''}
                     onChange={(e) => {
-                      setSecrets({});
+                      resetSecrets();
                       change({ ...step, query: { ...query, connection: e.target.value } }, true);
                     }}
                   />
@@ -208,7 +213,14 @@ export function Pipeline({
                 value={query.sql}
                 onChange={(e) =>
                   change(
-                    { ...step, query: { ...query, needsSource: false, sql: e.target.value } },
+                    {
+                      ...step,
+                      query: {
+                        ...query,
+                        ...(query.needsSource && { needsSource: false }),
+                        sql: e.target.value,
+                      },
+                    },
                     true,
                   )
                 }
@@ -230,7 +242,7 @@ export function Pipeline({
                     value={parameterValue(step, name, secrets)}
                     onChange={(e) => {
                       if (secret) {
-                        session.clear(tab.id);
+                        session.forgetInputs(tab.id);
                         setError('');
                         setSecrets({ ...secrets, [key]: e.target.value });
                       } else

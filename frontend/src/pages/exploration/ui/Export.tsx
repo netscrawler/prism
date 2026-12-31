@@ -12,12 +12,13 @@ type Props = {
   data: ExecuteExplorationResponse;
   checkExport: CheckExport;
   chart?: RefObject<HTMLDivElement | null>;
+  jsonOnly?: boolean;
 };
 
 const tables = ['csv', 'xlsx', 'json', 'parquet'] as const;
 const images = ['png', 'pdf'] as const;
 
-export function Export({ data, chart, checkExport }: Props) {
+export function Export({ data, chart, checkExport, jsonOnly }: Props) {
   const formats = chart ? images : tables;
   const [index, select] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -36,7 +37,7 @@ export function Export({ data, chart, checkExport }: Props) {
     setBusy(true);
     setError('');
     try {
-      const format = formats[index]!;
+      const format = jsonOnly ? 'json' : formats[index]!;
       const file =
         format === 'png' || format === 'pdf'
           ? await exportChart(chart!.current!, format)
@@ -56,21 +57,23 @@ export function Export({ data, chart, checkExport }: Props) {
   return (
     <>
       {!chart && <span>Строк в файле · {data.rows.length}</span>}
-      <select
-        aria-label="Формат файла"
-        value={index}
-        disabled={busy}
-        onChange={(event) => select(event.target.selectedIndex)}
-      >
-        {formats.map((format, i) => (
-          <option key={format} value={i}>
-            {format.toUpperCase()}
-          </option>
-        ))}
-      </select>
+      {!jsonOnly && (
+        <select
+          aria-label="Формат файла"
+          value={index}
+          disabled={busy}
+          onChange={(event) => select(event.target.selectedIndex)}
+        >
+          {formats.map((format, i) => (
+            <option key={format} value={i}>
+              {format.toUpperCase()}
+            </option>
+          ))}
+        </select>
+      )}
       <button disabled={busy} onClick={() => void save()}>
         <Download size={15} aria-hidden />
-        {busy ? 'Готовим файл…' : 'Скачать'}
+        {busy ? 'Готовим файл…' : jsonOnly ? 'Скачать JSON' : 'Скачать'}
       </button>
       {error && <span role="alert">{error}</span>}
     </>

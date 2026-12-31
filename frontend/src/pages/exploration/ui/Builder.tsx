@@ -93,7 +93,7 @@ export function Builder({
     next: BuilderQuery,
     changes: BuilderHistory = { past: saved ? [...past, saved] : [], future: [] },
   ) {
-    session.clear(tab.id);
+    session.forgetInputs(tab.id);
     const clean = draftQuery(next);
     setApplied({ saved: clean, query: next });
     const item: NonNullable<Tab['steps']>[number] = {
@@ -128,14 +128,18 @@ export function Builder({
       session.clear(tab.id);
       return;
     }
-    void session.run(tab.id, [
-      {
-        ...result,
-        kind: source.kind,
-        connection: source.kind === 'postgres' ? source.connection : undefined,
-        exploration_id: explorationId(tab),
-      },
-    ]);
+    void session.run(
+      tab,
+      [
+        {
+          ...result,
+          kind: source.kind,
+          connection: source.kind === 'postgres' ? source.connection : undefined,
+          exploration_id: explorationId(tab),
+        },
+      ],
+      { preview: index },
+    );
   }
   if (draft || !query) {
     const check = generate({ source, steps: [] });

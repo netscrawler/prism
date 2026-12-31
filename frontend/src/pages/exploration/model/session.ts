@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { Tab } from './pipeline';
 import type { TransferRequest } from './transfer';
 import { isApplication } from './tabs';
 import { sensitive } from './library';
@@ -55,6 +56,11 @@ function transferSteps(
 }
 
 export type ExecutionResult = {
+  editor?: Tab;
+  received?: Date;
+  selection?: boolean;
+  preview?: number;
+  privateInputs?: boolean;
   steps?: TransferRequest[];
   loading?: boolean;
   started?: number;
@@ -78,6 +84,9 @@ export function createExecution(
 ) {
   const key = 'prism.exploration.' + account;
   const requests = new Map<string, AbortController>();
+  // Секреты живут только в полях редактора. После их сброса сравнить значения нельзя.
+  const privateInputs = new Set<string>();
+  const selected = new Map<string, number>();
   const loaded = new Set<string>();
   // После возобновления браузер не знает источники ранее загруженных таблиц.
   const unknownSources = '*';
@@ -91,6 +100,8 @@ export function createExecution(
   function clear(tab: string) {
     requests.get(tab)?.abort();
     requests.delete(tab);
+    privateInputs.delete(tab);
+    selected.delete(tab);
     dependencies.delete(tab);
     if (!results.has(tab)) return;
     results = new Map(results);
@@ -114,6 +125,8 @@ export function createExecution(
   function clearResults() {
     for (const request of requests.values()) request.abort();
     requests.clear();
+    privateInputs.clear();
+    selected.clear();
     dependencies.clear();
     results = new Map();
     tables = [];
@@ -236,14 +249,25 @@ export function createExecution(
   }
 
   async function run(
-    tab: string,
+    target: string | Tab,
     input: FileRequest | ExecuteExplorationData['body'] | SqlStep[],
-    repeat = false,
+    {
+      repeat,
+      selection,
+      preview,
+    }: { repeat?: boolean; selection?: boolean; preview?: number } = {},
   ) {
     if (!account || operation) return;
+    const tab = typeof target === 'string' ? target : target.id;
     clear(tab);
     const request = new AbortController();
     requests.set(tab, request);
+    const secretIndex = Array.isArray(input)
+      ? input.findIndex((step) =>
+          Object.keys(step.params ?? {}).some((name) => sensitive.test(name)),
+        )
+      : -1;
+    if (secretIndex >= 0) privateInputs.add(tab);
     const { signal } = request;
     const done: ExecutionResult[] = [];
     let started: number | undefined;
@@ -262,6 +286,8 @@ export function createExecution(
         else if (body.kind === 'run') sourceId = 'run:' + body.run_id.toLowerCase();
         else if (body.kind === 'dashboard')
           sourceId = 'dashboard:' + body.dashboard_id.toLowerCase();
+        else if (body.kind === 'postgres' && 'sql' in body)
+          sourceId = 'postgres:' + body.connection?.trim();
         else if (body.kind !== 'file' && isApplication(body.kind))
           sourceId = body.kind + ':' + body.connection;
         // Запрос DuckDB наследует источники, уже загруженные в эту сессию.
@@ -358,6 +384,11 @@ export function createExecution(
         if (signal.aborted) return;
         if (sourceId) loaded.add(sourceId);
         done.push({
+          editor: typeof target === 'string' ? undefined : target,
+          received: new Date(),
+          selection,
+          preview,
+          privateInputs: secretIndex >= 0 && done.length >= secretIndex,
           raw,
           data,
           duration: data.duration_ms,
@@ -408,7 +439,22 @@ export function createExecution(
     clear,
     cancel,
     end,
-    getState: () => ({ active: !!id, busy: !!operation, message, results, tables }),
+    forgetInputs(tab: string) {
+      if (privateInputs.delete(tab)) notify();
+    },
+    select(tab: string, index: number) {
+      selected.set(tab, index);
+      notify();
+    },
+    getState: () => ({
+      privateInputs,
+      selected,
+      active: !!id,
+      busy: !!operation,
+      message,
+      results,
+      tables,
+    }),
   };
 }
 
@@ -431,6 +477,16 @@ export function useExecution(account: string, exploration?: string) {
     [account, client, exploration],
   );
   useEffect(() => (account ? model.start() : undefined), [model, account]);
-  const { run, clear, cancel, end, unavailable, checkExport } = model;
-  return { ...model.getState(), run, clear, cancel, end, unavailable, checkExport };
+  const { forgetInputs, select, run, clear, cancel, end, unavailable, checkExport } = model;
+  return {
+    ...model.getState(),
+    forgetInputs,
+    select,
+    run,
+    clear,
+    cancel,
+    end,
+    unavailable,
+    checkExport,
+  };
 }

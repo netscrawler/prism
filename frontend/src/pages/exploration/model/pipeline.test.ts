@@ -1,3 +1,4 @@
+import { executionKey } from './tabs';
 import { expect, it } from 'vitest';
 import { pipelineBatch, readPipeline, replacePipeline, type Tab } from './pipeline';
 
@@ -56,4 +57,18 @@ it('после отмены удаления возвращает шаг пер�
   const withoutSecond = replacePipeline(tab, [original[0]!, { ...third, inputs: ['one'] }]);
   const restored = replacePipeline(withoutSecond, [...original, third]);
   expect(readPipeline(restored)).toEqual([...original, third]);
+});
+
+it('сопоставляет ответ только с исполненным префиксом пайплайна', () => {
+  const original = { ...tab, state: { ...tab.state, pipeline: true } };
+  const [first, second] = readPipeline(original)!;
+  const edited = replacePipeline(original, [
+    first!,
+    { ...second!, query: { ...second!.query, sql: 'select 42' } },
+  ]);
+  expect(executionKey(edited, 0)).toEqual(executionKey(original, 0));
+  expect(executionKey(edited, 1)).not.toEqual(executionKey(original, 1));
+  expect(
+    executionKey({ ...original, state: { ...original.state, explorationId: 'another' } }, 0),
+  ).not.toEqual(executionKey(original, 0));
 });

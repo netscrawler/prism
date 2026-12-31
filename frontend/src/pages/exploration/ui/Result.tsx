@@ -1,5 +1,7 @@
 import { CircleAlert, LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { executionKey } from '../model/tabs';
+import type { Tab } from '../model/pipeline';
 import { resultSummary } from '../model/completeness';
 import type { CheckExport } from './Export';
 import { Conversion, hasConversionDraft } from './Conversion';
@@ -8,7 +10,7 @@ import css from './Result.module.css';
 
 import type { ExecutionResult } from '../model/session';
 
-type View = 'drilldown' | 'table' | 'chart' | 'statistics' | 'json';
+type View = 'drilldown' | 'table' | 'chart' | 'statistics' | 'json' | 'currentJson';
 
 type Props = {
   canCreate: boolean;
@@ -16,7 +18,11 @@ type Props = {
   results?: ExecutionResult[];
   sql: boolean;
   view: View;
-  state?: Record<string, unknown>;
+  tab: Tab;
+  selected?: number;
+  preview?: number;
+  privateInputs: boolean;
+  select: (index: number) => void;
   change: (patch: Record<string, unknown>) => void;
   height: number;
   onHeight: (height: number) => void;
@@ -32,17 +38,25 @@ export function Result({
   results,
   sql,
   view,
-  state,
+  tab,
+  selected,
+  select,
+  preview,
+  privateInputs,
   change,
   height,
   onHeight,
 }: Props) {
-  const [selected, select] = useState(() => results?.find((item) => hasConversionDraft(item.data)));
-  if (selected && !results?.includes(selected)) select(undefined);
-  const result = selected ?? results?.at(-1);
+  const { state } = tab;
+  const last = results?.at(-1);
+  let result =
+    selected === undefined
+      ? (results?.find((item) => hasConversionDraft(item.data)) ?? last)
+      : results?.[selected];
+  if (!result && (last?.loading || last?.error)) result = last;
   const [full, setFull] = useState(false);
   const origin = useRef(0);
-  const [page, setPage] = useState(1);
+
   function resize(value: number) {
     onHeight(Math.max(200, Math.min(1200, Math.round(value))));
   }
@@ -51,6 +65,14 @@ export function Result({
   }
   const data = result?.data;
   const index = result ? results?.indexOf(result) : undefined;
+  const [paging, setPaging] = useState({ data, page: 1 });
+  if (paging.data !== data) setPaging({ data, page: 1 });
+  const stale =
+    result?.editor &&
+    index !== undefined &&
+    ((result.privateInputs && !privateInputs) ||
+      result.preview !== preview ||
+      executionKey(result.editor, index) !== executionKey(tab, index));
   const chartKey = 'charts' + index;
   const views = (
     <>
@@ -67,13 +89,16 @@ export function Result({
         Статистика
       </button>
       <button aria-pressed={view === 'json'} onClick={() => onView('json')}>
-        JSON
+        Исходный JSON
       </button>
-      {data && canCreate && (
+      <button aria-pressed={view === 'currentJson'} onClick={() => onView('currentJson')}>
+        Текущий результат
+      </button>
+      {data && !stale && canCreate && (
         <Conversion
           key={index}
           data={data}
-          steps={result.steps}
+          steps={result?.steps}
           saved={state?.[chartKey]}
           chart={view === 'chart'}
           checkExport={checkExport}
@@ -81,7 +106,7 @@ export function Result({
       )}
     </>
   );
-  if (!data && page !== 1) setPage(1);
+
   function content() {
     if (result?.loading)
       return (
@@ -95,11 +120,32 @@ export function Result({
           <CircleAlert size={15} aria-hidden /> {result.error}
         </p>
       );
+    if (!data && state?.pipeline)
+      return <p>У этого шага нет ответа. Запустите пайплайн до нужного шага.</p>;
     if (!data && sql) return <p>Здесь появятся результаты запросов.</p>;
     if (!data) return <p>Выберите таблицу и нажмите «Выполнить».</p>;
     return (
       <>
+        {stale && (
+          <p role="alert">
+            <CircleAlert size={15} aria-hidden /> Ответ устарел. Верните условия запуска или
+            выполните запрос заново.
+          </p>
+        )}
         <p role="status">
+          {state?.pipeline === true && index !== undefined && <>Шаг {index + 1} · </>}
+          {result?.preview !== undefined && (
+            <>{result.preview ? 'Шаг ' + result.preview : 'Источник'} · </>
+          )}
+          {result?.selection && <>Выделенный SQL · </>}
+          {result?.received && (
+            <>
+              <time dateTime={result.received.toISOString()}>
+                Ответ в {result.received.toLocaleTimeString('ru-RU')}
+              </time>{' '}
+              ·{' '}
+            </>
+          )}
           {data.completeness !== 'complete' && <CircleAlert size={15} aria-hidden />}{' '}
           {resultSummary(data)}
         </p>
@@ -115,7 +161,10 @@ export function Result({
         ) : (
           <Rows
             key={index}
-            checkExport={checkExport}
+            page={paging.page}
+            setPage={(page) => setPaging({ data, page })}
+            currentJson={view === 'currentJson'}
+            checkExport={stale ? undefined : checkExport}
             chart={
               view === 'chart'
                 ? { saved: state?.[chartKey], save: (value) => change({ [chartKey]: value }) }
@@ -124,8 +173,6 @@ export function Result({
             data={data}
             drill={view === 'drilldown'}
             statistics={view === 'statistics'}
-            page={page}
-            setPage={setPage}
           />
         )}
       </>
@@ -138,14 +185,7 @@ export function Result({
         {results &&
           results.length > 1 &&
           results.map((item, i) => (
-            <button
-              key={i}
-              aria-pressed={item === result}
-              onClick={() => {
-                select(item);
-                setPage(1);
-              }}
-            >
+            <button key={i} aria-pressed={item === result} onClick={() => select(i)}>
               Запрос {i + 1}
               {item.loading ? '…' : item.error ? ' · ошибка' : ''}
             </button>
