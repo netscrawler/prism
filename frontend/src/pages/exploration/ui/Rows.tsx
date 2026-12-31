@@ -107,6 +107,8 @@ function Grid({ data, rows, page, setPage, range, pick, pinned, choose }: GridPr
                               .closest('tbody')
                               ?.rows[i + dy]?.cells[j + dx]?.querySelector('button');
                             target?.focus();
+                            if (pinned && !choose)
+                              target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                             if (target && e.shiftKey) pick([index + dy, j + dx], true, [index, j]);
                           }}
                           onClick={(e) => pick([index, j], e.shiftKey)}
@@ -403,7 +405,7 @@ function Records({ data }: { data: Table }) {
   const [point, select] = useState<Point>();
   return (
     <>
-      <Grid data={data} rows={data.rows} page={page} setPage={setPage} pick={select} />
+      <Grid data={data} rows={data.rows} page={page} setPage={setPage} pick={select} pinned />
       {point && (
         <RecordCard
           data={data}

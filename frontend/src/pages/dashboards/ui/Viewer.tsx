@@ -358,7 +358,14 @@ export function Board({
     setGroups((prev) => (prev.get(id) === open ? prev : new Map(prev).set(id, open)));
   }
   const navigate = useNavigate();
-  const [detail, setDetail] = useState<{ title: string; fields?: Values; message?: string }>();
+  const [detail, setDetail] = useState<{
+    key: string;
+    width: number;
+    height: number;
+    title: string;
+    fields?: Values;
+    message?: string;
+  }>();
   function activate(
     key: string,
     action: DashboardAction,
@@ -366,12 +373,20 @@ export function Board({
   ) {
     const { target, kind } = action;
     if (!id && ['dashboard', 'report', 'explore'].includes(kind)) return;
-    const title = heading(key);
+    const origin = {
+      key,
+      title: heading(key),
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
     const failed = () =>
-      setDetail({ title, message: 'Действие недоступно. Проверьте поля и параметры перехода.' });
+      setDetail({
+        ...origin,
+        message: 'Действие недоступно. Проверьте поля и параметры перехода.',
+      });
     switch (kind) {
       case 'details':
-        return setDetail({ title, fields: row });
+        return setDetail({ ...origin, fields: row });
       case 'explore': {
         const instance = instances.get(key);
         const source = exploration(
@@ -532,7 +547,22 @@ export function Board({
           ref={(element) => {
             element?.showModal();
           }}
-          onClose={() => setDetail(undefined)}
+          onClose={({ currentTarget }) => {
+            const panel = currentTarget.parentElement?.querySelector(
+              `[data-panel="${CSS.escape(detail.key)}"]`,
+            );
+            const source = panel?.querySelector(':focus') ?? panel?.querySelector('[role="img"]');
+            const rect = source?.getBoundingClientRect();
+            if (
+              rect &&
+              (detail.width !== window.innerWidth ||
+                detail.height !== window.innerHeight ||
+                rect.bottom <= 0 ||
+                rect.top >= window.innerHeight)
+            )
+              source?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            setDetail(undefined);
+          }}
         >
           <h3>{detail.title}</h3>
           {detail.message && <p role="status">{detail.message}</p>}

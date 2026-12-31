@@ -301,7 +301,7 @@ dialog.panel .charts {
 .charts[data-drilldown] {
   --plot-height: 145px;
 }
-.charts[data-drilldown] :is(label, button) {
+.charts[data-drilldown] .tools :is(label, button) {
   max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -310,7 +310,34 @@ dialog.panel .charts {
   color: var(--sky);
   white-space: pre-wrap;
 }
-@media (max-width: 767px) {
+.charts [data-pinned='true'] {
+  scroll-padding-inline-start: 44vw;
+}
+.charts [data-pinned='true'] .cell {
+  padding-inline: 6px;
+  white-space: pre;
+}
+.charts [data-pinned='true'] th:first-child {
+  max-width: 44vw;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.charts [data-pinned='true'] td:first-child .cell {
+  min-width: 44px;
+}
+.charts[data-drilldown] .card {
+  overscroll-behavior: contain;
+}
+.charts[data-drilldown] .card .tools {
+  position: sticky;
+  top: -12px;
+  background: var(--raised);
+}
+.charts[data-drilldown]:has(.card[open]),
+:global(html):has(.charts[data-drilldown] .card[open]) {
+  overflow: hidden;
+}
+@media (max-width: 767px), (pointer: coarse) {
   .charts[data-drilldown] .cell {
     min-height: 44px;
   }

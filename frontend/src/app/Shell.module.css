@@ -468,14 +468,15 @@ body:has(.drawer[open]) {
   overflow: hidden;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) {
   :where(button, summary, a),
   .sidebar :is(a, summary),
   .account :is(a, button) {
     min-height: 44px;
     min-width: 44px;
   }
-
+}
+@media (max-width: 767px) {
   :where(a) {
     display: inline-flex;
     align-items: center;

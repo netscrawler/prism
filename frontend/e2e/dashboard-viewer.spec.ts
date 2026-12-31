@@ -1379,3 +1379,153 @@ test('@UX02.07 График вкладки растёт с окном, Escape п
   await expect(menu).toBeInViewport();
   await expect(page.getByRole('tab', { name: 'Все', selected: true })).toBeVisible();
 });
+
+test.describe('@UX02.08 Касание и поворот', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+  const cities = ['Казань', 'Москва', 'Омск', 'Самара'];
+  const sales = [1350, 1250, 980, 1300];
+
+  test('Края цели выбирают Казань, центр соседней строки — Москву', async ({ page }) => {
+    await session(page, 'editor');
+    const rows = cities.map((city, i) => [city, String(sales[i])]);
+    await page.route(api, (r) => {
+      const chosen = r.request().postDataJSON().values?.city;
+      const orders = {
+        visualization: {
+          kind: 'table',
+          columns: ['Город', 'Сумма'],
+          rows: rows.filter(([city]) => !chosen || city === chosen),
+        },
+        actions: [{ kind: 'filter', column: 'Город', params: { city: 'Город' } }],
+      };
+      return r.fulfill({
+        json: {
+          ...result,
+          tabs: [],
+          items: [{ panel: 'orders' }],
+          panels: { orders },
+          filters: [{ id: 'city', type: 'single', scope: 'dashboard' }],
+          options: { city: cities },
+        },
+      });
+    });
+    const panel = page.locator('[data-panel="orders"]');
+    await page.goto(path);
+    for (const [width, height] of [
+      [360, 800],
+      [800, 360],
+      [390, 844],
+      [844, 390],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      for (const [city, offset, sum] of [
+        ['Казань', 20, '1350'],
+        ['Казань', -20, '1350'],
+        ['Казань', 0, '1350'],
+        ['Москва', 0, '1250'],
+      ] as const) {
+        await expect(panel.locator('tbody tr')).toHaveCount(4);
+        const button = panel.getByRole('button', { name: city });
+        await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        const box = (await button.boundingBox())!;
+        if (offset === 20) {
+          for (const target of [
+            button,
+            page.getByLabel('Меню панели orders'),
+            page.getByLabel(/Меню пользователя/),
+          ]) {
+            const size = (await target.boundingBox())!;
+            expect.soft(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+          }
+        }
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + offset);
+        await expect(panel.locator('tbody tr')).toHaveCount(1);
+        await expect(panel.locator('tbody')).toHaveText(city + sum);
+        await page.goBack();
+      }
+    }
+  });
+
+  test('Жест в деталях не сдвигает фон, после поворота виден источник', async ({ page }) => {
+    const points = cities.map((x, position) => ({ x, position, y: sales[position] }));
+    const chart = {
+      visualization: { kind: 'combo', series: [{ label: 'Выручка', as: 'bar', points }] },
+      actions: [{ kind: 'details' }],
+    };
+    const orders = {
+      visualization: {
+        kind: 'table',
+        columns: ['Город', 'Описание'],
+        rows: [['Самара', 'Длинная запись '.repeat(180) + 'Конец']],
+      },
+      actions: [{ kind: 'details', column: 'Город' }],
+    };
+    const panels = { first: chart, second: chart, trend: chart, orders, last: chart };
+    await page.route(api, (r) =>
+      r.fulfill({
+        json: {
+          ...result,
+          tabs: [],
+          items: Object.keys(panels).map((panel) => ({ panel })),
+          panels,
+        },
+      }),
+    );
+    await page.goto(path);
+    const canvas = page.locator('[data-panel="trend"] canvas');
+    await canvas.evaluate((el) => {
+      el.scrollIntoView({ block: 'start' });
+      window.scrollBy(0, 50);
+    });
+    const top = () => page.evaluate(() => window.scrollY);
+    const before = await top();
+    expect(before).toBeGreaterThan(0);
+    const dialog = page.getByRole('dialog');
+    const touch = await page.context().newCDPSession(page);
+    async function swipe(from: number, to: number) {
+      const x = 180;
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x, y: from }],
+      });
+      for (let i = 1; i <= 8; i++)
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: from + ((to - from) * i) / 8 }],
+        });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    async function openBar() {
+      const box = (await canvas.boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width * 0.86, box.y + box.height / 2);
+      await expect(dialog).toContainText('Самара', { timeout: 500 });
+    }
+    await expect(openBar).toPass({ timeout: 5000 });
+    await expect(dialog).toContainText('1300');
+    await swipe(380, 690);
+    expect(await top()).toBe(before);
+    await dialog.getByRole('button').tap();
+    await expect(dialog).toBeHidden();
+    expect(await top()).toBe(before);
+    await openBar();
+    await page.setViewportSize({ width: 800, height: 360 });
+    await dialog.getByRole('button').tap();
+    await expect(canvas).toBeInViewport();
+    await page.setViewportSize({ width: 360, height: 800 });
+    const city = page.getByRole('button', { name: 'Самара', exact: true });
+    await city.press('Enter');
+    const fields = dialog.locator('dl');
+    const y = await top();
+    await swipe(600, 180);
+    await expect.poll(() => fields.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await top()).toBe(y);
+    await fields.press('End');
+    await expect
+      .poll(() => fields.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThan(2);
+    await expect(dialog.getByRole('button')).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(city).toBeFocused();
+    await expect(city).toBeInViewport();
+  });
+});

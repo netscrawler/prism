@@ -135,7 +135,7 @@ main:has(> .viewer[data-tv]) {
   min-width: 30px;
   padding: 0;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) {
   .controls input,
   .controls select,
   .panel .panelMenu {
@@ -206,7 +206,17 @@ main:has(> .viewer[data-tv]) {
 .detail::backdrop {
   background: rgb(0 0 0 / 55%);
 }
+html:has(.viewer > .detail[open]),
+.viewer:fullscreen:has(> .detail[open]) {
+  overflow: hidden;
+}
+.detail[open]:has(> dl) {
+  display: flex;
+  flex-direction: column;
+}
 .detail dl {
+  overflow: auto;
+  overscroll-behavior: contain;
   margin-block: 12px;
 }
 .detail dl div {

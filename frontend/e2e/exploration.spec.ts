@@ -2650,3 +2650,75 @@ test('Перенос без права на оповещения и с изме�
   await expect(dialog.getByText('Нет доступных для редактирования дашбордов.')).toBeVisible();
   await expect(button('Создать')).toBeDisabled();
 });
+
+test.describe('Детализация на телефоне', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+
+  test('@UX02.08 Соседние заказы и возврат из карточки записи', async ({ page }) => {
+    await session(page, 'viewer');
+    await page.route(draft, (r) => r.fulfill({ json: null, headers: { ETag: '"1"' } }));
+    await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+    const fields = Array.from({ length: 24 }, (_, i) => 'Поле ' + i);
+    await page.route(sessions + '/' + id + '/execute', (r) =>
+      r.fulfill({
+        json: {
+          name: 'Заказы',
+          columns: ['id', 'day', 'city', 'status', ...fields, 'plan'].map((name, i) => ({
+            name,
+            type: ['integer', 'date'][i] ?? 'string',
+          })),
+          rows: [
+            [104, '2026-03-01T00:00:00Z', 'Омск', 'Оплачен', ...fields, 'Про'],
+            [105, '2026-03-02T00:00:00Z', 'Омск', 'Оплачен', ...fields, 'Базовый'],
+            ['9223372036854775807', '2026-03-03T00:00:00Z', 'Омск', 'Оплачен', ...fields, 'Другое'],
+          ],
+        },
+      }),
+    );
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await page.goto('/exploration');
+    await page.getByLabel('Подключение', { exact: true }).fill('sales');
+    await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+    await button('Выполнить').tap();
+    await button('Детализация').tap();
+    await button('На весь экран').tap();
+    await page.getByRole('combobox', { name: 'Измерение' }).selectOption({ label: 'city' });
+    await button('Омск').tap();
+    const grid = page.getByRole('region', { name: 'Строки результата' });
+    await button('9223372036854775807').scrollIntoViewIfNeeded();
+    const cells = grid.locator('tbody td:nth-child(-n+3) button');
+    await expect(cells).toHaveCount(9);
+    for (const cell of await cells.all()) {
+      await expect(cell).toBeInViewport({ ratio: 0.99 });
+      const lines = await cell.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+      expect(lines).toBe(1);
+    }
+    await grid.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect(button('104')).toBeInViewport({ ratio: 0.99 });
+    await expect(button('Про')).toBeInViewport({ ratio: 0.99 });
+    await button('Про').tap();
+    const card = page.getByRole('dialog', { name: 'Карточка записи' });
+    await card.getByLabel('Поле связи').scrollIntoViewIfNeeded();
+    await expect(card.getByRole('button', { name: 'Закрыть' })).toBeInViewport();
+    await card.getByRole('button', { name: 'Закрыть' }).tap();
+    await expect(button('Про')).toBeFocused();
+    await expect(button('Про')).toBeInViewport({ ratio: 0.99 });
+    await button('Про').press('Enter');
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(button('Про')).toBeFocused();
+    await expect(page.getByText('city · Омск')).toBeVisible();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('ArrowLeft');
+      const key = await button('104').boundingBox();
+      const focused = await grid.locator(':focus').boundingBox();
+      expect(focused!.x).toBeGreaterThanOrEqual(key!.x + key!.width - 1);
+    }
+  });
+});
