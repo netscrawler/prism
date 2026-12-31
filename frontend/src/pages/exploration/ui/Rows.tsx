@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { pageParams, type ExecuteExplorationResponse as Table } from '../../../shared/api';
 import { Paging } from '../../../shared/ui/Paging';
 import { historyReducer, initialHistory, related, selection, type Row } from '../model/cells';
-import { removeStep, transform, type Step } from '../model/columns';
+import { categoryLabel, removeStep, transform, type Step } from '../model/columns';
 import { tableJson } from '../model/exportTable';
 import { ColumnAction, labels, typeLabel } from './ColumnAction';
 import { ChevronDown, Pin } from 'lucide-react';
@@ -26,7 +26,7 @@ type GridProps = {
 
 function display(value: Row[number]) {
   if (value === null) return <em>NULL</em>;
-  return value === '' ? <em>«»</em> : String(value);
+  return categoryLabel(value);
 }
 
 function stepLabel(step: Step) {

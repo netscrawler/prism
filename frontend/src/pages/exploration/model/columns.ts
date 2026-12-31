@@ -81,6 +81,25 @@ function finite(value: number) {
   return value;
 }
 
+export function categoryLabel(value: Cell) {
+  if (value === null) return 'Пропуск';
+  if (value === '') return 'Пустая строка';
+  if (typeof value !== 'string') return String(value);
+  // Браузер сворачивает пробелы в доступном имени кнопки.
+  const name = value.replace(/\s+/g, ' ');
+  if (
+    name === 'NULL' ||
+    name === 'Пропуск' ||
+    name === 'Пустая строка' ||
+    name.startsWith('Текст «') ||
+    value.trim() !== value
+  ) {
+    const text = name === value ? value : JSON.stringify(value).slice(1, -1).replaceAll(' ', '␣');
+    return 'Текст «' + text + '»';
+  }
+  return value;
+}
+
 export function groupKey(value: Cell, type: string) {
   if (value === null || value === '' || !['integer', 'duration', 'number'].includes(type))
     return value;

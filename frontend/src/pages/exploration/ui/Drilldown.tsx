@@ -3,6 +3,7 @@ import { pageParams, type ExecuteExplorationResponse as Table } from '../../../s
 import { Paging } from '../../../shared/ui/Paging';
 import { Visualization } from '../../../shared/ui/Visualization';
 import { fields } from '../model/charts';
+import { categoryLabel } from '../model/columns';
 import { drilldown, type Level } from '../model/drilldown';
 import css from './Result.module.css';
 
@@ -13,13 +14,6 @@ type Props = {
   remember: (state: DrillState) => void;
   children: (records: Table) => ReactNode;
 };
-
-function label(value: Level['value']) {
-  if (value === null) return 'NULL';
-  if (typeof value === 'string' && (!value.trim() || value === 'NULL' || value.startsWith('«')))
-    return '«' + value + '»';
-  return String(value);
-}
 
 export function Drilldown({ data, initial, remember, children }: Props) {
   const { metrics, times } = useMemo(() => fields(data), [data]);
@@ -56,7 +50,7 @@ export function Drilldown({ data, initial, remember, children }: Props) {
         <nav aria-label="Путь детализации" className={css.tools}>
           <button onClick={() => back(0)}>Все записи</button>
           {path.map(({ column, value }, i) => {
-            const title = name(column) + ' · ' + label(value);
+            const title = name(column) + ' · ' + categoryLabel(value);
             return i === path.length - 1 ? (
               <strong key={column} aria-current="step">
                 {title}
@@ -148,7 +142,7 @@ export function Drilldown({ data, initial, remember, children }: Props) {
                           change({ path: [...path, { column: dimension, value }], dimension: -1 })
                         }
                       >
-                        {label(value)}
+                        {categoryLabel(value)}
                       </button>
                     </td>
                     <td className={css.number}>{total ?? '—'}</td>

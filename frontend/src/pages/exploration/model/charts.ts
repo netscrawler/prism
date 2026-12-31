@@ -2,7 +2,7 @@ import type {
   DashboardVisualization,
   ExecuteExplorationResponse as Table,
 } from '../../../shared/api';
-import { looksNumeric, numeric } from './columns';
+import { categoryLabel, looksNumeric, numeric } from './columns';
 import { histogram } from './profile';
 
 type Field = { label: string; options: string[] };
@@ -31,7 +31,10 @@ export function fields({ columns, rows }: Table) {
     categories: number[] = [];
   columns.forEach(({ type }, i) => {
     const values = rows.map((row) => row[i]).filter(present);
-    if (!values.length) return;
+    if (!values.length) {
+      if (rows.length && type === 'string') categories.push(i);
+      return;
+    }
     if (['integer', 'number', 'duration'].includes(type)) {
       if (values.every(numeric)) metrics.push(i);
     } else if (values.every((value) => Number.isFinite(timestamp(String(value))))) times.push(i);
@@ -156,8 +159,8 @@ export function charts(data: Table): Chart[] {
         for (const row of rows) {
           const key = row[indices[0]!],
             value = row[i];
-          if (!present(key)) continue;
-          const x = String(key);
+          if (time && !present(key)) continue;
+          const x = time ? String(key) : categoryLabel(key ?? null);
           points.push({
             x,
             position: time ? timestamp(x) : points.length,
@@ -204,11 +207,11 @@ export function charts(data: Table): Chart[] {
           const x = row[indices[0]!],
             y = row[indices[1]!],
             value = row[indices[2]!];
-          if (!present(x) || !present(y) || !present(value)) continue;
+          if (!present(value)) continue;
           const key = JSON.stringify([x, y]);
           const total = (sums.get(key)?.[2] ?? 0) + Number(value);
           if (!Number.isFinite(total)) return;
-          sums.set(key, [String(x), String(y), total]);
+          sums.set(key, [categoryLabel(x ?? null), categoryLabel(y ?? null), total]);
         }
         if (sums.size) return { kind: 'heatmap', columns: names, samples: [...sums.values()] };
       },

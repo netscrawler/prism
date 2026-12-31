@@ -170,3 +170,49 @@ it('гистограмма использует числовой ключ пос
   const cast = transform(data, [{ op: 'cast', arg: 'number', column: 0 }]).table;
   expect(suggested(cast)).toMatchObject({ kind: 'histogram', samples: [[1, 1, 3]] });
 });
+
+it('сохраняет пустые категории после отбора и пропуски на обеих осях тепловой карты', () => {
+  const data = table({ partner: 'string', city: 'string', amount: 'integer' }, [
+    [null, '', 100],
+    [null, '', 300],
+    ['', null, 100],
+    ['X', 'Y', 0],
+  ]);
+  const { table: filtered } = transform(data, [{ op: 'exclude', column: 0, value: 'X' }]);
+  expect(suggested(filtered)).toMatchObject({
+    kind: 'heatmap',
+    samples: [
+      ['Пропуск', 'Пустая строка', 400],
+      ['Пустая строка', 'Пропуск', 100],
+    ],
+  });
+});
+
+it('не смешивает служебные подписи с именами, нулём и отсутствующей суммой', () => {
+  const data = table({ partner: 'string', amount: 'integer' }, [
+    [null, 1],
+    ['', 2],
+    ['NULL', 0],
+    ['Пропуск', 3],
+    ['Пустая строка', 4],
+    ['Текст «NULL»', 5],
+    ['Пустая  строка', 6],
+    [0, null],
+  ]);
+  expect(suggested(data)).toMatchObject({
+    series: [
+      {
+        points: [
+          { x: 'Пропуск', y: 1 },
+          { x: 'Пустая строка', y: 2 },
+          { x: 'Текст «NULL»', y: 0 },
+          { x: 'Текст «Пропуск»' },
+          { x: 'Текст «Пустая строка»' },
+          { x: 'Текст «Текст «NULL»»' },
+          { x: 'Текст «Пустая␣␣строка»' },
+          { x: '0', y: null },
+        ],
+      },
+    ],
+  });
+});

@@ -3682,3 +3682,84 @@ test('@UX05.07 X02 · типы до загрузки и ошибка в числ
   await expect(button('Колонка продажи')).toContainText('Текст');
   await expect(button('Отменить шаг')).toHaveCount(0);
 });
+
+test('@UX05.08 D01 · все операции графика раскрываются по партнёру без пересечений', async ({
+  page,
+}) => {
+  await session(page, 'viewer');
+  await page.route(draft, (r) => r.fulfill({ body: 'null', headers: { ETag: '"1"' } }));
+  await page.route(sessions, (r) => r.fulfill({ status: 201, json: { id } }));
+  await page.route(sessions + '/' + id + '/execute', (r) =>
+    r.fulfill({
+      json: {
+        name: 'orders',
+        columns: [
+          { name: 'id', type: 'integer' },
+          { name: 'partner', type: 'string' },
+          { name: 'amount', type: 'integer' },
+        ],
+        rows: [
+          [1, null, 100],
+          [2, null, 300],
+          [3, '', 100],
+          [4, 'NULL', 0],
+          [5, 'X', null],
+        ],
+      },
+    }),
+  );
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const metric = page.getByRole('combobox', { name: 'Показатель', exact: true });
+  const ids = page.getByRole('table', { name: 'orders' }).locator('tbody td:first-child');
+  await page.goto('/exploration');
+  await page.getByLabel('Подключение', { exact: true }).fill('db');
+  await page.getByRole('textbox', { name: 'Таблица' }).fill('orders');
+  await button('Выполнить').click();
+  await expect(ids).toHaveText(['1', '2', '3', '4', '5']);
+  await button('График').press('Enter');
+  await page.getByLabel('Вид графика').selectOption('bar');
+  await metric.selectOption('amount');
+  const values = page.locator('details').filter({ hasText: 'Значения графика' });
+  await values.locator('summary').press('Enter');
+  await expect(values.locator('tbody td')).toHaveText([
+    'Пропуск',
+    '100',
+    'Пропуск',
+    '300',
+    'Пустая строка',
+    '100',
+    'Текст «NULL»',
+    '0',
+    'X',
+    '—',
+  ]);
+  await checkThemes(page, 'ux508');
+  await button('Детализация').press('Enter');
+  await metric.selectOption({ label: '≈ Сумма · amount' });
+  const dimension = page.getByRole('combobox', { name: 'Измерение' });
+  await dimension.selectOption({ label: 'partner' });
+  await expect(page.getByText('Итого 500', { exact: true })).toBeVisible();
+  await checkThemes(page, 'ux508groups');
+  for (const [name, total, records] of [
+    ['Пропуск', '400', ['1', '2']],
+    ['Пустая строка', '100', ['3']],
+    ['Текст «NULL»', '0', ['4']],
+    ['X', '—', ['5']],
+  ] as const) {
+    await button(name).press('Enter');
+    await expect(dimension).toBeFocused();
+    await expect(page.getByRole('navigation', { name: 'Путь детализации' })).toContainText(
+      'partner · ' + name,
+    );
+    await expect(page.getByText('Итого ' + total, { exact: true })).toBeVisible();
+    await expect(ids).toHaveText([...records]);
+    await button('Все записи').press('Enter');
+  }
+  await dimension.selectOption({ label: 'amount' });
+  await button('0').press('Enter');
+  await expect(ids).toHaveText(['4']);
+  await button('Статистика').press('Enter');
+  await button('partner').press('Enter');
+  const top = page.getByRole('region', { name: 'Статистика результата' });
+  await expect(top.locator('dt')).toHaveText(['Пропуск', 'Пустая строка', 'Текст «NULL»', '"X"']);
+});

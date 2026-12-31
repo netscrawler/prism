@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { categoryLabel } from '../model/columns';
 import { formatDecimal } from '../model/numbers';
 import { profile } from '../model/profile';
 import type { ExecuteExplorationResponse as Table } from '../../../shared/api';
@@ -168,10 +169,10 @@ export function Statistics({
         )}
         <Distribution
           title="Частые значения"
-          rows={frequencies.map(({ value, count }) => ({
-            label: value === null ? 'NULL' : JSON.stringify(value),
-            count,
-          }))}
+          rows={frequencies.map(({ value, count }) => {
+            const label = categoryLabel(value);
+            return { label: label === value ? JSON.stringify(value) : label, count };
+          })}
         />
         {correlations.length > 0 && (
           <section>
